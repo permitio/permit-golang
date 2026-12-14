@@ -27,11 +27,13 @@ const (
 	inviteApprovedBody = `{"detail":"the user invite is approved already"}`
 )
 
-// The IDs of the role, the tenant and the resource instance of the invites of the reply fixtures.
+// The IDs of the role, the tenant and the resource instance of the invites of the reply fixtures,
+// and the resource instance as the JSON of a request holds it.
 const (
-	inviteRoleID     = "00000000-0000-4000-8000-000000000411"
-	inviteTenantID   = "00000000-0000-4000-8000-000000000412"
-	inviteInstanceID = "00000000-0000-4000-8000-000000000413"
+	inviteRoleID       = "00000000-0000-4000-8000-000000000411"
+	inviteTenantID     = "00000000-0000-4000-8000-000000000412"
+	inviteInstanceID   = "00000000-0000-4000-8000-000000000413"
+	inviteInstanceJSON = `"` + inviteInstanceID + `"`
 )
 
 // inviteOf returns an invite of the reply fixtures, of the environment of the scope fixture, whose
@@ -71,6 +73,14 @@ func inviteUpdated() *models.ElementsUserInviteRead {
 	return i
 }
 
+// withoutInstance returns i without its resource instance, as the reply fixtures
+// <op>.200.null-instance.json hold it: the API answers a create or an update that sent null for
+// the resource instance without an ID, null, which reads as empty.
+func withoutInstance(i *models.ElementsUserInviteRead) *models.ElementsUserInviteRead {
+	i.ResourceInstanceID = ""
+	return i
+}
+
 // inviteApprovedUser is the user of the reply fixture approve_user_invite.200.json.
 func inviteApprovedUser() *models.UserRead {
 	return &models.UserRead{
@@ -84,12 +94,12 @@ func inviteApprovedUser() *models.UserRead {
 }
 
 // inviteBody is the body of the create and the update of the wire cases, the invite of
-// alice@example.com with lastName as its last name, and each other field of the fixtures.
-func inviteBody(lastName string) string {
+// alice@example.com with lastName as its last name, instance as the JSON of its resource
+// instance, the quoted ID of the fixtures or null, and each other field of the fixtures.
+func inviteBody(lastName, instance string) string {
 	return `{"key":"alice@example.com","status":"pending","email":"alice@example.com",` +
 		`"first_name":"Alice","last_name":"` + lastName + `","role_id":"` + inviteRoleID +
-		`","tenant_id":"` + inviteTenantID + `","resource_instance_id":"` + inviteInstanceID +
-		`"}`
+		`","tenant_id":"` + inviteTenantID + `","resource_instance_id":` + instance + `}`
 }
 
 // userInviteCases returns the wire cases of the user invites of an environment. Each sends one
@@ -99,7 +109,9 @@ func inviteBody(lastName string) string {
 // percent sign and a letter outside ASCII, as a/b and 50%é do; one has a leading dot, .hidden, and
 // another the shape of a UUID, which the path sends as they are. The filters of the list hold a
 // space, an ampersand and an @, which the query escapes. The reply of the list is the paginated
-// object, whose counts the page holds, and the reply of an approval is a user.
+// object, whose counts the page holds, and the reply of an approval is a user. A create and an
+// update send the resource instance of an invite as its ID, and null for an invite without one,
+// which the API answers without an ID.
 func userInviteCases() []wireCase {
 	const (
 		invitesRoute = "/v2/facts/{proj_id}/{env_id}/user_invites"
@@ -193,12 +205,35 @@ func userInviteCases() []wireCase {
 					Key: "alice@example.com", Status: models.UserInviteStatusPending,
 					Email: "alice@example.com", FirstName: "Alice", LastName: "Liddell",
 					RoleID: inviteRoleID, TenantID: inviteTenantID,
-					ResourceInstanceID: inviteInstanceID,
+					ResourceInstanceID: models.Some(inviteInstanceID),
 				})
 			},
-			Request:    wireRequest{RawPath: invites, Body: inviteBody("Liddell")},
+			Request: wireRequest{
+				RawPath: invites, Body: inviteBody("Liddell", inviteInstanceJSON),
+			},
 			Reply:      mockpermit.Reply{Body: replyFixture("create_user_invite.200.json")},
 			WantResult: inviteFixture(),
+			ErrorReply: mockpermit.Reply{Status: http.StatusConflict, Body: inviteConflictBody},
+			WantErr:    createErr,
+		},
+		{
+			Method: "UserInvitesService.Create",
+			Op:     "create_user_invite",
+			Route:  "POST " + invitesRoute,
+			Modes:  []wireMode{apiMode},
+			Call: func(ctx context.Context, c *permit.Client) (any, error) {
+				return c.UserInvites.Create(ctx, models.ElementsUserInviteCreate{
+					Key: "alice@example.com", Status: models.UserInviteStatusPending,
+					Email: "alice@example.com", FirstName: "Alice", LastName: "Liddell",
+					RoleID: inviteRoleID, TenantID: inviteTenantID,
+					ResourceInstanceID: models.Null[string](),
+				})
+			},
+			Request: wireRequest{RawPath: invites, Body: inviteBody("Liddell", "null")},
+			Reply: mockpermit.Reply{
+				Body: replyFixture("create_user_invite.200.null-instance.json"),
+			},
+			WantResult: withoutInstance(inviteFixture()),
 			ErrorReply: mockpermit.Reply{Status: http.StatusConflict, Body: inviteConflictBody},
 			WantErr:    createErr,
 		},
@@ -212,12 +247,39 @@ func userInviteCases() []wireCase {
 					Key: "alice@example.com", Status: models.UserInviteStatusPending,
 					Email: "alice@example.com", FirstName: "Alice", LastName: "Hargreaves",
 					RoleID: inviteRoleID, TenantID: inviteTenantID,
-					ResourceInstanceID: inviteInstanceID,
+					ResourceInstanceID: models.Some(inviteInstanceID),
 				})
 			},
-			Request:    wireRequest{RawPath: invites + "/.hidden", Body: inviteBody("Hargreaves")},
+			Request: wireRequest{
+				RawPath: invites + "/.hidden", Body: inviteBody("Hargreaves", inviteInstanceJSON),
+			},
 			Reply:      mockpermit.Reply{Body: replyFixture("update_user_invite.200.json")},
 			WantResult: inviteUpdated(),
+			ErrorReply: mockpermit.Reply{
+				Status: http.StatusUnprocessableEntity, Body: inviteEmailMissingBody,
+			},
+			WantErr: updateErr,
+		},
+		{
+			Method: "UserInvitesService.Update",
+			Op:     "update_user_invite",
+			Route:  "PATCH " + inviteRoute,
+			Modes:  []wireMode{apiMode},
+			Call: func(ctx context.Context, c *permit.Client) (any, error) {
+				return c.UserInvites.Update(ctx, fixtures.UUIDKey, models.ElementsUserInviteUpdate{
+					Key: "alice@example.com", Status: models.UserInviteStatusPending,
+					Email: "alice@example.com", FirstName: "Alice", LastName: "Hargreaves",
+					RoleID: inviteRoleID, TenantID: inviteTenantID,
+					ResourceInstanceID: models.Null[string](),
+				})
+			},
+			Request: wireRequest{
+				RawPath: invites + "/" + fixtures.UUIDKey, Body: inviteBody("Hargreaves", "null"),
+			},
+			Reply: mockpermit.Reply{
+				Body: replyFixture("update_user_invite.200.null-instance.json"),
+			},
+			WantResult: withoutInstance(inviteUpdated()),
 			ErrorReply: mockpermit.Reply{
 				Status: http.StatusUnprocessableEntity, Body: inviteEmailMissingBody,
 			},

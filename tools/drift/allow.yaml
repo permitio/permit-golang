@@ -508,3 +508,13 @@ allow:
       the API's documentation hides the roles of the user of an audit log, the relationship
       tuples of its roles, whose keys assigned_roles holds, so UserObj leaves them out
     trigger: when the API's documentation describes the roles of UserObj
+  - key: reply create_user_invite.200.null-instance.json#/resource_instance_id
+    reason: >-
+      the API takes a create of a user invite that sends null for the resource instance, and
+      answers without an ID, null, which the published spec types as a string only
+    trigger: when the published spec allows null for resource_instance_id of ElementsUserInviteRead
+  - key: reply update_user_invite.200.null-instance.json#/resource_instance_id
+    reason: >-
+      the API takes an update of a user invite that sends null for the resource instance, and
+      answers without an ID, null, which the published spec types as a string only
+    trigger: when the published spec allows null for resource_instance_id of ElementsUserInviteRead

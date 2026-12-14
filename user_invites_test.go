@@ -43,7 +43,8 @@ const (
 var inviteFields = models.ElementsUserInviteCreate{
 	Key: "alice@example.com", Status: models.UserInviteStatusPending,
 	Email: "alice@example.com", FirstName: "Alice", LastName: "Liddell",
-	RoleID: fixtures.UUIDKey, TenantID: fixtures.UUIDKey, ResourceInstanceID: fixtures.UUIDKey,
+	RoleID: fixtures.UUIDKey, TenantID: fixtures.UUIDKey,
+	ResourceInstanceID: models.Some(fixtures.UUIDKey),
 }
 
 // inviteApproval is the approval of the tests, with an attribute.
@@ -584,16 +585,17 @@ func TestNotFoundOfOtherUserInviteCalls(t *testing.T) {
 
 // TestUserInviteBodies checks the bodies of Create, Update and Approve byte for byte against the
 // golden files in testdata/golden: a create and an update with every field, whose values keep
-// <, > and & as they are, and the zero create and update, which still send each field, empty, as
-// the spec requires each; an approval with attributes, and approvals with nil and with empty
-// attributes, which both send {}, and the zero approval, which still sends the email address and
-// the key, empty.
+// <, > and & as they are; a create and an update with every field but a resource instance of
+// Null, which send null for it; and the zero create and update, which still send each field,
+// empty, as the spec requires each, but the resource instance, which an unset Optional leaves
+// out; an approval with attributes, and approvals with nil and with empty attributes, which both
+// send {}, and the zero approval, which still sends the email address and the key, empty.
 func TestUserInviteBodies(t *testing.T) {
 	every := models.ElementsUserInviteCreate{
 		Key: "alice@example.com", Status: models.UserInviteStatusApproved,
 		Email: "alice+invites@example.com", FirstName: "A" + fixtures.LineSeparator + "lice",
 		LastName: "<Liddell> & co", RoleID: fixtures.UUIDKey, TenantID: "tenant-a",
-		ResourceInstanceID: "00000000-0000-4000-8000-000000000413",
+		ResourceInstanceID: models.Some("00000000-0000-4000-8000-000000000413"),
 	}
 	create := func(invite models.ElementsUserInviteCreate) func(context.Context, *Client) error {
 		return func(ctx context.Context, c *Client) error {
@@ -613,6 +615,8 @@ func TestUserInviteBodies(t *testing.T) {
 			return err
 		}
 	}
+	nullInstance := every
+	nullInstance.ResourceInstanceID = models.Null[string]()
 	noAttributes := models.ElementsUserInviteApprove{Email: "alice@example.com", Key: "alice"}
 	emptyAttributes := noAttributes
 	emptyAttributes.Attributes = models.Attributes{}
@@ -624,12 +628,20 @@ func TestUserInviteBodies(t *testing.T) {
 	}{
 		{"create_user_invite.every-field.golden", createInviteRoute, inviteReadBody, create(every)},
 		{
+			"create_user_invite.null-instance.golden", createInviteRoute, inviteReadBody,
+			create(nullInstance),
+		},
+		{
 			"create_user_invite.zero.golden", createInviteRoute, inviteReadBody,
 			create(models.ElementsUserInviteCreate{}),
 		},
 		{
 			"update_user_invite.every-field.golden", updateInviteRoute, inviteReadBody,
 			update(models.ElementsUserInviteUpdate(every)),
+		},
+		{
+			"update_user_invite.null-instance.golden", updateInviteRoute, inviteReadBody,
+			update(models.ElementsUserInviteUpdate(nullInstance)),
 		},
 		{
 			"update_user_invite.zero.golden", updateInviteRoute, inviteReadBody,

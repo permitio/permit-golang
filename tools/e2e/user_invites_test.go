@@ -171,7 +171,7 @@ func inviteFields(ctx context.Context, t *testing.T, c *permit.Client,
 	}
 	return models.ElementsUserInviteCreate{
 		Status: models.UserInviteStatusPending, FirstName: "Alice", LastName: "Liddell",
-		RoleID: role.ID, TenantID: tenant.ID, ResourceInstanceID: instance.ID,
+		RoleID: role.ID, TenantID: tenant.ID, ResourceInstanceID: models.Some(instance.ID),
 	}
 }
 

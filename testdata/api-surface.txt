@@ -332,7 +332,7 @@ models: type ElementsUserInviteCreate struct, Email string
 models: type ElementsUserInviteCreate struct, FirstName string
 models: type ElementsUserInviteCreate struct, Key string
 models: type ElementsUserInviteCreate struct, LastName string
-models: type ElementsUserInviteCreate struct, ResourceInstanceID string
+models: type ElementsUserInviteCreate struct, ResourceInstanceID Optional[string]
 models: type ElementsUserInviteCreate struct, RoleID string
 models: type ElementsUserInviteCreate struct, Status UserInviteStatus
 models: type ElementsUserInviteCreate struct, TenantID string
@@ -356,7 +356,7 @@ models: type ElementsUserInviteUpdate struct, Email string
 models: type ElementsUserInviteUpdate struct, FirstName string
 models: type ElementsUserInviteUpdate struct, Key string
 models: type ElementsUserInviteUpdate struct, LastName string
-models: type ElementsUserInviteUpdate struct, ResourceInstanceID string
+models: type ElementsUserInviteUpdate struct, ResourceInstanceID Optional[string]
 models: type ElementsUserInviteUpdate struct, RoleID string
 models: type ElementsUserInviteUpdate struct, Status UserInviteStatus
 models: type ElementsUserInviteUpdate struct, TenantID string

@@ -36,7 +36,7 @@ func ExampleUserInvitesService() {
 		LastName:           "Liddell",
 		RoleID:             "00000000-0000-4000-8000-000000000411",
 		TenantID:           "00000000-0000-4000-8000-000000000412",
-		ResourceInstanceID: "00000000-0000-4000-8000-000000000413",
+		ResourceInstanceID: models.Some("00000000-0000-4000-8000-000000000413"),
 	})
 	if errors.Is(err, permit.ErrConflict) {
 		fmt.Println("the environment has an invite of alice@example.com already")

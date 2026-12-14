@@ -41,6 +41,10 @@ const (
 //   - a value, from [Some]: the body holds the value, also when it is the zero value of T, such
 //     as "", 0 or false.
 //
+// The ResourceInstanceID of [ElementsUserInviteCreate] and of [ElementsUserInviteUpdate] is an
+// Optional because the API takes null there, but the spec requires the field and what the API
+// does when it is left out is not confirmed yet, so set it with [Some] or [Null].
+//
 // A field of type Optional is tagged omitzero, such as `json:"description,omitzero"`, so that
 // encoding/json calls [Optional.IsZero] and leaves the field out when it is unset. Encoding an
 // unset Optional fails, as there is no JSON text for it: a field without omitzero, such as one

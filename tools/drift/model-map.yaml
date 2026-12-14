@@ -316,10 +316,12 @@ models:
       linked_by_relation: {required: true, null_policy: n/a}
       when: {required: false, null_policy: n/a}
   # An invite of a user to an environment, as a create and an update send it, each with every
-  # field, which the spec requires of both, and as the API returns it; its status; and the
-  # approval of an invite. A create, an update and an approval reject null for each field, which
-  # each requires. These null policies are not measured yet: the phase api.user_invites of the
-  # local harness confirms them.
+  # field, which the spec requires of both, but a resource instance that is unset, and as the API
+  # returns it; its status; and the approval of an invite. A create and an update accept null for
+  # the resource instance, for an invite without one, and the API answers without an ID: the
+  # phase api.user_invites of the local harness measured both. A create, an update and an
+  # approval reject null for each other field, which each requires. These null policies are not
+  # measured yet: the same phase confirms them.
   ElementsUserInviteCreate:
     schema: ElementsUserInviteCreate
     fields:
@@ -330,7 +332,7 @@ models:
       last_name: {required: true, null_policy: rejects}
       role_id: {required: true, null_policy: rejects}
       tenant_id: {required: true, null_policy: rejects}
-      resource_instance_id: {required: true, null_policy: rejects}
+      resource_instance_id: {required: true, null_policy: accepts}
   ElementsUserInviteUpdate:
     schema: ElementsUserInviteUpdate
     fields:
@@ -341,7 +343,7 @@ models:
       last_name: {required: true, null_policy: rejects}
       role_id: {required: true, null_policy: rejects}
       tenant_id: {required: true, null_policy: rejects}
-      resource_instance_id: {required: true, null_policy: rejects}
+      resource_instance_id: {required: true, null_policy: accepts}
   ElementsUserInviteRead:
     schema: ElementsUserInviteRead
     fields:

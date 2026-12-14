@@ -26,8 +26,8 @@ func (s UserInviteStatus) Known() bool {
 
 // ElementsUserInviteCreate is an invite of a user to an environment to create: the key, the email
 // address and the name of the user, the role, the tenant and the resource instance of the invite,
-// each by its ID, and the status of the invite. Each field is required, and the request always
-// holds it, also when it is empty.
+// each by its ID, and the status of the invite. The spec requires each field, and the request
+// holds each, also when it is empty, but a ResourceInstanceID that is unset, which it leaves out.
 type ElementsUserInviteCreate struct {
 	// Key is the key of the invited user, such as alice@example.com: letters, digits and the
 	// characters | @ + - . _.
@@ -51,16 +51,17 @@ type ElementsUserInviteCreate struct {
 	// TenantID is the ID of the tenant of the invited user, a UUID.
 	TenantID string `json:"tenant_id"`
 
-	// ResourceInstanceID is the ID of the resource instance of the invited user, a UUID. The SDK
-	// always sends it as a string, also when it is empty, so an invite without a resource
-	// instance, one whose target is a tenant, cannot be created through the SDK yet; whether the
-	// API takes null here is not confirmed yet.
-	ResourceInstanceID string `json:"resource_instance_id"`
+	// ResourceInstanceID is the ID of the resource instance of the invited user, a UUID: [Some]
+	// sends the ID, and [Null] sends null for an invite without a resource instance, one whose
+	// target is a tenant, which the API takes, and its reply then holds no ID. Unset, the zero
+	// value, leaves the field out, though the spec requires it, so set it with Some or Null.
+	ResourceInstanceID Optional[string] `json:"resource_instance_id,omitzero"`
 }
 
 // ElementsUserInviteUpdate is the new content of a user invite, as an update sends it. The spec
-// requires each field of an update, as it does of a create, so the request always holds each
-// field, also when it is empty: an update sends the whole invite, and leaves no field out.
+// requires each field of an update, as it does of a create, so the request holds each field, also
+// when it is empty, but a ResourceInstanceID that is unset, which it leaves out: an update that
+// sets ResourceInstanceID sends the whole invite.
 type ElementsUserInviteUpdate struct {
 	// Key is the key of the invited user, such as alice@example.com: letters, digits and the
 	// characters | @ + - . _.
@@ -84,11 +85,11 @@ type ElementsUserInviteUpdate struct {
 	// TenantID is the ID of the tenant of the invited user, a UUID.
 	TenantID string `json:"tenant_id"`
 
-	// ResourceInstanceID is the ID of the resource instance of the invited user, a UUID. The SDK
-	// always sends it as a string, also when it is empty, so an invite without a resource
-	// instance, one whose target is a tenant, cannot be updated through the SDK yet; whether the
-	// API takes null here is not confirmed yet.
-	ResourceInstanceID string `json:"resource_instance_id"`
+	// ResourceInstanceID is the ID of the resource instance of the invited user, a UUID: [Some]
+	// sends the ID, and [Null] sends null for an invite without a resource instance, one whose
+	// target is a tenant, which the API takes, and its reply then holds no ID. Unset, the zero
+	// value, leaves the field out, though the spec requires it, so set it with Some or Null.
+	ResourceInstanceID Optional[string] `json:"resource_instance_id,omitzero"`
 }
 
 // ElementsUserInviteRead is a user invite of an environment, as the API returns it.
@@ -132,7 +133,8 @@ type ElementsUserInviteRead struct {
 	// TenantID is the ID of the tenant of the invited user.
 	TenantID string `json:"tenant_id"`
 
-	// ResourceInstanceID is the ID of the resource instance of the invited user.
+	// ResourceInstanceID is the ID of the resource instance of the invited user, empty when the
+	// reply holds no ID, as for an invite that a create or an update sent null for.
 	ResourceInstanceID string `json:"resource_instance_id"`
 }
 

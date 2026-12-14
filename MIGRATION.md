@@ -661,9 +661,10 @@ In v2, put the value itself, such as `true`, `30` or `"gold"`, in a `models.Attr
 v1's `pkg/models` had a type `NullableX` for each of its models and for `bool`, `int`, `int32`,
 `int64`, `float32`, `float64`, `string` and `time.Time`, such as `models.NullableUserRead`, which
 held a pointer to a value and whether it was set. No field of a v1 model and no method of v1 took
-or returned one. v2 has no such types: a field of an update model that the API accepts null for is
-a `models.Optional[T]`, whose zero value leaves the field out of the request, while
-`models.Null[T]()` sends null and `models.Some(v)` sends `v`.
+or returned one. v2 has no such types: a field of an update model that the API accepts null for,
+and `models.ElementsUserInviteCreate.ResourceInstanceID`, is a `models.Optional[T]`, whose zero
+value leaves the field out of the request, while `models.Null[T]()` sends null and
+`models.Some(v)` sends `v`.
 
 <a id="M-models-3"></a>
 ### M-models-3: MappedNullable and the ToMap methods have no counterpart
@@ -4008,8 +4009,13 @@ environment of the client's scope. Each method takes a `context.Context` first, 
 invite, `userInviteID`, where it acts on one, which it sends as it is, as one segment of the path,
 escaped. `Create` takes a `models.ElementsUserInviteCreate` and returns a
 `*models.ElementsUserInviteRead`; `Get` returns one; `Update` takes a
-`models.ElementsUserInviteUpdate` and always sends each of its fields, as the spec requires each;
-`List` takes a `*permit.UserInvitesListOptions` and returns a
+`models.ElementsUserInviteUpdate` and sends each of its fields, as the spec requires each, but a
+`ResourceInstanceID` that is unset. `ResourceInstanceID`, of a create and of an update, is a
+`models.Optional[string]`: `models.Some(id)` sends the ID, and `models.Null[string]()` sends null
+for an invite without a resource instance, which the API takes, and answers without an ID; a
+`models.ElementsUserInviteRead` holds an empty `ResourceInstanceID` then. On both `Create` and
+`Update`, unset leaves the field out, though the spec requires it, so set it with `models.Some`
+or `models.Null`. `List` takes a `*permit.UserInvitesListOptions` and returns a
 `*permit.Page[models.ElementsUserInviteRead]`, and `All` reads every page; `Approve` takes a
 `models.ElementsUserInviteApprove` and returns the `*models.UserRead` of the API's reply. `Delete`
 returns nil when the API answers 404, as the invite is gone already. The routes start with

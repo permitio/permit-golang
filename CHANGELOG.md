@@ -952,9 +952,17 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   `Delete` returns nil when the API answers 404, as the invite is gone already.
   `models.UserInviteStatus` is an open enum.
 - The spec requires each field of a create, of an update and of an approval, so the request
-  always holds each, also when it is empty: an update sends the whole invite, and `Approve` sends
-  `{}` for nil `Attributes`. The `Role`, `Tenant` and `Search` of `permit.UserInvitesListOptions`
-  are sent in the query only when they are set.
+  holds each, also when it is empty, but a resource instance that is unset: an update that sets
+  the resource instance sends the whole invite, and `Approve` sends `{}` for nil `Attributes`.
+  The `Role`, `Tenant` and `Search` of `permit.UserInvitesListOptions` are sent in the query only
+  when they are set.
+- `ResourceInstanceID` of `models.ElementsUserInviteCreate` and of
+  `models.ElementsUserInviteUpdate` is a `models.Optional[string]`: `models.Some(id)` sends the
+  ID, and `models.Null[string]()` sends null for an invite without a resource instance, one whose
+  target is a tenant, which the API takes on a create and on an update, and answers without an
+  ID. On both `Create` and `Update`, unset leaves the field out, though the spec requires it, so
+  set it with `models.Some` or `models.Null`. `models.ElementsUserInviteRead.ResourceInstanceID`
+  is empty when the reply holds no ID.
 - The routes of the user invites start with `/v2/facts/`, but a client with `WithFactsViaPDP`
   sends them to the API too, and no call waits for sync. Each call is sent with an
   environment-level API key, or with a key of a wider level and `WithScope`. `Create` and
@@ -1087,8 +1095,9 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
 
 ### Models
 
-- `models.Optional[T]` is the type of a field of an update model that the API accepts null for.
-  Its zero value leaves the field out of the body, `models.Null[T]()` sends null and
+- `models.Optional[T]` is the type of a field of an update model that the API accepts null for,
+  and of `models.ElementsUserInviteCreate.ResourceInstanceID`, which the API accepts null for
+  too. Its zero value leaves the field out of the body, `models.Null[T]()` sends null and
   `models.Some(v)` sends `v`, also when `v` is `""`, `0` or `false`. `Get`, `IsNull` and
   `IsZero` tell the three states apart. A field of this type is tagged `omitzero`; encoding an
   unset `Optional` without it fails rather than sending null, and so does `Some` of a value that

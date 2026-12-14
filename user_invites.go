@@ -20,8 +20,9 @@ const (
 
 // UserInvitesService lists, reads, creates, changes, approves and deletes the user invites of an
 // environment; [Client.UserInvites] holds it. An invite names a user to come, by the key, the
-// email address and the name that the invite gives the user, and a role, a tenant and a resource
-// instance of the environment, each by its ID, as [models.ElementsUserInviteCreate] says.
+// email address and the name that the invite gives the user, and a role, a tenant and, unless its
+// target is the tenant, a resource instance of the environment, each by its ID, as
+// [models.ElementsUserInviteCreate] says.
 //
 // A method that acts on one invite takes it as userInviteID, such as the ID of the invite that
 // Create returns, and sends it as it is given, as one segment of the path, escaped: a value that
@@ -184,8 +185,9 @@ func (s *UserInvitesService) Get(ctx context.Context, userInviteID string,
 
 // Create creates an invite in the environment with
 // POST /v2/facts/{proj_id}/{env_id}/user_invites, and returns it as the API returns it, with its
-// ID. The request holds each field of invite, also when it is empty, as
-// [models.ElementsUserInviteCreate] says.
+// ID. The request holds each field of invite, also when it is empty, as the spec requires each,
+// but a ResourceInstanceID that is unset, as [models.ElementsUserInviteCreate] says; [models.Null]
+// sends null for an invite without a resource instance.
 //
 // Create is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [UserInvitesService] says. It is sent again only after a 429, which the API did
@@ -211,14 +213,14 @@ func (s *UserInvitesService) Create(ctx context.Context, invite models.ElementsU
 
 // Update changes the invite whose ID is userInviteID with
 // PATCH /v2/facts/{proj_id}/{env_id}/user_invites/{user_invite_id}, and returns it as the API
-// returns it. The request holds each field of update, also when it is empty, as
-// [models.ElementsUserInviteUpdate] says: the spec requires each, so an update sends the whole
-// invite.
+// returns it. The request holds each field of update, also when it is empty, as the spec requires
+// each, but a ResourceInstanceID that is unset, as [models.ElementsUserInviteUpdate] says;
+// [models.Null] sends null for an invite without a resource instance.
 //
 // Update is sent with an environment-level API key, or with a key of a wider level and
-// [WithScope], as [UserInvitesService] says. The request names every field, so sending it twice
-// leaves the invite as sending it once does, and the call sends its request again after a 500,
-// 502, 503 or 504 reply or a failed connection, as after a 429.
+// [WithScope], as [UserInvitesService] says. Sending the same update twice leaves the invite as
+// sending it once does, so the call sends its request again after a 500, 502, 503 or 504 reply or
+// a failed connection, as after a 429.
 //
 // Update returns an error, and no invite:
 //

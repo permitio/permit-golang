@@ -860,7 +860,9 @@ func extends(role, other object) bool {
 // descendants, op get_condition_set_descendants, of the condition set of the path, which has
 // segments, with IDs in place of keys, as resolve found it: the sets that its parent_id leads to,
 // its parent first, or the sets whose parent_id leads to it, in the order in which the fake finds
-// them, as the page of query of a JSON array, as listed says. The caller holds f.mu.
+// them, as a JSON array of the first page of query, as listed says, whatever page the query asks
+// for, as the Permit API reads no page on these routes: page 2 and page 50 hold the same sets as
+// page 1, as measured. The caller holds f.mu.
 func (f *Fake) conditionSetRelatives(op string, segments []string, query url.Values,
 ) (int, any) {
 	sets := f.store[collectionOf(segments[:6])]
@@ -882,7 +884,11 @@ func (f *Fake) conditionSetRelatives(op string, segments []string, query url.Val
 			}
 		}
 	}
-	return http.StatusOK, listed(found, query)
+	firstPage := maps.Clone(query)
+	if firstPage.Has("page") {
+		firstPage.Set("page", "1")
+	}
+	return http.StatusOK, listed(found, firstPage)
 }
 
 // setRuleFields are the fields of a condition set rule that say what it grants: a create of a

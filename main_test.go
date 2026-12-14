@@ -154,9 +154,9 @@ func TestMain(m *testing.M) {
 	servers.API.Handle("GET /v2/schema/{proj_id}/{env_id}/condition_sets",
 		mockpermit.Reply{Body: replyFixture("list_condition_sets.200.json")},
 		mockpermit.Reply{Body: `[]`})
+	ancestors := mockpermit.Reply{Body: replyFixture("get_condition_set_ancestors.200.json")}
 	servers.API.Handle("GET /v2/schema/{proj_id}/{env_id}/condition_sets/{condition_set_id}/"+
-		"ancestors", mockpermit.Reply{Body: replyFixture("get_condition_set_ancestors.200.json")},
-		mockpermit.Reply{Body: `[]`})
+		"ancestors", ancestors, ancestors, ancestors)
 	servers.API.Handle("POST /v2/facts/{proj_id}/{env_id}/set_rules",
 		mockpermit.Reply{Body: replyFixture("assign_set_permissions.200.json")})
 	servers.API.Handle("GET /v2/facts/{proj_id}/{env_id}/set_rules",

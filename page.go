@@ -3,6 +3,7 @@ package permit
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"iter"
 	"math"
 	"strconv"
@@ -138,14 +139,28 @@ type Page[T any] struct {
 func listPage[T any](ctx context.Context, c *Client, r request, shape listShape,
 	opts ListOptions,
 ) (*Page[T], error) {
-	if err := c.checkOpen(); err != nil {
+	page, _, err := readPage[T](ctx, c, r, shape, opts)
+	if err != nil {
 		return nil, err
 	}
+	return page, nil
+}
+
+// readPage is listPage that also returns the JSON text of the page's items, as the RawData of
+// wire.List holds it, so that all can tell a page that repeats the page before it.
+func readPage[T any](ctx context.Context, c *Client, r request, shape listShape,
+	opts ListOptions,
+) (*Page[T], []byte, error) {
+	if err := c.checkOpen(); err != nil {
+		return nil, nil, err
+	}
 	if opts.Page < 0 {
-		return nil, &configError{setting: r.op + ": ListOptions", rule: validate.ListPageNegative}
+		return nil, nil, &configError{
+			setting: r.op + ": ListOptions", rule: validate.ListPageNegative,
+		}
 	}
 	if opts.PerPage < 0 {
-		return nil, &configError{
+		return nil, nil, &configError{
 			setting: r.op + ": ListOptions", rule: validate.ListPerPageNegative,
 		}
 	}
@@ -159,7 +174,7 @@ func listPage[T any](ctx context.Context, c *Client, r request, shape listShape,
 	r.query = query
 	list, err := doList[T](ctx, c, r, shape)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	return &Page[T]{
 		Data:       list.Data,
@@ -167,7 +182,7 @@ func listPage[T any](ctx context.Context, c *Client, r request, shape listShape,
 		PerPage:    opts.PerPage,
 		TotalCount: list.TotalCount,
 		PageCount:  list.PageCount,
-	}, nil
+	}, list.RawData, nil
 }
 
 // all returns an iterator over the items of every page of the list that r requests, whose
@@ -177,14 +192,18 @@ func listPage[T any](ctx context.Context, c *Client, r request, shape listShape,
 // the loop started at the first page, after the page whose reply reports a total_count equal to
 // the number of items that the loop has read up to the end of that page. A loop that started at
 // a later page cannot tell how many items the pages before it hold, so it reads on to the page
-// without items, as does a loop whose reply reports a total_count below the items read. It never
-// stops because a page holds fewer items than it asked for, as the API may give fewer than that
-// on every page, nor because of a page_count. It relies on the route to honour page: a route that
-// answered every page with the same items could be read until a call fails or ctx ends. It asks
-// for the next page only when the loop wants an item past the last item of a page, so a loop
-// that stops early sends no other request.
+// without items, as does a loop whose reply reports a total_count below the items read. It yields
+// nothing from a page whose items are the same JSON text as those of the page before it, as their
+// SHA-256 sums tell, and it stops at the second such page in a row. A route that ignores the page
+// number, as the API's ancestors and descendants of a condition set do, answers every page alike,
+// and without that stop the loop would read it until a call fails or ctx ends; a list that gains a
+// page of items ahead of the loop between two requests, such as the newest-first audit logs,
+// repeats one page, and the loop reads on past it. It never stops because a page holds fewer items
+// than it asked for, as the API may give fewer than that on every page, nor because of a
+// page_count. It asks for the next page only when the loop wants an item past the last item of a
+// page, so a loop that stops early sends no other request.
 //
-// Each page is a call of listPage under ctx, with its own timeout, retries and Debug lines. When
+// Each page is a call of readPage under ctx, with its own timeout, retries and Debug lines. When
 // a call fails, such as when ctx ends, the iterator yields its error once, with the zero T, and
 // stops. Each loop over the iterator reads the list again, from the page of opts.
 func all[T any](ctx context.Context, c *Client, r request, shape listShape,
@@ -196,30 +215,45 @@ func all[T any](ctx context.Context, c *Client, r request, shape listShape,
 			Page:    cmp.Or(opts.Page, 1),
 			PerPage: cmp.Or(opts.PerPage, op.MaxPerPage),
 		}
-		fromFirst, read := next.Page == 1, 0
+		fromFirst, read, repeats := next.Page == 1, 0, 0
+		var previousSum [sha256.Size]byte
 		for {
-			page, err := listPage[T](ctx, c, r, shape, next)
+			page, raw, err := readPage[T](ctx, c, r, shape, next)
 			if err != nil {
 				var zero T
 				yield(zero, err)
 				return
 			}
+			if len(page.Data) == 0 {
+				return
+			}
+			next.Page++
+			sum := sha256.Sum256(raw)
+			if read > 0 && sum == previousSum {
+				repeats++
+				if repeats == repeatedPagesToStop {
+					return
+				}
+				continue
+			}
+			repeats, previousSum = 0, sum
 			for _, item := range page.Data {
 				if !yield(item, nil) {
 					return
 				}
 			}
-			if len(page.Data) == 0 {
-				return
-			}
 			read += len(page.Data)
 			if fromFirst && page.TotalCount != nil && *page.TotalCount == read {
 				return
 			}
-			next.Page++
 		}
 	}
 }
+
+// repeatedPagesToStop is the number of pages in a row, each with the items of the page before
+// it, at which all stops: a route that ignores the page number gives two such pages in a row,
+// and a list that shifts by a page during a loop gives one, which all reads past.
+const repeatedPagesToStop = 2
 
 // allInScope returns the iterator of all over the list that r requests, for an operation whose
 // route's placeholders start with {proj_id} and {env_id}, which inScope fills. Each loop gets

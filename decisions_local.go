@@ -124,12 +124,14 @@ func (c *Client) LocalRoleAssignments(ctx context.Context, opts *LocalRoleAssign
 // [Client.LocalRoleAssignments] reads one, from the page of opts.Page on, or the first, each of
 // opts.PerPage role assignments, or else of 100, the most that the container gives on a page. It
 // stops after the first page without role assignments, and never after a page with fewer role
-// assignments than it asked for. It asks for the next page only when the loop wants a role
-// assignment past the last of a page, so a loop that stops early sends no other request. It
-// reads opts when it is called: a later change to opts does not change the iterator. Each loop
-// over the iterator reads the role assignments again, from the first page that opts asks for.
-// The pages are requests of their own, so a role assignment that reaches the container during a
-// loop can move the others from one page to the next.
+// assignments than it asked for. It yields nothing from a page that holds the same items as the
+// page before it, and it stops at the second such page in a row, which is how a route that ignores
+// the page number answers. It asks for the next page only when the loop wants a role assignment
+// past the last of a page, so a loop that stops early sends no other request. It reads opts when it
+// is called: a later change to opts does not change the iterator. Each loop over the iterator reads
+// the role assignments again, from the first page that opts asks for. The pages are requests of
+// their own, so a role assignment that reaches the container during a loop can move the others from
+// one page to the next.
 //
 // LocalRoleAssignmentsAll is container PDP only: each page is one request,
 // GET /local/role_assignments, to the PDP at the PDP URL, [WithPDPURL], which only the PDP

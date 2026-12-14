@@ -601,8 +601,9 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   query only when they are set.
 - `Ancestors` and `Descendants`, which v1 sent only through its generated client, are new: each
   returns a page of the sets that the API lists as the ancestors or the descendants of a set, as
-  a `*permit.Page[models.ConditionSetRead]`, and `AncestorsAll` and `DescendantsAll` read every
-  page.
+  a `*permit.Page[models.ConditionSetRead]`, and `AncestorsAll` and `DescendantsAll` read them.
+  The API reads no page on these routes: page 2 and page 50 hold the same sets as page 1, so the
+  iterators yield the sets of the first page once, send two more requests, and stop.
 - `models.ConditionSetType` is an open enum, with `ConditionSetTypeUserSet` and
   `ConditionSetTypeResourceSet`: a set of a type that the API adds later is read, where v1 failed
   on it. The conditions of a set are a `models.Attributes`, whose numbers keep every digit.
@@ -1085,9 +1086,12 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   `range` loop. It asks for the largest page that the route accepts, unless `PerPage` is set,
   and starts at `Page`. It reads until a page has no items, or, when it started at the first
   page, until the `total_count` of a reply is reached, and never stops because a page holds fewer
-  items than it asked for. A request that fails ends the loop with its error, yielded once. A
-  loop that stops early sends no other request. Each page is a call of its own, with its own
-  timeout and retries.
+  items than it asked for. It yields nothing from a page that holds the same items as the page
+  before it, and it stops at the second such page in a row, which is how a route that ignores the
+  page number answers, rather than reading such a route forever; a list that gains a page of
+  items between two requests repeats one page, and the loop reads on past it. A request that
+  fails ends the loop with its error, yielded once. A loop that stops early sends no other
+  request. Each page is a call of its own, with its own timeout and retries.
 - `Page.PageCount` holds the `page_count` of the reply as the API sends it; the SDK does not use
   it to tell where a list ends.
 - The client sends `per_page` as given, with no limit of its own, also above the route's limit,

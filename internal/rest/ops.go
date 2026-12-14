@@ -805,9 +805,10 @@ var defaultOps = []Op{
 	// v1 sent the ancestors and the descendants only through its generated client. These key
 	// levels are not measured yet: the phase api.condition_sets of the local harness confirms
 	// them. The list is a JSON array or a paginated object of at most 100 sets, and the ancestors
-	// and the descendants are each a JSON array of at most 100 sets. A PATCH sets the fields that
-	// it names to the values that it gives, so it does the same when sent twice; a create does
-	// not.
+	// and the descendants are each a JSON array of at most 100 sets; the API reads no page on
+	// their routes: page 2 and page 50 hold the same sets as page 1, as measured. A PATCH sets the
+	// fields that it names to the values that it gives, so it does the same when sent twice; a
+	// create does not.
 	{
 		ID: "list_condition_sets", Method: http.MethodGet,
 		Route: "/v2/schema/{proj_id}/{env_id}/condition_sets", Idempotent: true,

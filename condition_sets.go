@@ -123,8 +123,10 @@ func (s *ConditionSetsService) List(ctx context.Context, opts *ConditionSetsList
 // reads one, from the page of opts.Page on, or the first, each of opts.PerPage sets, or else of
 // 100, the most that the API gives on a page. It stops after the first page without sets, or, when
 // the loop started at the first page, after the page that the total_count of its reply shows to be
-// the last, and never because a page holds fewer sets than it asked for. It asks for the next page
-// only when the loop wants a set past the last of a page, so a loop that stops early sends no other
+// the last, and never because a page holds fewer sets than it asked for. It yields nothing from a
+// page that holds the same items as the page before it, and it stops at the second such page in a
+// row, which is how a route that ignores the page number answers. It asks for the next page only
+// when the loop wants a set past the last of a page, so a loop that stops early sends no other
 // request. It reads opts when it is called: a later change to opts does not change the iterator.
 // Each loop over the iterator reads the sets again, from the first page that opts asks for. The
 // pages are requests of their own, so a set created or deleted during a loop can move the others
@@ -279,8 +281,10 @@ func (s *ConditionSetsService) Delete(ctx context.Context, conditionSetKey strin
 // order of the reply, with
 // GET /v2/schema/{proj_id}/{env_id}/condition_sets/{condition_set_id}/ancestors. A nil opts, like
 // the zero ListOptions, asks for the first page, with the API's default of 30 sets on it; the API
-// gives at most 100 on a page. The reply reports no counts, so the TotalCount and the PageCount
-// of the page are nil. [ConditionSetsService.AncestorsAll] reads every page.
+// gives at most 100 on a page. The call sends opts.Page and opts.PerPage, each only when it is not
+// 0, but the API reads no page on this route: page 2 and page 50 hold the same sets as page 1, as
+// measured. The reply reports no counts, so the TotalCount and the PageCount of the page are nil.
+// [ConditionSetsService.AncestorsAll] yields the sets of the first page once.
 //
 // Ancestors is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [ConditionSetsService] says. The call changes nothing, so it sends its request
@@ -307,13 +311,16 @@ func (s *ConditionSetsService) Ancestors(ctx context.Context, conditionSetKey st
 
 // AncestorsAll returns an iterator over the condition sets that the API lists as the ancestors of
 // the set whose key or ID is conditionSetKey, for a range loop. It reads the pages in turn, as
-// [ConditionSetsService.Ancestors] reads one, from the page of opts.Page on, or the first, each of
-// opts.PerPage sets, or else of 100, the most that the API gives on a page. It stops after the
-// first page without sets, and never after a page with fewer sets than it asked for. It asks for
-// the next page only when the loop wants a set past the last of a page, so a loop that stops
-// early sends no other request. It reads opts when it is called: a later change to opts does not
-// change the iterator. Each loop over the iterator reads the sets again, from the first page that
-// opts asks for.
+// [ConditionSetsService.Ancestors] reads one, from the page of opts.Page on, or the first, asking
+// for opts.PerPage sets, or else for 100, the most that the API gives on a page. It stops after the
+// first page without sets, and never after a page with fewer sets than it asked for. It yields
+// nothing from a page that holds the same items as the page before it, and it stops at the second
+// such page in a row, which is how a route that ignores the page number answers. The API reads no
+// page on this route, as Ancestors says, so a loop yields the sets of the first page that it asks
+// for, sends two more requests, gets the same sets from each, and stops. It asks for the next page
+// only when the loop wants a set past the last of a page, so a loop that stops early sends no other
+// request. It reads opts when it is called: a later change to opts does not change the iterator.
+// Each loop over the iterator reads the sets again, from the first page that opts asks for.
 //
 // AncestorsAll is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as Ancestors is; each loop gets the scope as Ancestors does before its first page.
@@ -330,10 +337,12 @@ func (s *ConditionSetsService) AncestorsAll(ctx context.Context, conditionSetKey
 // Descendants returns one page of the condition sets that the API lists as the descendants of
 // the set whose key or ID is conditionSetKey, the sets whose parent it is, their own descendants
 // and so on, in the order of the reply, with
-// GET /v2/schema/{proj_id}/{env_id}/condition_sets/{condition_set_id}/descendants. A nil opts,
-// like the zero ListOptions, asks for the first page, with the API's default of 30 sets on it;
-// the API gives at most 100 on a page. The reply reports no counts, so the TotalCount and the
-// PageCount of the page are nil. [ConditionSetsService.DescendantsAll] reads every page.
+// GET /v2/schema/{proj_id}/{env_id}/condition_sets/{condition_set_id}/descendants. A nil opts, like
+// the zero ListOptions, asks for the first page, with the API's default of 30 sets on it; the API
+// gives at most 100 on a page. The call sends opts.Page and opts.PerPage, each only when it is not
+// 0, but the API reads no page on this route: page 2 and page 50 hold the same sets as page 1, as
+// measured. The reply reports no counts, so the TotalCount and the PageCount of the page are nil.
+// [ConditionSetsService.DescendantsAll] yields the sets of the first page once.
 //
 // Descendants is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [ConditionSetsService] says. The call changes nothing, so it sends its request
@@ -358,15 +367,18 @@ func (s *ConditionSetsService) Descendants(ctx context.Context, conditionSetKey 
 	return s.relatives(ctx, opConditionSetDescendants, conditionSetKey, opts)
 }
 
-// DescendantsAll returns an iterator over the condition sets that the API lists as the
-// descendants of the set whose key or ID is conditionSetKey, for a range loop. It reads the pages
-// in turn, as [ConditionSetsService.Descendants] reads one, from the page of opts.Page on, or the
-// first, each of opts.PerPage sets, or else of 100, the most that the API gives on a page. It
-// stops after the first page without sets, and never after a page with fewer sets than it asked
-// for. It asks for the next page only when the loop wants a set past the last of a page, so a
-// loop that stops early sends no other request. It reads opts when it is called: a later change
-// to opts does not change the iterator. Each loop over the iterator reads the sets again, from
-// the first page that opts asks for.
+// DescendantsAll returns an iterator over the condition sets that the API lists as the descendants
+// of the set whose key or ID is conditionSetKey, for a range loop. It reads the pages in turn, as
+// [ConditionSetsService.Descendants] reads one, from the page of opts.Page on, or the first, asking
+// for opts.PerPage sets, or else for 100, the most that the API gives on a page. It stops after the
+// first page without sets, and never after a page with fewer sets than it asked for. It yields
+// nothing from a page that holds the same items as the page before it, and it stops at the second
+// such page in a row, which is how a route that ignores the page number answers. The API reads no
+// page on this route, as Descendants says, so a loop yields the sets of the first page that it asks
+// for, sends two more requests, gets the same sets from each, and stops. It asks for the next page
+// only when the loop wants a set past the last of a page, so a loop that stops early sends no other
+// request. It reads opts when it is called: a later change to opts does not change the iterator.
+// Each loop over the iterator reads the sets again, from the first page that opts asks for.
 //
 // DescendantsAll is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as Descendants is; each loop gets the scope as Descendants does before its first

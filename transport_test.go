@@ -171,7 +171,8 @@ func TestDoDecodesAnObject(t *testing.T) {
 }
 
 // TestDoListDecodesEachShape checks doList on each list shape: the shape that the call expects
-// gives the items and counts, and any other body, an empty one too, is a *Error.
+// gives the items and counts, and the JSON text of the items, the same for an array and for a
+// page of the same items; and any other body, an empty one too, is a *Error.
 func TestDoListDecodesEachShape(t *testing.T) {
 	const (
 		array = `[{"key":"a"},{"key":"b"}]`
@@ -179,8 +180,10 @@ func TestDoListDecodesEachShape(t *testing.T) {
 	)
 	items := []testObject{{Key: "a"}, {Key: "b"}}
 	seven, two := 7, 2
-	fromArray := wire.List[testObject]{Data: items}
-	fromPage := wire.List[testObject]{Data: items, TotalCount: &seven, PageCount: &two}
+	fromArray := wire.List[testObject]{Data: items, RawData: []byte(array)}
+	fromPage := wire.List[testObject]{
+		Data: items, RawData: []byte(array), TotalCount: &seven, PageCount: &two,
+	}
 	for _, tc := range []struct {
 		name  string
 		shape listShape
@@ -188,7 +191,9 @@ func TestDoListDecodesEachShape(t *testing.T) {
 		want  *wire.List[testObject]
 	}{
 		{"an array as an array", arrayShape, array, &fromArray},
-		{"an empty array", arrayShape, "[]", &wire.List[testObject]{Data: []testObject{}}},
+		{"an empty array", arrayShape, "[]", &wire.List[testObject]{
+			Data: []testObject{}, RawData: []byte("[]"),
+		}},
 		{"a page as an array", arrayShape, page, nil},
 		{"a page as a page", pageShape, page, &fromPage},
 		{"an array as a page", pageShape, array, nil},

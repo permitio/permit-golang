@@ -1447,9 +1447,9 @@ func TestRoleRelatives(t *testing.T) {
 
 // TestConditionSetRelatives checks the ancestors and the descendants of a condition set, by its
 // key or its ID: the sets that its parent_id leads to, its parent first, and the sets whose
-// parent_id leads to it, each once, as a JSON array of the page of the query, and never the set
-// itself, also when the parent_id fields of the sets make a cycle; and 404 for a set that the
-// environment does not have.
+// parent_id leads to it, each once, as a JSON array of the first page of the query, whatever page
+// it asks for, and never the set itself, also when the parent_id fields of the sets make a cycle;
+// and 404 for a set that the environment does not have.
 func TestConditionSetRelatives(t *testing.T) {
 	h := newHarness(t)
 	h.createEnv("dev")
@@ -1470,7 +1470,9 @@ func TestConditionSetRelatives(t *testing.T) {
 		{"/" + ids["leaf"] + "/ancestors", "[mid root]"},
 		{"/root/ancestors", "[]"},
 		{"/root/descendants", "[mid twin leaf]"},
-		{"/root/descendants?page=2&per_page=2", "[leaf]"},
+		{"/root/descendants?page=2&per_page=2", "[mid twin]"},
+		{"/root/descendants?page=2", "[mid twin leaf]"},
+		{"/leaf/ancestors?page=50&per_page=1", "[mid]"},
 		{"/leaf/descendants", "[]"},
 	} {
 		h.expectRelatives(sets+tc.path, tc.want)

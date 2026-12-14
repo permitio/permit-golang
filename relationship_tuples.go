@@ -169,7 +169,9 @@ func (s *RelationshipTuplesService) List(ctx context.Context,
 // pages, and the empty page after them when the replies do not report a total_count. It stops after
 // the first page without relationship tuples, or, when the loop started at the first page, after
 // the page that the total_count of its reply shows to be the last, and never because a page holds
-// fewer relationship tuples than it asked for. It asks for the next page only when the loop wants a
+// fewer relationship tuples than it asked for. It yields nothing from a page that holds the same
+// items as the page before it, and it stops at the second such page in a row, which is how a route
+// that ignores the page number answers. It asks for the next page only when the loop wants a
 // relationship tuple past the last of a page, so a loop that stops early sends no other request. It
 // reads opts when it is called: a later change to opts does not change the iterator. Each loop over
 // the iterator reads the relationship tuples again, from the first page that opts asks for. The
@@ -234,9 +236,11 @@ func (s *RelationshipTuplesService) ListDetailed(ctx context.Context,
 // gives on a page. It stops after the first page without relationship tuples, or, when the loop
 // started at the first page, after the page that the total_count of its reply shows to be the last,
 // so that 101 relationship tuples take two pages, and never because a page holds fewer relationship
-// tuples than it asked for. It asks for the next page only when the loop wants a relationship tuple
-// past the last of a page, so a loop that stops early sends no other request. It reads opts when it
-// is called, and each loop over the iterator reads the relationship tuples again, as All does.
+// tuples than it asked for. It yields nothing from a page that holds the same items as the page
+// before it, and it stops at the second such page in a row, which is how a route that ignores the
+// page number answers. It asks for the next page only when the loop wants a relationship tuple past
+// the last of a page, so a loop that stops early sends no other request. It reads opts when it is
+// called, and each loop over the iterator reads the relationship tuples again, as All does.
 //
 // AllDetailed needs an environment-level API key, or higher, and the scope of an environment, as
 // ListDetailed does; each loop gets the scope before its first page. Each page is a call of its

@@ -856,6 +856,9 @@ github.com/permitio/permit-golang/v2 TestAllReadsPastThePageCount
 github.com/permitio/permit-golang/v2 TestAllStopsAtTheTotalCount
 github.com/permitio/permit-golang/v2 TestAllStartsWhereTheOptionsSay
 github.com/permitio/permit-golang/v2 TestAllReadsPastAShortPage
+github.com/permitio/permit-golang/v2 TestAllStopsAtARepeatedPage
+github.com/permitio/permit-golang/v2 TestAllSkipsARepeatedPage
+github.com/permitio/permit-golang/v2 TestEveryArrayAllStopsAtARepeatedPage
 github.com/permitio/permit-golang/v2 TestAllYieldsAnErrorOnce
 github.com/permitio/permit-golang/v2 TestAllOfAnUnknownOperation
 github.com/permitio/permit-golang/v2 TestAllSendsNoRequestAfterABreak
@@ -1252,6 +1255,7 @@ github.com/permitio/permit-golang/v2 TestUserAttributesAfterClose
 github.com/permitio/permit-golang/v2 ExampleUserAttributesService
 github.com/permitio/permit-golang/v2 TestConditionSetsListReadsBothForms
 github.com/permitio/permit-golang/v2 TestConditionSetsAllReadsEveryPage
+github.com/permitio/permit-golang/v2 TestConditionSetsRelativesAllYieldEachSetOnce
 github.com/permitio/permit-golang/v2 TestConditionSetsAllYieldsAnErrorOnce
 github.com/permitio/permit-golang/v2 TestConditionSetsAllGetsTheScopeInEachLoop
 github.com/permitio/permit-golang/v2 TestConditionSetListQueries

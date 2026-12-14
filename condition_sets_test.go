@@ -328,6 +328,52 @@ func TestConditionSetsAllReadsEveryPage(t *testing.T) {
 	}
 }
 
+// TestConditionSetsRelativesAllYieldEachSetOnce checks AncestorsAll and DescendantsAll against
+// routes that answer as the API does, the same sets on every page, as the API reads no page on
+// them: page 2 and page 50 hold the same sets as page 1. Each iterator yields the sets of the
+// first page that it asks for once, sends two more requests, gets the same sets, and stops. The
+// fake server has three replies, so an iterator that reads on gets an error rather than looping.
+func TestConditionSetsRelativesAllYieldEachSetOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name, route string
+		call        func(c *Client) iter.Seq2[models.ConditionSetRead, error]
+		queries     []string
+	}{
+		{
+			name: "AncestorsAll", route: conditionSetAncestorsRoute,
+			call: func(c *Client) iter.Seq2[models.ConditionSetRead, error] {
+				return c.ConditionSets.AncestorsAll(t.Context(), "leaf", nil)
+			},
+			queries: []string{
+				"page=1&per_page=100", "page=2&per_page=100", "page=3&per_page=100",
+			},
+		},
+		{
+			name: "DescendantsAll", route: conditionSetDescendantsRoute,
+			call: func(c *Client) iter.Seq2[models.ConditionSetRead, error] {
+				return c.ConditionSets.DescendantsAll(t.Context(), "root", &ListOptions{Page: 50})
+			},
+			queries: []string{
+				"page=50&per_page=100", "page=51&per_page=100", "page=52&per_page=100",
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := mockpermit.NewAPI(t)
+			sets := arrayOf(t, setsOf(0, 3))
+			api.Handle(tc.route, sets, sets, sets)
+			items, errs := collect(t, tc.call(resourceClient(t, api)))
+			if diff := cmp.Diff(setsOf(0, 3), items); diff != "" || errs != nil {
+				t.Errorf("the iterator yielded the errors %v and sets that differ "+
+					"(-want +got):\n%s", errs, diff)
+			}
+			if diff := cmp.Diff(tc.queries, queries(api)); diff != "" {
+				t.Errorf("the queries differ (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 // TestConditionSetsAllYieldsAnErrorOnce checks that a page that fails ends the iterator with its
 // error, once, after the sets of the pages before it; that a loop that stops early asks for no
 // other page; and that the options of All are read when it is called: a later change to them

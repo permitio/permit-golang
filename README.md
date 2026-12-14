@@ -488,8 +488,11 @@ pages in turn from the page of its options, or the first, each with `PerPage` it
 default the most that the route gives on a page, and asks for the next page only when the loop
 wants an item past the last one, so a loop that stops early sends no other request. It stops
 after a page without items, or, when it started at the first page, once it read as many items as
-the reply's total count. It never stops because a page holds fewer items than it asked for. When
-a request fails, the iterator yields the error once and stops:
+the reply's total count. It yields nothing from a page that holds the same items as the page
+before it, and it stops at the second such page in a row, which is how a route that ignores the
+page number answers; a list that gains a page of items between two requests repeats one page, and
+the iterator reads on past it. It never stops because a page holds fewer items than it asked for.
+When a request fails, the iterator yields the error once and stops:
 
 <!-- compile -->
 ```go

@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"iter"
 	"math"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -89,6 +92,14 @@ func collect[T any](t *testing.T, seq iter.Seq2[T, error]) ([]T, []error) {
 		items = append(items, item)
 	}
 	return items, errs
+}
+
+// counted ranges over seq, as collect does, and returns the number of items and the errors that
+// it yields, for the tests of iterators of any type of item.
+func counted[T any](t *testing.T, seq iter.Seq2[T, error]) (int, []error) {
+	t.Helper()
+	items, errs := collect(t, seq)
+	return len(items), errs
 }
 
 // queries returns the query of each request that server received, in order.
@@ -347,6 +358,237 @@ func TestAllReadsPastAShortPage(t *testing.T) {
 	}
 	if diff := cmp.Diff(want, queries(api)); diff != "" {
 		t.Errorf("the queries differ (-want +got):\n%s", diff)
+	}
+}
+
+// TestAllStopsAtARepeatedPage checks that all stops at the second page in a row that holds the
+// same items as the page before it, which is how a route that ignores the page number answers,
+// and yields them once: a server that answers every request with the same three items, as a JSON
+// array, as the paginated object without a total_count or with a total_count above them, gets
+// three requests, from the first page and from a later one. A loop that yields more than 100
+// items breaks, so that the test ends when all does not stop.
+func TestAllStopsAtARepeatedPage(t *testing.T) {
+	const limit = 100
+	array := arrayOf(t, objects(0, 3)).Body
+	for _, tc := range []struct {
+		name    string
+		body    string
+		opts    ListOptions
+		queries []string
+	}{
+		{
+			name: "a JSON array",
+			body: array,
+			queries: []string{
+				"page=1&per_page=30", "page=2&per_page=30", "page=3&per_page=30",
+			},
+		},
+		{
+			name: "pages without total_count",
+			body: pageOf(t, objects(0, 3), `,"page_count":3`).Body,
+			queries: []string{
+				"page=1&per_page=30", "page=2&per_page=30", "page=3&per_page=30",
+			},
+		},
+		{
+			name:    "pages with a total_count above the items",
+			body:    pageOf(t, objects(0, 3), `,"total_count":50,"page_count":3`).Body,
+			opts:    ListOptions{PerPage: 3},
+			queries: []string{"page=1&per_page=3", "page=2&per_page=3", "page=3&per_page=3"},
+		},
+		{
+			name:    "from page 3",
+			body:    array,
+			opts:    ListOptions{Page: 3, PerPage: 1},
+			queries: []string{"page=3&per_page=1", "page=4&per_page=1", "page=5&per_page=1"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var (
+				mu  sync.Mutex
+				got []string
+			)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,
+				r *http.Request,
+			) {
+				mu.Lock()
+				got = append(got, r.URL.RawQuery)
+				mu.Unlock()
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			t.Cleanup(server.Close)
+			clearEnv(t)
+			c := newTestClient(t, []Option{
+				WithAPIKey(mockpermit.APIKey), WithAPIURL(server.URL), WithPDPURL(server.URL),
+			}, opPaged)
+			var items []testObject
+			for item, err := range all[testObject](t.Context(), c, paged, arrayOrPageShape,
+				tc.opts) {
+				if err != nil {
+					t.Fatalf("all yielded %v after %d items", err, len(items))
+				}
+				items = append(items, item)
+				if len(items) > limit {
+					break
+				}
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if len(items) > limit {
+				t.Fatalf("all yielded more than %d items in %d requests, want the 3 items of "+
+					"the first page once", limit, len(got))
+			}
+			if diff := cmp.Diff(objects(0, 3), items); diff != "" {
+				t.Errorf("all yielded items that differ (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tc.queries, got); diff != "" {
+				t.Errorf("the queries differ (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestAllSkipsARepeatedPage checks that one page that holds the same items as the page before it
+// does not end the list: all yields nothing from it and reads on, as through a newest-first list
+// that gains a page of items ahead of the loop between two requests; that it compares each page
+// with the page before it, not with the first page, and stops at the second repeat in a row; and
+// that a page with other items starts the count of repeats again.
+func TestAllSkipsARepeatedPage(t *testing.T) {
+	ab, cd, ef := arrayOf(t, objects(0, 2)), arrayOf(t, objects(2, 4)), arrayOf(t, objects(4, 6))
+	empty := arrayOf(t, objects(0, 0))
+	for _, tc := range []struct {
+		name    string
+		replies []mockpermit.Reply
+		want    []testObject
+	}{
+		{
+			name:    "a list that shifts by a page",
+			replies: []mockpermit.Reply{ab, ab, cd, empty},
+			want:    objects(0, 4),
+		},
+		{
+			name:    "a later page that repeats twice",
+			replies: []mockpermit.Reply{ab, cd, cd, cd},
+			want:    objects(0, 4),
+		},
+		{
+			name:    "repeats that are not in a row",
+			replies: []mockpermit.Reply{ab, ab, cd, cd, ef, empty},
+			want:    objects(0, 6),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := mockpermit.NewAPI(t)
+			api.Handle(route(opPaged), tc.replies...)
+			items, errs := collect(t, all[testObject](t.Context(), pageClient(t, api), paged,
+				arrayShape, ListOptions{PerPage: 2}))
+			if diff := cmp.Diff(tc.want, items); diff != "" || errs != nil {
+				t.Errorf("all yielded the errors %v and items that differ (-want +got):\n%s",
+					errs, diff)
+			}
+			var want []string
+			for page := 1; page <= len(tc.replies); page++ {
+				want = append(want, "page="+strconv.Itoa(page)+"&per_page=2")
+			}
+			if diff := cmp.Diff(want, queries(api)); diff != "" {
+				t.Errorf("the queries differ (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestEveryArrayAllStopsAtARepeatedPage checks each All whose route answers a JSON array against a
+// route that ignores the page number: every page holds the items of the reply fixture of the
+// operation, and the iterator yields them once and stops after the third request, the second
+// that repeats the page before it. The fake server has three replies, so an iterator that reads
+// on gets an error rather than looping.
+func TestEveryArrayAllStopsAtARepeatedPage(t *testing.T) {
+	for _, tc := range []struct {
+		op   string
+		pdp  bool
+		call func(ctx context.Context, c *Client) (int, []error)
+	}{
+		{op: opListProjects, call: func(ctx context.Context, c *Client) (int, []error) {
+			return counted(t, c.Projects.All(ctx, nil))
+		}},
+		{op: opListEnvironments, call: func(ctx context.Context, c *Client) (int, []error) {
+			return counted(t, c.Environments.All(ctx, "p", nil))
+		}},
+		{op: opListResources, call: func(ctx context.Context, c *Client) (int, []error) {
+			return counted(t, c.Resources.All(ctx, nil))
+		}},
+		{op: opListTenants, call: func(ctx context.Context, c *Client) (int, []error) {
+			return counted(t, c.Tenants.All(ctx, nil))
+		}},
+		{op: opListResourceActions, call: func(ctx context.Context, c *Client) (int, []error) {
+			return counted(t, c.ResourceActions.All(ctx, "document", nil))
+		}},
+		{op: opListResourceActionGroups, call: func(ctx context.Context, c *Client) (int, []error) {
+			return counted(t, c.ResourceActionGroups.All(ctx, "document", nil))
+		}},
+		{op: opListResourceAttributes, call: func(ctx context.Context, c *Client) (int, []error) {
+			return counted(t, c.ResourceAttributes.All(ctx, "document", nil))
+		}},
+		{op: opListRoles, call: func(ctx context.Context, c *Client) (int, []error) {
+			return counted(t, c.Roles.All(ctx, nil))
+		}},
+		{op: opListResourceRoles, call: func(ctx context.Context, c *Client) (int, []error) {
+			return counted(t, c.ResourceRoles.All(ctx, "document", nil))
+		}},
+		{op: opListUserAttributes, call: func(ctx context.Context, c *Client) (int, []error) {
+			return counted(t, c.UserAttributes.All(ctx, nil))
+		}},
+		{op: opListConditionSets, call: func(ctx context.Context, c *Client) (int, []error) {
+			return counted(t, c.ConditionSets.All(ctx, nil))
+		}},
+		{op: opConditionSetAncestors, call: func(ctx context.Context, c *Client) (int, []error) {
+			return counted(t, c.ConditionSets.AncestorsAll(ctx, "leaf", nil))
+		}},
+		{op: opConditionSetDescendants, call: func(ctx context.Context, c *Client) (int, []error) {
+			return counted(t, c.ConditionSets.DescendantsAll(ctx, "root", nil))
+		}},
+		{op: opListSetPermissions, call: func(ctx context.Context, c *Client) (int, []error) {
+			return counted(t, c.ConditionSetRules.All(ctx, nil))
+		}},
+		{op: opListRoleAssignments, call: func(ctx context.Context, c *Client) (int, []error) {
+			return counted(t, c.RoleAssignments.All(ctx, nil))
+		}},
+		{op: opListResourceInstances, call: func(ctx context.Context, c *Client) (int, []error) {
+			return counted(t, c.ResourceInstances.All(ctx, nil))
+		}},
+		{op: opListRelationshipTuples, call: func(ctx context.Context, c *Client) (int, []error) {
+			return counted(t, c.RelationshipTuples.All(ctx, nil))
+		}},
+		{op: opListProxyConfigs, call: func(ctx context.Context, c *Client) (int, []error) {
+			return counted(t, c.ProxyConfigs.All(ctx, nil))
+		}},
+		{op: opLocalRoleAssignments, pdp: true, call: func(ctx context.Context, c *Client,
+		) (int, []error) {
+			return counted(t, c.LocalRoleAssignmentsAll(ctx, nil))
+		}},
+	} {
+		t.Run(tc.op, func(t *testing.T) {
+			body := replyFixtureOf(t, tc.op+".200.json")
+			var fixture []json.RawMessage
+			if err := json.Unmarshal([]byte(body), &fixture); err != nil || len(fixture) == 0 {
+				t.Fatalf("the reply fixture of %s is not a JSON array with items: %v", tc.op, err)
+			}
+			api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
+			server := api
+			if tc.pdp {
+				server = pdp
+			}
+			reply := mockpermit.Reply{Body: body}
+			server.Handle(route(defaultOp(t, tc.op)), reply, reply, reply)
+			n, errs := tc.call(t.Context(), decisionClient(t, api, pdp, WithScope("p", "e")))
+			if n != len(fixture) || errs != nil {
+				t.Errorf("the iterator yielded %d items and the errors %v, want the %d of the "+
+					"fixture once", n, errs, len(fixture))
+			}
+			if requests := server.Requests(); len(requests) != 3 {
+				t.Errorf("the iterator sent %d requests, want 3", len(requests))
+			}
+		})
 	}
 }
 

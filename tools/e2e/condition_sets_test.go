@@ -306,7 +306,8 @@ func TestListsAnyRule(t *testing.T) {
 
 // conditionSetRelatives checks that the ancestors of child, whose parent is parent, are parent
 // alone, and that the descendants of parent are child alone, with the call of a page and with
-// its iterator.
+// its iterator. It fails an iterator that yields more than maxRelatives sets, so that an iterator
+// that does not stop fails the test rather than running until the lane times out.
 func conditionSetRelatives(ctx context.Context, t *testing.T, c *permit.Client, parent,
 	child string,
 ) {
@@ -344,6 +345,10 @@ func conditionSetRelatives(ctx context.Context, t *testing.T, c *permit.Client, 
 			if err != nil {
 				t.Fatalf("the iterator of %s of the set %s: %v", tc.name, tc.key, err)
 			}
+			if len(all) == maxRelatives {
+				t.Fatalf("the iterator of %s of the set %s yielded more than %d sets, want %s "+
+					"alone", tc.name, tc.key, maxRelatives, tc.want)
+			}
 			all = append(all, set)
 		}
 		if got := setKeys(slices.Values(all)); !slices.Equal(got, []string{tc.want}) {
@@ -352,6 +357,9 @@ func conditionSetRelatives(ctx context.Context, t *testing.T, c *permit.Client, 
 		}
 	}
 }
+
+// maxRelatives is the most sets that conditionSetRelatives lets an iterator yield.
+const maxRelatives = 100
 
 // setKeys returns the keys of sets, in order.
 func setKeys(sets iter.Seq[models.ConditionSetRead]) []string {

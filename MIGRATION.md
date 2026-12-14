@@ -2932,7 +2932,8 @@ generated calls and their `Page` and `PerPage` setters, and each returns a
 `*permit.Page[models.ConditionSetRead]` in place of a `[]models.ConditionSetRead`, as
 [M-lists-1](#M-lists-1) says. `ConditionSetsService.AncestorsAll` and
 `ConditionSetsService.DescendantsAll` return an `iter.Seq2[models.ConditionSetRead, error]` that
-reads every page, 100 sets at a time. Each acts on the environment of the client's scope, as
+yields each set of the first page once: the API reads no page on these routes, and page 2 and
+page 50 hold the same sets as page 1. Each acts on the environment of the client's scope, as
 [M-condition-sets-1](#M-condition-sets-1) says, and returns a `*permit.Error` in place of the
 generated client's error and its `*http.Response`.
 

@@ -1,12 +1,21 @@
 package wire
 
-import "errors"
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+)
 
 // List is a list that a reply holds, as [DecodeList] reads it: the items, and the counts that a
 // paginated envelope reports.
 type List[T any] struct {
 	// Data holds the items, in the order of the reply; it is empty, not nil, for an empty list.
 	Data []T
+
+	// RawData is the JSON text of the array of the items, as the reply holds it: the body of a
+	// bare array, without the white space around it, or the value of the envelope's data field.
+	// Two replies whose RawData are equal hold the same items, of any type.
+	RawData []byte
 
 	// TotalCount is the envelope's total_count, the number of items of every page, or nil when
 	// the reply does not report it, such as a bare array.
@@ -17,11 +26,12 @@ type List[T any] struct {
 	PageCount *int
 }
 
-// envelope is the paginated envelope of a list, the PaginatedResult schemas of the API's spec.
-type envelope[T any] struct {
-	Data       *[]T `json:"data"`
-	TotalCount *int `json:"total_count"`
-	PageCount  *int `json:"page_count"`
+// envelope is the paginated envelope of a list, the PaginatedResult schemas of the API's spec,
+// with the JSON text of its data field, which DecodeList decodes into the items.
+type envelope struct {
+	Data       json.RawMessage `json:"data"`
+	TotalCount *int            `json:"total_count"`
+	PageCount  *int            `json:"page_count"`
 }
 
 // DecodeList reads body, the reply of a route that answers with a list, by its first byte that is
@@ -32,26 +42,30 @@ type envelope[T any] struct {
 // or an empty one, and on an object without an array in data, such as a single object where a
 // list was expected.
 func DecodeList[T any](body []byte) (List[T], error) {
+	var list List[T]
 	switch firstByte(body) {
 	case '[':
-		var data []T
-		if err := Decode(body, &data); err != nil {
-			return List[T]{}, err
-		}
-		return List[T]{Data: data}, nil
+		list.RawData = bytes.Trim(body, jsonSpace)
 	case '{':
-		var env envelope[T]
+		var env envelope
 		if err := Decode(body, &env); err != nil {
 			return List[T]{}, err
 		}
-		if env.Data == nil {
+		if firstByte(env.Data) != '[' {
 			return List[T]{}, errNoData
 		}
-		return List[T]{Data: *env.Data, TotalCount: env.TotalCount, PageCount: env.PageCount}, nil
+		list = List[T]{RawData: env.Data, TotalCount: env.TotalCount, PageCount: env.PageCount}
 	default:
 		return List[T]{}, errNotAList
 	}
+	if err := Decode(list.RawData, &list.Data); err != nil {
+		return List[T]{}, err
+	}
+	return list, nil
 }
+
+// jsonSpace holds the bytes that JSON counts as white space.
+const jsonSpace = " \t\r\n"
 
 // The errors of a list reply that is not a list.
 var (

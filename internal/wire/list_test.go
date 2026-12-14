@@ -1,6 +1,7 @@
 package wire
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 )
 
 // listItem is an item of the list fixtures in testdata/list.
@@ -35,6 +37,9 @@ func readFixture(t *testing.T, name string) []byte {
 	return data
 }
 
+// TestDecodeListBothShapes checks that a bare array and an envelope of the same items decode to
+// the same items, with the counts of the envelope, and that RawData is the text of the array as
+// the body holds it, from [ to ].
 func TestDecodeListBothShapes(t *testing.T) {
 	for _, tc := range []struct {
 		fixture string
@@ -46,12 +51,19 @@ func TestDecodeListBothShapes(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
-			got, err := DecodeList[listItem](readFixture(t, tc.fixture))
+			body := readFixture(t, tc.fixture)
+			got, err := DecodeList[listItem](body)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if diff := cmp.Diff(tc.want, got); diff != "" {
+			ignoreRaw := cmpopts.IgnoreFields(List[listItem]{}, "RawData")
+			if diff := cmp.Diff(tc.want, got, ignoreRaw); diff != "" {
 				t.Errorf("DecodeList differs (-want +got):\n%s", diff)
+			}
+			raw := got.RawData
+			if !bytes.HasPrefix(raw, []byte("[")) || !bytes.HasSuffix(raw, []byte("]")) ||
+				!bytes.Contains(body, raw) {
+				t.Errorf("DecodeList returned the RawData %q, want the array of the body", raw)
 			}
 		})
 	}
@@ -62,13 +74,18 @@ func TestDecodeListEmptyAndPartial(t *testing.T) {
 		body string
 		want List[int]
 	}{
-		{"[]", List[int]{Data: []int{}}},
-		{" \r\n\t[1, 2]", List[int]{Data: []int{1, 2}}},
-		{`{"data": [], "total_count": 0}`, List[int]{Data: []int{}, TotalCount: new(0)}},
-		{`{"data": [7]}`, List[int]{Data: []int{7}}},
+		{"[]", List[int]{Data: []int{}, RawData: []byte("[]")}},
+		{" \r\n\t[1, 2] \n", List[int]{Data: []int{1, 2}, RawData: []byte("[1, 2]")}},
+		{`{"data": [], "total_count": 0}`, List[int]{
+			Data: []int{}, RawData: []byte("[]"), TotalCount: new(0),
+		}},
+		{`{"data": [7]}`, List[int]{Data: []int{7}, RawData: []byte("[7]")}},
+		{`{"data": [1, 2]}`, List[int]{Data: []int{1, 2}, RawData: []byte("[1, 2]")}},
 		{
 			`{"page_count": 4, "data": [7], "total_count": 91, "extra": true}`,
-			List[int]{Data: []int{7}, TotalCount: new(91), PageCount: new(4)},
+			List[int]{
+				Data: []int{7}, RawData: []byte("[7]"), TotalCount: new(91), PageCount: new(4),
+			},
 		},
 	} {
 		got, err := DecodeList[int]([]byte(tc.body))
@@ -97,6 +114,8 @@ func TestDecodeListRejectsOtherBodies(t *testing.T) {
 		"<html></html>":     errNotAList,
 		"{}":                errNoData,
 		`{"data":null}`:     errNoData,
+		`{"data":{}}`:       errNoData,
+		`{"data":"x"}`:      errNoData,
 		`{"key":"a"}`:       errNoData,
 		`{"total_count":1}`: errNoData,
 		"[] []":             errTrailingData,
@@ -107,7 +126,7 @@ func TestDecodeListRejectsOtherBodies(t *testing.T) {
 			t.Errorf("DecodeList(%q) = %+v, %v; want the error %q", body, got, err, want)
 		}
 	}
-	for _, body := range []string{`{"data":{}}`, `[1,`, `{"data":["x"]}`, `["x"]`, `{"data":[1],`} {
+	for _, body := range []string{`[1,`, `{"data":["x"]}`, `["x"]`, `{"data":[1],`} {
 		if got, err := DecodeList[int]([]byte(body)); err == nil {
 			t.Errorf("DecodeList(%q) = %+v, nil; want the decoder's error", body, got)
 		}

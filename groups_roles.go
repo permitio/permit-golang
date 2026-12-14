@@ -217,7 +217,8 @@ func (s *GroupsService) AssignGroup(ctx context.Context, groupInstanceKey string
 // RemoveGroup is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [GroupsService] says. Removing a group twice leaves it removed, so the call
 // sends its request again after a 500, 502, 503 or 504 reply or a failed connection, as after a
-// 429; the second request may then get a 404, which RemoveGroup returns.
+// 429; when an attempt that got no complete reply removed the group, the API accepts the next
+// attempt, as it accepts the removal of a group that is no longer a child.
 //
 // RemoveGroup returns an error:
 //

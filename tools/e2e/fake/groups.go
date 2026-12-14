@@ -58,7 +58,8 @@ const defaultGroupResource = "group"
 //   - a get answers the group as GroupReadSchema, and a delete deletes it;
 //   - an assignment adds the user of the path, a user of the environment by its key or its ID, to
 //     the group, and answers the group as GroupRead, with the IDs of its users in the order in
-//     which they were assigned; a removal removes the user, and answers 204;
+//     which they were assigned; a removal removes the user, and answers 204, also for a user that
+//     the group does not hold, as the API accepts it;
 //   - the list of the users answers the ID and the key of each user of the group that the
 //     environment still has, in the order in which they were assigned, in the paginated object
 //     of the page of the query;
@@ -68,24 +69,24 @@ const defaultGroupResource = "group"
 //     and the key of its resource and of its resource instance, in the order in which they were
 //     assigned, in the paginated object of the page of the query;
 //   - an assignment of a group adds the group of fields to the group of the path as a child, and
-//     answers the group of the path as GroupRead; a removal removes it, and answers 204; the list
-//     of the children answers the children of the group that the environment still has, in the
-//     order in which they were assigned, and the list of the parents the groups that hold it as a
-//     child, in the order in which they were created, each as GroupReadSchema in the paginated
-//     object of the page of the query.
+//     answers the group of the path as GroupRead; a removal removes it, and answers 204, also for
+//     a group that is no longer a child, as the API accepts it; the list of the children answers
+//     the children of the group that the environment still has, in the order in which they were
+//     assigned, and the list of the parents the groups that hold it as a child, in the order in
+//     which they were created, each as GroupReadSchema in the paginated object of the page of the
+//     query.
 //
 // A group is named by its instance key or its ID, in the path, as the API finds it, and in the body
 // of an assignment or a removal of a group, where the API answers
 // <group_resource_type_key>:<group_instance_key> with 404, as the fake does. A group that the
-// environment does not have, and a user that it does not have or that the group does not hold, for
-// a removal, get 404, and so do a role or a group of a body that the environment does not have or
-// that the group does not hold, for a removal. The fake keeps no tenant of a membership: it reads
-// the tenant of the body of an assignment or a removal as the check of the body requires it, and
-// ignores its value. The filters resource and search, whose meaning the spec does not say, are
-// filters that the fake does not model, as unmodelled says. The assignment of a user that the group
-// holds already, which the API accepts, of a role or a group that it holds already, whose reply is
-// not confirmed, and of a group to itself are requests that the fake does not implement. The caller
-// holds f.mu.
+// environment does not have, and a user that it does not have, get 404, and so do a role or a group
+// of a body that the environment does not have, and a role that the group does not hold, for a
+// removal. The fake keeps no tenant of a membership: it reads the tenant of the body of an
+// assignment or a removal as the check of the body requires it, and ignores its value. The filters
+// resource and search, whose meaning the spec does not say, are filters that the fake does not
+// model, as unmodelled says. The assignment of a user that the group holds already, which the API
+// accepts, of a role or a group that it holds already, whose reply is not confirmed, and of a group
+// to itself are requests that the fake does not implement. The caller holds f.mu.
 func (f *Fake) group(rt route, segments []string, fields object, query url.Values) (int, any) {
 	groups := collectionOf(segments[:6])
 	switch rt.Op {
@@ -170,9 +171,6 @@ func (f *Fake) groupUser(rt route, segments []string, g object, fields object) (
 	members := groupIDs(g, "users")
 	held := slices.Contains(members, text(user, "id"))
 	switch {
-	case rt.Op == opRemoveGroupUser && !held:
-		return http.StatusNotFound, errorBody("NOT_FOUND", "the group "+
-			text(g, "group_instance_key")+" does not hold the user "+text(user, "key"))
 	case rt.Op == opRemoveGroupUser:
 		g["users"] = toAny(slices.DeleteFunc(members, func(id string) bool {
 			return id == user["id"]
@@ -304,9 +302,6 @@ func (f *Fake) groupNesting(rt route, groups string, g, fields object, query url
 	id := text(child, "id")
 	held := slices.Contains(children, id)
 	switch {
-	case rt.Op == opRemoveGroupGroup && !held:
-		return http.StatusNotFound, errorBody("NOT_FOUND", "the group "+
-			text(g, "group_instance_key")+" does not hold the group "+ref)
 	case rt.Op == opRemoveGroupGroup:
 		g[groupChildrenField] = toAny(slices.DeleteFunc(children, func(c string) bool {
 			return c == id

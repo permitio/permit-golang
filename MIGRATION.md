@@ -2986,10 +2986,11 @@ three strings, and returns the rules of the API's reply as a `[]models.Condition
 v1 did. The request holds the user set, the permission and the resource set always; v1 also sent
 `is_role` and `is_resource` as false, and v2 leaves each out while it is false, and the API gives
 them the same default. Set `IsRole` to name a role in `UserSet`, or `IsResource` to name a
-resource in `ResourceSet`, whose set the API created. The API's documentation says that a
-permission that the user set has on the resource set already is skipped, so Create is sent again
-after a 500, 502, 503 or 504 reply or a failed connection, as well as after a 429, as
-[M-wire-5](#M-wire-5) says.
+resource in `ResourceSet`, whose set the API created. The API answers a second create of the same
+rule with 409, a `*permit.Error` that matches `permit.ErrConflict`, though its documentation says
+that it skips a permission that the user set has on the resource set already. Create is sent again
+only after a 429, as [M-wire-5](#M-wire-5) says, as the API may have created the rule when a
+request got no complete reply.
 
 The rule models keep their names and change their fields: `models.ConditionSetRuleRead` has
 `ID`, `OrganizationID`, `ProjectID` and `EnvironmentID` in place of `Id`, `OrganizationId`,
@@ -3010,9 +3011,12 @@ three strings, and sends it as the body of the `DELETE`, with `is_role` and `is_
 while they are false, where v1 sent them as false. The body, not the path, names the rule, so a
 404 can mean a mistyped key: Delete returns it as a `*permit.Error` that matches
 `permit.ErrNotFound`, as v1 returned an error, unlike `ConditionSetsService.Delete`, which returns
-nil for a set that is gone ([M-condition-sets-6](#M-condition-sets-6)). The API's documentation
-says that a permission that the user set does not have on the resource set is skipped, so Delete
-is sent again after a 500, 502, 503 or 504 reply or a failed connection, as well as after a 429.
+nil for a set that is gone ([M-condition-sets-6](#M-condition-sets-6)). The API answers 404 to the
+delete of a rule that the environment does not hold, though its documentation says that it skips a
+permission that the user set does not have on the resource set. Deleting a rule twice leaves it
+deleted, so Delete is sent again after a 500, 502, 503 or 504 reply or a failed connection, as well
+as after a 429; when an attempt that got no complete reply deleted the rule, the next attempt can
+get a 404, which Delete returns.
 
 <a id="M-condition-set-rules-3"></a>
 ### M-condition-set-rules-3: ListSetPermissions becomes ConditionSetRules.List, which sends only the filters that are set, and All reads every page

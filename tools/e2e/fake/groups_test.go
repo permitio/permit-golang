@@ -12,10 +12,11 @@ import (
 // answers the groups as the paginated object, those of a tenant with the filter tenant; a get
 // reads a group by its instance key or its ID; an assignment adds a user of the environment, by
 // its key or its ID, and answers the IDs of the users of the group; the list of the users of a
-// group answers the ID and the key of each user that the environment still has; a removal and a
-// delete answer 204, and a group or a user that is not there 404. The assignment of a user that
-// the group holds already, and a create, an assignment or a removal without a body are requests
-// that the fake does not implement.
+// group answers the ID and the key of each user that the environment still has; a removal answers
+// 204, also a second removal of the user, as the API accepts it; a delete answers 204; and a group
+// or a user that the environment does not have gets 404. The assignment of a user that the group
+// holds already, and a create, an assignment or a removal without a body are requests that the
+// fake does not implement.
 func TestGroups(t *testing.T) {
 	h := newHarness(t)
 	h.createEnv("dev")
@@ -77,9 +78,11 @@ func TestGroups(t *testing.T) {
 		}
 	}
 	h.expect(204, "DELETE", users+"/alice", `{"tenant": "t1"}`, projectKey)
-	again := h.expect(404, "DELETE", users+"/alice", `{"tenant": "t1"}`, projectKey)
-	if again["message"] != "the group g1 does not hold the user alice" {
-		t.Errorf("a second removal of alice answered %v", again)
+	h.expect(204, "DELETE", users+"/alice", `{"tenant": "t1"}`, projectKey)
+	h.expectGroupPage(users, `[{"id":"`+bobID+`","key":"bob"}]`, 1)
+	carol := h.expect(404, "DELETE", users+"/carol", `{"tenant": "t1"}`, projectKey)
+	if carol["message"] != "no user carol" {
+		t.Errorf("the removal of carol answered %v, want the message %q", carol, "no user carol")
 	}
 	h.expect(204, "DELETE", "/v2/facts/proj/dev/users/bob", "", projectKey)
 	h.expectGroupPage(users, `[]`, 0)
@@ -108,10 +111,11 @@ func TestGroups(t *testing.T) {
 // does not have gets 404, and so do an instance of another resource and the removal of a role that
 // the group does not hold. An assignment of a group names it by its ID or by its key, not as
 // <resource>:<key>, which gets 404, as the API answers it, and makes it a child of the group of
-// the path, which the lists of the children and of the parents answer; its removal removes it, and
-// a second removal gets 404. A second
-// assignment of a role or of a group, the assignment of a group to itself, and an assignment
-// without a body are requests that the fake does not implement.
+// the path, which the lists of the children and of the parents answer; its removal removes it, a
+// second removal answers 204, as the API accepts it, and the removal of a group that the
+// environment does not have gets 404. A second assignment of a role or of a group, the assignment
+// of a group to itself, and an assignment without a body are requests that the fake does not
+// implement.
 func TestGroupRolesAndNesting(t *testing.T) {
 	h := newHarness(t)
 	h.createEnv("dev")
@@ -199,10 +203,10 @@ func TestGroupRolesAndNesting(t *testing.T) {
 	}
 	h.expect(204, "DELETE", groups+"/g1/assign_group",
 		`{"group_instance_key": "`+text(g2, "id")+`"}`, projectKey)
-	if again := h.expect(404, "DELETE", groups+"/g1/assign_group",
-		`{"group_instance_key": "g2"}`, projectKey); again["message"] !=
-		"the group g1 does not hold the group g2" {
-		t.Errorf("a second removal of g2 answered %v", again)
+	h.expect(204, "DELETE", groups+"/g1/assign_group", `{"group_instance_key": "g2"}`, projectKey)
+	if body := h.expect(404, "DELETE", groups+"/g1/assign_group",
+		`{"group_instance_key": "g3"}`, projectKey); body["message"] != "no group g3" {
+		t.Errorf("the removal of g3 answered %v, want the message %q", body, "no group g3")
 	}
 	h.expectGroupPage(groups+"/g1/children", `[]`, 0)
 	h.expectGroupPage(groups+"/g2/parents", `[]`, 0)

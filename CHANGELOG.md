@@ -636,10 +636,11 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   API's first page of 30 rules.
 - The routes of the rules start with `/v2/facts/`, but only the API serves them: a client with
   `WithFactsViaPDP` sends them to the API, and no call waits for sync. A 404 to `Delete`, whose
-  body names the rule, is an error that matches `ErrNotFound`, never nil. The API's documentation
-  says that a create of a permission that is granted already, and a delete of one that is not,
-  are skipped, so each call is sent again after a 500, 502, 503 or 504 reply or a failed
-  connection, as after a 429.
+  body names the rule, is an error that matches `ErrNotFound`, never nil; the API answers 404 to
+  the delete of a rule that the environment does not hold. The API answers 409 to a second create
+  of the same rule, an error that matches `ErrConflict`, so `Create` is sent again after a 429
+  only; the other calls are sent again after a 500, 502, 503 or 504 reply or a failed connection
+  too.
 
 ### Users
 

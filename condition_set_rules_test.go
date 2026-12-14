@@ -475,28 +475,54 @@ func TestConditionSetRuleCreateReply(t *testing.T) {
 	}
 }
 
-// TestConditionSetRuleRetries checks that each call of the condition set rules, which does the
-// same when it is sent twice, sends its request again after a 503 and after a 429: a create of a
-// permission that is granted already, and a delete of one that is not, are skipped.
+// TestConditionSetRuleRetries checks when a call of the condition set rules sends its request
+// again: each call after a 429; Create, which the API answers with 409 when the rule exists, after
+// a 429 only, so a 503 ends it after one request; each other call, which does the same when sent
+// twice, after a 503 too.
 func TestConditionSetRuleRetries(t *testing.T) {
 	again := http.Header{"Retry-After": {"0"}}
-	for _, status := range []int{http.StatusServiceUnavailable, http.StatusTooManyRequests} {
-		for _, m := range conditionSetRuleCalls {
-			api := mockpermit.NewAPI(t)
-			api.Handle(
-				m.route,
-				mockpermit.Reply{Status: status, Header: again, Body: `{}`},
-				m.reply,
-			)
-			c := resourceClient(t, api, WithRetry(RetryPolicy{MaxRetries: 1}))
-			if err := m.call(t.Context(), c); err != nil {
-				t.Errorf("%s after a %d returned %v, want the result of the second request",
-					m.name, status, err)
-			}
-			if n := len(api.Requests()); n != 2 {
-				t.Errorf("%s after a %d sent %d requests, want 2", m.name, status, n)
-			}
+	limited := mockpermit.Reply{Status: http.StatusTooManyRequests, Header: again, Body: `{}`}
+	unavailable := mockpermit.Reply{
+		Status: http.StatusServiceUnavailable, Header: again, Body: `{}`,
+	}
+	type retryCase struct {
+		name    string
+		m       conditionSetRuleCall
+		replies []mockpermit.Reply
+		status  int
+	}
+	var tests []retryCase
+	for _, m := range conditionSetRuleCalls {
+		tests = append(tests, retryCase{
+			name: m.name + " after a 429", m: m, replies: []mockpermit.Reply{limited, m.reply},
+		})
+		if m.op == opAssignSetPermissions {
+			tests = append(tests, retryCase{
+				name: m.name + " after a 503", m: m, replies: []mockpermit.Reply{unavailable},
+				status: http.StatusServiceUnavailable,
+			})
+			continue
 		}
+		tests = append(tests, retryCase{
+			name: m.name + " after a 503", m: m, replies: []mockpermit.Reply{unavailable, m.reply},
+		})
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			api := mockpermit.NewAPI(t)
+			api.Handle(tc.m.route, tc.replies...)
+			c := resourceClient(t, api, WithRetry(RetryPolicy{MaxRetries: 1}))
+			err := tc.m.call(t.Context(), c)
+			if tc.status == 0 && err != nil {
+				t.Errorf("the call returned %v, want the result of the second request", err)
+			}
+			if tc.status != 0 && mustError(t, err).StatusCode != tc.status {
+				t.Errorf("the call returned %v, want the error of status %d", err, tc.status)
+			}
+			if n := len(api.Requests()); n != len(tc.replies) {
+				t.Errorf("the call sent %d requests, want %d", n, len(tc.replies))
+			}
+		})
 	}
 }
 

@@ -149,17 +149,20 @@ func (s *ConditionSetRulesService) All(ctx context.Context, opts *ConditionSetRu
 // flags that are set, as [models.ConditionSetRuleCreate] says.
 //
 // Create is sent with an environment-level API key, or with a key of a wider level and
-// [WithScope], as [ConditionSetRulesService] says. The API's documentation says that a
-// permission that the user set has on the resource set already is skipped, so sending the create
-// twice grants the permission once, and the call sends its request again after a 500, 502, 503
-// or 504 reply or a failed connection, as after a 429.
+// [WithScope], as [ConditionSetRulesService] says. The API's documentation says that it skips a
+// permission that the user set has on the resource set already, but the API answers a second
+// create of the same rule with 409, so the call is sent again only after a 429, which the API did
+// not act on: after a 500, 502, 503 or 504 reply or a failed connection, the API may have created
+// the rule, so Create returns that error, and [ConditionSetRulesService.List] with the user set
+// and the resource set of rule tells whether the rule exists.
 //
 // Create returns an error, and no rules:
 //
 //   - for a scope without an environment: an error that matches [ErrInvalidConfig], and no
 //     request for the rule; without WithScope, the lookup of the scope comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     such as one whose Detail names each field that the API rejects for a 422;
+//     such as one that matches [ErrConflict] for the 409 to a rule that the environment holds
+//     already, or one whose Detail names each field that the API rejects for a 422;
 //   - for a reply in 200-299 that is not a JSON array of rules, such as an empty body, null or
 //     an object: an Error that says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
@@ -185,13 +188,13 @@ func (s *ConditionSetRulesService) Create(ctx context.Context, rule models.Condi
 // user set, the permission and the resource set of rule, and its flags that are set, as
 // [models.ConditionSetRuleRemove] says. The body, not the path, names what the call deletes, so
 // a 404 can mean a mistyped key: Delete returns it as an [Error] that matches [ErrNotFound],
-// never nil.
+// never nil, also for a rule that the environment does not hold, which the API answers with 404.
 //
 // Delete is sent with an environment-level API key, or with a key of a wider level and
-// [WithScope], as [ConditionSetRulesService] says. The API's documentation says that a
-// permission that the user set does not have on the resource set is skipped, so deleting a rule
-// twice leaves it deleted, and the call sends its request again after a 500, 502, 503 or 504
-// reply or a failed connection, as after a 429.
+// [WithScope], as [ConditionSetRulesService] says. Deleting a rule twice leaves it deleted, so
+// the call sends its request again after a 500, 502, 503 or 504 reply or a failed connection, as
+// after a 429; when an attempt that got no complete reply deleted the rule, the next attempt can
+// get an error status, such as a 404, which Delete returns.
 //
 // Delete returns an error:
 //

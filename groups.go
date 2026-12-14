@@ -318,11 +318,11 @@ func (s *GroupsService) AllUsers(ctx context.Context, groupInstanceKey string,
 // membership, as [models.GroupAssignUser] says.
 //
 // AssignUser is sent with an environment-level API key, or with a key of a wider level and
-// [WithScope], as [GroupsService] says. What the API answers to the assignment of a user that the
-// group has already is not confirmed, so the call is sent again only after a 429, which the API
-// did not act on: after a 500, 502, 503 or 504 reply or a failed connection, the API may have
-// assigned the user, so AssignUser returns that error, and [GroupsService.ListUsers] tells
-// whether the group holds the user.
+// [WithScope], as [GroupsService] says. The API accepts the assignment of a user that the group
+// has already. The call is sent again only after a 429, which the API did not act on: after a
+// 500, 502, 503 or 504 reply or a failed connection, the API may have assigned the user, so
+// AssignUser returns that error, and [GroupsService.ListUsers] tells whether the group holds the
+// user.
 //
 // AssignUser returns an error, and no group:
 //
@@ -359,7 +359,8 @@ func (s *GroupsService) AssignUser(ctx context.Context, groupInstanceKey, userKe
 // RemoveUser is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [GroupsService] says. Removing a user twice leaves it removed, so the call
 // sends its request again after a 500, 502, 503 or 504 reply or a failed connection, as after a
-// 429; the second request may then get a 404, which RemoveUser returns.
+// 429; when an attempt that got no complete reply removed the user, the API accepts the next
+// attempt, as it accepts the removal of a user that is no longer in the group.
 //
 // RemoveUser returns an error:
 //

@@ -13,8 +13,8 @@ import (
 
 // The error bodies of the Permit API in the wire cases of the role assignments: a key that may
 // not act on the role assignments of the environment, a role assignment that does not exist, a
-// role that the user has already, a field that the API rejects, a page that is too large, and a
-// user that the environment does not have.
+// conflict, which the API's spec lists for an assignment, a field that the API rejects, a page
+// that is too large, and a user that the environment does not have.
 const (
 	roleAssignmentForbiddenBody = `{"error_code":"FORBIDDEN","title":"Forbidden",` +
 		`"message":"the API key may not act on the role assignments of the environment",` +
@@ -22,7 +22,7 @@ const (
 	roleAssignmentNotFoundBody = `{"error_code":"NOT_FOUND","title":"Not Found",` +
 		`"message":"the user does not have the role in the tenant","id":"req-17"}`
 	roleAssignmentConflictBody = `{"error_code":"DUPLICATE_ENTITY","title":"Conflict",` +
-		`"message":"the user has the role in the tenant already","id":"req-18"}`
+		`"message":"the role assignment conflicts with the environment","id":"req-18"}`
 	roleAssignmentInvalidBody = `{"detail":[{"loc":["body","user"],` +
 		`"msg":"field required","type":"value_error.missing"}]}`
 	roleAssignmentPerPageBody = `{"detail":[{"loc":["query","per_page"],` +
@@ -158,7 +158,7 @@ func roleAssignmentCases() []wireCase {
 		e := projectError(op, http.MethodPost, route, http.StatusConflict,
 			roleAssignmentConflictBody)
 		e.Code, e.Title, e.RequestID = "DUPLICATE_ENTITY", "Conflict", "req-18"
-		e.Detail = "the user has the role in the tenant already"
+		e.Detail = "the role assignment conflicts with the environment"
 		return e
 	}
 	userMissing := projectError("bulk_assign_role", http.MethodPost, bulk, http.StatusNotFound,

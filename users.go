@@ -369,10 +369,11 @@ func (s *UsersService) Delete(ctx context.Context, userKey string) error {
 // AssignRole needs an environment-level API key, or higher, and the scope of an environment, as
 // [UsersService] says. Through a copy of [UsersService.WaitForSync], with [WithFactsViaPDP], it
 // waits for sync: the PDP container holds its answer until the new role reaches its policy, or
-// the timeout of the wait passes. It is sent again only after a 429, which the API did not act
-// on: after a 500, 502, 503 or 504 reply or a failed connection, the API may have assigned the
-// role, so AssignRole returns that error, and the AssociatedTenants of [UsersService.Get] of the
-// user tell whether the user has the role.
+// the timeout of the wait passes. The API accepts the assignment of a role that the user has
+// already. The call is sent again only after a 429, which the API did not act on: after a 500,
+// 502, 503 or 504 reply or a failed connection, the API may have assigned the role, so
+// AssignRole returns that error, and the AssociatedTenants of [UsersService.Get] of the user tell
+// whether the user has the role.
 //
 // AssignRole returns an error, and no role assignment:
 //

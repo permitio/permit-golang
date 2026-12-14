@@ -260,10 +260,11 @@ func (s *RoleAssignmentsService) AllDetailed(ctx context.Context,
 // [RoleAssignmentsService] says. Through a copy of [RoleAssignmentsService.WaitForSync], with
 // [WithFactsViaPDP], it waits for sync: the PDP container holds its answer until the new role
 // assignment reaches its policy, or the timeout of the wait passes, so that a check made after
-// Assign returns sees the role. It is sent again only after a 429, which the API did not act on:
-// after a 500, 502, 503 or 504 reply or a failed connection, the API may have assigned the role,
-// so Assign returns that error, and a List of the user's role assignments tells whether the user
-// has the role.
+// Assign returns sees the role. The API accepts the assignment of a role that the user has
+// already, but its spec lists a 409 for an assignment, so the call is sent again only after a
+// 429, which the API did not act on: after a 500, 502, 503 or 504 reply or a failed connection,
+// the API may have assigned the role, so Assign returns that error, and a List of the user's role
+// assignments tells whether the user has the role.
 //
 // Assign returns an error, and no role assignment:
 //

@@ -242,10 +242,11 @@ var defaultOps = []Op{
 	// its roles, and not on its delete. The list is the paginated object of at most 100 users. A
 	// PUT sets the fields of the user that it sends and keeps the others, a PATCH sets the fields
 	// that it names to the values that it gives, and an unassignment of a role leaves the role
-	// removed, so each does the same when sent twice; a create does not, and what the API answers
-	// to the assignment of a role that the user has already is not confirmed, so neither the
-	// create nor the assignment is Idempotent. An unassignment names the role in its body, not in
-	// its path, so it is not DeleteSelf: a 404 can mean a mistyped key.
+	// removed, so each does the same when sent twice; a create does not. The API accepts the
+	// assignment of a role that the user has already; the assignment is not Idempotent all the
+	// same, like the create, so the SDK sends neither again after a 500, 502, 503 or 504 reply or
+	// a failed connection. An unassignment names the role in its body, not in its path, so it is
+	// not DeleteSelf: a 404 can mean a mistyped key.
 	{
 		ID: "list_users", Method: http.MethodGet, Route: "/v2/facts/{proj_id}/{env_id}/users",
 		Idempotent: true, Facts: true, KeyLevel: EnvironmentLevel, MaxPerPage: 100,
@@ -302,11 +303,11 @@ var defaultOps = []Op{
 	// paginated object, and the detailed list a paginated object, of at most 1000 role
 	// assignments. The bulk routes take a JSON array of the role assignments, and answer a report
 	// that counts those that they created or removed. An unassignment, one or in bulk, leaves the
-	// roles removed, so it does the same when sent twice; the API's spec lists a 409 for an
-	// assignment, one or in bulk, so neither is Idempotent. An unassignment names the roles in its
-	// body, not in its path, so it is not DeleteSelf: a 404 can mean a mistyped key. The SDK never
-	// sends the deprecated query parameters of these routes, detailed, include_total_count and
-	// return_deleted.
+	// roles removed, so it does the same when sent twice. The API accepts the assignment of a role
+	// that the user has already, but its spec lists a 409 for an assignment, one or in bulk, so
+	// neither is Idempotent. An unassignment names the roles in its body, not in its path, so it
+	// is not DeleteSelf: a 404 can mean a mistyped key. The SDK never sends the deprecated query
+	// parameters of these routes, detailed, include_total_count and return_deleted.
 	{
 		ID: "list_role_assignments", Method: http.MethodGet,
 		Route: "/v2/facts/{proj_id}/{env_id}/role_assignments", Idempotent: true, Facts: true,
@@ -856,8 +857,10 @@ var defaultOps = []Op{
 	// harness confirms them. Their routes start with /v2/facts/, but the PDP container does not
 	// serve them, so they are not Facts, and none waits for sync. The list is a JSON array of at
 	// most 100 rules, and the reply to a create is a JSON array of rules. The API's documentation
-	// says that a create skips a permission that is granted already, and a delete one that is
-	// not, so each does the same when sent twice. A delete names the rule in its body, not in its
+	// says that a create skips a permission that is granted already, but the API answers a second
+	// create of the same rule with 409, so a create is not Idempotent. A delete leaves the rule
+	// deleted, so it does the same when sent twice, and the API answers a delete of a rule that
+	// the environment does not hold with 404. A delete names the rule in its body, not in its
 	// path, so it is not DeleteSelf: a 404 can mean a mistyped key.
 	{
 		ID: "list_set_permissions", Method: http.MethodGet,
@@ -866,9 +869,8 @@ var defaultOps = []Op{
 	},
 	{
 		ID: "assign_set_permissions", Method: http.MethodPost,
-		Route: "/v2/facts/{proj_id}/{env_id}/set_rules", Idempotent: true,
-		KeyLevel: EnvironmentLevel, RequestModel: "ConditionSetRuleCreate",
-		ResponseModel: "[]ConditionSetRuleRead",
+		Route: "/v2/facts/{proj_id}/{env_id}/set_rules", KeyLevel: EnvironmentLevel,
+		RequestModel: "ConditionSetRuleCreate", ResponseModel: "[]ConditionSetRuleRead",
 	},
 	{
 		ID: "unassign_set_permissions", Method: http.MethodDelete,
@@ -925,10 +927,12 @@ var defaultOps = []Op{
 	// paginated object of at most 100 items. The SDK never sends the deprecated GET of the groups
 	// or of a group: it lists them under groups/direct. A delete leaves the group deleted, and
 	// the path of the delete names the group, so it is DeleteSelf. A removal of a user leaves the
-	// user out of the group, so it does the same when sent twice; its body names the tenant of the
-	// membership, so it is not DeleteSelf: a 404 can mean a mistyped tenant. A create does not do
-	// the same when sent twice, and what the API answers to the assignment of a user that the
-	// group has already is not confirmed, so neither the create nor the assignment is Idempotent.
+	// user out of the group, so it does the same when sent twice, and the API accepts the removal
+	// of a user that is not in the group; its body names the tenant of the membership, so it is
+	// not DeleteSelf: a 404 can mean a mistyped tenant. A create does not do the same when sent
+	// twice. The API accepts the assignment of a user that the group has already; the assignment
+	// is not Idempotent all the same, like the create, so the SDK sends neither again after a 500,
+	// 502, 503 or 504 reply or a failed connection.
 	{
 		ID: "create_group", Method: http.MethodPost, Route: "/v2/schema/{proj_id}/{env_id}/groups",
 		KeyLevel: EnvironmentLevel, RequestModel: "GroupCreate", ResponseModel: "GroupRead",
@@ -970,9 +974,11 @@ var defaultOps = []Op{
 	// measured yet either: the phase api.groups of the local harness confirms them. The lists of
 	// the roles, of the children and of the parents of a group are each the paginated object of at
 	// most 100 items. A removal of a role or of a group leaves it removed, so it does the same when
-	// sent twice; its body names what it removes, so it is not DeleteSelf: a 404 can mean a
-	// mistyped key. What the API answers to the assignment of a role or of a group that the group
-	// has already is not confirmed, so neither assignment is Idempotent.
+	// sent twice; the API answers the removal of a role that the group no longer has with 404, and
+	// accepts the removal of a group that is no longer a child. Its body names what it removes, so
+	// it is not DeleteSelf: a 404 can mean a mistyped key. What the API answers to the assignment
+	// of a role or of a group that the group has already is not confirmed, so neither assignment
+	// is Idempotent.
 	{
 		ID: "assign_role_to_group", Method: http.MethodPost,
 		Route:    "/v2/schema/{proj_id}/{env_id}/groups/{group_instance_key}/roles",

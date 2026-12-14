@@ -25,10 +25,11 @@ import (
 // gets child by its key and by its ID; reads the ancestors of child, base alone, and the
 // descendants of base, child alone; updates child to grant write, with Extends nil, which keeps
 // base in its extends, and then to grant write and to extend no role; and grants it share and
-// removes write, each sent as <resource>:<action>. A role holds the keys of the actions of its
-// resource, and the checks read a permission given as <resource>:<action> as the key of the action
-// too, as the API may return either form. It deletes both roles, waits until a get of each matches
-// ErrNotFound, and deletes child again, which returns nil.
+// removes write, each sent as the bare key of the action, as the API takes it. A role holds the
+// keys of the actions of its resource, and the checks read a permission given as
+// <resource>:<action> as the key of the action too, as the API may return either form. It deletes
+// both roles, waits until a get of each matches ErrNotFound, and deletes child again, which returns
+// nil.
 func resourceRoleLifecycle(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		schema := "/v2/schema/" + url.PathEscape(s.env.ProjectID) + "/" + url.PathEscape(s.env.ID)
@@ -317,8 +318,7 @@ func changeResourceRole(ctx context.Context, t *testing.T, c *permit.Client,
 		t.Errorf("Update returned the permissions %q and the extends %q, want write and none",
 			updated.Permissions, updated.Extends)
 	}
-	assigned, err := c.ResourceRoles.AssignPermissions(ctx, resource, child,
-		[]string{resource + ":share"})
+	assigned, err := c.ResourceRoles.AssignPermissions(ctx, resource, child, []string{"share"})
 	if err != nil {
 		t.Fatalf("AssignPermissions of share to the role %s of %s: %v", child, resource, err)
 	}
@@ -327,8 +327,7 @@ func changeResourceRole(ctx context.Context, t *testing.T, c *permit.Client,
 		t.Errorf("AssignPermissions returned the permissions %q, want share and write",
 			assigned.Permissions)
 	}
-	removed, err := c.ResourceRoles.RemovePermissions(ctx, resource, child,
-		[]string{resource + ":write"})
+	removed, err := c.ResourceRoles.RemovePermissions(ctx, resource, child, []string{"write"})
 	if err != nil {
 		t.Fatalf("RemovePermissions of write from the role %s of %s: %v", child, resource, err)
 	}

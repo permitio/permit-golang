@@ -53,8 +53,8 @@ type UsersListOptions struct {
 	ListOptions
 
 	// Search keeps the users that the API's text search for it matches, sent in search, with
-	// the API's default search operator, contains; v1's documentation of the parameter names
-	// the email of a user. Empty keeps every user.
+	// the API's default search operator, contains: a part of the email, of the key or of the
+	// first name of a user matches. Empty keeps every user.
 	Search string
 
 	// Role keeps the users that have the role of this key, sent in role; empty keeps every
@@ -237,15 +237,16 @@ func (s *UsersService) Create(ctx context.Context, user models.UserCreate,
 	return do[models.UserRead](ctx, s.facts.client, r)
 }
 
-// Sync replaces the user whose key is the Key of user with user, or creates it when the
-// environment has no such user, with one request,
-// PUT /v2/facts/{proj_id}/{env_id}/users/{user_id}. It sends the whole user, and the API stores
-// the user as the request gives it: each of Email, FirstName, LastName and Attributes that user
-// leaves out, such as an empty FirstName or nil Attributes, is cleared, not kept. To change some
-// fields of a user and keep the others, use [UsersService.Update]. The request also sends the
-// RoleAssignments of user, and none when it has none; what a sync with or without them does to
-// the roles that the user has already is not confirmed yet. The result holds the user as the API
-// stores it, and Created, true when the reply's status is 201 and false for a 200.
+// Sync sets the fields of the user whose key is the Key of user to those that user sets, or
+// creates the user when the environment has no such user, with one request,
+// PUT /v2/facts/{proj_id}/{env_id}/users/{user_id}. It sends the fields that user sets, and the
+// API keeps each of Email, FirstName, LastName and Attributes that user leaves out, such as an
+// empty FirstName or nil Attributes: only a null clears a field, which a [models.UserCreate]
+// never sends. To clear a field, use [UsersService.Update] with [models.Null]. The request also
+// sends the RoleAssignments of user, and none when it has none: a sync with them adds their roles
+// to the roles that the user has already, and a sync without them keeps the user's roles. The
+// result holds the user as the API stores it, and Created, true when the reply's status is 201
+// and false for a 200.
 //
 // Sync needs an environment-level API key, or higher, and the scope of an environment, as
 // [UsersService] says. Through a copy of [UsersService.WaitForSync], with [WithFactsViaPDP], it

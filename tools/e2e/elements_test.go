@@ -14,10 +14,8 @@ import (
 // a tenant, and lists the role assignments of the user with the environment-level API key of the
 // run, which must hold that role in that tenant. Its subtest token_and_redirect_url then logs in
 // as that user in that tenant with the same key, whose scope the call does not look up, and
-// expects a token, a bearer token and a redirect URL, without an error. Which fields the API sets
-// in the reply is not confirmed yet, so until the phase api.elements of the local harness
-// confirms them, the subtest skips before the login: tools/e2e/allowed-skips.txt names the
-// ticket and the condition, and advisory.txt the method.
+// expects a token, a bearer token and a redirect URL, without an error, as the API answers a
+// login of a user with a role in the tenant.
 func elementsLoginAs(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		const tenant, user, role = "elements-tenant", "elements-user", "elements-member"
@@ -37,8 +35,6 @@ func elementsLoginAs(s *suite) func(t *testing.T) {
 				"%s, which the login needs", user, page.Data, role, tenant)
 		}
 		t.Run("token_and_redirect_url", func(t *testing.T) {
-			t.Skip("the fields of the reply to a login are not confirmed yet; " +
-				"tools/e2e/allowed-skips.txt names the ticket")
 			login, err := c.Elements.LoginAs(s.ctx(t), models.UserLoginRequestInput{
 				UserID: user, TenantID: tenant,
 			})

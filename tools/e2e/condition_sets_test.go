@@ -10,6 +10,7 @@ import (
 	"iter"
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
 
 	permit "github.com/permitio/permit-golang/v2"
@@ -21,19 +22,19 @@ import (
 // page of 30, so that All reads a second page.
 const conditionSetCount = 31
 
-// conditionSetLifecycle checks the calls of the condition sets with the environment-level API
-// key of the scratch environment, whose scope the client looks up, on a resource and sets of its
-// own, whose keys start with the run's prefix, each of which it registers with the ledger before
-// it creates it. It creates 31 user sets, and checks that All, at 30 sets on a page, lists each of
-// them once, and that List returns a page of sets; the environment can hold other sets, such as
-// those that the API creates with a role. It creates a resource and a resource set of it, which
-// All of the resource sets lists, and checks a condition set rule that grants the users of the
-// first user set the action read of the resource on the resource set, as conditionSetRules says.
-// It gets the first user set by its key and by its ID, makes the second its child, and reads the
-// ancestors of the child, the first set alone, and the descendants of the first set, the child
-// alone, each with the call of a page and with its iterator. It changes the name and the
-// description of the child, deletes it, waits until a get matches ErrNotFound, and deletes it
-// again, which returns nil.
+// conditionSetLifecycle checks the calls of the condition sets with the environment-level API key
+// of the scratch environment, whose scope the client looks up, on a resource and sets of its own,
+// whose keys start with the run's prefix, each of which it registers with the ledger before it
+// creates it, with conditions that no attribute fails, as the API requires the conditions of a set.
+// It creates 31 user sets, and checks that All, at 30 sets on a page, lists each of them once, and
+// that List returns a page of sets; the environment can hold other sets, such as those that the API
+// creates with a role. It creates a resource and a resource set of it, which All of the resource
+// sets lists, and checks a condition set rule that grants the users of the first user set the
+// action read of the resource on the resource set, as conditionSetRules says. It gets the first
+// user set by its key and by its ID, makes the second its child, and reads the ancestors of the
+// child, the first set alone, and the descendants of the first set, the child alone, each with the
+// call of a page and with its iterator. It changes the name and the description of the child,
+// deletes it, waits until a get matches ErrNotFound, and deletes it again, which returns nil.
 func conditionSetLifecycle(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		schema := "/v2/schema/" + url.PathEscape(s.env.ProjectID) + "/" + url.PathEscape(s.env.ID)
@@ -50,6 +51,7 @@ func conditionSetLifecycle(s *suite) func(t *testing.T) {
 			register("condition set "+key, "/condition_sets/"+url.PathEscape(key))
 			created, err := c.ConditionSets.Create(ctx, models.ConditionSetCreate{
 				Key: key, Type: models.ConditionSetTypeUserSet, Name: key,
+				Conditions: anyAttributes(),
 			})
 			if err != nil {
 				t.Fatalf("Create of the user set %s: %v", key, err)
@@ -107,6 +109,12 @@ func conditionSetLifecycle(s *suite) func(t *testing.T) {
 	}
 }
 
+// anyAttributes returns the conditions of a set that joins no condition with allOf, which no
+// attribute fails: the API takes an empty allOf for a user set and for a resource set.
+func anyAttributes() models.Attributes {
+	return models.Attributes{"allOf": []any{}}
+}
+
 // listConditionSets checks that All, at 30 sets on a page, lists each of keys once, and that List
 // returns a page of sets, whichever form the API's reply has.
 func listConditionSets(ctx context.Context, t *testing.T, c *permit.Client, keys []string) {
@@ -151,6 +159,7 @@ func resourceSet(ctx context.Context, t *testing.T, s *suite, c *permit.Client,
 	register("condition set "+key, "/condition_sets/"+url.PathEscape(key))
 	set, err := c.ConditionSets.Create(ctx, models.ConditionSetCreate{
 		Key: key, Type: models.ConditionSetTypeResourceSet, ResourceID: created.ID, Name: key,
+		Conditions: anyAttributes(),
 	})
 	if err != nil {
 		t.Fatalf("Create of the resource set %s: %v", key, err)
@@ -177,9 +186,9 @@ func resourceSet(ctx context.Context, t *testing.T, s *suite, c *permit.Client,
 // of a user set of the run a permission on a resource set of the run, and which it registers with
 // the ledger, by its fields, before it creates it. It checks that each rule that the create
 // returns has an ID and is of the environment, that All and List, each with the filters of the
-// user set and the resource set, list each of them once, deletes the rule, and waits until All
-// lists none of them. A filter of the permission is left out: what form of a permission it
-// matches is not measured yet.
+// user set, the permission and the resource set, list each of them once, deletes the rule, and
+// waits until All lists none of them. The filter of the permission is the bare key of the action
+// of rule's permission, <resource>:<action>, as the API reads the filter.
 func conditionSetRules(ctx context.Context, t *testing.T, s *suite, c *permit.Client,
 	rule models.ConditionSetRuleCreate,
 ) {
@@ -208,8 +217,9 @@ func conditionSetRules(ctx context.Context, t *testing.T, s *suite, c *permit.Cl
 	if len(ids) == 0 {
 		t.Fatalf("Create of the condition set rule %+v returned no rule", rule)
 	}
+	_, action, _ := strings.Cut(rule.Permission, ":")
 	filter := &permit.ConditionSetRulesListOptions{
-		UserSet: rule.UserSet, ResourceSet: rule.ResourceSet,
+		UserSet: rule.UserSet, Permission: action, ResourceSet: rule.ResourceSet,
 	}
 	all, err := ruleIDs(c.ConditionSetRules.All(ctx, filter))
 	if err != nil {

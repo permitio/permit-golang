@@ -96,9 +96,9 @@ func (s UserStatus) Known() bool {
 	}
 }
 
-// UserCreate is a user to create, or the whole user that a sync sends in place of the stored
-// one. Key is required; each other field that is its zero value (empty for a string, nil for a
-// map or a slice) is left out of the request.
+// UserCreate is a user to create, or the user that a sync sends in place of the stored one. Key
+// is required; each other field that is its zero value (empty for a string, nil for a map or a
+// slice) is left out of the request, and a sync keeps the stored value of a field left out.
 type UserCreate struct {
 	// Key is the user's key, such as alice: letters, digits and the characters | @ + - . _, the
 	// key by which a check names the user. It cannot be changed later.

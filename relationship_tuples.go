@@ -296,19 +296,19 @@ func (s *RelationshipTuplesService) Create(ctx context.Context,
 // /v2/facts/{proj_id}/{env_id}/relationship_tuples and a body that holds the Subject, the
 // Relation and the Object of tuple, as [models.RelationshipTupleDelete] says, and reads no body
 // from a reply in 200-299, for which it returns nil: the API's spec lists a 204 without a body.
-// The body, not the path, names the relationship tuple to delete, so a 404 can mean a mistyped
-// key: Delete returns it as an [Error] that matches [ErrNotFound], never nil, also when the
-// relationship tuple does not exist. With [WithFactsViaPDP], a 404 with an empty body, which is
-// how the cloud PDP answers every route under /facts, is an error that matches
-// [ErrContainerPDPOnly] instead.
+// The API also answers 204 to the delete of a relationship tuple that does not exist, so Delete
+// returns nil for it. The body, not the path, names the relationship tuple to delete, so Delete
+// returns a 404 as an [Error] that matches [ErrNotFound], never nil. With [WithFactsViaPDP], a
+// 404 with an empty body, which is how the cloud PDP answers every route under /facts, is an
+// error that matches [ErrContainerPDPOnly] instead.
 //
 // Delete needs an environment-level API key, or higher, and the scope of an environment, as
 // [RelationshipTuplesService] says. With WithFactsViaPDP, it goes to the PDP container, under
 // /facts/relationship_tuples, which sends it on to the API and answers without waiting for its
 // policy. Deleting a relationship tuple twice leaves it deleted, so the call sends its request
 // again after a 500, 502, 503 or 504 reply or a failed connection, as after a 429; when an
-// attempt that got no complete reply deleted the relationship tuple, the next attempt can get an
-// error status, such as a 404, which Delete returns.
+// attempt that got no complete reply deleted the relationship tuple, the next attempt gets the
+// 204 of a relationship tuple that does not exist.
 //
 // Delete returns an error:
 //

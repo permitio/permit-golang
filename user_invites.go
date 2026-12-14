@@ -28,7 +28,8 @@ const (
 // Create returns, and sends it as it is given, as one segment of the path, escaped: a value that
 // holds a / or a % names that invite, not another route. The API's documentation says that the
 // path takes "Either the unique id of the user_invite, or the URL-friendly key of the
-// user_invite"; that it takes the key of an invite is not confirmed yet.
+// user_invite", but the API finds an invite by its ID only: it answers the key of an invite with
+// 404.
 //
 // The routes of the invites start with /v2/facts/, as those of the facts API do, but the client
 // sends them to the API in both modes: a client with [WithFactsViaPDP] sends them to the API too,
@@ -49,8 +50,8 @@ type UserInvitesService struct {
 
 // UserInvitesListOptions are the page and the filters of [UserInvitesService.List] and
 // [UserInvitesService.All]. Each filter that is set is sent as it is given; one that is empty is
-// left out of the query. The API's documentation describes each filter, as each field says; which
-// form of a role or a tenant, its key or its ID, the filter takes is not confirmed yet.
+// left out of the query. The API's documentation describes each filter, as each field says; the
+// filters of a role and of a tenant each take its key or its ID.
 type UserInvitesListOptions struct {
 	// ListOptions picks the page and the number of invites on it, sent in page and per_page.
 	// With a PerPage of 0, List leaves the number to the API, which gives 30, and All asks for
@@ -66,7 +67,7 @@ type UserInvitesListOptions struct {
 	Tenant string
 
 	// Search is sent in the query parameter search. The API's documentation says that it "will
-	// only return invited users to that email, key or name".
+	// only return invited users to that email, key or name", and a part of the email matches too.
 	Search string
 }
 
@@ -248,8 +249,8 @@ func (s *UserInvitesService) Update(ctx context.Context, userInviteID string,
 // POST /v2/facts/{proj_id}/{env_id}/user_invites/{user_invite_id}/approve, and returns the user of
 // the API's reply, a [models.UserRead]. The request holds the email address, the key and the
 // attributes of approval, as [models.ElementsUserInviteApprove] says, and {} for its attributes
-// when they are nil. What the approval does to the invite and to the users of the environment,
-// such as whether the user of the reply is one that it creates, is not confirmed yet.
+// when they are nil. The approval creates the user of the reply in the environment, where a get
+// of the user finds it, and the invite's status becomes approved.
 //
 // Approve is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [UserInvitesService] says. The API's documentation says that it answers 400 to

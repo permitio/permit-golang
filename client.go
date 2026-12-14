@@ -305,13 +305,15 @@ func ownHTTPClient() (*http.Client, *http.Transport) {
 }
 
 // Close closes the idle connections of the client's own *http.Client, and leaves those of an
-// *http.Client that [WithHTTPClient] gave open. A call that starts after Close fails with an
-// error that matches [ErrClosed] and sends no request; a call in flight when Close is called
-// runs on, and returns its result or its error, but sends no other attempt: a retry it waits for
-// returns the error of its last attempt. Close also ends the lookup of the scope that
-// [Client.Scope] describes when one is in flight, and the calls that wait for it return an error
-// that matches ErrClosed. Close always returns nil, also when it is called again, and is safe to
-// call from many goroutines. A Client that is garbage collected without Close has the idle
+// *http.Client that [WithHTTPClient] gave open. A call that starts after Close fails with an error
+// that matches [ErrClosed] and sends no request. Close cuts short neither the attempt of a call in
+// flight nor the wait before its next attempt, such as the Retry-After of a 429: the attempt runs
+// to its end, and the call returns its result or its error; a wait runs to its end too, and then
+// the call sends no other attempt and returns the error of its last attempt, so a call can return
+// as late after Close as its wait or its attempt lasts. Close also ends the lookup of the scope
+// that [Client.Scope] describes when one is in flight, and the calls that wait for it return an
+// error that matches ErrClosed. Close always returns nil, also when it is called again, and is safe
+// to call from many goroutines. A Client that is garbage collected without Close has the idle
 // connections of its own *http.Client closed too.
 func (c *Client) Close() error {
 	if c == nil || !c.closed.CompareAndSwap(false, true) {

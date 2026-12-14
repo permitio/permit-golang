@@ -3,17 +3,25 @@
 package e2e
 
 import (
+	"context"
+	"slices"
 	"testing"
+	"time"
 
 	permit "github.com/permitio/permit-golang/v2"
+	"github.com/permitio/permit-golang/v2/models"
+	"github.com/permitio/permit-golang/v2/tools/e2e/framework"
 )
 
+// auditLogTimeout bounds the wait of auditLogOfACheck for the audit log of its check: the API
+// ingests the decisions of a PDP within seconds, and the wait leaves room for a slow ingest.
+const auditLogTimeout = 120 * time.Second
+
 // auditLogOfACheck is the scenario of the audit logs: a check of a user of the run, which the PDP
-// answers with a decision. Its subtest in_the_audit_logs is to poll List for the audit log of
-// that check for at most 120 seconds and read it with Get. A decision appears in the audit logs
-// only after Permit ingests it, so until the latency of that ingest is measured, the subtest
-// only skips: tools/e2e/allowed-skips.txt names the ticket and the condition, and advisory.txt
-// the methods.
+// answers with a decision. Its subtest in_the_audit_logs polls All, filtered by the user's key,
+// for the audit log of that check for at most auditLogTimeout, as a decision appears in the audit
+// logs only after Permit ingests it; then it finds that audit log in a page of List with the same
+// filter, and reads it with Get, which returns it with the user's key and the action of the check.
 func auditLogOfACheck(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		c := s.client(t, s.env.APIKey())
@@ -23,8 +31,37 @@ func auditLogOfACheck(s *suite) func(t *testing.T) {
 			t.Fatalf("Check of the user %s returned %v, want a decision", user.Key, err)
 		}
 		t.Run("in_the_audit_logs", func(t *testing.T) {
-			t.Skip("the audit log of a check waits until the latency of the ingest of " +
-				"decisions is measured; tools/e2e/allowed-skips.txt names the ticket")
+			ctx := s.ctx(t)
+			filter := &permit.AuditLogsListOptions{Users: []string{user.Key}}
+			var logID string
+			found := framework.Poll(ctx, auditLogTimeout, s.cfg.syncInterval,
+				func(ctx context.Context) (bool, error) {
+					for log, err := range c.AuditLogs.All(ctx, filter) {
+						if err != nil {
+							return false, err
+						}
+						if log.UserKey == user.Key && log.Action == "read" {
+							logID = log.ID
+							return true, nil
+						}
+					}
+					return false, nil
+				})
+			if found != nil {
+				t.Fatalf("All of the audit logs of the user %s: %v", user.Key, found)
+			}
+			page, err := c.AuditLogs.List(ctx, filter)
+			if err != nil || !slices.ContainsFunc(page.Data, func(log models.AuditLogModel) bool {
+				return log.ID == logID
+			}) {
+				t.Errorf("List of the audit logs of the user %s returned %+v, %v; want the audit "+
+					"log %s", user.Key, page, err, logID)
+			}
+			got, err := c.AuditLogs.Get(ctx, logID)
+			if err != nil || got.ID != logID || got.UserKey != user.Key || got.Action != "read" {
+				t.Errorf("Get of the audit log %s returned %+v, %v; want the check of the user "+
+					"%s", logID, got, err, user.Key)
+			}
 		})
 	}
 }

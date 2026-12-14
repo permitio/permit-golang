@@ -23,9 +23,10 @@ const (
 //
 // Its calls need no scope: they send no lookup of the scope of the API key, and fill in no
 // project and no environment from [WithScope], so they work with an organization-level API key,
-// whose scope has neither. Each method says the level of API key that it needs; the API answers
-// a key of a narrower level with an error status, which the call returns as an [Error], such as
-// one that matches [ErrForbidden].
+// whose scope has neither. Each method says the level of API key that it needs.
+// [ProjectsService.Get] and [ProjectsService.List] also accept a narrower key, as their
+// documentation says; otherwise the API answers a key of a narrower level with an error status,
+// such as 403, which the call returns as an [Error] that matches [ErrForbidden].
 type ProjectsService struct {
 	client *Client
 }
@@ -36,7 +37,8 @@ type ProjectsService struct {
 // counts, so the TotalCount and the PageCount of the page are nil. [ProjectsService.All] reads
 // every page.
 //
-// List needs an organization-level API key. It needs no scope, as [ProjectsService] says, so an
+// List needs an organization-level API key to list the projects of the organization; the API
+// also accepts a project-level API key. It needs no scope, as [ProjectsService] says, so an
 // organization-level key, whose scope has no project and no environment, lists the projects
 // without WithScope. The call changes nothing, so it sends its request again after a 500, 502,
 // 503 or 504 reply or a failed connection, as after a 429.
@@ -81,8 +83,9 @@ func (s *ProjectsService) All(ctx context.Context, opts *ListOptions,
 // Get returns the project whose key or ID is projectKey, with GET /v2/projects/{proj_id}.
 //
 // Get needs a project-level API key of the project, or higher: an organization-level key may
-// read any project of the organization. It needs no scope. The call changes nothing, so it sends
-// its request again after a 500, 502, 503 or 504 reply or a failed connection, as after a 429.
+// read any project of the organization. The API also accepts an environment-level API key of one
+// of the project's environments. It needs no scope. The call changes nothing, so it sends its
+// request again after a 500, 502, 503 or 504 reply or a failed connection, as after a 429.
 //
 // Get returns an error, and no project:
 //

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -240,6 +241,7 @@ var routes = []Route{
 	{"GET", "/v2/api-key", "list_api_keys"},
 	{"POST", "/v2/api-key", "create_api_key"},
 	{"GET", "/v2/pdps/{proj_id}/{env_id}/audit_logs", "list_audit_logs"},
+	{"POST", "/v2/auth/elements_login_as", "elements_login_as"},
 }
 
 // recordingTB is a testing.TB that keeps the errors that the fake reports, rather than failing
@@ -436,6 +438,70 @@ func TestEnvironmentLifecycle(t *testing.T) {
 	_, envKey = h.createEnv("dev")
 	if list := h.list("/v2/facts/proj/dev/users", envKey); len(list) != 0 {
 		t.Errorf("the users of a new environment of the deleted one's key are %v", list)
+	}
+}
+
+// TestRefusedBodies checks the bodies that the fake refuses as the API does: a create or an update
+// of an environment whose JWKS configuration has neither a URL nor a key, with 422, and a create
+// of a condition set without conditions, with 400; and that it takes each with a key, a URL or
+// conditions, and a JWKS configuration of null.
+func TestRefusedBodies(t *testing.T) {
+	h := newHarness(t)
+	const envs = "/v2/projects/proj/envs"
+	empty := `"jwks": {"jwks": {"keys": []}}`
+	h.expect(422, "POST", envs, `{"key": "dev", `+empty+`}`, projectKey)
+	h.expect(200, "POST", envs, `{"key": "dev", "jwks": {"jwks": {"keys": [{"kty": "RSA"}]}}}`,
+		projectKey)
+	h.expect(422, "PATCH", envs+"/dev", `{`+empty+`}`, projectKey)
+	h.expect(422, "PATCH", envs+"/dev", `{"jwks": {"ttl": 600}}`, projectKey)
+	h.expect(200, "PATCH", envs+"/dev", `{"jwks": {"url": "https://example.com/jwks"}}`,
+		projectKey)
+	h.expect(200, "PATCH", envs+"/dev", `{"jwks": null}`, projectKey)
+	sets := "/v2/schema/proj/dev/condition_sets"
+	h.expect(400, "POST", sets, `{"key": "adults", "name": "Adults"}`, projectKey)
+	h.expect(200, "POST", sets, `{"key": "adults", "name": "Adults", "conditions": {}}`,
+		projectKey)
+}
+
+// TestElementsLogin checks the login of Permit Elements as a user in a tenant, by their keys or
+// their IDs, which the fake answers as the API does: with a token, a bearer token and a redirect
+// URL that holds the token, for a user with a role in the tenant and an environment-level key;
+// and else with a reply of 200 that holds the error, its code and a redirect URL, and no token,
+// for a user or a tenant that the environment does not have, a user without a role in the tenant
+// and a key of a wider level than the environment.
+func TestElementsLogin(t *testing.T) {
+	h := newHarness(t)
+	_, envKey := h.createEnv("dev")
+	const facts = "/v2/facts/proj/dev"
+	alice := h.expect(200, "POST", facts+"/users", `{"key": "alice"}`, projectKey)
+	h.expect(200, "POST", facts+"/users", `{"key": "bob"}`, projectKey)
+	t1 := h.expect(200, "POST", facts+"/tenants", `{"key": "t1", "name": "T1"}`, projectKey)
+	h.expect(200, "POST", "/v2/schema/proj/dev/roles", `{"key": "member"}`, projectKey)
+	h.expect(200, "POST", facts+"/role_assignments",
+		`{"user": "alice", "role": "member", "tenant": "t1"}`, projectKey)
+	const login = "/v2/auth/elements_login_as"
+	for _, body := range []string{
+		`{"user_id": "alice", "tenant_id": "t1"}`,
+		`{"user_id": "` + text(alice, "id") + `", "tenant_id": "` + text(t1, "id") + `"}`,
+	} {
+		got := h.expect(200, "POST", login, body, envKey)
+		token := text(got, "token")
+		if token == "" || text(got, "element_bearer_token") == "" ||
+			!strings.Contains(text(got, "redirect_url"), token) || got["error"] != nil {
+			t.Errorf("the login %s answered %v, want the tokens and a redirect URL", body, got)
+		}
+	}
+	for _, tc := range []struct{ body, key, want string }{
+		{`{"user_id": "nobody", "tenant_id": "t1"}`, envKey, "User not found 404"},
+		{`{"user_id": "alice", "tenant_id": "t9"}`, envKey, "Tenant not found 404"},
+		{`{"user_id": "bob", "tenant_id": "t1"}`, envKey, "User not found 404"},
+		{`{"user_id": "alice", "tenant_id": "t1"}`, projectKey, "Forbidden access 403"},
+	} {
+		got := h.expect(200, "POST", login, tc.body, tc.key)
+		if fmt.Sprint(got["error"], " ", got["error_code"]) != tc.want ||
+			text(got, "redirect_url") == "" || got["token"] != nil {
+			t.Errorf("the login %s answered %v, want the error %s", tc.body, got, tc.want)
+		}
 	}
 }
 
@@ -811,10 +877,10 @@ func TestDetailedResourceInstances(t *testing.T) {
 }
 
 // TestReplaceUser checks the PUT of a user: of a user that the environment does not have, it
-// creates the user, with 201 and an ID; of one that it has, by its key or its ID, it replaces the
-// user with the body, with 200, and the user keeps its ID and the IDs of its organization, its
-// project and its environment, and loses each field that the body leaves out; and a PUT without a
-// body is a request that the fake does not implement.
+// creates the user, with 201 and an ID; of one that it has, by its key or its ID, it sets the
+// fields of the body, with 200, and the user keeps its ID and the IDs of its organization, its
+// project and its environment, and each field that the body leaves out, as the API keeps it; and
+// a PUT without a body is a request that the fake does not implement.
 func TestReplaceUser(t *testing.T) {
 	h := newHarness(t)
 	h.createEnv("dev")
@@ -831,11 +897,11 @@ func TestReplaceUser(t *testing.T) {
 			projectKey)
 		got := h.expect(200, "GET", users+"alice", "", projectKey)
 		for _, user := range []map[string]any{replaced, got} {
-			_, hasName := user["first_name"]
-			_, hasAttributes := user["attributes"]
-			if user["id"] != id || user["email"] != "a@example.com" || hasName || hasAttributes {
-				t.Errorf("the PUT of %s left the user %v, want %s with the email alone", ident,
-					user, id)
+			if user["id"] != id || user["email"] != "a@example.com" ||
+				user["first_name"] != "Alice" || !reflect.DeepEqual(user["attributes"],
+				map[string]any{"tier": "gold"}) {
+				t.Errorf("the PUT of %s left the user %v, want %s with the email and the "+
+					"first name and the attributes that it kept", ident, user, id)
 			}
 			for _, kept := range []string{"organization_id", "project_id", "environment_id"} {
 				if user[kept] != created[kept] {
@@ -1023,7 +1089,7 @@ func TestRoleAssignmentLists(t *testing.T) {
 // TestRelationshipTuples checks the relationship tuples: the list keeps those whose tenant,
 // subject, relation and object each equal the query parameter of the same name, as a JSON array,
 // and the detailed list keeps the same in the paginated object; a delete of one removes it, and
-// gets 404 for a tuple that the fake does not hold.
+// gets 204 for a tuple that the fake does not hold, as the API answers it.
 func TestRelationshipTuples(t *testing.T) {
 	h := newHarness(t)
 	h.createEnv("dev")
@@ -1068,7 +1134,7 @@ func TestRelationshipTuples(t *testing.T) {
 	}
 	key := `{"subject": "folder:f2", "relation": "owner", "object": "document:d1"}`
 	h.expect(204, "DELETE", tuples, key, projectKey)
-	h.expect(404, "DELETE", tuples, key, projectKey)
+	h.expect(204, "DELETE", tuples, key, projectKey)
 	if got, want := listed(h.list(tuples, projectKey)), d1+";"+d2; got != want {
 		t.Errorf("the relationship tuples are %q after the deletes, want %q", got, want)
 	}
@@ -1217,16 +1283,16 @@ func TestBulkRoleAssignments(t *testing.T) {
 	}
 }
 
-// TestBulkFacts checks the bulk routes of the users, the tenants and the resource instances,
-// whose bodies are JSON objects that the check of their operation sees, each answered with 200
-// and {}: a bulk create creates each object of operations, in order, in the scope of its
-// environment, and a 409 for a key that the collection has ends it and writes nothing, not even
-// the objects before it; a bulk replace replaces each object that the collection has, by its
-// identifier, which keeps its ID and the IDs of its organization, project and environment and
-// loses the fields that its operation leaves out, and creates each that it does not have;
-// a bulk delete deletes each object that an ident names, by its key, its ID or, for an instance,
-// <resource>:<key>, and an ident that names none deletes nothing. A body that the check rejects
-// gets 422 and fails the test.
+// TestBulkFacts checks the bulk routes of the users, the tenants and the resource instances, whose
+// bodies are JSON objects that the check of their operation sees, each answered with 200 and {}: a
+// bulk create creates each object of operations, in order, in the scope of its environment, and a
+// 409 for a key that the collection has ends it and writes nothing, not even the objects before it;
+// a bulk replace replaces each object that the collection has, by its identifier, which keeps its
+// ID and the IDs of its organization, project and environment, and, for a user, the fields that its
+// operation leaves out, while an instance loses them, and creates each that it does not have; a
+// bulk delete deletes each object that an ident names, by its key or its ID, or, for an instance,
+// by <resource>:<key> alone, with 422 for an ID. An ident that names none deletes nothing, with 404
+// for a tenant. A body that the check rejects gets 422 and fails the test.
 func TestBulkFacts(t *testing.T) {
 	h := newHarness(t)
 	env, _ := h.createEnv("dev")
@@ -1270,8 +1336,9 @@ func TestBulkFacts(t *testing.T) {
 	answered(200, "PUT", bulk+"/users",
 		`{"operations": [{"key": "alice", "first_name": "Alice"}, {"key": "erin"}]}`)
 	replaced := h.expect(200, "GET", facts+"/users/alice", "", projectKey)
-	if replaced["first_name"] != "Alice" || replaced["email"] != nil {
-		t.Errorf("alice is %v after the bulk replace, want the first name alone", replaced)
+	if replaced["first_name"] != "Alice" || replaced["email"] != "alice@example.com" {
+		t.Errorf("alice is %v after the bulk replace, want the first name and the email that "+
+			"it kept", replaced)
 	}
 	for _, kept := range []string{"id", "organization_id", "project_id", "environment_id"} {
 		if replaced[kept] == nil || replaced[kept] != alice[kept] {
@@ -1279,23 +1346,26 @@ func TestBulkFacts(t *testing.T) {
 				alice[kept])
 		}
 	}
-	answered(200, "PUT", bulk+"/resource_instances",
-		`{"operations": [{"key": "d1", "tenant": "t1", "resource": "document"}]}`)
+	answered(200, "PUT", bulk+"/resource_instances", `{"operations": [`+
+		`{"key": "d1", "tenant": "t1", "resource": "document", "attributes": {"tier": "gold"}}]}`)
 	instance := h.expect(200, "GET", facts+"/resource_instances/document:d1", "", projectKey)
 	answered(200, "PUT", bulk+"/resource_instances",
 		`{"operations": [{"key": "d1", "tenant": "t2", "resource": "document"}]}`)
 	moved := h.expect(200, "GET", facts+"/resource_instances/document:d1", "", projectKey)
-	if moved["id"] != instance["id"] || moved["tenant"] != "t2" {
-		t.Errorf("the instance is %v after the second bulk replace, want %v in t2", moved,
-			instance["id"])
+	if moved["id"] != instance["id"] || moved["tenant"] != "t2" || moved["attributes"] != nil {
+		t.Errorf("the instance is %v after the second bulk replace, want %v in t2, without the "+
+			"attributes that it left out", moved, instance["id"])
 	}
-	answered(200, "DELETE", bulk+"/resource_instances", `{"idents": ["document:d1"]}`)
+	answered(422, "DELETE", bulk+"/resource_instances", `{"idents": ["`+text(moved, "id")+`"]}`)
+	answered(200, "DELETE", bulk+"/resource_instances",
+		`{"idents": ["document:d1", "document:none"]}`)
 	h.expect(404, "GET", facts+"/resource_instances/document:d1", "", projectKey)
 	answered(200, "DELETE", bulk+"/users",
 		`{"idents": ["alice", "`+text(bob, "id")+`", "nobody"]}`)
 	if got, want := keys(facts+"/users"), []string{"erin"}; !slices.Equal(got, want) {
 		t.Errorf("the users are %q after the bulk delete, want %q", got, want)
 	}
+	answered(404, "DELETE", bulk+"/tenants", `{"idents": ["none"]}`)
 	answered(200, "DELETE", bulk+"/tenants", `{"idents": ["t1", "t2"]}`)
 	if got := keys(facts + "/tenants"); len(got) != 0 {
 		t.Errorf("the tenants are %q after the bulk delete, want none", got)
@@ -1303,7 +1373,8 @@ func TestBulkFacts(t *testing.T) {
 	if got := h.checked[before:]; !slices.Equal(got, []string{
 		opBulkCreateTenants, opBulkCreateUsers, opBulkCreateUsers, opBulkReplaceUsers,
 		opBulkReplaceResourceInstances, opBulkReplaceResourceInstances,
-		opBulkDeleteResourceInstances, opBulkDeleteUsers, opBulkDeleteTenants,
+		opBulkDeleteResourceInstances, opBulkDeleteResourceInstances, opBulkDeleteUsers,
+		opBulkDeleteTenants, opBulkDeleteTenants,
 	}) {
 		t.Errorf("the check saw the bodies of %q, want those of the bulk routes", got)
 	}
@@ -1458,9 +1529,10 @@ func TestConditionSetRelatives(t *testing.T) {
 	for _, tc := range []struct{ key, parent string }{
 		{"root", ""}, {"mid", "root"}, {"leaf", "mid"}, {"twin", "root"}, {"other", ""},
 	} {
-		body := `{"key": "` + tc.key + `"}`
+		body := `{"key": "` + tc.key + `", "conditions": {}}`
 		if tc.parent != "" {
-			body = `{"key": "` + tc.key + `", "parent_id": "` + ids[tc.parent] + `"}`
+			body = `{"key": "` + tc.key + `", "conditions": {}, "parent_id": "` +
+				ids[tc.parent] + `"}`
 		}
 		created := h.expect(200, "POST", sets, body, projectKey)
 		ids[tc.key], _ = created["id"].(string)
@@ -1501,11 +1573,10 @@ func (h *harness) expectRelatives(path, want string) {
 // TestSetRules checks the condition set rules: a create answers a JSON array of the rule, with an
 // ID and the IDs of its organization, project and environment; the list keeps the rules that
 // match each of the filters user_set, permission and resource_set of its query, in the order of
-// their creates, one page of them with page or per_page; a create without a body, or of a rule
-// whose fields another rule has, is not implemented; and a delete of a rule by its fields removes
-// it, with 404 for a rule that the fake does not hold, as for a DELETE of a collection with a body.
-// The API's documentation says that it skips the delete of a rule that it does not hold; what the
-// API answers then is not confirmed yet.
+// their creates, one page of them with page or per_page, the filter permission taking the bare
+// key of the action, as the API does, so that <resource>:<action> keeps none; a create without a
+// body, or of a rule whose fields another rule has, is not implemented; and a delete of a rule by
+// its fields removes it, with 404 for a rule that the fake does not hold, as the API answers it.
 func TestSetRules(t *testing.T) {
 	h := newHarness(t)
 	env, _ := h.createEnv("dev")
@@ -1539,8 +1610,9 @@ func TestSetRules(t *testing.T) {
 			"adults/doc:read/private]"},
 		{"?user_set=adults", "[adults/doc:read/public adults/doc:write/public " +
 			"adults/doc:read/private]"},
+		{"?user_set=adults&permission=doc%3Aread", "[]"},
 		{
-			"?user_set=adults&permission=doc%3Aread",
+			"?user_set=adults&permission=read",
 			"[adults/doc:read/public adults/doc:read/private]",
 		},
 		{"?resource_set=private", "[adults/doc:read/private]"},
@@ -1559,7 +1631,7 @@ func TestSetRules(t *testing.T) {
 	}
 	h.expect(204, "DELETE", rules, body("adults", "doc:read", "public"), projectKey)
 	h.expectRules(
-		rules+"?permission=doc%3Aread",
+		rules+"?permission=read",
 		"[seniors/doc:read/public adults/doc:read/private]",
 	)
 	h.expect(404, "DELETE", rules, body("adults", "doc:read", "public"), projectKey)
@@ -1630,11 +1702,13 @@ func TestBulkRoles(t *testing.T) {
 }
 
 // TestResourceRolePermissions checks the grants and removals of the permissions of a role of a
-// resource, which keep the permissions that the role has and skip one that it has already or
-// does not have, a permission given as <resource>:<action> being the action's key, and change
-// that role alone, not the role of another resource or of the environment with its key; that a
-// grant to a role of the environment whose key is a resource's keeps <resource>:<action> as it
-// is given; and that a role or a resource that does not exist gets 404.
+// resource, each the bare key of an action, which keep the permissions that the role has and
+// skip one that it has already or does not have, and change that role alone, not the role of
+// another resource or of the environment with its key; that a grant of a permission given as
+// <resource>:<action> gets 404 and grants nothing, and that its removal removes nothing, as the
+// API adds the resource to each; that a grant to a role of the environment whose key is a
+// resource's keeps <resource>:<action> as it is given; and that a role or a resource that does
+// not exist gets 404.
 func TestResourceRolePermissions(t *testing.T) {
 	h := newHarness(t)
 	h.createEnv("dev")
@@ -1646,10 +1720,13 @@ func TestResourceRolePermissions(t *testing.T) {
 			projectKey)
 	}
 	roles := schema + "/resources/doc/roles"
+	h.expect(404, "POST", roles+"/editor/permissions", `{"permissions": ["share", "doc:read"]}`,
+		projectKey)
 	for _, tc := range []struct{ method, body, want string }{
 		{"POST", `{"permissions": ["read", "write"]}`, "[read write]"},
-		{"POST", `{"permissions": ["doc:read", "share"]}`, "[read write share]"},
-		{"DELETE", `{"permissions": ["doc:write", "none"]}`, "[read share]"},
+		{"POST", `{"permissions": ["read", "share"]}`, "[read write share]"},
+		{"DELETE", `{"permissions": ["doc:write", "none"]}`, "[read write share]"},
+		{"DELETE", `{"permissions": ["write", "none"]}`, "[read share]"},
 	} {
 		reply := h.expect(200, tc.method, roles+"/editor/permissions", tc.body, projectKey)
 		if got := fmt.Sprint(reply["permissions"]); got != tc.want {

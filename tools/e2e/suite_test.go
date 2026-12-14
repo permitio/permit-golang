@@ -583,10 +583,11 @@ var specs = sync.OnceValues(func() (*drift.Specs, error) {
 // request the API accepts null for.
 const modelMap = "../drift/model-map.yaml"
 
-// startFake starts a fake of the routes of the control plane's spec, which checks each request
-// body with the structural walker of tools/drift, that of a fake PDP too, and accepts null where
-// the API does, as acceptingNull says. A list whose reply the spec gives as a paginated envelope
-// alone, such as that of the relations of a resource, answers one, as drift.Specs.Paged says.
+// startFake starts a fake of the routes of the control plane's spec and of the login of Permit
+// Elements, which checks each request body with the structural walker of tools/drift, that of a
+// fake PDP too, and accepts null where the API does, as acceptingNull says. A list whose reply the
+// spec gives as a paginated envelope alone, such as that of the relations of a resource, answers
+// one, as drift.Specs.Paged says.
 func startFake(t *testing.T) *fake.Fake {
 	t.Helper()
 	s, err := specs()
@@ -600,8 +601,10 @@ func startFake(t *testing.T) *fake.Fake {
 		t.FailNow()
 	}
 	var routes []fake.Route
-	for _, op := range s.Operations("control-plane") {
-		routes = append(routes, fake.Route{Method: op.Method, Template: op.Route, Op: op.ID})
+	for _, spec := range []string{"control-plane", "elements-login"} {
+		for _, op := range s.Operations(spec) {
+			routes = append(routes, fake.Route{Method: op.Method, Template: op.Route, Op: op.ID})
+		}
 	}
 	return fake.New(t, fake.Config{
 		Routes: routes, Check: acceptingNull(s.CheckRequestBody, nullable),

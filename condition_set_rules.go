@@ -53,7 +53,9 @@ type ConditionSetRulesListOptions struct {
 	// parameter user_set, such as adults.
 	UserSet string
 
-	// Permission keeps the rules that grant the permission, sent in the query parameter
+	// Permission keeps the rules that grant the action, sent in the query parameter permission.
+	// The filter takes the bare key of the action, such as read: it keeps no rule for
+	// <resource>:<action>, such as document:read, the form in which a rule's reply names its
 	// permission.
 	Permission string
 

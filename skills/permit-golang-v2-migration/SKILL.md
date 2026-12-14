@@ -81,21 +81,21 @@ end of each file up, or scan again. Keep what the code did: where an entry says 
 differently, such as an error, a default or a request, adapt the caller and say so in your
 summary.
 
-## 6. STOP at each SyncUser: v2's Sync replaces the whole user
+## 6. Check each SyncUser: v2's Sync sends one PUT
 
-**For each `SyncUser` in the code, a hit on `permit.Client.SyncUser` or `api.Users.SyncUser`
+For each `SyncUser` in the code, a hit on `permit.Client.SyncUser` or `api.Users.SyncUser`
 ([M-users-5](https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-users-5)) or
-not: v1's `SyncUser` kept each field that the call left out; v2's `client.Users.Sync` clears it.
-An empty `Email`, `FirstName` or `LastName`, or nil `Attributes`, removes what the stored user
-had. Never rename `SyncUser` to `Sync` and stop there.**
+not, call `client.Users.Sync` with a `models.UserCreate`. The API keeps each field that the call
+leaves out, as v1's `SyncUser` did: an empty `Email`, `FirstName` or `LastName`, or nil
+`Attributes`, keeps what the stored user had.
 
 The scanner does not follow a client that another package declares, so find each call by text
 too, `grep -rn 'SyncUser' --include='*.go' .`, and treat each `go build` error that names
 `SyncUser` the same way.
 
-- Give `Sync` every field of the user, from where the code keeps them, or read the user with
-  `client.Users.Get` first; or use `client.Users.Update` to change some fields and keep the rest.
-- Check what the call does with the user's roles, as the entry says.
+- To clear a field of the user, use `client.Users.Update` with `models.Null`: `Sync` cannot.
+- Check what the call does with the user's roles, as the entry says: `RoleAssignments` adds
+  roles to those the user has.
 - List each `SyncUser` call site you changed, and how, in your summary.
 
 ## 7. Remove v1 and verify

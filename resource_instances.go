@@ -73,7 +73,7 @@ type ResourceInstancesListOptions struct {
 	// of the parameter describes as a text search of the name or the key of an object: a key
 	// that holds the text matches, not only the key equal to it, so Search is no filter of one
 	// key. Each text that is not empty is sent in a search parameter of its own, in order, such
-	// as search=a&search=b; what the API does with more than one text is not confirmed yet. The
+	// as search=a&search=b, and the API keeps the instances that any of the texts matches. The
 	// API's spec allows at most 25 texts in a list and 100 in a detailed list.
 	Search []string
 }

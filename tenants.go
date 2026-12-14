@@ -439,12 +439,14 @@ func (s *TenantsService) AddUser(ctx context.Context, tenantKey string, user mod
 
 // RemoveUser removes the user whose key or ID is userKey from the tenant whose key or ID is
 // tenantKey with DELETE /v2/facts/{proj_id}/{env_id}/tenants/{tenant_id}/users/{user_id}, which
-// the API's documentation describes as the delete of a user under a tenant; what it does to the
-// user's roles in the tenant, and to the user in the environment, is not confirmed yet. It
-// returns nil when the API answers 404, as the path names a user that is not in the tenant, such
-// as when an earlier attempt of the call removed it; so a mistyped key returns nil too, and
-// removes nothing. With [WithFactsViaPDP], a 404 with an empty body, which is how the cloud PDP
-// answers every route under /facts, is an error that matches [ErrContainerPDPOnly] instead.
+// the API's documentation describes as the delete of a user under a tenant. The API deletes the
+// user from the environment too: after the removal of a user with a role in the tenant, a get of
+// the user answers 404; what it does to a user that is in other tenants too is not confirmed
+// yet. It returns nil when the API answers 404, as the path names a user that is not in the
+// tenant, such as when an earlier attempt of the call removed it; so a mistyped key returns nil
+// too, and removes nothing. With [WithFactsViaPDP], a 404 with an empty body, which is how the
+// cloud PDP answers every route under /facts, is an error that matches [ErrContainerPDPOnly]
+// instead.
 //
 // RemoveUser needs an environment-level API key, or higher, and the scope of an environment, as
 // [TenantsService] says. Removing a user twice leaves it removed, so the call sends its request

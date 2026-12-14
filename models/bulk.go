@@ -11,7 +11,7 @@ type UserCreateBulkOperation struct {
 // UserReplaceBulkOperation is the body of a bulk replace of the users of an environment, which
 // UsersService.BulkReplace of the root package sends.
 type UserReplaceBulkOperation struct {
-	// Operations are the whole users to replace, in order, each as UsersService.Sync sends one.
+	// Operations are the users to replace, in order, each as UsersService.Sync sends one.
 	// The request always holds them: UsersService.BulkReplace sends [] for a nil slice.
 	Operations []UserCreate `json:"operations"`
 }
@@ -53,7 +53,7 @@ type ResourceInstanceCreateBulkOperation struct {
 // an environment, which ResourceInstancesService.BulkDelete of the root package sends.
 type ResourceInstanceDeleteBulkOperation struct {
 	// Idents are the instances to delete, in order, each as <resource>:<key>, such as
-	// document:doc-1, or as the instance's ID. The request always holds them:
+	// document:doc-1; the API answers an instance's ID with 422. The request always holds them:
 	// ResourceInstancesService.BulkDelete sends [] for a nil slice.
 	Idents []string `json:"idents"`
 }

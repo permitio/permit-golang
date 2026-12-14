@@ -6,7 +6,7 @@ v2 is the module `github.com/permitio/permit-golang/v2`, with a new client: the 
 identifiers and some requests change. [MIGRATION.md](MIGRATION.md) lists each part of the API of
 v1.3.0 and what takes its place in v2, in three buckets: compatibility, API and wire behaviour. It
 starts with [the changes to check first](MIGRATION.md#check-these-first), such as
-`UsersService.Sync`, which replaces the whole user, and lists
+`permit.WithTimeout`, which bounds a whole call, and lists
 [the calls that could never work in v1](MIGRATION.md#calls-that-could-never-work-in-v1). To stay
 on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
 [MIGRATION.md](MIGRATION.md#staying-on-v1) says.
@@ -45,9 +45,10 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   through the `*http.Client` given, and changes none of its fields.
 - `Client.Close` closes the idle connections of the client's own `*http.Client`, and not those of
   one that `WithHTTPClient` gave. It returns nil, also when called again, and a call that starts
-  after it fails with an error that matches `ErrClosed` and sends no request. A call in flight
-  when `Close` is called runs on and returns its result or its error; it sends no other attempt,
-  and a retry it was waiting for returns the error of its last attempt. A client that is garbage
+  after it fails with an error that matches `ErrClosed` and sends no request. `Close` cuts short
+  neither the attempt of a call in flight nor the wait before its next attempt: the attempt runs
+  to its end and the call returns its result or its error, and a wait runs to its end before the
+  call returns the error of its last attempt, with no other attempt. A client that is garbage
   collected without `Close` has the idle connections of its own `*http.Client` closed too.
 - A `Client` and an `Option` print with `[REDACTED]` in place of the API key: `fmt` with every
   verb, `String`, `GoString` and the `LogValue` that `log/slog` calls.
@@ -179,7 +180,9 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
 - The calls need no scope: they send no request for the scope of the API key, and read none of
   `WithScope`, so they work with an organization-level API key, whose scope has no project and no
   environment. `List`, `All` and `Create` need an organization-level key; `Get`, `Update` and
-  `Delete` need a project-level key of the project, or higher.
+  `Delete` need a project-level key of the project, or higher. The API also accepts a
+  project-level key for `List`, and an environment-level key of one of the project's environments
+  for `Get`.
 - `models.ProjectCreate.InitialEnvironments` is new: nil lets the API create its default
   environments, Development and Production, and an empty slice that is not nil sends an empty
   list.
@@ -247,9 +250,9 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   100 keys at a time, both filtered by `permit.APIKeysListOptions`, by the level of the key and
   by its project; `Get` reads one key by its ID; `Create` takes a `models.APIKeyCreate`;
   `Delete` deletes a key; and `RotateSecret` is new: it gives a key a new secret.
-- `GetEnvironmentKey` needs a project-level API key; the other calls need an organization-level
-  key. None needs a scope: they send no request for the scope of the API key, and read none of
-  `WithScope`.
+- `GetEnvironmentKey` needs a project-level API key, and the API also accepts the environment-level
+  key of that environment; the other calls need an organization-level key. None needs a scope: they
+  send no request for the scope of the API key, and read none of `WithScope`.
 - The secret of a key is a `models.Secret`, which prints `[REDACTED]` in place of the credential
   with `fmt` and every verb, `String`, `GoString`, the `LogValue` that `log/slog` calls and
   `MarshalJSON`, so a printed, logged or encoded `models.APIKeyRead` holds no credential; its
@@ -327,7 +330,7 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   returns the user as a `*models.UserRead`: the API's documentation describes it as the create of
   a user and its add to the tenant, without a role when the user has no `RoleAssignments`.
   `RemoveUser` removes a user from a tenant, which only v1's generated client could do, with
-  `DeleteTenantUser`.
+  `DeleteTenantUser`; the API deletes the user from the environment too.
 - `BulkCreate` takes a `[]models.TenantCreate` and `BulkDelete` the keys or IDs of tenants, which
   v1 could not send: each sends them all, in order, in one request to
   `/v2/facts/{proj_id}/{env_id}/bulk/tenants`, as a JSON object that holds them in `operations`
@@ -524,7 +527,10 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   list replaces it. `Description`, `Attributes` and `GrantedTo` are `models.Optional` fields, so
   an update can send null for them.
 - `AssignPermissions` and `RemovePermissions` take the permissions as a `[]string`, in place of
-  v1's request models, and return the role after the change; a nil slice sends `[]`.
+  v1's request models, and return the role after the change; a nil slice sends `[]`. Each
+  permission is the bare key of an action of the resource, such as `read`, as the API adds the
+  resource: it answers `document:read` with 404 to `AssignPermissions`, and removes nothing for it
+  with `RemovePermissions`.
 - `Ancestors` and `Descendants` take the place of v1's `GetAncestors` and `GetDescendants`: each
   returns the roles that the API lists as the ancestors or the descendants of a role of a
   resource, as a `[]models.ResourceRoleRead`, whether the reply holds them as a JSON array or as a
@@ -651,15 +657,15 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   only an error, where v1 returned a `*models.UserRead`: nil for a reply in 200-299, a 204 without
   a body or a 200 with the role assignment, and an error that matches `ErrNotFound` for a 404, as
   its body, not its path, names the role to remove.
-- `Sync`, in place of v1's `SyncUser`, sends the whole user in one request,
-  `PUT /v2/facts/{proj_id}/{env_id}/users/{user_id}`, which creates the user or replaces it:
-  **each of `Email`, `FirstName`, `LastName` and `Attributes` that the `models.UserCreate` leaves
-  out is cleared**, where v1's `SyncUser` read the user and then sent a `PATCH` of the fields that
-  were set, or a `POST`. The request also sends the `RoleAssignments` of the `models.UserCreate`;
-  what a sync with or without them does to the roles that the user has already is not confirmed
-  yet. It returns a `*permit.UserSyncResult`, with the user as the API stores it and `Created`,
-  true for a reply of 201 and false for a 200. The client's own `SyncUser` is gone: call
-  `client.Users.Sync`.
+- `Sync`, in place of v1's `SyncUser`, sends the user in one request,
+  `PUT /v2/facts/{proj_id}/{env_id}/users/{user_id}`, which creates the user or updates it, where
+  v1's `SyncUser` read the user and then sent a `PATCH` of the fields that were set, or a `POST`.
+  The API keeps each of `Email`, `FirstName`, `LastName` and `Attributes` that the
+  `models.UserCreate` leaves out, as v1's `SyncUser` did. The request also sends the
+  `RoleAssignments` of the `models.UserCreate`: a sync with them adds their roles to the roles
+  that the user has already, and a sync without them keeps the user's roles. It returns a
+  `*permit.UserSyncResult`, with the user as the API stores it and `Created`, true for a reply of
+  201 and false for a 200. The client's own `SyncUser` is gone: call `client.Users.Sync`.
 - `models.UserCreate.RoleAssignments` assigns roles with a create or a sync, each a
   `models.UserRoleCreate` in a tenant or on a resource instance. `models.UserRead` adds
   `CreatedAt`, `UpdatedAt` and `AssociatedTenants`, the tenants in which the user has a role, and
@@ -753,8 +759,8 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   nothing else: unset leaves them out, `models.Some` of a map replaces them as a whole, `{}` too,
   which removes every attribute, and `models.Null` sends null.
 - `BulkReplace` takes a `[]models.ResourceInstanceCreate`, which the API's documentation says it
-  creates or replaces, and `BulkDelete` the instances as `<resource>:<key>` or their IDs, which
-  v1 could not send: each sends them all, in order, in one request to
+  creates or replaces, and `BulkDelete` the instances as `<resource>:<key>`, not their IDs, which
+  the API answers with 422; v1 could send neither: each sends them all, in order, in one request to
   `/v2/facts/{proj_id}/{env_id}/bulk/resource_instances`, as a JSON object that holds them in
   `operations` or `idents`, an empty array for nil, and returns only an error, as the reply has
   no fields. `BulkReplace` refuses an instance without a `Tenant`, as `Create` does, with an
@@ -792,9 +798,10 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   `include_total_count`.
 - `Create` takes a `models.RelationshipTupleCreate` and returns the
   `*models.RelationshipTupleRead`; an empty tenant is left out of the request. `Delete` takes a
-  `models.RelationshipTupleDelete` and returns only an error: nil for a reply in 200-299, and an
-  error that matches `ErrNotFound` for a 404, as its body, not its path, names the relationship
-  tuple to delete.
+  `models.RelationshipTupleDelete` and returns only an error: nil for a reply in 200-299, also
+  for the 204 that the API answers when the relationship tuple does not exist, and an error that
+  matches `ErrNotFound` for a 404, as its body, not its path, names the relationship tuple to
+  delete.
 - `BulkCreate` takes a `[]models.RelationshipTupleCreate` and `BulkDelete` a
   `[]models.RelationshipTupleDelete`, in place of the `models.RelationshipTupleCreateBulkOperation`
   and the `models.RelationshipTupleDeleteBulkOperation` that v1's took, and each sends them in
@@ -895,7 +902,8 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   `ListRoles` returns a page of the roles of a group, a `*permit.Page[models.GroupRoleReadSchema]`,
   and `AllRoles` reads every page.
 - `AssignGroup` and `RemoveGroup` assign a group to a group and remove it, with a
-  `models.GroupAssignment`, which names the other group; `ListChildren` and `ListParents` return a
+  `models.GroupAssignment`, which names the other group by the plain key of its instance, such as
+  `backend`; the API answers `group:backend` with 404. `ListChildren` and `ListParents` return a
   page of the child or the parent groups of a group as a `*permit.Page[models.GroupReadSchema]`,
   and `AllChildren` and `AllParents` read every page. A 404 to `RemoveRole` or `RemoveGroup`, whose
   bodies name what they remove, is an error that matches `ErrNotFound`.
@@ -988,7 +996,9 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   `models.Secret`, which prints a marker in place of the credential, and `encoding/json` writes
   the marker for each too: code that sends the login to a browser as JSON builds that JSON from
   the `Value` of each field. `ElementBearerToken` is new: v1's model dropped it. A reply whose
-  `Error` and `ErrorCode` say that the login failed is returned with no error.
+  `Error` and `ErrorCode` say that the login failed is returned with no error: the API answers a
+  key of a wider level than the environment, and an environment-level key with read access only,
+  with such a 200, whose `ErrorCode` is 403.
 - The client keeps the three credentials of each login out of its later errors and log lines:
   each login's token, bearer token and redirect URL stay in the client's set of credentials for
   the life of the client, so a server that logs many users in through one client keeps the

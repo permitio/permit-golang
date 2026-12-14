@@ -164,11 +164,11 @@ func groupRoleCases() []wireCase {
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
 				return c.Groups.AssignGroup(ctx, "a/b",
-					models.GroupAssignment{GroupInstanceKey: "group:50%é"})
+					models.GroupAssignment{GroupInstanceKey: "50%é"})
 			},
 			Request: wireRequest{
 				RawPath: groups + "/a%2Fb/assign_group",
-				Body:    `{"group_instance_key":"group:50%é"}`,
+				Body:    `{"group_instance_key":"50%é"}`,
 			},
 			Reply:      mockpermit.Reply{Body: replyFixture("assign_group_to_group.200.json")},
 			WantResult: groupWithUsers([]string{}...),

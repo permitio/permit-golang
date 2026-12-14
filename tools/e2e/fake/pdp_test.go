@@ -2,6 +2,7 @@ package fake
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -182,6 +183,36 @@ func TestPDPDecisions(t *testing.T) {
 	if got := h.ask(http.MethodPost, "/allowed/bulk", "[]"); !reflect.DeepEqual(got,
 		decoded(t, `{"allow": []}`)) {
 		t.Errorf("POST /allowed/bulk of no checks answered %v", got)
+	}
+}
+
+// TestPDPAuditLogs checks that a check of the PDP container or of the cloud PDP adds the audit
+// log of its decision to the environment of its API key, as the Permit API ingests the decisions
+// of a PDP, with an ID, the user, the action, the resource type, the tenant and the decision,
+// which the list of the audit logs filtered by the user's key answers.
+func TestPDPAuditLogs(t *testing.T) {
+	h := newPDPHarness(t)
+	h.ask(http.MethodPost, "/allowed", checkBody("u1", "read", "d1", "t1"))
+	if status, data := h.send(h.cloud, http.MethodPost, "/allowed",
+		checkBody("u2", "write", "", "t1"), h.envKey); status != http.StatusOK {
+		t.Fatalf("the cloud PDP answered the check %d %s, want 200", status, data)
+	}
+	for user, want := range map[string]string{
+		"u1": "read document t1 true", "u2": "write document t1 false",
+	} {
+		logs := h.list("/v2/pdps/proj/dev/audit_logs?users="+user, projectKey)
+		got := make([]string, 0, len(logs))
+		for _, item := range logs {
+			o, _ := item.(map[string]any)
+			if text(o, "id") == "" || o["user_key"] != user {
+				t.Errorf("the audit log %v has no ID or another user than %s", o, user)
+			}
+			got = append(got, fmt.Sprint(o["action"], " ", o["resource_type"], " ", o["tenant"],
+				" ", o["decision"]))
+		}
+		if !slices.Equal(got, []string{want}) {
+			t.Errorf("the audit logs of %s are %q, want %q", user, got, want)
+		}
 	}
 }
 

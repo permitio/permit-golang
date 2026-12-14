@@ -6,12 +6,12 @@ import (
 
 // TestUserInvites checks the user invites of an environment: a create answers the invite with an
 // ID, and the list answers the invites as the paginated object of the page of the query; a get
-// reads an invite by its ID or its key, and an update changes it; an approval of a pending invite
-// with its email address creates the user of the body and approves the invite, whose second
-// approval, and an approval of another email address, get 400 with a detail, and an approval of
-// an invite that is not there 404; a delete answers 204, and a second delete 404. An approval
-// without a body and an approval of a key that a user has already are requests that the fake
-// does not implement.
+// reads an invite by its ID, and gets 404 for its key, as the API answers it, and an update changes
+// it; an approval of a pending invite with its email address creates the user of the body and
+// approves the invite, whose second approval, and an approval of another email address, get 400
+// with a detail, and an approval of an invite that is not there 404; a delete answers 204, and a
+// second delete 404. An approval without a body and an approval of a key that a user has already
+// are requests that the fake does not implement.
 func TestUserInvites(t *testing.T) {
 	h := newHarness(t)
 	h.createEnv("dev")
@@ -27,10 +27,11 @@ func TestUserInvites(t *testing.T) {
 	}
 	bob := h.expect(200, "POST", invites, invite("bob@example.com"), projectKey)
 	h.expectInvitePage(invites+"?per_page=1&page=2", []object{bob}, 2)
-	if got := h.expect(200, "GET", invites+"/alice@example.com", "", projectKey); text(got,
-		"id") != id {
-		t.Errorf("the get of alice by her key answered %v, want the invite %s", got, id)
+	if got := h.expect(200, "GET", invites+"/"+id, "", projectKey); got["key"] !=
+		"alice@example.com" {
+		t.Errorf("the get of alice by her ID answered %v, want the invite %s", got, id)
 	}
+	h.expect(404, "GET", invites+"/alice@example.com", "", projectKey)
 	changed := h.expect(200, "PATCH", invites+"/"+id,
 		`{"key":"alice@example.com","status":"pending","email":"alice@example.com",`+
 			`"first_name":"A","last_name":"C","role_id":"r","tenant_id":"t",`+

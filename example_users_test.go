@@ -56,8 +56,8 @@ func ExampleUsersService() {
 }
 
 // Sync a user twice with one request each: the first creates the user, and the second replaces
-// it, so the first name that it leaves out is cleared. Sync sends the whole user: to change some
-// fields and keep the others, use Update.
+// it, and the API keeps the first name that it leaves out. To clear a field, use Update with
+// models.Null.
 func ExampleUsersService_Sync() {
 	client, err := permit.New(
 		permit.WithAPIKey(exampleAPIKey),
@@ -87,7 +87,7 @@ func ExampleUsersService_Sync() {
 	}
 	// Output:
 	// created: true, first name: "Dave"
-	// created: false, first name: ""
+	// created: false, first name: "Dave"
 }
 
 // Assign the role editor to the user alice in the tenant tenant-a, and then remove it. The

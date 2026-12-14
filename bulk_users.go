@@ -55,12 +55,12 @@ func (s *UsersService) BulkCreate(ctx context.Context, users []models.UserCreate
 
 // BulkReplace replaces users of the environment in one request, with
 // PUT /v2/facts/{proj_id}/{env_id}/bulk/users. The body is a JSON object whose operations holds
-// the whole users, in order, each as [UsersService.Sync] sends one: each of Email, FirstName,
-// LastName and Attributes that a user leaves out is left out of its item, and what the API
-// keeps of the user's stored fields then, and what it does with a user that the environment
-// does not have, is not confirmed yet. The request also sends the RoleAssignments of each user,
-// and none when it has none; what a replace with or without them does to the roles that the
-// user has already is not confirmed yet. Nil sends an empty operations, as an empty slice does.
+// the users, in order, each as [UsersService.Sync] sends one: each of Email, FirstName, LastName
+// and Attributes that a user leaves out is left out of its item, and the API keeps the user's
+// stored value of it, as for Sync. The API creates a user that the environment does not have.
+// The request also sends the RoleAssignments of each user, and none when it has none: a replace
+// without them keeps the roles that the user has already, and what a replace with them does to
+// those roles is not confirmed yet. Nil sends an empty operations, as an empty slice does.
 // The API's spec sets no least or largest number of users, and BulkReplace sends every user in
 // the one request, however many there are; the API's documentation says that it answers a
 // request above the API's bulk limit with a 403, and replaces none of the users. The reply is a
@@ -107,9 +107,9 @@ func (s *UsersService) BulkReplace(ctx context.Context, users []models.UserCreat
 // the API's bulk limit with a 403. The reply is a JSON object without fields, so BulkDelete reads
 // no body from a reply in 200-299, and returns nil for it.
 //
-// The body, not the path, names the users to delete, so a 404 can mean a mistyped key:
-// BulkDelete returns it as an [Error] that matches [ErrNotFound], never nil. What the API answers
-// for a key that names no user is not confirmed yet. With [WithFactsViaPDP], a 404 with an empty
+// The API accepts a key that names no user, and deletes nothing for it, so BulkDelete returns
+// nil. The body, not the path, names the users to delete, so BulkDelete returns a 404 as an
+// [Error] that matches [ErrNotFound], never nil. With [WithFactsViaPDP], a 404 with an empty
 // body, which is how the cloud PDP answers every route under /facts, is an error that matches
 // [ErrContainerPDPOnly] instead.
 //

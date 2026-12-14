@@ -71,9 +71,9 @@ func userClient(t *testing.T, api *mockpermit.Server, opts ...Option) *Client {
 	return decisionClient(t, api, pdp, append([]Option{WithScope("p", "e")}, opts...)...)
 }
 
-// TestSyncSendsOnePUT checks that Sync sends one request, a PUT of the whole user, and no read
+// TestSyncSendsOnePUT checks that Sync sends one request, a PUT of the user, and no read
 // before it, through the API and through the PDP container; and that the result's Created is
-// true for a reply of 201, as the API created the user, and false for a 200, as it replaced it.
+// true for a reply of 201, as the API created the user, and false for a 200, as it updated it.
 func TestSyncSendsOnePUT(t *testing.T) {
 	for _, viaPDP := range []bool{false, true} {
 		for status, created := range map[int]bool{http.StatusCreated: true, http.StatusOK: false} {
@@ -453,7 +453,7 @@ const unassignNotFoundBody = `{"error_code":"NOT_FOUND","title":"Not Found",` +
 
 // TestUserBodies checks the bodies of Create, Sync and Update byte for byte against the golden
 // files in testdata/golden: a user with the key only, which leaves every other field out, as a
-// sync that clears them sends it; one with every field, text that an encoder may escape and a
+// sync of the key alone sends it; one with every field, text that an encoder may escape and a
 // role on a resource instance; one with the empty attributes {} and an empty list of roles,
 // which it sends as [], not nil; the zero update, which changes nothing; an update that sends
 // null for each field; and one that sets each field, the attributes to {}.

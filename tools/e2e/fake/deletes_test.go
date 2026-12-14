@@ -15,14 +15,14 @@ const (
 )
 
 // TestExactDeletes checks the DELETE of a collection with a body, which removes the object whose
-// identity the body names, as names says, and answers 404 when there is none. The unassignment of
-// a role in a tenant removes the role assignment without a resource instance, also when the body
-// gives the instance as null, and never the role on an instance with the same user, role and
-// tenant; that of a role on an instance removes that one alone, and one that differs in the
-// instance or the tenant none. The delete of a relationship tuple names it by its subject,
-// relation and object, whatever its tenant, and a body that leaves out the object names none. The
-// unassignment of a condition set rule reads is_role and is_resource as false where the body or
-// the rule leaves them out.
+// identity the body names, as names says, and answers 404 when there is none, but 204 for a
+// relationship tuple, as the API does. The unassignment of a role in a tenant removes the role
+// assignment without a resource instance, also when the body gives the instance as null, and
+// never the role on an instance with the same user, role and tenant; that of a role on an
+// instance removes that one alone, and one that differs in the instance or the tenant none. The
+// delete of a relationship tuple names it by its subject, relation and object, whatever its
+// tenant, and a body that leaves out the object names none. The unassignment of a condition set
+// rule reads is_role and is_resource as false where the body or the rule leaves them out.
 func TestExactDeletes(t *testing.T) {
 	h := newHarness(t)
 	h.createEnv("dev")
@@ -52,10 +52,13 @@ func TestExactDeletes(t *testing.T) {
 	tuples := facts + "/relationship_tuples"
 	h.expect(200, "POST", tuples, `{"subject": "folder:f1", "relation": "parent", `+
 		`"object": "document:d1", "tenant": "t1"}`, projectKey)
-	h.expect(404, "DELETE", tuples, `{"subject": "folder:f1", "relation": "parent"}`, projectKey)
-	h.expect(204, "DELETE", tuples, `{"subject": "folder:f1", "relation": "parent", `+
-		`"object": "document:d1"}`, projectKey)
-	h.expectNames(tuples)
+	h.expect(204, "DELETE", tuples, `{"subject": "folder:f1", "relation": "parent"}`, projectKey)
+	h.expectNames(tuples, "tenant=t1 subject=folder:f1 relation=parent object=document:d1")
+	for range 2 {
+		h.expect(204, "DELETE", tuples, `{"subject": "folder:f1", "relation": "parent", `+
+			`"object": "document:d1"}`, projectKey)
+		h.expectNames(tuples)
+	}
 
 	rules := facts + "/set_rules"
 	rule := func(userSet, flags string) string {

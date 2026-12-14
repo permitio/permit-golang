@@ -27,8 +27,8 @@ const (
 		`"msg":"string does not match regex","type":"value_error.str.regex"}]}`
 )
 
-// bulkInstanceID is an ID of a resource instance in the shape of a UUID, which a bulk delete
-// sends as it is, among the keys of the other instances.
+// bulkInstanceID is an ID in the shape of a UUID, which a bulk call sends as it is, among the keys
+// of the other objects.
 const bulkInstanceID = "00000000-0000-4000-8000-000000000041"
 
 // bulkCases returns the wire cases of the bulk operations of the users, the tenants and the
@@ -287,13 +287,13 @@ func bulkCases() []wireCase {
 			Modes:  both,
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
 				return wireNoResult{}, c.ResourceInstances.BulkDelete(ctx, []string{
-					"a/b:50%é", "document:.hidden", bulkInstanceID,
+					"a/b:50%é", "document:.hidden", "document:" + bulkInstanceID,
 				})
 			},
 			Request: wireRequest{
 				RawPath: "/v2/facts/p/e/bulk/resource_instances",
 				Body: `{"idents":["a/b:50%é","document:.hidden",` +
-					`"00000000-0000-4000-8000-000000000041"]}`,
+					`"document:00000000-0000-4000-8000-000000000041"]}`,
 			},
 			Reply: mockpermit.Reply{
 				Body: replyFixture("bulk_delete_resource_instances.200.json"),

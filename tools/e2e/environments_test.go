@@ -5,8 +5,12 @@ package e2e
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"math/big"
 	"net/url"
 	"slices"
 	"strings"
@@ -19,13 +23,14 @@ import (
 	"github.com/permitio/permit-golang/v2/tools/e2e/framework"
 )
 
-// environmentLifecycle checks the calls of the environments with the project-level API key of
-// the run, and no WithScope, on an environment of its own in the run's project, whose key starts
-// with the run's prefix, so that no run uses it again, and which it registers with the ledger
-// before it creates it. It creates the environment with settings and the configuration of its
-// JSON Web Key Sets, gets it by its key and by its ID, lists a page of one environment, finds it
-// with All, changes its name, description and settings, deletes it, waits until a get of its ID
-// matches ErrNotFound, and deletes it again, which returns nil.
+// environmentLifecycle checks the calls of the environments with the project-level API key of the
+// run, and no WithScope, on an environment of its own in the run's project, whose key starts with
+// the run's prefix, so that no run uses it again, and which it registers with the ledger before it
+// creates it. It creates the environment with settings and the configuration of its JSON Web Key
+// Sets, with a public key that it makes, as the API refuses a configuration with neither a URL nor
+// a key, gets it by its key and by its ID, lists a page of one environment, finds it with All,
+// changes its name, description and settings, deletes it, waits until a get of its ID matches
+// ErrNotFound, and deletes it again, which returns nil.
 //
 // A get by key is not trusted to answer 404 right after a delete, as the API may find a deleted
 // environment by its key for a while. So the scenario waits on a get by ID, and its teardown
@@ -47,7 +52,7 @@ func environmentLifecycle(s *suite) func(t *testing.T) {
 		jwks := &models.JwksConfig{
 			Audience: models.StringList("gosdk-e2e", "gosdk-e2e-admin"),
 			Issuer:   models.OneString("https://issuer.example.com"),
-			JWKS:     &models.JwksObj{Keys: []models.Attributes{}},
+			JWKS:     &models.JwksObj{Keys: []models.Attributes{publicJWK(t)}},
 		}
 		created, err := c.Environments.Create(ctx, s.cfg.project, models.EnvironmentCreate{
 			Key: key, Name: key, Description: "An environment of the Go SDK's tests",
@@ -128,6 +133,21 @@ func checkEnvironment(t *testing.T, call string, got *models.EnvironmentRead, ke
 		!slices.Equal(got.JWKS.Issuer.Values(), jwks.Issuer.Values()) {
 		t.Errorf("%s returned the JWKS configuration %+v, want the audience %q and the issuer %q",
 			call, got.JWKS, jwks.Audience.Values(), jwks.Issuer.Values())
+	}
+}
+
+// publicJWK returns the public part of an RSA key that it makes, as a JSON Web Key for the
+// verification of RS256 signatures, which no token of the run carries.
+func publicJWK(t *testing.T) models.Attributes {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("making an RSA key: %v", err)
+	}
+	encode := base64.RawURLEncoding.EncodeToString
+	return models.Attributes{
+		"kty": "RSA", "kid": "gosdk-e2e", "use": "sig", "alg": "RS256",
+		"n": encode(key.N.Bytes()), "e": encode(big.NewInt(int64(key.E)).Bytes()),
 	}
 }
 

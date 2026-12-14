@@ -31,8 +31,9 @@ const apiKeyScopeID = "scope"
 //
 // Its calls need no scope: they send no lookup of the scope of the API key, and fill in no
 // project and no environment from [WithScope]. Each method says the level of API key that it
-// needs; the API answers a key of a narrower level with an error status, which the call returns
-// as an [Error], such as one that matches [ErrForbidden].
+// needs. [APIKeysService.GetEnvironmentKey] also accepts a narrower key, as its documentation
+// says; otherwise the API answers a key of a narrower level with an error status, such as 403,
+// which the call returns as an [Error] that matches [ErrForbidden].
 //
 // The secret of each key that a call returns is a [models.Secret], which prints a marker in
 // place of the credential: read it with its Value method. The client adds each secret that its
@@ -107,10 +108,11 @@ func apiKeysRequest(opts *APIKeysListOptions) (request, ListOptions) {
 // adds the secret to the credentials that it keeps out of its errors and log lines, as
 // [APIKeysService] says.
 //
-// GetEnvironmentKey needs a project-level API key of the project, or higher. It needs no scope:
-// it reads the project and the environment from its parameters, not from [WithScope]. The call
-// changes nothing, so it sends its request again after a 500, 502, 503 or 504 reply or a failed
-// connection, as after a 429.
+// GetEnvironmentKey needs a project-level API key of the project, or higher; the API also accepts
+// the environment-level API key of that environment. It needs no scope: it reads the project and
+// the environment from its parameters, not from [WithScope]. The call changes nothing, so it
+// sends its request again after a 500, 502, 503 or 504 reply or a failed connection, as after a
+// 429.
 //
 // GetEnvironmentKey returns an error, and no key:
 //

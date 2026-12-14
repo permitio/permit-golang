@@ -286,11 +286,11 @@ func resourceRoleCases() []wireCase {
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
 				return c.ResourceRoles.AssignPermissions(ctx, "50%é", "editor",
-					[]string{"document:share"})
+					[]string{"share"})
 			},
 			Request: wireRequest{
 				RawPath: schema + "50%25%C3%A9/roles/editor/permissions",
-				Body:    `{"permissions":["document:share"]}`,
+				Body:    `{"permissions":["share"]}`,
 			},
 			Reply: mockpermit.Reply{
 				Body: replyFixture("assign_permissions_to_resource_role.200.json"),
@@ -310,11 +310,11 @@ func resourceRoleCases() []wireCase {
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
 				return c.ResourceRoles.RemovePermissions(ctx, "document", ".hidden",
-					[]string{"document:write", "document:share"})
+					[]string{"write", "share"})
 			},
 			Request: wireRequest{
 				RawPath: schema + "document/roles/.hidden/permissions",
-				Body:    `{"permissions":["document:write","document:share"]}`,
+				Body:    `{"permissions":["write","share"]}`,
 			},
 			Reply: mockpermit.Reply{
 				Body: replyFixture("remove_permissions_from_resource_role.200.json"),

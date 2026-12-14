@@ -95,9 +95,9 @@ type GroupAddRole struct {
 // GroupAssignment names a group to assign to another group or to remove from it.
 // GroupInstanceKey is required, and the request always holds it.
 type GroupAssignment struct {
-	// GroupInstanceKey names the group: the API's documentation says that it takes the ID of the
-	// group's resource instance, or its resource and its instance key as
-	// <resource_key>:<resource_instance_key>, such as group:engineering.
+	// GroupInstanceKey names the group by the plain key of its instance, such as engineering, or,
+	// as the API's documentation says, by the ID of the group's resource instance. The API answers
+	// the form <resource_key>:<resource_instance_key>, such as group:engineering, with 404.
 	GroupInstanceKey string `json:"group_instance_key"`
 }
 

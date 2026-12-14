@@ -163,17 +163,15 @@ func (s *GroupsService) AllRoles(ctx context.Context, groupInstanceKey string,
 
 // AssignGroup assigns the group that assignment names to the group of the instance key
 // groupInstanceKey, with
-// PUT /v2/schema/{proj_id}/{env_id}/groups/{group_instance_key}/assign_group, and returns a group
-// as the API returns it; the spec does not say which of the two groups the reply describes, and
-// that is not confirmed yet. The request holds the GroupInstanceKey of assignment, as it is
-// given, as [models.GroupAssignment] says: the API's documentation says that it takes the ID of
-// the group's resource instance, or <resource_key>:<resource_instance_key>, such as
-// group:engineering. The API's documentation says of the route: "Assign a group to a group -
-// This group will inherit the group's roles.", as it says "This user will inherit the group's
-// roles." of the route of [GroupsService.AssignUser]. So the group of assignment is to inherit
-// the roles of the group of groupInstanceKey, as one of its children, which
-// [GroupsService.ListChildren] lists; which way the API nests the two groups is not confirmed
-// yet.
+// PUT /v2/schema/{proj_id}/{env_id}/groups/{group_instance_key}/assign_group, and returns the
+// group of groupInstanceKey as the API returns it. The request holds the GroupInstanceKey of
+// assignment, as it is given, as [models.GroupAssignment] says: the plain key of the group's
+// instance, such as engineering, not group:engineering, which the API answers with 404. The
+// API's documentation says of the route: "Assign a group to a group - This group will inherit
+// the group's roles.", as it says "This user will inherit the group's roles." of the route of
+// [GroupsService.AssignUser]. The group of assignment becomes a child of the group of
+// groupInstanceKey: [GroupsService.ListChildren] of groupInstanceKey lists it, and
+// [GroupsService.ListParents] of it lists groupInstanceKey.
 //
 // AssignGroup is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [GroupsService] says. What the API answers to the assignment of a group that

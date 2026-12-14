@@ -45,7 +45,8 @@ type filter func(f *Fake, r listRequest, o object, values []string) bool
 // assignments, whose plain and detailed lists filter alike.
 var (
 	instanceFilters = map[string]filter{
-		"tenant": equal("tenant"), "resource": equal("resource"), "search": contains("key", "name"),
+		"tenant": equal("tenant"), "resource": equal("resource"),
+		"search": containsAny("key", "name"),
 	}
 	tupleFilters = map[string]filter{
 		"tenant": equal("tenant"), "subject": equal("subject"), "relation": equal("relation"),
@@ -59,23 +60,26 @@ var (
 )
 
 // listFilters are the filters that the fake applies to the lists, by the operation of the list and
-// the query parameter of each, as the control plane's spec describes the parameter: a key, an ID
-// or a boolean is the field of the same value as the object holds it, exactly. The spec does not
-// say what search and the filter users of the audit logs match, so for those the fake applies the
-// narrowest reading of the SDK's documentation of the parameter, search semantics from the SDK
-// docs, confirm in the harness: search keeps the users, and the users of a tenant, whose email
-// holds the text, the resources, the condition sets and the resource instances whose key or name
-// holds it, case and all, an instance only when it holds each text of a search with more than
-// one, and the invites whose email or key is the text, as an invite has no name; users keeps the
-// audit logs whose user key, email or name is one of its values. role keeps the users that have
-// the role in a tenant, as withRole says, and the users of a tenant that have it in that tenant,
-// as withTenantRole says; user, role and tenant of the role assignments and resources of the
-// audit logs keep those with one of the values that the query lists; and timestamp_from and
-// timestamp_to keep the audit logs of their window, as inWindow says. Each other parameter of a
-// list, and every parameter of a list that is not here, is one that the fake does not know, but
-// those of unmodelled.
+// the query parameter of each, as the control plane's spec describes the parameter: a key, an ID or
+// a boolean is the field of the same value as the object holds it, exactly. The spec does not say
+// what search and the filter users of the audit logs match, so for those the fake applies the
+// narrowest reading of the SDK's documentation of the parameter: search keeps the users whose
+// email, key or first name holds the text, as the API matches them, the users of a tenant whose
+// email holds the text, the resources, the condition sets and the resource instances whose key or
+// name holds it, case and all, an instance when it holds any text of a search with more than one,
+// as the API keeps it, and the invites whose email holds the text, as the API matches a part of the
+// email, or whose key is the text, as an invite has no name; users keeps the audit logs whose user
+// key, email or name is one of its values. role keeps the users that have the role in a tenant, as
+// withRole says, and the users of a tenant that have it in that tenant, as withTenantRole says;
+// user, role and tenant of the role assignments and resources of the audit logs keep those with one
+// of the values that the query lists; permission keeps the condition set rules of an action, as
+// actionOf says; and timestamp_from and timestamp_to keep the audit logs of their window, as
+// inWindow says. Each other parameter of a list, and every parameter of a list that is not here, is
+// one that the fake does not know, but those of unmodelled.
 var listFilters = map[string]map[string]filter{
-	"list_users":                     {"search": contains("email"), "role": withRole},
+	"list_users": {
+		"search": contains("email", "key", "first_name"), "role": withRole,
+	},
 	"list_tenant_users":              {"search": contains("email"), "role": withTenantRole},
 	"list_resources":                 {"search": contains("key", "name")},
 	"list_condition_sets":            {"type": equal("type"), "search": contains("key", "name")},
@@ -86,12 +90,12 @@ var listFilters = map[string]map[string]filter{
 	opListRoleAssignments:            assignmentFilters,
 	opListRoleAssignmentsDetailed:    assignmentFilters,
 	opListSetPermissions: {
-		"user_set": equal("user_set"), "permission": equal("permission"),
+		"user_set": equal("user_set"), "permission": actionOf("permission"),
 		"resource_set": equal("resource_set"),
 	},
 	opListGroups: {"tenant": equal("group_tenant")},
 	opListUserInvites: {
-		"role": equal("role_id"), "tenant": equal("tenant_id"), "search": oneOf("email", "key"),
+		"role": equal("role_id"), "tenant": equal("tenant_id"), "search": emailOrKey,
 	},
 	"list_api_keys": {"object_type": equal("object_type"), "proj_id": equal("project_id")},
 	opListAuditLogs: {
@@ -181,6 +185,35 @@ func scopeOf(segments []string) scope {
 func equal(name string) filter {
 	return func(_ *Fake, _ listRequest, o object, values []string) bool {
 		return hasValue(o, name, values[0])
+	}
+}
+
+// emailOrKey is the filter search of the invites: it keeps an invite whose email holds the value,
+// as the API matches a part of the email, or whose key is the value.
+func emailOrKey(_ *Fake, _ listRequest, o object, values []string) bool {
+	return strings.Contains(text(o, "email"), values[0]) || text(o, "key") == values[0]
+}
+
+// containsAny returns the filter that keeps the objects that hold one of the values in one of the
+// fields names.
+func containsAny(names ...string) filter {
+	return func(_ *Fake, _ listRequest, o object, values []string) bool {
+		return slices.ContainsFunc(values, func(v string) bool {
+			return slices.ContainsFunc(names, func(name string) bool {
+				return strings.Contains(text(o, name), v)
+			})
+		})
+	}
+}
+
+// actionOf returns the filter that keeps the objects whose field name, a permission as
+// <resource>:<action>, has the action of the value of the filter, the bare key of an action, as
+// the API reads the filter of the permission of the condition set rules: a value as
+// <resource>:<action> keeps none.
+func actionOf(name string) filter {
+	return func(_ *Fake, _ listRequest, o object, values []string) bool {
+		_, action, _ := strings.Cut(text(o, name), ":")
+		return action == values[0]
 	}
 }
 

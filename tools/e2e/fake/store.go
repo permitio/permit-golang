@@ -51,6 +51,7 @@ const (
 
 	opDetailedInstances = "list_resource_instances_detailed"
 
+	opDeleteRelationshipTuple        = "delete_relationship_tuple"
 	opListRelationshipTuples         = "list_relationship_tuples"
 	opListRelationshipTuplesDetailed = "list_relationship_tuples_detailed"
 	opBulkCreateRelationshipTuples   = "bulk_create_relationship_tuples"
@@ -66,6 +67,11 @@ const (
 
 	opRefreshPDPs = "refresh_environment_pdp_data"
 	opRefreshPDP  = "refresh_pdp_data"
+
+	opCreateEnvironment  = "create_environment"
+	opUpdateEnvironment  = "update_environment"
+	opCreateConditionSet = "create_condition_set"
+	opElementsLoginAs    = "elements_login_as"
 )
 
 // arrayBodies are the operations whose request body is a JSON array of objects, which the fake
@@ -84,7 +90,15 @@ func (f *Fake) answer(rt route, segments []string, fields object, key scope,
 	if slices.Contains(userInviteOps, rt.Op) {
 		return f.userInvite(rt, segments, fields, query)
 	}
+	if status, body, refused := refusedBody(rt.Op, fields); refused {
+		return status, body
+	}
 	switch rt.Op {
+	case opElementsLoginAs:
+		if fields != nil {
+			return f.elementsLogin(key, fields)
+		}
+		return f.unsupported(rt)
 	case opScope:
 		body := object{"organization_id": f.org, "project_id": key.project}
 		if key.environment != "" {
@@ -157,7 +171,7 @@ func (f *Fake) answer(rt route, segments []string, fields object, key scope,
 		return f.unsupported(rt)
 	case opBulkDeleteUsers, opBulkDeleteTenants, opBulkDeleteResourceInstances:
 		if fields != nil {
-			return f.bulkDelete(segments, fields)
+			return f.bulkDelete(rt, segments, fields)
 		}
 		return f.unsupported(rt)
 	case opRefreshPDPs:
@@ -169,6 +183,63 @@ func (f *Fake) answer(rt route, segments []string, fields object, key scope,
 		return f.collection(rt, segments, fields, query)
 	}
 	return f.item(rt, segments, fields)
+}
+
+// refusedBody returns the status and the body with which the API refuses fields, the body of a
+// request of the operation op, and true; or false when it takes it. It refuses a create or an
+// update of an environment whose JWKS configuration has neither a URL nor a key, as it verifies
+// no token, with 422, and a create of a condition set without conditions with 400.
+func refusedBody(op string, fields object) (int, any, bool) {
+	switch jwks, isObject := fields["jwks"].(object); {
+	case (op == opCreateEnvironment || op == opUpdateEnvironment) && isObject:
+		keySet, _ := jwks["jwks"].(object)
+		keys, _ := keySet["keys"].([]any)
+		if text(jwks, "url") == "" && len(keys) == 0 {
+			return http.StatusUnprocessableEntity, errorBody("VALIDATION_ERROR",
+				"body.jwks: set `url` or a non-empty `jwks.keys`"), true
+		}
+	case op == opCreateConditionSet && fields != nil && fields["conditions"] == nil:
+		return http.StatusBadRequest, errorBody("BAD_REQUEST", "the condition set has no "+
+			"conditions"), true
+	}
+	return 0, nil, false
+}
+
+// elementsLogin answers a login of Permit Elements, sent with an API key of the scope key, as the
+// user of fields in the tenant of fields, each by its key or its ID, as the API answers it: with a
+// token, a bearer token and a redirect URL that holds the token, for a user with a role in the
+// tenant and a key of their environment; and else with 200 and the error of the login, its code
+// and a redirect URL to an error page, without a token: Forbidden access, 403, for a key of a
+// wider level, User not found, 404, for a user that the environment does not have or that has no
+// role in the tenant, and Tenant not found, 404, for a tenant that it does not have. The caller
+// holds f.mu.
+func (f *Fake) elementsLogin(key scope, fields object) (int, any) {
+	failed := func(message string, code int) (int, any) {
+		return http.StatusOK, object{
+			"error": message, "error_code": code,
+			"redirect_url": f.server.URL + "/static/embed_error.html",
+		}
+	}
+	if key.environment == "" {
+		return failed("Forbidden access", http.StatusForbidden)
+	}
+	user, hasUser := find(f.objectsOf(key, "facts", "users"), text(fields, "user_id"))
+	tenant, hasTenant := find(f.objectsOf(key, "facts", "tenants"), text(fields, "tenant_id"))
+	switch {
+	case !hasUser:
+		return failed("User not found", http.StatusNotFound)
+	case !hasTenant:
+		return failed("Tenant not found", http.StatusNotFound)
+	case !slices.ContainsFunc(f.assignments(key), func(a assignment) bool {
+		return a.user == text(user, "key") && a.tenant == text(tenant, "key")
+	}):
+		return failed("User not found", http.StatusNotFound)
+	}
+	token := "fake-elements-token-" + f.newID()
+	return http.StatusOK, object{
+		"token": token, "element_bearer_token": "fake-elements-bearer-" + f.newID(),
+		"redirect_url": f.server.URL + "/v2/auth/login_elements?token=" + token,
+	}
 }
 
 // refreshPDPs answers a refresh of the data of every PDP of an environment, whose path has
@@ -229,7 +300,8 @@ func (f *Fake) issue(s scope) object {
 // creates an object; a GET lists the objects of the collection that the filters of its query
 // keep, as keep says, as listed says, or as envelope says for an operation that f.paged names;
 // and a DELETE with a body, of an operation of bodyIdentities, removes the object that the body
-// names, as names says, or answers 404 when there is none. The caller holds f.mu.
+// names, as names says, or answers 404 when there is none, but 204 for a relationship tuple, as
+// the API answers the delete of a relationship tuple that does not exist. The caller holds f.mu.
 func (f *Fake) collection(rt route, segments []string, fields object, query url.Values,
 ) (int, any) {
 	path := collectionOf(segments)
@@ -247,7 +319,7 @@ func (f *Fake) collection(rt route, segments []string, fields object, query url.
 		kept := slices.DeleteFunc(slices.Clone(f.store[path]), func(o object) bool {
 			return names(o, fields, identity)
 		})
-		if len(kept) == len(f.store[path]) {
+		if len(kept) == len(f.store[path]) && rt.Op != opDeleteRelationshipTuple {
 			return http.StatusNotFound, errorBody("NOT_FOUND", "no object has the identity that "+
 				"the body names")
 		}
@@ -263,8 +335,8 @@ func (f *Fake) collection(rt route, segments []string, fields object, query url.
 // unassignment of a condition set rule. The bulk deletes of the role assignments and of the
 // relationship tuples name each of their items so too.
 var bodyIdentities = map[string][]string{
-	"unassign_role":             {"user", "role", "tenant", "resource_instance"},
-	"delete_relationship_tuple": {"subject", "relation", "object"},
+	"unassign_role":           {"user", "role", "tenant", "resource_instance"},
+	opDeleteRelationshipTuple: {"subject", "relation", "object"},
 	"unassign_set_permissions": {
 		"user_set", "permission", "resource_set", "is_role", "is_resource",
 	},
@@ -407,10 +479,10 @@ func (f *Fake) detailedInstances(segments []string, query url.Values) object {
 }
 
 // replaceUser answers PUT /v2/facts/{proj_id}/{env_id}/users/{user_id}, whose path has segments,
-// with IDs in place of keys, as the Permit API replaces a user: the user of the path becomes the
-// user of fields, keeps its ID and the IDs of its scope, and loses each field that fields leaves
-// out, with 200; or, when the environment has no such user, the user of fields is created as a
-// POST to the users creates it, with 201. The caller holds f.mu.
+// with IDs in place of keys, as the Permit API replaces a user: the user of the path takes each
+// field of fields, and keeps its ID, the IDs of its scope and each field that fields leaves out,
+// with 200; or, when the environment has no such user, the user of fields is created as a POST to
+// the users creates it, with 201. The caller holds f.mu.
 func (f *Fake) replaceUser(rt route, segments []string, fields object) (int, any) {
 	users := segments[:len(segments)-1]
 	path := collectionOf(users)
@@ -424,7 +496,8 @@ func (f *Fake) replaceUser(rt route, segments []string, fields object) (int, any
 		}
 		return status, created
 	}
-	replaced := maps.Clone(fields)
+	replaced := maps.Clone(f.store[path][i])
+	maps.Copy(replaced, fields)
 	for _, kept := range []string{"id", "organization_id", "project_id", "environment_id"} {
 		replaced[kept] = f.store[path][i][kept]
 	}
@@ -441,9 +514,9 @@ func (f *Fake) replaceUser(rt route, segments []string, fields object) (int, any
 // assignment adds the role to the tenant's entry, which it adds when the user has none, and
 // answers the role assignment; an unassignment removes the role from the entry, and answers 204,
 // or 404 when the user does not have the role in the tenant, as the API's documentation says. A
-// role on a resource instance, a role without a tenant and the assignment of a role that the user
-// has already, whose replies are not confirmed, are requests that the fake does not implement.
-// The caller holds f.mu.
+// role on a resource instance and a role without a tenant, whose replies are not confirmed, and
+// the assignment of a role that the user has already, which the API accepts, are requests that
+// the fake does not implement. The caller holds f.mu.
 func (f *Fake) userRole(rt route, segments []string, fields object) (int, any) {
 	if _, onInstance := fields["resource_instance"]; onInstance || text(fields, "tenant") == "" {
 		return f.unsupported(rt)
@@ -556,8 +629,8 @@ var assignRole = route{
 // assignment of one does, and answers the report of the number that it created; a DELETE removes
 // the role assignment that each item names, as an unassignment of one does, and answers the
 // report of the number that it removed, to which an item that names no role assignment adds
-// nothing. The fake reads no missing_user_policy, and what the Permit API answers for an item
-// that names no role assignment is not confirmed yet. The caller holds f.mu.
+// nothing, as the Permit API accepts such an item. The fake reads no missing_user_policy. The
+// caller holds f.mu.
 func (f *Fake) bulkRoleAssignments(rt route, segments []string, items []object) (int, any) {
 	assignments := segments[:len(segments)-1]
 	switch rt.Method {
@@ -593,9 +666,9 @@ var createRelationshipTuple = route{
 // place of keys, and whose body holds fields, which the check of its operation accepted: a POST
 // creates each relationship tuple of its operations, in order, as a create of one does, and a
 // DELETE removes the relationship tuple that each item of its idents names, as a delete of one
-// does, to which an item that names no relationship tuple adds nothing. Each answers an empty
-// object, as the spec gives the reply no field. What the Permit API answers for an item that
-// names no relationship tuple is not confirmed yet. The caller holds f.mu.
+// does, to which an item that names no relationship tuple adds nothing, as the Permit API
+// accepts such an item. Each answers an empty object, as the spec gives the reply no field. The
+// caller holds f.mu.
 func (f *Fake) bulkRelationshipTuples(rt route, segments []string, fields object) (int, any) {
 	tuples := segments[:len(segments)-1]
 	switch rt.Method {
@@ -731,19 +804,18 @@ func (f *Fake) copyResult(segments []string) (int, any) {
 // path, which has segments, with IDs in place of keys, as resolve found it: the role with the
 // permissions that it did not have added, or with those of fields left out, as the Permit API
 // skips a permission that the role has already, or does not have. A permission of a role of a
-// resource given as <resource>:<action> is the action's key, as the role holds the keys of the
-// actions of its resource. The caller holds f.mu.
+// resource is the bare key of an action, as the API adds the resource to it: a grant of one given
+// as <resource>:<action> gets 404 and grants nothing, and its removal removes nothing. The caller
+// holds f.mu.
 func (f *Fake) rolePermissions(op string, segments []string, fields object) (int, any) {
 	role, _ := find(f.store[collectionOf(segments[:len(segments)-2])], segments[len(segments)-2])
 	have, _ := role["permissions"].([]any)
 	given, _ := fields["permissions"].([]any)
-	if op == opAssignResourceRolePermissions || op == opRemoveResourceRolePermissions {
-		resource, _ := find(f.store[collectionOf(segments[:6])], segments[6])
-		prefix := text(resource, "key") + ":"
-		given = slices.Clone(given)
-		for i, p := range given {
-			if s, ok := p.(string); ok {
-				given[i] = strings.TrimPrefix(s, prefix)
+	if op == opAssignResourceRolePermissions {
+		for _, p := range given {
+			if s, _ := p.(string); strings.Contains(s, ":") {
+				return http.StatusNotFound, errorBody("MISSING_PERMISSIONS",
+					"the resource has no action "+s)
 			}
 		}
 	}
@@ -897,9 +969,10 @@ var setRuleFields = []string{"user_set", "permission", "resource_set"}
 
 // assignSetRule answers POST /v2/facts/{proj_id}/{env_id}/set_rules, whose path has segments,
 // with IDs in place of keys: it creates the rule of fields, as a POST to a collection creates an
-// object, and answers with a JSON array of the rule, as the Permit API answers. The API skips a
-// rule that grants what a rule that it holds grants already, with a reply that is not confirmed,
-// so the fake does not implement such a create. The caller holds f.mu.
+// object, and answers with a JSON array of the rule, as the Permit API answers. The API answers a
+// create of a rule that grants what a rule that it holds grants already with 409, though its
+// documentation says that it skips it, and the fake does not implement such a create. The caller
+// holds f.mu.
 func (f *Fake) assignSetRule(rt route, segments []string, fields object) (int, any) {
 	granted := fieldsOf(fields, setRuleFields...)
 	if slices.ContainsFunc(f.store[collectionOf(segments)], func(o object) bool {
@@ -967,17 +1040,16 @@ func bulkCollection(segments []string) (route, []string) {
 
 // bulkWrite answers POST /v2/facts/{proj_id}/{env_id}/bulk/users and .../bulk/tenants, and PUT
 // .../bulk/users and .../bulk/resource_instances, whose path has segments, with IDs in place of
-// keys: it creates each object of the operations of fields, in order, as a POST to its
-// collection does; a PUT replaces each object that the collection has, by its identifier, with
-// the object of its operation, which keeps its ID and the IDs of its scope and loses each field
-// that the operation leaves out, as the PUT of one user does. A create that the POST would answer
-// with an error, such as 409 for a key that the collection has, ends the call with that answer
-// and puts the collection back as it was before the call, so the call writes nothing, as the
-// API's documentation says that a bulk create of users writes none of them for a 409. The
-// collection is all that the call writes: the fake stores the inline role assignments of a user
-// as a field of the user, and assigns no role for them. What the API keeps of a replaced object
-// is not confirmed yet. It answers the JSON object without fields of the spec. The caller holds
-// f.mu.
+// keys: it creates each object of the operations of fields, in order, as a POST to its collection
+// does; a PUT replaces each object that the collection has, by its identifier, with the object of
+// its operation, which keeps its ID and the IDs of its scope, and, for a user, each field that the
+// operation leaves out, as the PUT of one user does, while an instance loses them, as the API
+// answers it. A create that the POST would answer with an error, such as 409 for a key that the
+// collection has, ends the call with that answer and puts the collection back as it was before the
+// call, so the call writes nothing, as the API's documentation says that a bulk create of users
+// writes none of them for a 409. The collection is all that the call writes: the fake stores the
+// inline role assignments of a user as a field of the user, and assigns no role for them. It
+// answers the JSON object without fields of the spec. The caller holds f.mu.
 func (f *Fake) bulkWrite(rt route, segments []string, fields object) (int, any) {
 	create, collection := bulkCollection(segments)
 	path := collectionOf(collection)
@@ -992,6 +1064,10 @@ func (f *Fake) bulkWrite(rt route, segments []string, fields object) (int, any) 
 		})
 		if rt.Method == http.MethodPut && i >= 0 {
 			replaced := maps.Clone(o)
+			if rt.Op == opBulkReplaceUsers {
+				replaced = maps.Clone(f.store[path][i])
+				maps.Copy(replaced, o)
+			}
 			for _, kept := range []string{"id", "organization_id", "project_id", "environment_id"} {
 				replaced[kept] = f.store[path][i][kept]
 			}
@@ -1008,13 +1084,26 @@ func (f *Fake) bulkWrite(rt route, segments []string, fields object) (int, any) 
 
 // bulkDelete answers DELETE /v2/facts/{proj_id}/{env_id}/bulk/users, .../bulk/tenants and
 // .../bulk/resource_instances, whose path has segments, with IDs in place of keys: it deletes
-// each object of the collection that an ident of fields names, by its ID or its identifier, and
-// answers the JSON object without fields of the spec. An ident that names no object deletes
-// nothing, and what the API answers for one is not confirmed yet. The caller holds f.mu.
-func (f *Fake) bulkDelete(segments []string, fields object) (int, any) {
+// each object of the collection that an ident of fields names, by its ID or its identifier, but an
+// instance by <resource>:<key> alone, and answers the JSON object without fields of the spec. An
+// ident that names no object deletes nothing, and the API accepts it, but for a tenant, which gets
+// 404; an ident of an instance without a colon, such as its ID, gets 422, and the call deletes
+// nothing then, as the API answers them. The caller holds f.mu.
+func (f *Fake) bulkDelete(rt route, segments []string, fields object) (int, any) {
 	_, collection := bulkCollection(segments)
 	path := collectionOf(collection)
 	idents, _ := fields["idents"].([]any)
+	for _, ident := range idents {
+		s, _ := ident.(string)
+		_, found := find(f.store[path], s)
+		switch {
+		case rt.Op == opBulkDeleteResourceInstances && !strings.Contains(s, ":"):
+			return http.StatusUnprocessableEntity, errorBody("VALIDATION_ERROR",
+				"Resource instance ident must be in the format 'resource:key'")
+		case rt.Op == opBulkDeleteTenants && !found:
+			return http.StatusNotFound, errorBody("NOT_FOUND", "no tenant "+s)
+		}
+	}
 	for _, ident := range idents {
 		f.store[path] = slices.DeleteFunc(f.store[path], func(o object) bool {
 			n, ok := identOf(o)

@@ -133,9 +133,10 @@ type RoleUpdate struct {
 // RolesService.AssignPermissions and ResourceRolesService.AssignPermissions of the root package
 // send.
 type AddRolePermissions struct {
-	// Permissions are the permissions to grant, each <resource>:<action>, such as
-	// document:read. The request always holds them: each method that sends the body sends [] for
-	// a nil slice.
+	// Permissions are the permissions to grant: for RolesService, each <resource>:<action>, such
+	// as document:read; for ResourceRolesService, each the bare key of an action of the role's
+	// resource, such as read. The request always holds them: each method that sends the body
+	// sends [] for a nil slice.
 	Permissions []string `json:"permissions"`
 }
 
@@ -143,9 +144,10 @@ type AddRolePermissions struct {
 // RolesService.RemovePermissions and ResourceRolesService.RemovePermissions of the root package
 // send.
 type RemoveRolePermissions struct {
-	// Permissions are the permissions to remove, each <resource>:<action>, such as
-	// document:read. The request always holds them: each method that sends the body sends [] for
-	// a nil slice.
+	// Permissions are the permissions to remove: for RolesService, each <resource>:<action>,
+	// such as document:read; for ResourceRolesService, each the bare key of an action of the
+	// role's resource, such as read. The request always holds them: each method that sends the
+	// body sends [] for a nil slice.
 	Permissions []string `json:"permissions"`
 }
 

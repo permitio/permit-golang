@@ -463,11 +463,11 @@ func syncedUser() models.UserRead {
 }
 
 // replacedUser is the user of the reply fixture replace_user.200.json, which a sync replaced
-// without a first name, so that the API cleared it.
+// without a first name, which the API kept, and with empty attributes.
 func replacedUser() models.UserRead {
 	user := userAt(syncedKey, userDaveID, "2026-10-15T12:00:00Z")
 	user.UpdatedAt = at("2026-10-15T12:30:00Z")
-	user.Email = "dave@example.com"
+	user.Email, user.FirstName = "dave@example.com", "Dave"
 	user.Attributes = models.Attributes{}
 	user.AssociatedTenants = []models.UserInTenant{}
 	return user

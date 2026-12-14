@@ -191,8 +191,9 @@ func hasRole(ctx context.Context, t *testing.T, c *permit.Client, key string,
 }
 
 // syncTwice syncs the user key twice: the first sync creates it, with its first name and its
-// attributes, and the second, without them, replaces it, so that a get returns the user without
-// them.
+// attributes, and the second, with another email and without them, updates it, so that a get
+// returns the user with the new email and the first name and the attributes that it kept, as the
+// API keeps each field that a sync leaves out.
 func syncTwice(ctx context.Context, t *testing.T, c *permit.Client, key string) {
 	t.Helper()
 	first, err := c.Users.Sync(ctx, models.UserCreate{
@@ -203,17 +204,17 @@ func syncTwice(ctx context.Context, t *testing.T, c *permit.Client, key string) 
 		t.Fatalf("the first Sync of the user %s returned %+v, %v; want it created with its "+
 			"first name", key, first, err)
 	}
-	second, err := c.Users.Sync(ctx, models.UserCreate{Key: key, Email: "grace@example.com"})
+	second, err := c.Users.Sync(ctx, models.UserCreate{Key: key, Email: "grace-2@example.com"})
 	if err != nil || second.Created || second.User.ID != first.User.ID {
-		t.Fatalf("the second Sync of the user %s returned %+v, %v; want %s replaced", key,
+		t.Fatalf("the second Sync of the user %s returned %+v, %v; want %s updated", key,
 			second, err, first.User.ID)
 	}
 	got, err := c.Users.Get(ctx, key)
-	if err != nil || got.FirstName != "" || len(got.Attributes) != 0 ||
-		got.Email != "grace@example.com" {
-		t.Errorf("Get of the user %s after the second Sync returned %+v, %v; want the first "+
-			"name and the attributes that it left out cleared, and the email kept", key, got,
-			err)
+	if err != nil || got.FirstName != "Grace" || got.Attributes["run"] != key ||
+		got.Email != "grace-2@example.com" {
+		t.Errorf("Get of the user %s after the second Sync returned %+v, %v; want the email "+
+			"that it sent, and the first name and the attributes that it left out kept", key,
+			got, err)
 	}
 }
 

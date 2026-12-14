@@ -39,8 +39,8 @@
 // approval of the user invites of an environment, as userInvite says, and the refreshes of the
 // data of the PDPs of an environment, as refreshPDPs and refreshPDP say. A delete of a
 // condition set rule that the fake does not hold gets 404, as a DELETE of a collection with a
-// body does; the API's documentation says that it skips such a delete, and what the API answers
-// is not confirmed yet.
+// body does, and as the API answers it, though the API's documentation says that it skips such a
+// delete.
 //
 // A request to a route that the fake was not given fails the test, whatever its API key. Each
 // other request must carry an API key that the fake knows: the project's, or one it issued. An
@@ -417,7 +417,8 @@ func isParam(s string) bool {
 // each parameter that names an object by its identifier replaced by the object's ID, or the
 // status and the message of an error: 404 when the route's project or environment does not
 // exist, or the object of a parameter that is not the route's last segment and follows a keyed
-// collection, and 403 when key's scope does not hold the project or the environment.
+// collection, or the invite of a parameter that is not its ID, as the API finds an invite of a
+// path by its ID alone, and 403 when key's scope does not hold the project or the environment.
 func (f *Fake) resolve(rt route, values []string, key scope) ([]string, int, string) {
 	path := make([]string, len(values))
 	project, environment := "", ""
@@ -442,6 +443,8 @@ func (f *Fake) resolve(rt route, values []string, key scope) ([]string, int, str
 			return nil, http.StatusNotFound, "no project " + values[i]
 		case s == "{env_id}" && !found:
 			return nil, http.StatusNotFound, "no environment " + values[i]
+		case rt.segments[i-1] == "user_invites" && (!found || o["id"] != values[i]):
+			return nil, http.StatusNotFound, "no user invite with the ID " + values[i]
 		case !found && i < len(rt.segments)-1 && keyed[rt.segments[i-1]]:
 			return nil, http.StatusNotFound, "no object " + values[i]
 		case s == "{proj_id}":

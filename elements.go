@@ -25,8 +25,9 @@ type ElementsService struct {
 // and the TenantID of login, each the key or the ID, both sent also when empty.
 //
 // LoginAs is sent with an environment-level API key, of the environment of the user and the
-// tenant: the route names no project and no environment. What the API answers to a key of a wider
-// level is not confirmed yet. The call sends no lookup of the scope of the API key and reads none
+// tenant: the route names no project and no environment. The API answers a key of a wider level,
+// and an environment-level key with read access only, with a 200 whose Error is Forbidden access
+// and whose ErrorCode is 403. The call sends no lookup of the scope of the API key and reads none
 // of [WithScope], and with [WithFactsViaPDP] it still goes to the API. It is sent again only
 // after a 429, which the API did not act on: after a 500, 502, 503 or 504 reply or a failed
 // connection, the API may have logged the user in, so LoginAs returns that error.
@@ -35,8 +36,12 @@ type ElementsService struct {
 // which prints a marker in place of the credential: read it with [models.Secret.Value].
 // encoding/json writes the marker for each of the three too, so code that sends the login to a
 // browser as JSON builds that JSON from the Value of each field. A reply in 200-299 whose Error
-// and ErrorCode say that the login failed is returned as it is, with no error. Which fields the
-// API sets in each case is not confirmed yet.
+// and ErrorCode say that the login failed is returned as it is, with no error. The API sets the
+// Token, the ElementBearerToken and the RedirectURL of a login that succeeds, which logs the user
+// in by its keys or by its IDs, and an empty Error and a zero ErrorCode. For a login that fails,
+// such as one of a user or a tenant that the environment does not have, or of a user without a
+// role in the tenant, it sets the Error, such as User not found, the ErrorCode, such as 404, and
+// a RedirectURL to an error page, and no token.
 //
 // The client keeps each of the three out of its later errors and log lines, as it does its API
 // key: each login's token, bearer token and redirect URL stay in the client's set of credentials
@@ -47,8 +52,7 @@ type ElementsService struct {
 // LoginAs returns an error, and no reply:
 //
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     such as one that matches [ErrForbidden] for a key that may not log a user in, or one whose
-//     Detail names each field that the API rejects for a 422;
+//     such as one whose Detail names each field that the API rejects for a 422;
 //   - for a reply in 200-299 that is not a JSON object of a login: an Error that says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
 //

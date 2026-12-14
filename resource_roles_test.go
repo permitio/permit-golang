@@ -125,7 +125,7 @@ var resourceRoleCalls = []resourceRoleCall{
 		call: func(ctx context.Context, c *Client, resourceKey, roleKey string,
 		) ([]models.ResourceRoleRead, error) {
 			return oneResourceRole(c.ResourceRoles.AssignPermissions(ctx, resourceKey, roleKey,
-				[]string{"document:read"}))
+				[]string{"read"}))
 		},
 	},
 	{
@@ -134,7 +134,7 @@ var resourceRoleCalls = []resourceRoleCall{
 		call: func(ctx context.Context, c *Client, resourceKey, roleKey string,
 		) ([]models.ResourceRoleRead, error) {
 			return oneResourceRole(c.ResourceRoles.RemovePermissions(ctx, resourceKey, roleKey,
-				[]string{"document:read"}))
+				[]string{"read"}))
 		},
 	},
 	{
@@ -643,7 +643,7 @@ func TestResourceRoleBodies(t *testing.T) {
 		{
 			"assign_permissions_to_resource_role.values.golden",
 			assignResourceRolePermissionsRoute,
-			permissions(false, []string{"document:read", "folder:list"}),
+			permissions(false, []string{"read", "list"}),
 		},
 		{
 			"assign_permissions_to_resource_role.nil.golden", assignResourceRolePermissionsRoute,
@@ -651,7 +651,7 @@ func TestResourceRoleBodies(t *testing.T) {
 		},
 		{
 			"remove_permissions_from_resource_role.values.golden",
-			removeResourceRolePermissionsRoute, permissions(true, []string{"document:write"}),
+			removeResourceRolePermissionsRoute, permissions(true, []string{"write"}),
 		},
 		{
 			"remove_permissions_from_resource_role.nil.golden",

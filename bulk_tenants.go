@@ -59,10 +59,10 @@ func (s *TenantsService) BulkCreate(ctx context.Context, tenants []models.Tenant
 // it.
 //
 // The body, not the path, names the tenants to delete, so a 404 can mean a mistyped key:
-// BulkDelete returns it as an [Error] that matches [ErrNotFound], never nil. What the API answers
-// for a key that names no tenant is not confirmed yet. With [WithFactsViaPDP], a 404 with an
-// empty body, which is how the cloud PDP answers every route under /facts, is an error that
-// matches [ErrContainerPDPOnly] instead.
+// BulkDelete returns it as an [Error] that matches [ErrNotFound], never nil. The API answers 404
+// for a key that names no tenant. With [WithFactsViaPDP], a 404 with an empty body, which is how
+// the cloud PDP answers every route under /facts, is an error that matches [ErrContainerPDPOnly]
+// instead.
 //
 // BulkDelete needs an environment-level API key, or higher, and the scope of an environment, as
 // [TenantsService] says. With WithFactsViaPDP, it goes to the PDP container, under

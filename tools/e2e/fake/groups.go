@@ -74,19 +74,18 @@ const defaultGroupResource = "group"
 //     child, in the order in which they were created, each as GroupReadSchema in the paginated
 //     object of the page of the query.
 //
-// A group is named by its instance key or its ID, as the API's documentation says of the path; the
-// lookup by ID is an assumption that is not confirmed yet, which no scenario relies on. The body of
-// an assignment or a removal of a group names the group by its ID or as
-// <group_resource_type_key>:<group_instance_key>, as the API's documentation says. A group that
-// the environment does not have, and a user that it does not have or that the group does not
-// hold, for a removal, get 404, and so do a role or a group of a body that the environment does
-// not have or that the group does not hold, for a removal. The fake keeps no tenant of a
-// membership: it reads the tenant of the body of an assignment or a removal as the check of the
-// body requires it, and ignores its value. The filters resource and search, whose meaning the
-// spec does not say, are filters that the fake does not model, as unmodelled says. The
-// assignment of a user, a role or a group that the group holds already, whose reply is not
-// confirmed, and the assignment of a group to itself are requests that the fake does not
-// implement. The caller holds f.mu.
+// A group is named by its instance key or its ID, in the path, as the API finds it, and in the body
+// of an assignment or a removal of a group, where the API answers
+// <group_resource_type_key>:<group_instance_key> with 404, as the fake does. A group that the
+// environment does not have, and a user that it does not have or that the group does not hold, for
+// a removal, get 404, and so do a role or a group of a body that the environment does not have or
+// that the group does not hold, for a removal. The fake keeps no tenant of a membership: it reads
+// the tenant of the body of an assignment or a removal as the check of the body requires it, and
+// ignores its value. The filters resource and search, whose meaning the spec does not say, are
+// filters that the fake does not model, as unmodelled says. The assignment of a user that the group
+// holds already, which the API accepts, of a role or a group that it holds already, whose reply is
+// not confirmed, and of a group to itself are requests that the fake does not implement. The caller
+// holds f.mu.
 func (f *Fake) group(rt route, segments []string, fields object, query url.Values) (int, any) {
 	groups := collectionOf(segments[:6])
 	switch rt.Op {
@@ -298,7 +297,7 @@ func (f *Fake) groupNesting(rt route, groups string, g, fields object, query url
 		return f.unsupported(rt)
 	}
 	ref := text(fields, "group_instance_key")
-	child, ok := findGroupRef(f.store[groups], ref)
+	child, ok := findGroup(f.store[groups], ref)
 	if !ok {
 		return http.StatusNotFound, errorBody("NOT_FOUND", "no group "+ref)
 	}
@@ -324,18 +323,6 @@ func (f *Fake) groupNesting(rt route, groups string, g, fields object, query url
 func findGroup(groups []object, ident string) (object, bool) {
 	for _, g := range groups {
 		if g["id"] == ident || g["group_instance_key"] == ident {
-			return g, true
-		}
-	}
-	return nil, false
-}
-
-// findGroupRef returns the group of groups that ref, the group_instance_key of a body, names: by
-// its ID, or as <group_resource_type_key>:<group_instance_key>.
-func findGroupRef(groups []object, ref string) (object, bool) {
-	for _, g := range groups {
-		if g["id"] == ref ||
-			text(g, "group_resource_type_key")+":"+text(g, "group_instance_key") == ref {
 			return g, true
 		}
 	}

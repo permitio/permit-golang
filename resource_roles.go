@@ -228,11 +228,13 @@ func (s *ResourceRolesService) Delete(ctx context.Context, resourceKey, roleKey 
 	return s.client.doNoValue(ctx, r)
 }
 
-// AssignPermissions grants permissions, each <resource>:<action>, such as document:read, to the
-// role whose key or ID is roleKey of the resource whose key or ID is resourceKey, with
-// POST /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/roles/{role_id}/permissions, and
-// returns the role as the API stores it. The role keeps the permissions that it has. The request
-// holds permissions as they are given; nil sends [], as an empty slice does.
+// AssignPermissions grants permissions, each the bare key of an action of the resource, such as
+// read, to the role whose key or ID is roleKey of the resource whose key or ID is resourceKey,
+// with POST /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/roles/{role_id}/permissions,
+// and returns the role as the API stores it. The API adds the resource to each action, so
+// document:read, as [RolesService.AssignPermissions] takes it, is the permission
+// document:document:read, which the API answers with 404. The role keeps the permissions that it
+// has. The request holds permissions as they are given; nil sends [], as an empty slice does.
 //
 // AssignPermissions is sent with an environment-level API key, or with a key of a wider level
 // and [WithScope], as [ResourceRolesService] says. v1's documentation says that the API skips a
@@ -261,12 +263,14 @@ func (s *ResourceRolesService) AssignPermissions(ctx context.Context, resourceKe
 	})
 }
 
-// RemovePermissions removes permissions, each <resource>:<action>, such as document:read, from
-// the role whose key or ID is roleKey of the resource whose key or ID is resourceKey, with
-// DELETE /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/roles/{role_id}/permissions, and
-// returns the role as the API stores it. The request holds permissions as they are given; nil
-// sends [], as an empty slice does. A 404 is an error, not a removal that happened already: the
-// path names the role, and the body what to remove.
+// RemovePermissions removes permissions, each the bare key of an action of the resource, such as
+// read, from the role whose key or ID is roleKey of the resource whose key or ID is resourceKey,
+// with DELETE /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/roles/{role_id}/permissions,
+// and returns the role as the API stores it. The API adds the resource to each action, so
+// document:read names a permission that no role has, and the API answers 200 and removes nothing.
+// The request holds permissions as they are given; nil sends [], as an empty slice does. A 404 is
+// an error, not a removal that happened already: the path names the role, and the body what to
+// remove.
 //
 // RemovePermissions is sent with an environment-level API key, or with a key of a wider level
 // and [WithScope], as [ResourceRolesService] says. v1's documentation says that the API skips a

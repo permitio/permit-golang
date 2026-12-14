@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // PDPKind is the kind of PDP that a fake PDP stands in for.
@@ -264,13 +265,31 @@ func decision(allow bool) object {
 	return object{"allow": allow}
 }
 
-// allowed answers POST /allowed.
+// allowed answers POST /allowed, and adds the audit log of its decision to the environment of s,
+// as auditLog says.
 func (f *Fake) allowed(s scope, body []byte, _ url.Values) (int, any) {
 	var c check
 	if !f.decode(body, &c) {
 		return http.StatusUnprocessableEntity, badBody
 	}
-	return http.StatusOK, decision(f.decides(s, c.User.Key, c.Action, c.Resource))
+	allow := f.decides(s, c.User.Key, c.Action, c.Resource)
+	f.auditLog(s, c, allow)
+	return http.StatusOK, decision(allow)
+}
+
+// auditLog adds the audit log of c, a check that the PDP decided with allow, to the audit logs of
+// the environment of s, which the list and the get of the audit logs answer, as the Permit API
+// ingests the decisions of a PDP: with an ID, the time of the decision, the user's key, the
+// action, the resource type, the tenant and the decision. No request of the Permit API created it,
+// so Leftovers does not report it, as the API deletes no audit log. The caller holds f.mu.
+func (f *Fake) auditLog(s scope, c check, allow bool) {
+	logs := collectionOf([]string{"", "v2", "pdps", s.project, s.environment, "audit_logs"})
+	f.store[logs] = append(f.store[logs], object{
+		"id": f.newID(), "timestamp": time.Now().UTC().Format(time.RFC3339),
+		"user_key": c.User.Key, "action": c.Action, "resource_type": c.Resource.Type,
+		"tenant": c.Resource.Tenant, "decision": allow, "org_id": f.org,
+		"project_id": s.project, "env_id": s.environment,
+	})
 }
 
 // allowedBulk answers POST /allowed/bulk.

@@ -17,13 +17,13 @@ var defaultOps = []Op{
 	},
 
 	// The API keys of the organization. Reading the key of an environment needs a project-level
-	// key; listing, reading, creating, deleting and rotating keys need an organization-level
-	// key. The list is a paginated object of at most 100 keys. A rotation is never sent twice:
-	// after a 500, 502, 503 or 504 reply or a failed connection, the API may have rotated the
-	// secret, and a second rotation would replace the secret that the first returned; after a
-	// 429, which the API did not act on, the call also returns the error, and leaves the retry to
-	// the caller. The secret of a reply joins the client's redaction set under its credential
-	// name, secret.
+	// key, and the API also accepts the environment-level key of that environment; listing,
+	// reading, creating, deleting and rotating keys need an organization-level key. The list is a
+	// paginated object of at most 100 keys. A rotation is never sent twice: after a 500, 502, 503
+	// or 504 reply or a failed connection, the API may have rotated the secret, and a second
+	// rotation would replace the secret that the first returned; after a 429, which the API did not
+	// act on, the call also returns the error, and leaves the retry to the caller. The secret of a
+	// reply joins the client's redaction set under its credential name, secret.
 	{
 		ID: "get_environment_api_key", Method: http.MethodGet,
 		Route: "/v2/api-key/{proj_id}/{env_id}", Idempotent: true, KeyLevel: ProjectLevel,
@@ -52,10 +52,11 @@ var defaultOps = []Op{
 	},
 
 	// The projects of the organization. Listing and creating them needs an organization-level
-	// key; reading, changing and deleting one needs a key of the project, or of its
-	// organization. The list is a JSON array of at most 100 projects. A PATCH sets the fields
-	// that it names to the values that it gives, so it does the same when sent twice; a create
-	// does not.
+	// key, and the API also accepts a project-level key for a list; reading, changing and
+	// deleting one needs a key of the project, or of its organization, and the API also accepts an
+	// environment-level key of the project for a read. The list is a JSON array of at most 100
+	// projects. A PATCH sets the fields that it names to the values that it gives, so it does the
+	// same when sent twice; a create does not.
 	{
 		ID: "list_projects", Method: http.MethodGet, Route: "/v2/projects", Idempotent: true,
 		KeyLevel: OrganizationLevel, MaxPerPage: 100, ResponseModel: "ProjectRead",
@@ -239,12 +240,12 @@ var defaultOps = []Op{
 	// phase api.users of the local harness confirms them. The PDP container waits for sync on
 	// the create, the PUT and the PATCH of a user and on the assignment and the unassignment of
 	// its roles, and not on its delete. The list is the paginated object of at most 100 users. A
-	// PUT sends the whole user, a PATCH sets the fields that it names to the values that it gives,
-	// and an unassignment of a role leaves the role removed, so each does the same when sent
-	// twice; a create does not, and what the API answers to the assignment of a role that the user
-	// has already is not confirmed, so neither the create nor the assignment is Idempotent. An
-	// unassignment names the role in its body, not in its path, so it is not DeleteSelf: a 404 can
-	// mean a mistyped key.
+	// PUT sets the fields of the user that it sends and keeps the others, a PATCH sets the fields
+	// that it names to the values that it gives, and an unassignment of a role leaves the role
+	// removed, so each does the same when sent twice; a create does not, and what the API answers
+	// to the assignment of a role that the user has already is not confirmed, so neither the
+	// create nor the assignment is Idempotent. An unassignment names the role in its body, not in
+	// its path, so it is not DeleteSelf: a 404 can mean a mistyped key.
 	{
 		ID: "list_users", Method: http.MethodGet, Route: "/v2/facts/{proj_id}/{env_id}/users",
 		Idempotent: true, Facts: true, KeyLevel: EnvironmentLevel, MaxPerPage: 100,
@@ -396,9 +397,10 @@ var defaultOps = []Op{
 	// and the detailed list a paginated object, of at most 100 relationship tuples. The bulk
 	// routes take a JSON object that holds at most 1000 tuples, and the spec gives their replies
 	// no field, so the SDK reads none. A delete, one or in bulk, leaves the tuples deleted, so it
-	// does the same when sent twice; what the API answers to the create of a tuple that exists is
-	// not confirmed, so neither create is Idempotent. A delete names the tuples in its body, not
-	// in its path, so it is not DeleteSelf: a 404 can mean a mistyped key. The SDK never sends
+	// does the same when sent twice. The API accepts the create of one tuple that exists, and
+	// what it answers to a bulk create of tuples that exist is not confirmed; neither create is
+	// Idempotent, so each is sent again only after a 429. A delete names the tuples in its body,
+	// not in its path, so it is not DeleteSelf: a 404 can mean a mistyped key. The SDK never sends
 	// the deprecated query parameters of the list, detailed and include_total_count.
 	{
 		ID: "list_relationship_tuples", Method: http.MethodGet,
@@ -443,9 +445,10 @@ var defaultOps = []Op{
 	// them. Each body is a JSON object that holds the items in an array, operations for a create
 	// or a replace and idents for a delete, of no least or largest number in the spec; each reply
 	// is a JSON object without fields, which the SDK does not read, so none has a ResponseModel. A
-	// PUT sends the whole users or instances, and a delete leaves them deleted, so each does the
-	// same when sent twice; a create does not. A delete names the objects in its body, not in its
-	// path, so it is not DeleteSelf: a 404 can mean a mistyped key.
+	// PUT sets the fields of the users or instances that it sends, and a delete leaves them
+	// deleted, so each does the same when sent twice; a create does not. A delete names the
+	// objects in its body, not in its path, so it is not DeleteSelf: a 404 can mean a mistyped
+	// key.
 	{
 		ID: "bulk_create_users", Method: http.MethodPost,
 		Route: "/v2/facts/{proj_id}/{env_id}/bulk/users", Facts: true,
@@ -1094,12 +1097,12 @@ var defaultOps = []Op{
 	// The login of Permit Elements as a user of an environment, a route that the published spec
 	// does not list: its row of coverage.yaml is SDK-only, and the drift tests read its schemas
 	// from tools/specs/elements-login.json. The route names no project and no environment, so the
-	// call needs no scope; it is sent with an environment-level key, the level that v1 checked
-	// for before it. Its key level is not measured yet: the phase api.elements of the local
-	// harness confirms it. A login is not Idempotent, so it is sent again only after a 429, as a
-	// create is. The reply holds the token under its credential name, token, and two credentials
-	// under other names, which are listed: the bearer token, and the URL that completes the
-	// login, which can hold the token.
+	// call needs no scope; it is sent with an environment-level key, the level that v1 checked for
+	// before it. A key of a wider level, or an environment-level key with read access only, gets a
+	// 200 whose error is Forbidden access, 403. A login is not Idempotent, so it is sent again only
+	// after a 429, as a create is. The reply holds the token under its credential name, token, and
+	// two credentials under other names, which are listed: the bearer token, and the URL that
+	// completes the login, which can hold the token.
 	{
 		ID: "elements_login_as", Method: http.MethodPost, Route: "/v2/auth/elements_login_as",
 		KeyLevel: EnvironmentLevel, RequestModel: "UserLoginRequestInput",

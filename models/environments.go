@@ -42,7 +42,9 @@ type EnvironmentRead struct {
 	JWKS *JwksConfig `json:"jwks,omitzero"`
 
 	// JWKSUnpinned is the jwks_unpinned list of the reply, which the API's documentation does
-	// not describe, or nil when the reply holds none.
+	// not describe, or nil when the reply holds none: the claims of a token that the login of
+	// Permit Elements does not pin, such as audience when the JWKS configuration's audience is
+	// null, and none when it sets both the audience and the issuer.
 	JWKSUnpinned []string `json:"jwks_unpinned,omitzero"`
 
 	// Settings are the environment's settings, or nil when the reply holds none.
@@ -104,7 +106,8 @@ type EnvironmentUpdate struct {
 
 	// JWKS is the environment's new configuration of its JSON Web Key Sets: unset leaves it out,
 	// and the environment keeps its configuration; [Null] sends null, and [Some] sends the
-	// configuration as a whole.
+	// configuration with the fields that it sets. A configuration that leaves out the audience
+	// keeps the stored audience, as the API answers it.
 	JWKS Optional[JwksConfig] `json:"jwks,omitzero"`
 
 	// Settings are the environment's new settings: unset leaves them out, and the environment
@@ -115,16 +118,17 @@ type EnvironmentUpdate struct {
 
 // JwksConfig says where the JSON Web Key Sets of an environment come from. Each field that is
 // its zero value (unset for Audience and Issuer, nil for JWKS, 0 for TTL, empty for URL) is left
-// out of the request.
+// out of the request. The API answers a configuration with neither a URL nor a key in JWKS with
+// 422, as it verifies no token.
 type JwksConfig struct {
 	// Audience is the audience that the aud claim of a token is expected to name: one string,
-	// from [OneString], or a list, from [StringList]. Unset leaves it out. The API's schema says
-	// that it is stored, but that the login of Permit Elements does not check it yet.
+	// from [OneString], or a list, from [StringList]. Unset leaves it out. The login of Permit
+	// Elements checks it: with it set, the environment's JWKSUnpinned does not list audience.
 	Audience StringOrList `json:"audience,omitzero"`
 
 	// Issuer is the issuer that the iss claim of a token is expected to name: one string, from
-	// [OneString], or a list, from [StringList]. Unset leaves it out. The API's schema says that
-	// it is stored, but that the login of Permit Elements does not check it yet.
+	// [OneString], or a list, from [StringList]. Unset leaves it out. The login of Permit
+	// Elements checks it: with it set, the environment's JWKSUnpinned does not list issuer.
 	Issuer StringOrList `json:"issuer,omitzero"`
 
 	// JWKS holds the key sets themselves, in place of a URL. Nil leaves it out.

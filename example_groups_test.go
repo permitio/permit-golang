@@ -114,7 +114,7 @@ func ExampleGroupsService_AssignRole() {
 		fmt.Println("role:", r.Key, "on", r.Resource.Key, r.ResourceInstance.Key)
 	}
 
-	backend := models.GroupAssignment{GroupInstanceKey: "group:backend"}
+	backend := models.GroupAssignment{GroupInstanceKey: "backend"}
 	if _, err := client.Groups.AssignGroup(ctx, "engineering", backend); err != nil {
 		fmt.Println(err)
 		return

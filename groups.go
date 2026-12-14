@@ -25,17 +25,18 @@ const (
 // tenant, and the spec names it by the key of its instance, such as engineering, and the key of
 // the resource of that instance, group by default, as [models.GroupCreate] says.
 //
-// A method that acts on one group takes it as groupInstanceKey and sends it as it is given, as
-// one segment of the path, escaped: a key that holds a / or a % names that group, not another
-// route. The SDK does not tell an instance key from an ID, so a key in the shape of a UUID is
-// sent as it is, as any other key is. The API's documentation says that the path takes "Either
-// the unique id of the resource instance, or the URL-friendly key of the resource instance" of
-// the group; that the path takes the ID of the group is not confirmed yet. A method that acts on
-// one user of a group takes the key or the ID of the user next, as userKey, and sends it in the
-// same way. A path can fit two routes: /groups/direct/users is the list of the users of the group
-// direct, as [GroupsService.ListUsers] sends it, and the group users, as [GroupsService.Get]
-// sends it, and /groups/direct/roles, /groups/direct/children and /groups/direct/parents fit two
-// routes in the same way; which of the two the API answers is not confirmed yet.
+// A method that acts on one group takes it as groupInstanceKey and sends it as it is given, as one
+// segment of the path, escaped: a key that holds a / or a % names that group, not another route.
+// The SDK does not tell an instance key from an ID, so a key in the shape of a UUID is sent as it
+// is, as any other key is. The API's documentation says that the path takes "Either the unique id
+// of the resource instance, or the URL-friendly key of the resource instance" of the group, and the
+// API finds a group by its ID in the path too. A method that acts on one user of a group takes the
+// key or the ID of the user next, as userKey, and sends it in the same way. A path can fit two
+// routes: /groups/direct/users is the list of the users of the group direct, as
+// [GroupsService.ListUsers] sends it, and the group users, as [GroupsService.Get] sends it, and the
+// API answers ListUsers of a group whose key is direct with 404. /groups/direct/roles,
+// /groups/direct/children and /groups/direct/parents fit two routes in the same way; which of the
+// two the API answers for them is not confirmed yet.
 //
 // The SDK lists the groups and reads a group under /groups/direct, and never sends the GET of
 // /groups or of /groups/{group_instance_key}, which the API's spec marks deprecated.
@@ -54,8 +55,8 @@ type GroupsService struct {
 
 // GroupsListOptions are the page and the filters of [GroupsService.List] and
 // [GroupsService.All]. Each filter that is set is sent as it is given; one that is empty is left
-// out of the query. The spec does not describe the filters, and what each keeps is not confirmed
-// yet.
+// out of the query. The spec does not describe the filters: Search keeps the groups whose key
+// holds the text; what the other filters keep is not confirmed yet.
 type GroupsListOptions struct {
 	// ListOptions picks the page and the number of groups on it, sent in page and per_page. With
 	// a PerPage of 0, List leaves the number to the API, which gives 30, and All asks for 100,

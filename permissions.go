@@ -368,7 +368,8 @@ type AuthorizedUserAssignment struct {
 	// such as __tenant:tenant-a.
 	Resource string `json:"resource"`
 
-	// Role is the key of the role, such as editor.
+	// Role is the role, as the PDP names it: the key of a role in a tenant, such as editor, and
+	// <type>#<role> for a role of a resource on one of its instances, such as document#editor.
 	Role string `json:"role"`
 }
 

@@ -314,7 +314,7 @@ func TestBulkBodies(t *testing.T) {
 			"bulk_delete_resource_instances.items.golden", bulkCalls[6].route,
 			func(s bulkServices) error {
 				return s.instances.BulkDelete(t.Context(),
-					[]string{"document:doc-1", "00000000-0000-4000-8000-000000000041"})
+					[]string{"document:doc-1", "folder:doc-2"})
 			},
 		},
 		{

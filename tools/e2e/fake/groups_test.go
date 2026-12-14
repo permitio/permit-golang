@@ -106,9 +106,10 @@ func TestGroups(t *testing.T) {
 // the role in assigned_roles; the list of the roles answers each with the ID and the key of its
 // resource and of its instance; a role, a resource, an instance or a tenant that the environment
 // does not have gets 404, and so do an instance of another resource and the removal of a role that
-// the group does not hold. An assignment of a group names it by its ID or as <resource>:<key>, not
-// by its key alone, and makes it a child of the group of the path, which the lists of the children
-// and of the parents answer; its removal removes it, and a second removal gets 404. A second
+// the group does not hold. An assignment of a group names it by its ID or by its key, not as
+// <resource>:<key>, which gets 404, as the API answers it, and makes it a child of the group of
+// the path, which the lists of the children and of the parents answer; its removal removes it, and
+// a second removal gets 404. A second
 // assignment of a role or of a group, the assignment of a group to itself, and an assignment
 // without a body are requests that the fake does not implement.
 func TestGroupRolesAndNesting(t *testing.T) {
@@ -180,18 +181,17 @@ func TestGroupRolesAndNesting(t *testing.T) {
 		return `{"group_instance_key":"` + key + `","group_resource_type_key":"group",` +
 			`"group_tenant":"t1","id":"` + text(g, "id") + `"}`
 	}
-	h.expect(200, "PUT", groups+"/g1/assign_group", `{"group_instance_key": "group:g2"}`,
-		projectKey)
+	if body := h.expect(404, "PUT", groups+"/g1/assign_group",
+		`{"group_instance_key": "group:g2"}`, projectKey); body["message"] != "no group group:g2" {
+		t.Errorf("an assignment of g2 as group:g2 answered %v", body)
+	}
+	h.expect(200, "PUT", groups+"/g1/assign_group", `{"group_instance_key": "g2"}`, projectKey)
 	h.expectGroupPage(groups+"/g1/children", `[`+schema(g2, "g2")+`]`, 1)
 	h.expectGroupPage(groups+"/g2/parents", `[`+schema(g1, "g1")+`]`, 1)
 	h.expectGroupPage(groups+"/g2/children", `[]`, 0)
-	if body := h.expect(404, "PUT", groups+"/g1/assign_group", `{"group_instance_key": "g2"}`,
-		projectKey); body["message"] != "no group g2" {
-		t.Errorf("an assignment of g2 by its key alone answered %v", body)
-	}
 	for name, body := range map[string]string{
 		"a second assignment of g2":  `{"group_instance_key": "` + text(g2, "id") + `"}`,
-		"an assignment of g1 to g1":  `{"group_instance_key": "group:g1"}`,
+		"an assignment of g1 to g1":  `{"group_instance_key": "g1"}`,
 		"an assignment without body": "",
 	} {
 		h.expect(501, "PUT", groups+"/g1/assign_group", body, projectKey)
@@ -200,8 +200,8 @@ func TestGroupRolesAndNesting(t *testing.T) {
 	h.expect(204, "DELETE", groups+"/g1/assign_group",
 		`{"group_instance_key": "`+text(g2, "id")+`"}`, projectKey)
 	if again := h.expect(404, "DELETE", groups+"/g1/assign_group",
-		`{"group_instance_key": "group:g2"}`, projectKey); again["message"] !=
-		"the group g1 does not hold the group group:g2" {
+		`{"group_instance_key": "g2"}`, projectKey); again["message"] !=
+		"the group g1 does not hold the group g2" {
 		t.Errorf("a second removal of g2 answered %v", again)
 	}
 	h.expectGroupPage(groups+"/g1/children", `[]`, 0)

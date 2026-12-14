@@ -69,7 +69,7 @@ var (
 	groupRole       = models.GroupAddRole{
 		Role: "editor", Resource: "document", ResourceInstance: "doc-1", Tenant: "tenant-a",
 	}
-	groupChild = models.GroupAssignment{GroupInstanceKey: "group:backend"}
+	groupChild = models.GroupAssignment{GroupInstanceKey: "backend"}
 )
 
 // groupRolesOf returns the roles r<from> to r<to-1> of a group, with only a key: an empty list
@@ -1063,7 +1063,7 @@ func TestGroupBodies(t *testing.T) {
 			"assign_group_to_group.key.golden", assignGroupGroupRoute,
 			mockpermit.Reply{Body: groupReadBody},
 			assignGroup(models.GroupAssignment{
-				GroupInstanceKey: "group:a" + fixtures.LineSeparator + "b <c> & d",
+				GroupInstanceKey: "a" + fixtures.LineSeparator + "b <c> & d",
 			}),
 		},
 		{

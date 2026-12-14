@@ -323,9 +323,11 @@ func run(ctx context.Context) error {
 
 A Permit API key belongs to an environment, to a project or to the organization. The
 documentation of each method names the level of key that it needs: an environment-level,
-project-level or organization-level API key. A key of a wider level may make the call too, so an
-organization-level key may make every call; a key of a narrower level gets the API's error, such
-as status 403, which matches `permit.ErrForbidden`.
+project-level or organization-level API key. A key of a wider level may make most calls too, but
+`ElementsService.LoginAs` needs an environment-level key. A few calls also accept a narrower key,
+as their documentation says: `APIKeysService.GetEnvironmentKey`, `ProjectsService.Get` and
+`ProjectsService.List`. Otherwise a key of a narrower level gets the API's error, such as status
+403, which matches `permit.ErrForbidden`.
 
 A call that acts on a project or an environment, such as one of `client.Users`, fills in the
 project and the environment from the client's scope: those of `WithScope(project, environment)`,

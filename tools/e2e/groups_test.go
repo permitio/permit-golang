@@ -164,13 +164,13 @@ func checkGroupMembers(ctx context.Context, t *testing.T, c *permit.Client, key 
 // tenant and an instance of the resource in it. It registers each group with the ledger before it
 // creates it. It assigns both roles on the instance to the parent group, reads them through
 // AllRoles, one role to a page, and a first page of ListRoles; assigns the two child groups to the
-// parent, each named as group:<key>, as the API's documentation names a group in the body, reads
-// them through AllChildren, one group to a page, and a first page of ListChildren, and the parent
-// through AllParents and ListParents of a child; then removes a child and a role, which the lists
-// then no longer hold. The ledger deletes the groups.
+// parent, each named by its plain key, as the API finds a group of the body, reads them through
+// AllChildren, one group to a page, and a first page of ListChildren, and the parent through
+// AllParents and ListParents of a child; then removes a child and a role, which the lists then no
+// longer hold. The ledger deletes the groups.
 //
-// The live run confirms what the spec does not say: that the body takes group:<key>, that the
-// assigned group is listed as a child of the group of the path, and how the reply names the
+// The API answers group:<key> in the body with 404, and lists the assigned group as a child of the
+// group of the path. The live run confirms what the spec does not say of how the reply names the
 // resource of a role. That a member of the group gets the role through the group is left to the
 // local harness, as the fake PDP of the dry run knows no role derivations.
 func groupRolesAndNesting(s *suite) func(t *testing.T) {
@@ -209,7 +209,7 @@ func groupRolesAndNesting(s *suite) func(t *testing.T) {
 		}
 		checkGroupRoles(ctx, t, c, parent, grants)
 		for _, child := range children {
-			assignment := models.GroupAssignment{GroupInstanceKey: "group:" + child}
+			assignment := models.GroupAssignment{GroupInstanceKey: child}
 			if _, err := c.Groups.AssignGroup(ctx, parent, assignment); err != nil {
 				t.Fatalf("AssignGroup of the group %s to the group %s: %v", child, parent, err)
 			}
@@ -229,7 +229,7 @@ func groupRolesAndNesting(s *suite) func(t *testing.T) {
 			t.Errorf("ListParents of the group %s returned %+v, %v; want the group %s", children[0],
 				page, err, parent)
 		}
-		removed := models.GroupAssignment{GroupInstanceKey: "group:" + children[0]}
+		removed := models.GroupAssignment{GroupInstanceKey: children[0]}
 		if err := c.Groups.RemoveGroup(ctx, parent, removed); err != nil {
 			t.Fatalf("RemoveGroup of the group %s from the group %s: %v", children[0], parent, err)
 		}

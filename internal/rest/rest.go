@@ -32,8 +32,10 @@ const (
 	pdpFactsPrefix = "/facts/"
 )
 
-// KeyLevel is the level of the API key that an operation needs: the narrowest key that may call
-// it. A key of a wider level may call it too, so an organization key may call every operation.
+// KeyLevel is the level of the API key that an operation needs, as the SDK documents it. A key of
+// a wider level may call most operations too, but the login of Permit Elements needs an
+// environment key; and the API also accepts a narrower key on a few operations, as their
+// documentation says.
 type KeyLevel int
 
 const (

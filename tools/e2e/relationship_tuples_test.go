@@ -5,7 +5,6 @@ package e2e
 import (
 	"cmp"
 	"context"
-	"errors"
 	"slices"
 	"testing"
 
@@ -40,17 +39,17 @@ func detailedTuple(t models.RelationshipTupleDetailedRead) relatedTuple {
 	return relatedTuple{t.Subject, t.Relation, t.Object}
 }
 
-// relationshipTupleLifecycle checks the calls of the relationship tuples with the
-// environment-level API key of the scratch environment, and no WithScope, on resource instances
-// of its own seed, whose resources' keys start with the run's prefix: a folder and two documents
-// in a tenant, and the relation parent of the documents, whose subjects are folders. A list of
-// the relationship tuples of the folder is an empty page before any. It creates the relationship
-// tuple of the folder as the parent of the first document with Create, registered with the
-// ledger before, and finds it in the lists of the folder's relationship tuples of List, All,
-// ListDetailed and AllDetailed. It deletes it with Delete, after which a second Delete of it is
-// an error that matches ErrNotFound and List of the folder is an empty page again. Then it
-// creates the relationship tuples of the folder as the parent of each document in one request,
-// and deletes them in one request, as bulkTuples says.
+// relationshipTupleLifecycle checks the calls of the relationship tuples with the environment-level
+// API key of the scratch environment, and no WithScope, on resource instances of its own seed,
+// whose resources' keys start with the run's prefix: a folder and two documents in a tenant, and
+// the relation parent of the documents, whose subjects are folders. A list of the relationship
+// tuples of the folder is an empty page before any. It creates the relationship tuple of the folder
+// as the parent of the first document with Create, registered with the ledger before, and finds it
+// in the lists of the folder's relationship tuples of List, All, ListDetailed and AllDetailed. It
+// deletes it with Delete, after which a second Delete of it returns nil, as the API answers 204 for
+// a tuple that does not exist, and List of the folder is an empty page again. Then it creates the
+// relationship tuples of the folder as the parent of each document in one request, and deletes them
+// in one request, as bulkTuples says.
 func relationshipTupleLifecycle(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		folder, document := s.cfg.prefix.Key("sdk-tup-folder"), s.cfg.prefix.Key("sdk-tup-doc")
@@ -95,9 +94,8 @@ func relationshipTupleLifecycle(s *suite) func(t *testing.T) {
 		if err := c.RelationshipTuples.Delete(ctx, key); err != nil {
 			t.Fatalf("Delete of %+v: %v", key, err)
 		}
-		if err := c.RelationshipTuples.Delete(ctx, key); !errors.Is(err, permit.ErrNotFound) {
-			t.Errorf("a second Delete of %+v returned %v, want an error that matches "+
-				"ErrNotFound", key, err)
+		if err := c.RelationshipTuples.Delete(ctx, key); err != nil {
+			t.Errorf("a second Delete of %+v returned %v, want nil", key, err)
 		}
 		expectNoTuples(ctx, t, c, mine)
 		second := tuple

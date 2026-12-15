@@ -3,22 +3,20 @@
 # describes the options.
 #
 # - Every Go module that git tracks has a gomod entry here and a go mod tidy -diff hook in
-#   .pre-commit-config.yaml; cicheck (tools/cmd/cicheck) fails when one is missing, unless its
-#   exception list names the module with the reason. cicheck also fails when an entry waits
-#   less than 7 days for any release, or a gomod entry less than 14 days for a major release,
-#   and when a cooldown has an include or exclude list.
+#   .pre-commit-config.yaml; cicheck (tools/cmd/cicheck) fails when one is missing. cicheck also
+#   fails when an entry waits less than 7 days for any release, or a gomod entry less than 14
+#   days for a major release, and when a cooldown has an include or exclude list.
 # - The go line of a go.mod is the minimum Go version and changes only on purpose. Dependabot
 #   does not move it or the toolchain line to new Go releases, and does not read
 #   tools/binaries.lock. The toolchain line and tools/binaries.lock move by hand to the newest
-#   release that is at least 7 days old; a weekly digest (added in a later commit on this branch)
-#   reports newer releases. A dependency update whose new version needs a newer Go does raise
-#   the go line; in the root module the Go 1.26.0 test leg then fails, and such a pull request is
-#   not merged as it is.
+#   release that is at least 7 days old; a weekly digest reports newer releases. A dependency
+#   update whose new version needs a newer Go does raise the go line; in the root module the Go
+#   1.26.0 test leg then fails, and such a pull request is not merged as it is.
 # - No versioning-strategy: Dependabot supports it only for other ecosystems. A go.mod requirement
 #   is a minimum, and a gomod update always raises it.
 # - No labels: Dependabot applies its default labels, dependencies and one for the ecosystem, and
 #   creates them when the repository does not have them.
-# - No ignore entries. An ignore entry needs a comment that says why, and when it can go.
+# - An ignore entry needs a comment that says why, and when it can go.
 # - No entry targets another branch: v1 receives no fixes after v1.4.0, so it gets no dependency
 #   updates. Security updates always target the default branch.
 # - Security updates are a repository setting. The security group of an entry puts all of its
@@ -68,6 +66,35 @@ updates:
       prefix: deps-dev
     groups:
       tooling:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  # The upgrade module, whose test checks that v2 reads what a v1 release wrote, and which never
+  # ships. Its go.mod marks every requirement but v1, v2 and the tools module as indirect, such as
+  # the modules that v1 requires, so dependency-type: all takes them, as for /tools.
+  - package-ecosystem: gomod
+    directory: /tools/upgrade
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+    open-pull-requests-limit: 5
+    allow:
+      - dependency-type: all
+    ignore:
+      # The v1 release that the test pins, moved by hand to each v1 release (CONTRIBUTING.md,
+      # "The upgrade test"); lifted when the test stops pinning v1.
+      - dependency-name: github.com/permitio/permit-golang
+    commit-message:
+      prefix: deps-dev
+    groups:
+      minor-and-patch:
         applies-to: version-updates
         patterns: ["*"]
         update-types: [minor, patch]

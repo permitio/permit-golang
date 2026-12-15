@@ -108,9 +108,8 @@
 //     has a gomod entry in .github/dependabot.yml whose directory, or one of whose directories,
 //     is / followed by the module's directory, such as /tools, and that has no target-branch, so
 //     it updates master. It also has a hook in .pre-commit-config.yaml whose entry is
-//     go mod tidy -diff for the root, or go -C <dir> mod tidy -diff. A module in
-//     moduleExceptions needs neither and must not have such an entry; each exception names a
-//     module and gives the reason. Every such gomod entry names a module.
+//     go mod tidy -diff for the root, or go -C <dir> mod tidy -diff. Every such gomod entry
+//     names a module.
 //   - Every entry of .github/dependabot.yml has a cooldown.default-days of at least 7, and every
 //     gomod entry a cooldown.semver-major-days of at least 14; a semver-minor-days or
 //     semver-patch-days that is set is at least 7, a semver-major-days at least 14, and no

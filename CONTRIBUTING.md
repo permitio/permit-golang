@@ -1858,14 +1858,14 @@ as `PERMIT_E2E_ENV_API_KEY`, `PERMIT_E2E_ENV_ID` and `PERMIT_E2E_PROJECT_ID`, an
 the key. The `e2e` job runs it so after the end-to-end tests, in the same environment, and checks
 its output against `tools/upgrade/required.txt`.
 
-The module pins v1.3.0 on purpose, so it has no Dependabot entry and cicheck's
-`moduleExceptions` lists it; it took v1.3.0, this repository's own release, without the 7-day
-cooldown. The requirement moves by hand to each new v1 release, v1.4.0 included.
+The module pins v1.3.0 on purpose, so its Dependabot entry ignores that requirement and updates
+the rest. The requirement took v1.3.0, this repository's own release, without the 7-day
+cooldown, and moves by hand to each new v1 release, v1.4.0 included.
 `.github/vulnscan-trees.txt` leaves it out of the vulnerability scan, as a module that never
 ships. Like the consumer module's, its `go.mod` and `go.sum` record what the modules that it
-replaces require, and Dependabot does not update them: a pull request that moves a requirement
-of the root or the tools module, such as a Dependabot pull request for `/` or `/tools`, fails
-its tidy hook and the floor legs of the `test` job, which use `go.mod` and `go.sum` as
+replaces require too, and Dependabot's pull requests for `/` and `/tools` do not update them: a
+pull request that moves a requirement of the root or the tools module, such as one of those,
+fails its tidy hook and the floor legs of the `test` job, which use `go.mod` and `go.sum` as
 committed, until `go -C tools/upgrade mod tidy` is run and its change pushed.
 
 ### Test tiers
@@ -1889,7 +1889,9 @@ into `master`:
 | --- | --- | --- | --- |
 | `gomod` in `/` | The SDK's requirements in `go.mod`. | `deps` | `minor-and-patch`, `security` |
 | `gomod` in `/tools` | Every requirement in `tools/go.mod`, the indirect ones too, so the programs its `tool` directives pin move as well. | `deps-dev` | `tooling`, `security` |
+| `gomod` in `/tools/upgrade` | Every requirement in `tools/upgrade/go.mod`, the indirect ones too, such as those of v1, except v1 itself, which the [upgrade test](#the-upgrade-test) pins. | `deps-dev` | `minor-and-patch`, `security` |
 | `gomod` in `/consumer` | The requirements in `consumer/go.mod`: only the SDK, which it replaces with the repository root, so nothing until it requires another module. | `deps-dev` | `minor-and-patch`, `security` |
+| `gomod` in `/skills/permit-golang-v2-migration` | The requirements in `skills/permit-golang-v2-migration/go.mod`: none, as the scanner uses only the standard library, so nothing until it requires a module. | `deps-dev` | `minor-and-patch`, `security` |
 | `github-actions` in `/` | The actions in `.github/workflows`, pinned to commit SHAs with version comments. | `deps-dev` | `tooling`, `security` |
 | `pre-commit` in `/` | The hooks in `.pre-commit-config.yaml`, pinned to commit SHAs with `# frozen:` comments. | `deps-dev` | `tooling` |
 
@@ -1915,18 +1917,13 @@ into `master`:
   `go -C tools/upgrade mod tidy` and push its change; until then its tidy hook and the floor legs
   of the `test` job fail.
 - v1 gets no dependency updates: it receives no fixes after v1.4.0.
-- `tools/upgrade` has no entry: it pins v1.3.0 on purpose, the v1 release that its test pins,
-  and moves to each new v1 release by hand (see [The upgrade test](#the-upgrade-test)).
 
 Every Go module that git tracks, outside testdata directories, needs a `gomod` entry for its
 directory and a hook in `.pre-commit-config.yaml` whose entry is `go mod tidy -diff` (the root)
-or `go -C <dir> mod tidy -diff`. When you add a module, add both, or list it in
-`moduleExceptions` in `tools/cmd/cicheck/modules.go` with the reason it needs no entry. cicheck
-then requires no hook for it either, but add one when the module can be tidied, as
-`tools/upgrade` has. Only an entry without a `target-branch` counts. cicheck fails when a module
-lacks one, when an exception has no reason, names no module or still has an entry, when an entry
-names no module, when any of an entry's cooldown days is shorter than the times above, and when
-a cooldown has an `include` or `exclude` list. Run it as the [CI](#ci) section shows.
+or `go -C <dir> mod tidy -diff`. When you add a module, add both. Only an entry without a
+`target-branch` counts. cicheck fails when a module lacks one, when an entry names no module, when
+any of an entry's cooldown days is shorter than the times above, and when a cooldown has an
+`include` or `exclude` list. Run it as the [CI](#ci) section shows.
 
 CI checks the message of every commit of a pull request, Dependabot's included. The test
 `TestCheckCommitMsgDependabot` in `tools/scripts` checks that the messages Dependabot writes for

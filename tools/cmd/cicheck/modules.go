@@ -26,15 +26,6 @@ const (
 	tidyEntry = "go mod tidy -diff"
 )
 
-// moduleExceptions maps the directory of a Go module, relative to the repository root with
-// slashes, to the reason it has no gomod entry in dependabotFile and needs no go mod tidy -diff
-// hook in hooksFile.
-var moduleExceptions = map[string]string{
-	"tools/upgrade": "its test checks that v2 reads what a v1 release wrote, so it pins " +
-		"github.com/permitio/permit-golang v1.3.0 on purpose and moves by hand to each new v1 " +
-		"release",
-}
-
 // moduleSetup is what the module rules check: the Go modules, and the configurations that update
 // and tidy them.
 type moduleSetup struct {
@@ -43,14 +34,12 @@ type moduleSetup struct {
 	dirs []string
 	// dependabot and hooks are the top-level mappings of dependabotFile and hooksFile.
 	dependabot, hooks *yaml.Node
-	// exceptions are the moduleExceptions.
-	exceptions map[string]string
 }
 
 // readModuleSetup finds the go.mod files among the committed files, and reads dependabotFile and
 // hooksFile.
 func readModuleSetup(root string, committed []string) (moduleSetup, error) {
-	setup := moduleSetup{exceptions: moduleExceptions}
+	var setup moduleSetup
 	for _, name := range committed {
 		dir := path.Dir(name)
 		if path.Base(name) == "go.mod" && !strings.Contains("/"+dir+"/", "/testdata/") {
@@ -90,7 +79,7 @@ func readMapping(root, name string) (*yaml.Node, error) {
 }
 
 // checkModules checks the cooldown of every entry of dependabotFile, and that every Go module
-// has a gomod entry and a tidy hook unless it is an exception. It returns the number of entries.
+// has a gomod entry and a tidy hook. It returns the number of entries.
 func (c *checker) checkModules(setup moduleSetup) int {
 	updates := items(field(setup.dependabot, "updates"))
 	// entries maps each directory that a gomod entry for master names to the entry's line.
@@ -110,36 +99,14 @@ func (c *checker) checkModules(setup moduleSetup) int {
 	modules := map[string]bool{}
 	for _, dir := range setup.dirs {
 		modules[entryDir(dir)] = true
-		if _, ok := setup.exceptions[dir]; ok {
-			continue
-		}
 		goMod := path.Join(dir, "go.mod")
 		if _, ok := entries[entryDir(dir)]; !ok {
 			c.add(goMod, 0, "no gomod entry in %s without a target-branch has the directory %s, "+
-				"so Dependabot never updates this module; add one, or add the module to "+
-				"moduleExceptions in tools/cmd/cicheck with the reason it gets no updates",
-				dependabotFile, entryDir(dir))
+				"so Dependabot never updates this module; add one", dependabotFile, entryDir(dir))
 		}
 		if !tidied[dir] {
 			c.add(goMod, 0, "no hook in %s has the entry %s, so a go.mod or go.sum that is not "+
 				"tidy passes; add one", hooksFile, tidyCommand(dir))
-		}
-	}
-	for _, dir := range slices.Sorted(maps.Keys(setup.exceptions)) {
-		goMod := path.Join(dir, "go.mod")
-		if !modules[entryDir(dir)] {
-			c.add(goMod, 0, "moduleExceptions in tools/cmd/cicheck lists %s, but git tracks no "+
-				"go.mod there; remove the exception", dir)
-			continue
-		}
-		if strings.TrimSpace(setup.exceptions[dir]) == "" {
-			c.add(goMod, 0, "moduleExceptions in tools/cmd/cicheck lists this module without a "+
-				"reason; give the reason it gets no Dependabot updates")
-		}
-		if line, ok := entries[entryDir(dir)]; ok {
-			c.add(dependabotFile, line, "the gomod entry for %s updates a module that "+
-				"moduleExceptions in tools/cmd/cicheck keeps out of Dependabot; remove the entry "+
-				"or the exception", entryDir(dir))
 		}
 	}
 	for _, dir := range slices.Sorted(maps.Keys(entries)) {

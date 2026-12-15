@@ -19,14 +19,6 @@ var validDependabot string
 //go:embed testdata/pre-commit-config.yaml
 var validHooks string
 
-// setExceptions sets moduleExceptions for the rest of the test.
-func setExceptions(t *testing.T, exceptions map[string]string) {
-	t.Helper()
-	saved := moduleExceptions
-	t.Cleanup(func() { moduleExceptions = saved })
-	moduleExceptions = exceptions
-}
-
 func TestCheckModules(t *testing.T) {
 	const (
 		toolsEntry = "  - package-ecosystem: gomod\n    directory: /tools\n" +
@@ -45,16 +37,14 @@ func TestCheckModules(t *testing.T) {
 		toolsHook    = "entry: go -C tools mod tidy -diff"
 		consumerHook = "      - id: go-mod-tidy-consumer\n" +
 			"        entry: go -C consumer mod tidy -diff\n        language: system\n"
-		otherHook     = "      - id: go-vet\n"
-		goMod         = "module example.com/m\n"
-		upgradeReason = "it pins the last v1 release on purpose"
-		noEntry       = "no gomod entry in .github/dependabot.yml without a target-branch has " +
+		otherHook = "      - id: go-vet\n"
+		goMod     = "module example.com/m\n"
+		noEntry   = "no gomod entry in .github/dependabot.yml without a target-branch has " +
 			"the "
 		noHook = "no hook in .pre-commit-config.yaml has the entry "
 		// notTidy ends a finding about a missing tidy hook, and cooldownHint one about a cooldown.
 		notTidy      = ", so a go.mod or go.sum that is not tidy passes; add one\n"
 		cooldownHint = "so Dependabot proposes a version only once it is "
-		excepted     = "moduleExceptions in tools/cmd/cicheck "
 		toolsNoHook  = "cicheck: tools/go.mod: " + noHook + "go -C tools mod tidy -diff" + notTidy
 		passed       = "cicheck: checked 2 Go modules and 3 Dependabot entries\n" +
 			"cicheck: checked 1 workflows, 3 jobs, 6 steps and 2 scripts\ncicheck: PASS\n"
@@ -68,7 +58,6 @@ func TestCheckModules(t *testing.T) {
 	tests := []struct {
 		name       string
 		changes    []change
-		exceptions map[string]string
 		wantExit   int
 		wantStdout []string
 	}{
@@ -112,13 +101,6 @@ func TestCheckModules(t *testing.T) {
 			name:     "a hook whose entry is go -C alone",
 			changes:  []change{inHooks("entry: go vet ./...", "entry: go -C")},
 			wantExit: exitPassed,
-		},
-		{
-			name:       "a module in moduleExceptions without an entry or a tidy hook",
-			changes:    []change{{file: "tools/upgrade/go.mod", to: goMod}},
-			exceptions: map[string]string{"tools/upgrade": upgradeReason},
-			wantExit:   exitPassed,
-			wantStdout: []string{"cicheck: checked 3 Go modules and 3 Dependabot entries\n"},
 		},
 		{
 			name: "a removed cooldown",
@@ -241,8 +223,7 @@ func TestCheckModules(t *testing.T) {
 			wantExit: exitFailed,
 			wantStdout: []string{
 				"cicheck: consumer/go.mod: " + noEntry + "directory /consumer, so Dependabot " +
-					"never updates this module; add one, or add the module to " + excepted +
-					"with the reason it gets no updates\n",
+					"never updates this module; add one\n",
 				"cicheck: rules that do not hold: 1\n",
 			},
 		},
@@ -298,48 +279,6 @@ func TestCheckModules(t *testing.T) {
 				"cicheck: .github/dependabot.yml:23: the gomod entry for /old names a directory " +
 					"without a go.mod that git tracks; remove it\n",
 				"cicheck: checked 2 Go modules and 4 Dependabot entries\n",
-			},
-		},
-		{
-			name:       "a module in moduleExceptions without a reason",
-			changes:    []change{{file: "tools/upgrade/go.mod", to: goMod}},
-			exceptions: map[string]string{"tools/upgrade": " "},
-			wantExit:   exitFailed,
-			wantStdout: []string{
-				"cicheck: tools/upgrade/go.mod: " + excepted + "lists this module without a " +
-					"reason; give the reason it gets no Dependabot updates\n",
-				"cicheck: rules that do not hold: 1\n",
-			},
-		},
-		{
-			name:       "an exception for a directory without a go.mod",
-			exceptions: map[string]string{"tools/upgrade": upgradeReason},
-			wantExit:   exitFailed,
-			wantStdout: []string{
-				"cicheck: tools/upgrade/go.mod: " + excepted + "lists tools/upgrade, but git " +
-					"tracks no go.mod there; remove the exception\n",
-				"cicheck: rules that do not hold: 1\n",
-			},
-		},
-		{
-			name:       "an exception without a reason for a directory without a go.mod",
-			exceptions: map[string]string{"tools/upgrade": ""},
-			wantExit:   exitFailed,
-			wantStdout: []string{
-				"cicheck: tools/upgrade/go.mod: " + excepted + "lists tools/upgrade, but git " +
-					"tracks no go.mod there; remove the exception\n",
-				"cicheck: rules that do not hold: 1\n",
-			},
-		},
-		{
-			name:       "a module in moduleExceptions with a gomod entry",
-			exceptions: map[string]string{"tools": "the tools are pinned by hand"},
-			wantExit:   exitFailed,
-			wantStdout: []string{
-				"cicheck: .github/dependabot.yml:10: the gomod entry for /tools updates a " +
-					"module that " + excepted + "keeps out of Dependabot; remove the entry or " +
-					"the exception\n",
-				"cicheck: rules that do not hold: 1\n",
 			},
 		},
 		{
@@ -402,7 +341,6 @@ func TestCheckModules(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			setExceptions(t, tt.exceptions)
 			workflows := writeRepository(t, withChanges(t, tt.changes))
 
 			exit, stdout, stderr := runCicheck(t, "-workflows", workflows)

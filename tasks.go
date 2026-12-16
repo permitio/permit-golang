@@ -8,15 +8,16 @@ import (
 )
 
 // TaskOptions are the options of a call that returns a task that the API runs in the
-// background: [EnvironmentsService.CopyResult], [PolicyGuardsService.AssociateProject] and
-// [PolicyGuardsService.CreateRule]. The zero TaskOptions sends no wait.
+// background: [EnvironmentsService.CopyAsync], [EnvironmentsService.CopyResult],
+// [PolicyGuardsService.AssociateProject] and [PolicyGuardsService.CreateRule]. The zero
+// TaskOptions sends no wait.
 type TaskOptions struct {
 	// Wait is how long the API may wait for the task to end before it answers, which the call
 	// sends as the query parameter wait, in seconds, such as wait=1.5 for 1500 milliseconds; the
 	// API's spec allows at most 60 seconds. 0 sends no wait, so that the API answers with the
 	// task as it stands. A Wait less than zero is an error that matches [ErrInvalidConfig], and
-	// the call sends no request. The client sends a Wait above 60 seconds as it is: the API may
-	// then reject the request.
+	// the call sends no request. The client sends a Wait above 60 seconds as it is: CopyAsync and
+	// CopyResult then wait 60 seconds at most.
 	//
 	// The wait counts toward the timeout of the call, [WithTimeout], 30 seconds by default, or
 	// the deadline of its context: give the call more time than the wait.

@@ -1242,7 +1242,7 @@ permit: method (*ElementsConfigsService) Update(ctx context.Context, elementsCon
 permit: method (*ElementsService) LoginAs(ctx context.Context, login models.UserLoginRequestInput) (*models.EmbeddedLoginRequestOutput, error)
 permit: method (*EnvironmentsService) All(ctx context.Context, projectKey string, opts *ListOptions) iter.Seq2[models.EnvironmentReadWithEmailConfig, error]
 permit: method (*EnvironmentsService) Copy(ctx context.Context, projectKey string, environmentKey string, environmentCopy models.EnvironmentCopy) (*models.EnvironmentRead, error)
-permit: method (*EnvironmentsService) CopyAsync(ctx context.Context, projectKey string, environmentKey string, environmentCopy models.EnvironmentCopy) (*models.TaskResultEnvironmentRead, error)
+permit: method (*EnvironmentsService) CopyAsync(ctx context.Context, projectKey string, environmentKey string, environmentCopy models.EnvironmentCopy, opts *TaskOptions) (*models.TaskResultEnvironmentRead, error)
 permit: method (*EnvironmentsService) CopyResult(ctx context.Context, projectKey string, environmentKey string, taskID string, opts *TaskOptions) (*models.TaskResultEnvironmentRead, error)
 permit: method (*EnvironmentsService) Create(ctx context.Context, projectKey string, environment models.EnvironmentCreate) (*models.EnvironmentRead, error)
 permit: method (*EnvironmentsService) Delete(ctx context.Context, projectKey string, environmentKey string) error
@@ -1606,6 +1606,7 @@ permit: type RetryPolicy struct, MaxRetries int
 permit: type RoleAssignmentsBulkAssignOptions struct
 permit: type RoleAssignmentsBulkAssignOptions struct, MissingUserPolicy models.MissingUserPolicy
 permit: type RoleAssignmentsListOptions struct
+permit: type RoleAssignmentsListOptions struct, Resource string
 permit: type RoleAssignmentsListOptions struct, ResourceInstance string
 permit: type RoleAssignmentsListOptions struct, Roles []string
 permit: type RoleAssignmentsListOptions struct, Tenants []string

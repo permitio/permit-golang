@@ -178,11 +178,12 @@ func TestRoleAssignmentsAllReadsTheOptionsOnce(t *testing.T) {
 		to.Handle(detailed, two, two)
 		options := &RoleAssignmentsListOptions{
 			ListOptions: ListOptions{PerPage: 2}, Users: []string{"u0"}, Roles: []string{"r"},
-			Tenants: []string{"t"}, ResourceInstance: "document:doc-1",
+			Tenants: []string{"t"}, Resource: "document", ResourceInstance: "document:doc-1",
 		}
 		s := decisionClient(t, api, pdp, opts...).RoleAssignments
 		all, allDetailed := s.All(t.Context(), options), s.AllDetailed(t.Context(), options)
 		options.Page, options.PerPage, options.ResourceInstance = 5, 50, ""
+		options.Resource = "folder"
 		options.Users[0], options.Roles, options.Tenants = "x", nil, nil
 		for loop := 1; loop <= 2; loop++ {
 			for a, err := range all {
@@ -204,7 +205,8 @@ func TestRoleAssignmentsAllReadsTheOptionsOnce(t *testing.T) {
 		for _, r := range to.Requests() {
 			got = append(got, r.RawPath+"?"+r.RawQuery)
 		}
-		query := "?page=1&per_page=2&resource_instance=document%3Adoc-1&role=r&tenant=t&user=u0"
+		query := "?page=1&per_page=2&resource=document&resource_instance=document%3Adoc-1&" +
+			"role=r&tenant=t&user=u0"
 		first, firstDetailed := path+query, path+"/detailed"+query
 		want := []string{first, firstDetailed, first, firstDetailed}
 		if diff := cmp.Diff(want, got); diff != "" {
@@ -213,10 +215,11 @@ func TestRoleAssignmentsAllReadsTheOptionsOnce(t *testing.T) {
 	}
 }
 
-// TestRoleAssignmentFilters checks the query of List and ListDetailed for each filter alone: a
-// filter that is not set is not sent, a filter of a list repeats its parameter for each value, in
-// order, the empty string too, and neither list sends the deprecated query parameters detailed
-// and include_total_count.
+// TestRoleAssignmentFilters checks the query of List and ListDetailed for each filter alone, and
+// for a resource with an instance, which are sent side by side: a filter that is not set is not
+// sent, a filter of a list repeats its parameter for each value, in order, the empty string too,
+// a key is escaped, and neither list sends the deprecated query parameters detailed and
+// include_total_count.
 func TestRoleAssignmentFilters(t *testing.T) {
 	for _, tc := range []struct {
 		opts *RoleAssignmentsListOptions
@@ -232,6 +235,11 @@ func TestRoleAssignmentFilters(t *testing.T) {
 		{
 			&RoleAssignmentsListOptions{ResourceInstance: "document:a b"},
 			"resource_instance=document%3Aa+b",
+		},
+		{&RoleAssignmentsListOptions{Resource: "a/b c"}, "resource=a%2Fb+c"},
+		{
+			&RoleAssignmentsListOptions{Resource: "document", ResourceInstance: "document:d"},
+			"resource=document&resource_instance=document%3Ad",
 		},
 		{
 			&RoleAssignmentsListOptions{ListOptions: ListOptions{Page: 3}, Roles: []string{"r"}},

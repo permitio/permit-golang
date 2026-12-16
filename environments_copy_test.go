@@ -86,7 +86,7 @@ func TestEnvironmentCopyBodies(t *testing.T) {
 				return err
 			}},
 			{copyAsyncRoute, func(c *Client) error {
-				_, err := c.Environments.CopyAsync(t.Context(), "p", "e", tc.copy)
+				_, err := c.Environments.CopyAsync(t.Context(), "p", "e", tc.copy, nil)
 				return err
 			}},
 		} {
@@ -125,7 +125,7 @@ func TestCopyAsyncSubmitsOnce(t *testing.T) {
 			Status: http.StatusAccepted, Body: `{"task_id":"t1","status":"` + string(status) + `"}`,
 		})
 		task, err := projectClient(t, api).Environments.CopyAsync(t.Context(), "p", "e",
-			copyIntoQA)
+			copyIntoQA, nil)
 		want := &models.TaskResultEnvironmentRead{TaskID: "t1", Status: status}
 		if diff := cmp.Diff(want, task); diff != "" || err != nil {
 			t.Errorf("CopyAsync of a task that is %s returned %v and a task that differs "+
@@ -134,6 +134,52 @@ func TestCopyAsyncSubmitsOnce(t *testing.T) {
 		if r := onlyAPIRequest(t, api); r.RawQuery != "" {
 			t.Errorf("CopyAsync sent the query %q, want none", r.RawQuery)
 		}
+	}
+}
+
+// TestCopyAsyncWait checks the query of CopyAsync: none for nil options, for the zero options
+// and for a zero Wait; and the Wait in seconds otherwise, a fraction of a second too, and a Wait
+// above the 60 seconds of the API's spec, which the client sends as it is, each with the body of
+// the copy. A Wait less than zero is an error that matches ErrInvalidConfig and names the
+// operation, the options and the rule, and the call sends no request.
+func TestCopyAsyncWait(t *testing.T) {
+	for _, tc := range []struct {
+		opts  *TaskOptions
+		query string
+	}{
+		{nil, ""},
+		{&TaskOptions{}, ""},
+		{&TaskOptions{Wait: 250 * time.Millisecond}, "wait=0.25"},
+		{&TaskOptions{Wait: time.Minute}, "wait=60"},
+		{&TaskOptions{Wait: 90 * time.Second}, "wait=90"},
+	} {
+		api := mockpermit.NewAPI(t)
+		api.Handle(copyAsyncRoute, mockpermit.Reply{
+			Status: http.StatusAccepted, Body: `{"task_id":"t","status":"success"}`,
+		})
+		if _, err := projectClient(t, api).Environments.CopyAsync(t.Context(), "p", "e",
+			copyIntoQA, tc.opts); err != nil {
+			t.Errorf("CopyAsync with %+v returned %v", tc.opts, err)
+		}
+		r := onlyAPIRequest(t, api)
+		if r.RawQuery != tc.query {
+			t.Errorf("CopyAsync with %+v sent the query %q, want %q", tc.opts, r.RawQuery,
+				tc.query)
+		}
+		if body := `{"target_env":{"existing":"qa"}}`; string(r.Body) != body {
+			t.Errorf("CopyAsync with %+v sent the body %s, want %s", tc.opts, r.Body, body)
+		}
+	}
+	for _, wait := range []time.Duration{-1, -time.Second} {
+		api := mockpermit.NewAPI(t)
+		_, err := projectClient(t, api).Environments.CopyAsync(t.Context(), "p", "e",
+			copyIntoQA, &TaskOptions{Wait: wait})
+		want := "copy_environment_async: TaskOptions: Wait is less than zero"
+		if !errors.Is(err, ErrInvalidConfig) || !strings.Contains(err.Error(), want) {
+			t.Errorf("CopyAsync with a Wait of %s returned %v, want an error that matches "+
+				"ErrInvalidConfig and says %q", wait, err, want)
+		}
+		api.AssertUntouched()
 	}
 }
 
@@ -348,7 +394,7 @@ func TestMalformedStatsAndCopyReplies(t *testing.T) {
 			"models.TaskResultEnvironmentRead",
 			[]string{`{"task_id":1}`, `{"result":{"jwks":{"issuer":[null]}}}`},
 			func(c *Client) (any, error) {
-				return c.Environments.CopyAsync(t.Context(), "p", "e", copyIntoQA)
+				return c.Environments.CopyAsync(t.Context(), "p", "e", copyIntoQA, nil)
 			},
 		},
 		{

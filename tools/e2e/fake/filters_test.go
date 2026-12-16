@@ -40,7 +40,8 @@ func TestShortListRoutes(t *testing.T) {
 // TestListFilters checks each filter of a list that the fake applies, as listFilters says: a key or
 // an ID that the object holds, exactly, and a boolean as its JSON text; one of the values of a
 // filter of the role assignments, and of the users and the resources of the audit logs, the users
-// by their key, email or name; the resource of the subject or the object of a relationship tuple;
+// by their key, email or name; the resource of the subject or the object of a relationship tuple,
+// and of the instance of a role assignment, which keeps none in a tenant alone;
 // the text of a search in the fields that it reads, case and all, any text of a search of the
 // resource instances, a part of the email, the key or the first name of a user, and a part of the
 // email or the key of an invite, exactly; the roles of a user in a tenant, from a role assignment
@@ -179,6 +180,10 @@ func TestListFilters(t *testing.T) {
 		{facts + "/relationship_tuples/detailed?object_type=folder", []string{member}},
 		{facts + "/relationship_tuples?subject_type=team&object_type=document", nil},
 		{facts + "/role_assignments?resource_instance=document%3Ad1", []string{owner}},
+		{facts + "/role_assignments?resource=document", []string{owner}},
+		{facts + "/role_assignments?resource=document&user=dave&tenant=t1", []string{owner}},
+		{facts + "/role_assignments?resource=folder", nil},
+		{facts + "/role_assignments?resource=folder&resource_instance=document%3Ad1", nil},
 		{
 			facts + "/role_assignments?tenant=t2&tenant=t9&role=editor",
 			[]string{"user=nobody role=editor tenant=t2"},
@@ -247,7 +252,10 @@ func TestRefusedQueryParameters(t *testing.T) {
 			facts + "/tenants/t1/users?include_resource_instance_roles=true", "list_tenant_users",
 			unknown("include_resource_instance_roles"),
 		},
-		{facts + "/role_assignments?resource=document", opListRoleAssignments, unknown("resource")},
+		{
+			facts + "/role_assignments?include_total_count=true", opListRoleAssignments,
+			unknown("include_total_count"),
+		},
 		{"/v2/projects/proj/envs?attr_tier=gold", "list_environments", unknown("attr_tier")},
 		{facts + "/users/alice?wait=1", "get_user", unknown("wait")},
 		{groups + "?resource=group", opListGroups, unmodelled("resource")},

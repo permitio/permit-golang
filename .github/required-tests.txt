@@ -1075,6 +1075,7 @@ github.com/permitio/permit-golang/v2 ExampleEnvironmentsService
 github.com/permitio/permit-golang/v2 ExampleEnvironmentsService_Update
 github.com/permitio/permit-golang/v2 TestEnvironmentCopyBodies
 github.com/permitio/permit-golang/v2 TestCopyAsyncSubmitsOnce
+github.com/permitio/permit-golang/v2 TestCopyAsyncWait
 github.com/permitio/permit-golang/v2 TestCopyResultWait
 github.com/permitio/permit-golang/v2 TestCopyResultOfATaskThatFailed
 github.com/permitio/permit-golang/v2 TestCopyResultTaskInThePath

@@ -719,7 +719,9 @@ func TestPagedLists(t *testing.T) {
 // with; into an existing one, by key or by ID, which it answers; and 404 for an existing one that
 // does not exist and 422 for a target that names neither. A copy in the background creates the
 // environment too, answers 202 with a task that is processing, and its result is the task, which
-// succeeded with the environment; a task that the environment does not have gets 404.
+// succeeded with the environment; with a wait that is more than 0, it answers 202 with the task
+// that succeeded, as the copy ends within the wait, and with a wait of 0 with one that is
+// processing. A task that the environment does not have gets 404.
 func TestStatsAndCopies(t *testing.T) {
 	h := newHarness(t)
 	dev, devKey := h.createEnv("dev")
@@ -773,6 +775,21 @@ func TestStatsAndCopies(t *testing.T) {
 		t.Errorf("the result of the task is %v", result)
 	}
 	h.expect(200, "GET", "/v2/projects/proj/envs/qa2", "", projectKey)
+	waited := h.expect(202, "POST", copies+"/async?wait=0.5",
+		`{"target_env":{"new":{"key":"qa3","name":"QA"}}}`, projectKey)
+	env, _ = waited["result"].(map[string]any)
+	if waited["task_id"] == "" || waited["status"] != "success" || env["key"] != "qa3" {
+		t.Errorf("the copy in the background with a wait answered %v", waited)
+	}
+	if got := h.expect(200, "GET", copies+"/async/"+text(waited, "task_id")+"/result", "",
+		projectKey); got["status"] != "success" {
+		t.Errorf("the result of the task of a copy with a wait is %v", got)
+	}
+	unwaited := h.expect(202, "POST", copies+"/async?wait=0",
+		`{"target_env":{"new":{"key":"qa4","name":"QA"}}}`, projectKey)
+	if unwaited["status"] != "processing" || len(unwaited) != 2 {
+		t.Errorf("the copy in the background with a wait of 0 answered %v", unwaited)
+	}
 	h.expect(404, "GET", copies+"/async/no-task/result", "", projectKey)
 	h.expect(404, "GET", "/v2/projects/proj/envs/qa/copy/async/"+taskID+"/result", "",
 		projectKey)
@@ -1098,10 +1115,12 @@ func TestUserRoles(t *testing.T) {
 
 // TestRoleAssignmentLists checks the lists of the role assignments: the list keeps those whose
 // user, role, tenant and resource instance each equal one of the values of the query parameter
-// of the same name, in order, as a JSON array, and a page of them with page and per_page; the
-// detailed list gives each with the objects of its user, its role, its tenant and its resource
-// instance, the role of the resource of the instance for a role on an instance, and an empty
-// object for one that the environment does not have, in the paginated object.
+// of the same name, and those on an instance of the resource that resource names by its key or
+// its ID, in order, as a JSON array, and a page of them with page and per_page; both lists answer
+// 404 for a resource that the environment does not have; the detailed list gives each with the
+// objects of its user, its role, its tenant and its resource instance, the role of the resource
+// of the instance for a role on an instance, and an empty object for one that the environment
+// does not have, in the paginated object.
 func TestRoleAssignmentLists(t *testing.T) {
 	h := newHarness(t)
 	h.createEnv("dev")
@@ -1134,7 +1153,9 @@ func TestRoleAssignmentLists(t *testing.T) {
 		"?user=bob&user=alice":           alice + ";bob viewer t2",
 		"?role=editor&tenant=t2":         "",
 		"?resource_instance=document:d1": "alice editor t1 document:d1",
-		"?user=alice&page=2&per_page=1":  "alice editor t1 document:d1",
+		"?resource=document":             "alice editor t1 document:d1",
+		"?resource=" + fmt.Sprint(ids["resource"]): "alice editor t1 document:d1",
+		"?user=alice&page=2&per_page=1":            "alice editor t1 document:d1",
 	} {
 		var got []string
 		for _, item := range h.list(assignments+query, projectKey) {
@@ -1145,6 +1166,9 @@ func TestRoleAssignmentLists(t *testing.T) {
 		if strings.Join(got, ";") != want {
 			t.Errorf("GET %s%s listed %q, want %q", assignments, query, got, want)
 		}
+	}
+	for _, path := range []string{assignments, assignments + "/detailed"} {
+		h.expect(404, "GET", path+"?resource=folder", "", projectKey)
 	}
 	page := h.expect(200, "GET", assignments+"/detailed?user=alice&user=bob", "", projectKey)
 	items, _ := page["data"].([]any)

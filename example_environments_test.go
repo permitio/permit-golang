@@ -141,7 +141,7 @@ func ExampleEnvironmentsService_CopyAsync() {
 			TargetEnv: models.EnvironmentCopyTarget{
 				New: &models.EnvironmentCreate{Key: "qa-copy", Name: "QA copy"},
 			},
-		})
+		}, nil)
 	if err != nil {
 		fmt.Println(err)
 		return

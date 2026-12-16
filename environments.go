@@ -275,10 +275,13 @@ func (s *EnvironmentsService) Copy(ctx context.Context, projectKey, environmentK
 // CopyAsync submits a copy of the environment whose key or ID is environmentKey, of the project
 // whose key or ID is projectKey, into the target of environmentCopy, as
 // [EnvironmentsService.Copy] describes, with POST /v2/projects/{proj_id}/envs/{env_id}/copy/async,
-// and returns its task as the API's reply gives it: the task's ID and its status. It sends one
-// request and does not poll the task, so the copy may still run, and may yet fail, when CopyAsync
-// returns. It does not send the API's optional wait on submission: read the task with
-// [EnvironmentsService.CopyResult], the task's ID and [TaskOptions.Wait].
+// and returns its task as the API's reply gives it: the task's ID and its status, with the
+// environment that it copied into, or the error that ended it, when the reply holds them. A nil
+// opts, like the zero [TaskOptions], sends no wait, so that the API answers at once, without
+// waiting for the copy; the Wait of opts asks the API to hold its answer until the copy ends, for
+// at most the wait, as TaskOptions says. It sends one request and does not poll the task, so the
+// copy may still run, and may yet fail, when CopyAsync returns: read the task with
+// [EnvironmentsService.CopyResult] and the task's ID.
 //
 // CopyAsync is sent with a project-level API key of the project, or an organization-level key,
 // and needs no scope. It is sent again only after a 429, which the API did not act on: after a
@@ -289,19 +292,25 @@ func (s *EnvironmentsService) Copy(ctx context.Context, projectKey, environmentK
 //
 //   - for a projectKey or an environmentKey that is empty, . or ..: an error that matches
 //     [ErrInvalidConfig], and no request;
+//   - for a Wait of opts less than zero: an error that matches ErrInvalidConfig, and no request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     which matches [ErrNotFound] when the project has no such environment, and whose Detail
 //     names each field that the API rejects for a 422;
 //   - for a reply in 200-299 that is not a JSON object of a task: an Error that says so;
-//   - for a request that got no reply: an Error whose Err wraps the cause.
+//   - for a request that got no reply, such as one whose wait outlasts the timeout of the call:
+//     an Error whose Err wraps the cause.
 //
 // After [Client.Close], it returns an error that matches [ErrClosed] and sends no request.
 func (s *EnvironmentsService) CopyAsync(ctx context.Context, projectKey, environmentKey string,
-	environmentCopy models.EnvironmentCopy,
+	environmentCopy models.EnvironmentCopy, opts *TaskOptions,
 ) (*models.TaskResultEnvironmentRead, error) {
+	query, err := s.client.taskQuery(opCopyEnvironmentAsync, opts)
+	if err != nil {
+		return nil, err
+	}
 	r := request{
 		op: opCopyEnvironmentAsync, target: apiTarget, params: []string{projectKey, environmentKey},
-		body: environmentCopy,
+		query: query, body: environmentCopy,
 	}
 	return do[models.TaskResultEnvironmentRead](ctx, s.client, r)
 }

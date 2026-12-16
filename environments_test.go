@@ -255,7 +255,8 @@ func TestEnvironmentsNeedNoScope(t *testing.T) {
 		if _, err := c.Environments.Copy(ctx, "my-project", "production", copyTo); err != nil {
 			t.Errorf("Copy returned %v", err)
 		}
-		if _, err := c.Environments.CopyAsync(ctx, "my-project", "production", copyTo); err != nil {
+		if _, err := c.Environments.CopyAsync(ctx, "my-project", "production", copyTo,
+			nil); err != nil {
 			t.Errorf("CopyAsync returned %v", err)
 		}
 		_, resultErr := c.Environments.CopyResult(ctx, "my-project", "production", "t", nil)
@@ -330,7 +331,8 @@ func TestEnvironmentKeysInThePath(t *testing.T) {
 			name: "CopyAsync", route: copyAsyncRoute, reply: task, envs: true,
 			suffix: "/copy/async",
 			call: func(c *Client, projectKey, environmentKey string) error {
-				_, err := c.Environments.CopyAsync(t.Context(), projectKey, environmentKey, copyTo)
+				_, err := c.Environments.CopyAsync(t.Context(), projectKey, environmentKey, copyTo,
+					nil)
 				return err
 			},
 		},
@@ -619,7 +621,7 @@ func TestEnvironmentRetries(t *testing.T) {
 		return err
 	}
 	copyAsyncCall := func(c *Client) error {
-		_, err := c.Environments.CopyAsync(t.Context(), "p", "e", copyTo)
+		_, err := c.Environments.CopyAsync(t.Context(), "p", "e", copyTo, nil)
 		return err
 	}
 	for _, tc := range []struct {
@@ -779,7 +781,7 @@ func TestMalformedEnvironmentReplies(t *testing.T) {
 }
 
 // TestEnvironmentsAfterClose checks that each method returns ErrClosed after Close, and sends
-// nothing, CopyResult also with options that it rejects.
+// nothing, CopyAsync and CopyResult also with options that they reject.
 func TestEnvironmentsAfterClose(t *testing.T) {
 	api := mockpermit.NewAPI(t)
 	c := projectClient(t, api)
@@ -795,7 +797,8 @@ func TestEnvironmentsAfterClose(t *testing.T) {
 	deleteErr := c.Environments.Delete(ctx, "p", "e")
 	_, statsErr := c.Environments.Stats(ctx, "p", "e")
 	_, copyErr := c.Environments.Copy(ctx, "p", "e", models.EnvironmentCopy{})
-	_, asyncErr := c.Environments.CopyAsync(ctx, "p", "e", models.EnvironmentCopy{})
+	_, asyncErr := c.Environments.CopyAsync(ctx, "p", "e", models.EnvironmentCopy{},
+		&TaskOptions{Wait: -1})
 	_, resultErr := c.Environments.CopyResult(ctx, "p", "e", "t", &TaskOptions{Wait: -1})
 	for i, err := range append([]error{
 		listErr, getErr, createErr, updateErr, deleteErr, statsErr, copyErr, asyncErr, resultErr,

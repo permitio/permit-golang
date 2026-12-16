@@ -249,8 +249,9 @@ func environmentCases() []wireCase {
 
 // environmentCopyCases returns the wire cases of the statistics of an environment and of its
 // copies, with the keys that environmentCases describes, and forbidden, which returns the error
-// of the reply with environmentForbiddenBody to a request of op. The result of a task has two
-// cases: one with a wait, and one without, whose request has no query.
+// of the reply with environmentForbiddenBody to a request of op. The copy in the background and
+// the result of a task each have two cases: one with a wait, and one without, whose request has
+// no query.
 func environmentCopyCases(forbidden func(op, method, route string) *permit.Error) []wireCase {
 	const (
 		envRoute    = "/v2/projects/{proj_id}/envs/{env_id}"
@@ -272,6 +273,39 @@ func environmentCopyCases(forbidden func(op, method, route string) *permit.Error
 		e.Code, e.Title, e.RequestID = "NOT_FOUND", "Not Found", "req-9"
 		e.Detail = "the task does not exist"
 		return e
+	}
+	async := func(opts *permit.TaskOptions, query string) wireCase {
+		return wireCase{
+			Method: "EnvironmentsService.CopyAsync",
+			Op:     "copy_environment_async",
+			Route:  "POST " + asyncRoute,
+			Modes:  []wireMode{apiMode},
+			Call: func(ctx context.Context, c *permit.Client) (any, error) {
+				return c.Environments.CopyAsync(ctx, "50%é", ".hidden", models.EnvironmentCopy{
+					TargetEnv:        models.EnvironmentCopyTarget{Existing: "staging"},
+					ConflictStrategy: models.EnvironmentCopyConflictStrategyOverwrite,
+					Scope: models.EnvironmentCopyScope{
+						Roles: models.EnvironmentCopyScopeFilters{Include: []string{"admin"}},
+					},
+				}, opts)
+			},
+			Request: wireRequest{
+				RawPath:  "/v2/projects/50%25%C3%A9/envs/.hidden/copy/async",
+				RawQuery: query,
+				Body: `{"target_env":{"existing":"staging"},"conflict_strategy":"overwrite",` +
+					`"scope":{"roles":{"include":["admin"]}}}`,
+			},
+			Reply: mockpermit.Reply{
+				Status: http.StatusAccepted, Body: replyFixture("copy_environment_async.202.json"),
+			},
+			WantResult: &models.TaskResultEnvironmentRead{
+				TaskID: copyTaskID, Status: models.TaskStatusProcessing,
+			},
+			ErrorReply: mockpermit.Reply{
+				Status: http.StatusForbidden, Body: environmentForbiddenBody,
+			},
+			WantErr: forbidden("copy_environment_async", http.MethodPost, asyncRoute),
+		}
 	}
 	result := func(opts *permit.TaskOptions, query string) wireCase {
 		return wireCase{
@@ -331,36 +365,8 @@ func environmentCopyCases(forbidden func(op, method, route string) *permit.Error
 			},
 			WantErr: copyErr,
 		},
-		{
-			Method: "EnvironmentsService.CopyAsync",
-			Op:     "copy_environment_async",
-			Route:  "POST " + asyncRoute,
-			Modes:  []wireMode{apiMode},
-			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.Environments.CopyAsync(ctx, "50%é", ".hidden", models.EnvironmentCopy{
-					TargetEnv:        models.EnvironmentCopyTarget{Existing: "staging"},
-					ConflictStrategy: models.EnvironmentCopyConflictStrategyOverwrite,
-					Scope: models.EnvironmentCopyScope{
-						Roles: models.EnvironmentCopyScopeFilters{Include: []string{"admin"}},
-					},
-				})
-			},
-			Request: wireRequest{
-				RawPath: "/v2/projects/50%25%C3%A9/envs/.hidden/copy/async",
-				Body: `{"target_env":{"existing":"staging"},"conflict_strategy":"overwrite",` +
-					`"scope":{"roles":{"include":["admin"]}}}`,
-			},
-			Reply: mockpermit.Reply{
-				Status: http.StatusAccepted, Body: replyFixture("copy_environment_async.202.json"),
-			},
-			WantResult: &models.TaskResultEnvironmentRead{
-				TaskID: copyTaskID, Status: models.TaskStatusProcessing,
-			},
-			ErrorReply: mockpermit.Reply{
-				Status: http.StatusForbidden, Body: environmentForbiddenBody,
-			},
-			WantErr: forbidden("copy_environment_async", http.MethodPost, asyncRoute),
-		},
+		async(&permit.TaskOptions{Wait: 20 * time.Second}, "wait=20"),
+		async(nil, ""),
 		result(&permit.TaskOptions{Wait: 1500 * time.Millisecond}, "wait=1.5"),
 		result(nil, ""),
 	}

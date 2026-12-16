@@ -236,8 +236,9 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   and returns the environment that it copied into; v1 copied only through its generated client.
   `CopyAsync` submits the same copy to run in the background and returns its task, a
   `*models.TaskResultEnvironmentRead`, after one request: it does not poll the task. `CopyResult`
-  reads the task by its ID, once, with an optional wait, `permit.TaskOptions.Wait`, sent in
-  seconds; a `Wait` less than zero is an error that matches `ErrInvalidConfig`, with the rule
+  reads the task by its ID, once. Each takes an optional wait, `permit.TaskOptions.Wait`, sent in
+  seconds in the query parameter `wait`, for which the API holds its answer until the copy ends; a
+  `Wait` less than zero is an error that matches `ErrInvalidConfig`, with the rule
   `task.wait.negative`. A copy needs a project-level API key, or an organization-level one.
 - `models.EnvironmentCopyConflictStrategy` and `models.TaskStatus` are open enums, and the error
   that ended a task is a `models.ErrorDetails`, whose code is the open enum `models.ErrorCode`.
@@ -707,7 +708,8 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   `models.RoleAssignmentDetailedRead`, whose user, role, tenant and resource instance are objects.
   A page without role assignments has an empty `Data`, not nil.
 - `permit.RoleAssignmentsListOptions` filters the lists with `Users`, `Roles` and `Tenants`, each
-  a list of keys sent in its query parameter once for each key, and `ResourceInstance`; a filter
+  a list of keys sent in its query parameter once for each key, `Resource`, the key or ID of a
+  resource, whose instances' role assignments the lists keep, and `ResourceInstance`; a filter
   that is not set is not sent. `Users.GetAssignedRoles` of v1 is a `List` with `Users` and
   `Tenants`.
 - `ListDetailed` reads `GET /v2/facts/{proj_id}/{env_id}/role_assignments/detailed`, where v1

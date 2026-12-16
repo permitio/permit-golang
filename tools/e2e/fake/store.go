@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -98,6 +99,9 @@ func (f *Fake) answer(rt route, segments []string, fields object, key scope,
 	if status, body, refused := refusedBody(rt.Op, fields); refused {
 		return status, body
 	}
+	if status, body, unknown := f.unknownResource(rt.Op, segments, query); unknown {
+		return status, body
+	}
 	if rt.Op == opCreateActionGroup && fields != nil && f.isActionKey(segments, fields) {
 		return http.StatusConflict, nil
 	}
@@ -119,7 +123,7 @@ func (f *Fake) answer(rt route, segments []string, fields object, key scope,
 		return f.stats(segments)
 	case opCopy, opCopyAsync:
 		if rt.Method == http.MethodPost && fields != nil {
-			return f.copyEnvironment(rt.Op, segments, fields)
+			return f.copyEnvironment(rt.Op, segments, fields, query)
 		}
 		return f.unsupported(rt)
 	case opCopyResult:
@@ -804,10 +808,12 @@ func (f *Fake) stats(segments []string) (int, any) {
 // no object, as the fake keeps none that a scenario reads from a copy. A copy, op copy_environment,
 // answers 201 with the environment of the target; a copy in the background, op
 // copy_environment_async, answers 202 with a task that is processing, whose result the fake keeps
-// for copyResult, as having succeeded. A target that names neither, a new environment whose key
-// the project has, and an existing environment that it does not have get 422, 409 and 404. The
-// caller holds f.mu.
-func (f *Fake) copyEnvironment(op string, segments []string, fields object) (int, any) {
+// for copyResult, as having succeeded, or, when query holds a wait that is a number more than 0,
+// with that result, as the copy ends at once, within the wait. A target that names neither, a new
+// environment whose key the project has, and an existing environment that it does not have get
+// 422, 409 and 404. The caller holds f.mu.
+func (f *Fake) copyEnvironment(op string, segments []string, fields object, query url.Values,
+) (int, any) {
 	project := segments[3]
 	target, _ := fields["target_env"].(object)
 	var env object
@@ -834,11 +840,13 @@ func (f *Fake) copyEnvironment(op string, segments []string, fields object) (int
 		return http.StatusCreated, env
 	}
 	tasks := collectionOf(segments) + "/tasks"
-	task := object{"task_id": f.newID(), "status": "processing"}
-	f.store[tasks] = append(f.store[tasks], object{
-		"task_id": task["task_id"], "status": "success", "result": env,
-	})
-	return http.StatusAccepted, task
+	id := f.newID()
+	ended := object{"task_id": id, "status": "success", "result": env}
+	f.store[tasks] = append(f.store[tasks], ended)
+	if wait, err := strconv.ParseFloat(query.Get("wait"), 64); err == nil && wait > 0 {
+		return http.StatusAccepted, ended
+	}
+	return http.StatusAccepted, object{"task_id": id, "status": "processing"}
 }
 
 // copyResult answers GET /v2/projects/{proj_id}/envs/{env_id}/copy/async/{task_id}/result, whose

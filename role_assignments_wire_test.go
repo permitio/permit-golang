@@ -173,10 +173,11 @@ func roleAssignmentCases() []wireCase {
 		ListOptions: permit.ListOptions{Page: 2, PerPage: 1000},
 		Users:       []string{"a/b", "50%é", "idp|dave@example.com"},
 		Roles:       []string{"editor", "owner"}, Tenants: []string{"tenant-a"},
-		ResourceInstance: "document:doc-1",
+		Resource: "document", ResourceInstance: "document:doc-1",
 	}
-	filtersQuery := "page=2&per_page=1000&resource_instance=document%3Adoc-1&role=editor&" +
-		"role=owner&tenant=tenant-a&user=a%2Fb&user=50%25%C3%A9&user=idp%7Cdave%40example.com"
+	filtersQuery := "page=2&per_page=1000&resource=document&resource_instance=document%3Adoc-1&" +
+		"role=editor&role=owner&tenant=tenant-a&user=a%2Fb&user=50%25%C3%A9&" +
+		"user=idp%7Cdave%40example.com"
 	both := []wireMode{apiMode, factsViaPDPMode}
 	return []wireCase{
 		{

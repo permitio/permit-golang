@@ -3283,18 +3283,19 @@ first page of every role assignment with the API's default of 30, in place of th
 of role assignments and the keys of a user, a role and a tenant, and returns a
 `*permit.Page[models.RoleAssignmentRead]`, in place of a `*[]models.RoleAssignmentRead`, as
 [M-lists-1](#M-lists-1) says. `Users`, `Roles` and `Tenants` each take a list of keys, sent in the
-query parameters `user`, `role` and `tenant` once for each key, where v1 sent one key of each, and
-`ResourceInstance`, which v1 could not send, keeps the role assignments on one resource instance,
-such as `document:doc-1`. A filter that is not set is not sent, as v1 left out an empty key. A
-list without a filter of the tenant or of the resource instance holds the role assignments of every
-tenant, those in a tenant and those on a resource instance, and a key of `Roles` matches a role of
-the environment and a role of a resource that has the key. v1 failed for a page below 1, and for a
-number of role assignments below 1 or above 100, before any request; v2 sends a number that is not
-0 as given, and the API accepts up to 1000. A page without role assignments has an empty `Data`, not
-nil, as v1.3.0 returned an empty list; a reply in 200-299 with an empty body is an error, where
-v1.3.0 returned an empty list. `RoleAssignmentsService.All(ctx, opts)` returns an
-`iter.Seq2[models.RoleAssignmentRead, error]` that reads every page, 1000 role assignments at a
-time.
+query parameters `user`, `role` and `tenant` once for each key, where v1 sent one key of each.
+`Resource` and `ResourceInstance`, which v1 could not send, keep the role assignments on the
+instances of one resource, by its key or ID, such as `document`, and on one resource instance, such
+as `document:doc-1`; with both, both apply. A filter that is not set is not sent, as v1 left out an
+empty key. A list without a filter of the tenant, of the resource or of the resource instance holds
+the role assignments of every tenant, those in a tenant and those on a resource instance, and a key
+of `Roles` matches a role of the environment and a role of a resource that has the key. v1 failed
+for a page below 1, and for a number of role assignments below 1 or above 100, before any request;
+v2 sends a number that is not 0 as given, and the API accepts up to 1000. A page without role
+assignments has an empty `Data`, not nil, as v1.3.0 returned an empty list; a reply in 200-299 with
+an empty body is an error, where v1.3.0 returned an empty list.
+`RoleAssignmentsService.All(ctx, opts)` returns an `iter.Seq2[models.RoleAssignmentRead, error]`
+that reads every page, 1000 role assignments at a time.
 
 <a id="M-role-assignments-3"></a>
 ### M-role-assignments-3: RoleAssignments.ListDetailed reads the detailed list, and AllDetailed reads every page

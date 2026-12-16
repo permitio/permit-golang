@@ -45,8 +45,8 @@ type RoleAssignmentsService struct {
 // that match it, and the call sends it in the query parameter that its doc comment names. A
 // filter that is not set, as each is in the zero RoleAssignmentsListOptions, is not sent and
 // keeps every role assignment: a list without a filter of the tenant holds the role assignments
-// of every tenant, and a list without a filter of the resource instance holds both the role
-// assignments in a tenant and those on a resource instance.
+// of every tenant, and a list without a filter of the resource or of the resource instance holds
+// both the role assignments in a tenant and those on a resource instance.
 type RoleAssignmentsListOptions struct {
 	// ListOptions picks the page and the number of role assignments on it, sent in page and
 	// per_page. With a PerPage of 0, List and ListDetailed leave the number to the API, which
@@ -70,6 +70,13 @@ type RoleAssignmentsListOptions struct {
 	// of every tenant. The API's spec takes at most 100 of them.
 	Tenants []string
 
+	// Resource keeps the role assignments on the instances of the resource with this key or ID,
+	// such as document, sent in the query parameter resource, and none in a tenant alone. With
+	// ResourceInstance, both apply, so an instance of another resource keeps no role assignment.
+	// The API answers a resource that the environment does not have with a 404. Empty keeps the
+	// role assignments in a tenant and those on the instances of every resource.
+	Resource string
+
 	// ResourceInstance keeps the role assignments on this resource instance, as
 	// <resource>:<key>, such as document:doc-1, sent in the query parameter resource_instance.
 	// Empty keeps the role assignments in a tenant and those on every resource instance.
@@ -90,6 +97,9 @@ func roleAssignmentsRequest(op string, opts *RoleAssignmentsListOptions,
 	query.AddStrings("user", o.Users)
 	query.AddStrings("role", o.Roles)
 	query.AddStrings("tenant", o.Tenants)
+	if o.Resource != "" {
+		query.AddString("resource", &o.Resource)
+	}
 	if o.ResourceInstance != "" {
 		query.AddString("resource_instance", &o.ResourceInstance)
 	}
@@ -140,7 +150,8 @@ func (s *RoleAssignmentsService) WaitForSync(timeout time.Duration, opts ...Sync
 //   - through a copy of [RoleAssignmentsService.WaitForSync]: an error that matches
 //     ErrInvalidConfig, and no request, as the PDP container answers a list without waiting;
 //   - a reply with an error status, such as 422 for a PerPage above 1000: an [Error] with the
-//     status and the body of the reply;
+//     status and the body of the reply, which matches [ErrNotFound] for a Resource that the
+//     environment does not have;
 //   - a reply in 200-299 that is not a list of role assignments, a JSON array or the paginated
 //     JSON object: an Error that says so;
 //   - a request that got no reply: an Error whose Err wraps the cause.
@@ -205,7 +216,8 @@ func (s *RoleAssignmentsService) All(ctx context.Context, opts *RoleAssignmentsL
 //   - through a copy of [RoleAssignmentsService.WaitForSync]: an error that matches
 //     ErrInvalidConfig, and no request, as the PDP container answers a list without waiting;
 //   - a reply with an error status, such as 422 for a PerPage above 1000: an [Error] with the
-//     status and the body of the reply;
+//     status and the body of the reply, which matches [ErrNotFound] for a Resource that the
+//     environment does not have;
 //   - a reply in 200-299 that is not the paginated JSON object of a list of role assignments,
 //     such as a JSON array: an Error that says so;
 //   - a request that got no reply: an Error whose Err wraps the cause.

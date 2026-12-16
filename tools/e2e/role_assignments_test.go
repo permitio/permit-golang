@@ -5,6 +5,7 @@ package e2e
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 	"testing"
 
@@ -46,11 +47,14 @@ func detailedAssigned(a models.RoleAssignmentDetailedRead) assigned {
 // of the role assignments of the user is an empty page before any. It assigns the role in the
 // tenant and the role of the resource on the instance with Assign, each registered with the
 // ledger before, and finds both, the one on the instance too, in the lists of the user's role
-// assignments of List, All, ListDetailed and AllDetailed. It removes both with Unassign, after
-// which List of the user is an empty page again. Then it assigns both again in one request with
-// BulkAssign, with the policy fail for a missing user, each registered with the ledger before,
-// whose report counts both, finds both in the lists again, and removes both in one request with
-// BulkUnassign, whose report counts both, after which List of the user is an empty page.
+// assignments of List, All, ListDetailed and AllDetailed, and only the one on the instance in
+// those lists with the filter of its resource, alone and with the instance. List and ListDetailed
+// with the filter of a resource that the environment does not have each return an error that
+// matches ErrNotFound. It removes both with Unassign, after which List of the user is an empty
+// page again. Then it assigns both again in one request with BulkAssign, with the policy fail for
+// a missing user, each registered with the ledger before, whose report counts both, finds both in
+// the lists again, and removes both in one request with BulkUnassign, whose report counts both,
+// after which List of the user is an empty page.
 func roleAssignmentLifecycle(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		user, tenant := s.cfg.prefix.Key("sdk-ra-user"), s.cfg.prefix.Key("sdk-ra-tenant")
@@ -92,6 +96,25 @@ func roleAssignmentLifecycle(s *suite) func(t *testing.T) {
 			return assigned{a.User, a.Role, a.Tenant, a.ResourceInstance != ""}
 		})
 		listAssignments(ctx, t, c, mine, want)
+		onInstance := slices.DeleteFunc(slices.Clone(want), func(a assigned) bool {
+			return !a.onInstance
+		})
+		listAssignments(ctx, t, c, &permit.RoleAssignmentsListOptions{
+			Users: []string{user}, Resource: resource,
+		}, onInstance)
+		listAssignments(ctx, t, c, &permit.RoleAssignmentsListOptions{
+			Users: []string{user}, Resource: resource, ResourceInstance: resource + ":" + instance,
+		}, onInstance)
+		unknown := &permit.RoleAssignmentsListOptions{Resource: s.cfg.prefix.Key("sdk-ra-none")}
+		if _, err := c.RoleAssignments.List(ctx, unknown); !errors.Is(err, permit.ErrNotFound) {
+			t.Errorf("List with %+v returned %v, want an error that matches ErrNotFound", *unknown,
+				err)
+		}
+		if _, err := c.RoleAssignments.ListDetailed(ctx, unknown); !errors.Is(err,
+			permit.ErrNotFound) {
+			t.Errorf("ListDetailed with %+v returned %v, want an error that matches ErrNotFound",
+				*unknown, err)
+		}
 		removals := make([]models.RoleAssignmentRemove, len(assignments))
 		for i, a := range assignments {
 			removals[i] = models.RoleAssignmentRemove{
@@ -157,23 +180,23 @@ func listAssignments(ctx context.Context, t *testing.T, c *permit.Client,
 	t.Helper()
 	page, err := c.RoleAssignments.List(ctx, opts)
 	if err != nil {
-		t.Fatalf("List with the users %q: %v", opts.Users, err)
+		t.Fatalf("List with %+v: %v", *opts, err)
 	}
 	detailed, err := c.RoleAssignments.ListDetailed(ctx, opts)
 	if err != nil {
-		t.Fatalf("ListDetailed with the users %q: %v", opts.Users, err)
+		t.Fatalf("ListDetailed with %+v: %v", *opts, err)
 	}
 	var all []models.RoleAssignmentRead
 	for a, err := range c.RoleAssignments.All(ctx, opts) {
 		if err != nil {
-			t.Fatalf("All with the users %q: %v", opts.Users, err)
+			t.Fatalf("All with %+v: %v", *opts, err)
 		}
 		all = append(all, a)
 	}
 	var allDetailed []models.RoleAssignmentDetailedRead
 	for a, err := range c.RoleAssignments.AllDetailed(ctx, opts) {
 		if err != nil {
-			t.Fatalf("AllDetailed with the users %q: %v", opts.Users, err)
+			t.Fatalf("AllDetailed with %+v: %v", *opts, err)
 		}
 		allDetailed = append(allDetailed, a)
 	}
@@ -184,7 +207,7 @@ func listAssignments(ctx context.Context, t *testing.T, c *permit.Client,
 		"AllDetailed":  sortedAssignments(allDetailed, detailedAssigned),
 	} {
 		if !slices.Equal(got, want) {
-			t.Errorf("%s with the users %q returned %+v, want %+v", name, opts.Users, got, want)
+			t.Errorf("%s with %+v returned %+v, want %+v", name, *opts, got, want)
 		}
 	}
 }

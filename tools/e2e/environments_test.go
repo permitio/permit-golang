@@ -154,8 +154,8 @@ func publicJWK(t *testing.T) models.Attributes {
 // copyTimeout bounds the wait of environmentStatsAndCopy for a copy in the background to end.
 const copyTimeout = 2 * time.Minute
 
-// copyWait is the wait that environmentStatsAndCopy asks of each read of the task of a copy in
-// the background, well within the client's timeout of 30 seconds.
+// copyWait is the wait that environmentStatsAndCopy asks of a copy in the background and of each
+// read of its task, well within the client's timeout of 30 seconds.
 const copyWait = 5 * time.Second
 
 // environmentStatsAndCopy checks the statistics and the copies of an environment with the
@@ -163,11 +163,12 @@ const copyWait = 5 * time.Second
 // environment, and adds the credentials of its PDPs to the secrets that the scan of the logs looks
 // for: a credential shorter than the scan needs fails it, and so does a dry run that adds none, as
 // the fake's OPAL token is in no other reply. Then it copies the scratch environment into a new
-// environment of its own, with Copy and with CopyAsync, whose task it reads with CopyResult, with a
-// wait, until the task ends; each new environment's key starts with the run's prefix, and the
-// scenario registers it with the ledger before the copy, deletes it by its ID, and waits until a
-// get of its ID matches ErrNotFound. The ledger removes and checks it by its ID once a copy
-// returned one, and by its key only when the copy failed.
+// environment of its own, with Copy and with CopyAsync, with a wait, whose task it reads with
+// CopyResult, with a wait, until the task ends; in a dry run, the task that CopyAsync returns has
+// succeeded, as the fake copies at once, within the wait. Each new environment's key starts with
+// the run's prefix, and the scenario registers it with the ledger before the copy, deletes it by
+// its ID, and waits until a get of its ID matches ErrNotFound. The ledger removes and checks it by
+// its ID once a copy returned one, and by its key only when the copy failed.
 func environmentStatsAndCopy(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		c := s.client(t, s.cfg.projectKey)
@@ -221,9 +222,14 @@ func environmentStatsAndCopy(s *suite) func(t *testing.T) {
 		asyncKey := s.cfg.prefix.Key("sdk-environment-copy-async")
 		copiedAsync := copyInto(t, s, asyncKey,
 			func(target models.EnvironmentCopy) (string, error) {
-				task, err := c.Environments.CopyAsync(ctx, s.cfg.project, s.env.ID, target)
+				task, err := c.Environments.CopyAsync(ctx, s.cfg.project, s.env.ID, target,
+					&permit.TaskOptions{Wait: copyWait})
 				if err != nil {
 					return "", err
+				}
+				if s.cfg.mode == testhook.DryRun && task.Status != models.TaskStatusSuccess {
+					t.Errorf("CopyAsync with a wait of %s returned the task %+v, want one that "+
+						"succeeded, as the fake copies at once", copyWait, task)
 				}
 				return copyResult(ctx, s, c, task, asyncKey)
 			})
@@ -263,9 +269,10 @@ func copyInto(t *testing.T, s *suite, key string,
 	return id
 }
 
-// copyResult reads the task of a copy in the background with CopyResult, with a wait, until it
-// is no longer processing, and returns the ID of the environment that it copied into, key; or an
-// error when the task did not succeed, did not end within copyTimeout or did not copy into key.
+// copyResult reads the task of a copy in the background with CopyResult, with a wait, once, also
+// when the task has ended already, and again until it is no longer processing, and returns the ID
+// of the environment that it copied into, key; or an error when the task did not succeed, did not
+// end within copyTimeout or did not copy into key.
 func copyResult(ctx context.Context, s *suite, c *permit.Client,
 	task *models.TaskResultEnvironmentRead, key string,
 ) (string, error) {
@@ -275,9 +282,6 @@ func copyResult(ctx context.Context, s *suite, c *permit.Client,
 	last := task
 	err := framework.Poll(ctx, copyTimeout, s.cfg.syncInterval,
 		func(ctx context.Context) (bool, error) {
-			if last.Status != models.TaskStatusProcessing {
-				return true, nil
-			}
 			read, err := c.Environments.CopyResult(ctx, s.cfg.project, s.env.ID, task.TaskID,
 				&permit.TaskOptions{Wait: copyWait})
 			if err != nil {

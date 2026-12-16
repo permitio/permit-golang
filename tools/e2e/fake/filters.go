@@ -3,6 +3,7 @@ package fake
 import (
 	"encoding/json"
 	"maps"
+	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
@@ -16,8 +17,9 @@ var pageParams = []string{"page", "per_page"}
 
 // quietParams are the query parameters, by operation, of requests that are no lists, which the
 // fake accepts and which change nothing in it: the wait of a copy of an environment in the
-// background, as the fake copies at once, and the policy for a missing user of a bulk assignment
-// of roles, as the fake creates no user.
+// background, as the fake copies at once, so that the copy ends within any wait, which
+// copyEnvironment answers, and the wait of the read of its task, which has ended; and the policy
+// for a missing user of a bulk assignment of roles, as the fake creates no user.
 var quietParams = map[string][]string{
 	opCopyAsync: {"wait"}, opCopyResult: {"wait"}, opBulkAssignRole: {"missing_user_policy"},
 }
@@ -55,6 +57,7 @@ var (
 	}
 	assignmentFilters = map[string]filter{
 		"user": oneOf("user"), "role": oneOf("role"), "tenant": oneOf("tenant"),
+		"resource":          onResource("resource_instance"),
 		"resource_instance": equal("resource_instance"),
 	}
 )
@@ -72,10 +75,12 @@ var (
 // key, email or name is one of its values. role keeps the users that have the role in a tenant, as
 // withRole says, and the users of a tenant that have it in that tenant, as withTenantRole says;
 // user, role and tenant of the role assignments and resources of the audit logs keep those with one
-// of the values that the query lists; permission keeps the condition set rules of an action, as
-// actionOf says; and timestamp_from and timestamp_to keep the audit logs of their window, as
-// inWindow says. Each other parameter of a list, and every parameter of a list that is not here, is
-// one that the fake does not know, but those of unmodelled.
+// of the values that the query lists; resource of the role assignments keeps those on an instance
+// of the resource, by its key or its ID, as onResource says, and none in a tenant alone;
+// permission keeps the condition set rules of an action, as actionOf says; and timestamp_from and
+// timestamp_to keep the audit logs of their window, as inWindow says. Each other parameter of a
+// list, and every parameter of a list that is not here, is one that the fake does not know, but
+// those of unmodelled.
 var listFilters = map[string]map[string]filter{
 	"list_users": {
 		"search": contains("email", "key", "first_name"), "role": withRole,
@@ -249,6 +254,35 @@ func resourceOf(name string) filter {
 		resource, _, _ := strings.Cut(text(o, name), ":")
 		return resource == values[0]
 	}
+}
+
+// onResource returns the filter of the role assignments that keeps the objects whose field name,
+// an instance as <resource>:<key>, is an instance of the resource that the value of the filter
+// names by its key or its ID, as find says, of the environment of the list: the API reads the
+// filter either way. It keeps none for a resource that the environment does not have, which
+// unknownResource answers with a 404 before any filter runs. The caller holds f.mu.
+func onResource(name string) filter {
+	return func(f *Fake, r listRequest, o object, values []string) bool {
+		resource, ok := find(f.objectsOf(scopeOf(r.segments), "schema", "resources"), values[0])
+		of, _, _ := strings.Cut(text(o, name), ":")
+		return ok && of == text(resource, "key")
+	}
+}
+
+// unknownResource returns the 404 with which the API answers op, a list of the role assignments
+// whose path has segments, with IDs in place of keys, when its query names in resource a resource
+// that the environment does not have, by its key or its ID, as find says, and true; or false for
+// any other request. The caller holds f.mu.
+func (f *Fake) unknownResource(op string, segments []string, query url.Values) (int, any, bool) {
+	assignments := op == opListRoleAssignments || op == opListRoleAssignmentsDetailed
+	if !assignments || !query.Has("resource") {
+		return 0, nil, false
+	}
+	ident := query.Get("resource")
+	if _, ok := find(f.objectsOf(scopeOf(segments), "schema", "resources"), ident); ok {
+		return 0, nil, false
+	}
+	return http.StatusNotFound, errorBody("NOT_FOUND", "no resource "+ident), true
 }
 
 // withRole keeps the users that have the role of the filter, by its key, in a tenant, as

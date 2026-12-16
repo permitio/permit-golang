@@ -502,46 +502,6 @@ func TestElementsSessionListFilters(t *testing.T) {
 	}
 }
 
-// TestElementsSessionPagesAndAll checks that a list returns the page of the reply, and that All
-// reads each page in turn up to the one that the total_count of its reply shows to be the last,
-// with the token on each request.
-func TestElementsSessionPagesAndAll(t *testing.T) {
-	approvals := func(from, to int) []models.OperationApprovalList {
-		var items []models.OperationApprovalList
-		for i := from; i < to; i++ {
-			items = append(items, models.OperationApprovalList{
-				OperationApprovalRead: models.OperationApprovalRead{ID: fmt.Sprint("a", i)},
-			})
-		}
-		return items
-	}
-	api := mockpermit.NewAPI(t)
-	api.HandleAs(sessionToken, "GET "+sessionApprovalsPath,
-		pageOf(t, approvals(0, 2), `,"total_count":3,"page_count":2`),
-		pageOf(t, approvals(0, 2), `,"total_count":3,"page_count":2`),
-		pageOf(t, approvals(2, 3), `,"total_count":3,"page_count":2`))
-	c := resourceClient(t, api)
-	page, err := c.Elements.ListOperationApprovals(t.Context(), sessionUser,
-		&OperationApprovalsListOptions{ListOptions: ListOptions{PerPage: 2}})
-	want := &Page[models.OperationApprovalList]{
-		Data: approvals(0, 2), Page: 1, PerPage: 2, TotalCount: new(3), PageCount: new(2),
-	}
-	if diff := cmp.Diff(want, page); diff != "" || err != nil {
-		t.Errorf("ListOperationApprovals returned %v and a page that differs (-want +got):\n%s",
-			err, diff)
-	}
-	items, errs := collect(t, c.Elements.AllOperationApprovals(t.Context(), sessionUser,
-		&OperationApprovalsListOptions{ListOptions: ListOptions{PerPage: 2}}))
-	if diff := cmp.Diff(approvals(0, 3), items); diff != "" || errs != nil {
-		t.Errorf("AllOperationApprovals yielded %v and items that differ (-want +got):\n%s",
-			errs, diff)
-	}
-	wantQueries := []string{"per_page=2", "page=1&per_page=2", "page=2&per_page=2"}
-	if diff := cmp.Diff(wantQueries, queries(api)); diff != "" {
-		t.Errorf("the queries differ (-want +got):\n%s", diff)
-	}
-}
-
 // TestElementsSessionAllReadsPastEmptyPages checks where AllOperationApprovals stops, as the API
 // counts in total_count the approvals that it leaves off its pages: it reads on past a page
 // without approvals inside the count, and stops after the page whose number times its size
@@ -549,10 +509,14 @@ func TestElementsSessionPagesAndAll(t *testing.T) {
 // without a total_count ends the loop; and that AllAccessRequests stops at the first page without
 // requests, whatever its total_count.
 func TestElementsSessionAllReadsPastEmptyPages(t *testing.T) {
-	approval := func(id string) []models.OperationApprovalList {
-		return []models.OperationApprovalList{{
-			OperationApprovalRead: models.OperationApprovalRead{ID: id},
-		}}
+	approval := func(ids ...string) []models.OperationApprovalList {
+		var items []models.OperationApprovalList
+		for _, id := range ids {
+			items = append(items, models.OperationApprovalList{
+				OperationApprovalRead: models.OperationApprovalRead{ID: id},
+			})
+		}
+		return items
 	}
 	none := []models.OperationApprovalList{}
 	tests := []struct {
@@ -577,8 +541,17 @@ func TestElementsSessionAllReadsPastEmptyPages(t *testing.T) {
 				pageOf(t, approval("a1"), `,"total_count":2`),
 				pageOf(t, approval("a2"), `,"total_count":2`),
 			},
-			want:    append(approval("a1"), approval("a2")...),
+			want:    approval("a1", "a2"),
 			queries: []string{"page=1&per_page=1", "page=2&per_page=1"},
+		},
+		{
+			name: "two pages of 3, two to a page", perPage: 2,
+			replies: []mockpermit.Reply{
+				pageOf(t, approval("a1", "a2"), `,"total_count":3`),
+				pageOf(t, approval("a3"), `,"total_count":3`),
+			},
+			want:    approval("a1", "a2", "a3"),
+			queries: []string{"page=1&per_page=2", "page=2&per_page=2"},
 		},
 		{
 			name: "an empty first page without a count", perPage: 1,
@@ -591,7 +564,7 @@ func TestElementsSessionAllReadsPastEmptyPages(t *testing.T) {
 				pageOf(t, approval("a2"), `,"total_count":3`),
 				pageOf(t, approval("a3"), `,"total_count":3`),
 			},
-			want:    append(approval("a2"), approval("a3")...),
+			want:    approval("a2", "a3"),
 			queries: []string{"page=2&per_page=1", "page=3&per_page=1"},
 		},
 		{

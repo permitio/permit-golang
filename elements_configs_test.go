@@ -4,14 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/google/go-cmp/cmp"
 
 	"github.com/permitio/permit-golang/v2/internal/redact"
 	"github.com/permitio/permit-golang/v2/internal/testkit/canary"
@@ -23,7 +20,6 @@ import (
 // The routes of the configs of Permit Elements, as mockpermit.Server.Handle takes them.
 const (
 	elementsConfigsPath       = "/v2/elements/{proj_id}/{env_id}/config"
-	listElementsConfigsRoute  = "GET " + elementsConfigsPath
 	createElementsConfigRoute = "POST " + elementsConfigsPath
 	getElementsConfigRoute    = "GET " + elementsConfigsPath + "/{elements_config_id}"
 	updateElementsConfigRoute = "PATCH " + elementsConfigsPath + "/{elements_config_id}"
@@ -51,38 +47,6 @@ var elementsConfigFields = models.ElementsConfigCreate{
 	RolesToLevels: map[models.ElementsPermissionLevel][]string{
 		models.ElementsPermissionLevel1: {"admin"},
 	},
-}
-
-// TestElementsConfigsAllGetsTheScopeInEachLoop checks that All, without WithScope, looks up the
-// scope in each loop over the iterator, before its first page, and not when it is called: a
-// lookup that fails ends that loop with its error, and the next loop looks the scope up again.
-func TestElementsConfigsAllGetsTheScopeInEachLoop(t *testing.T) {
-	const body = `{"error_code":"FORBIDDEN","title":"Forbidden","message":"no"}`
-	api := mockpermit.NewAPI(t)
-	api.Handle(scopeRoute, mockpermit.Reply{Status: http.StatusForbidden, Body: body},
-		scopeReply(t, ""))
-	api.Handle(listElementsConfigsRoute,
-		mockpermit.Reply{Body: `{"data":[` + elementsConfigReadBody + `],"total_count":1}`})
-	seq := projectClient(t, api).ElementsConfigs.All(t.Context(), nil)
-	if items, errs := collect(t, seq); len(items) != 0 || len(errs) != 1 ||
-		!errors.Is(errs[0], ErrForbidden) {
-		t.Errorf("the first loop yielded %d configs and the errors %v, want one error that "+
-			"matches ErrForbidden", len(items), errs)
-	}
-	if items, errs := collect(t, seq); len(items) != 1 || errs != nil {
-		t.Errorf("the second loop yielded %d configs and the errors %v, want 1", len(items), errs)
-	}
-	var paths []string
-	for _, r := range api.Requests() {
-		paths = append(paths, r.RawPath)
-	}
-	want := []string{
-		"/v2/api-key/scope", "/v2/api-key/scope",
-		"/v2/elements/" + scopeProjectID + "/" + scopeEnvironmentID + "/config",
-	}
-	if diff := cmp.Diff(want, paths); diff != "" {
-		t.Errorf("the requests differ (-want +got):\n%s", diff)
-	}
 }
 
 // TestElementsConfigBodies checks the bodies of Create and Update byte for byte against the

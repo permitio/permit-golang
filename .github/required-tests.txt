@@ -1649,7 +1649,12 @@ github.com/permitio/permit-golang/v2/tools/e2e/fake TestGroupRolesAndNesting
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestUserInvites
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestElementsConfigs
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestElementsConfigWebhookURL
-github.com/permitio/permit-golang/v2/tools/e2e/fake TestAccessRequests
+github.com/permitio/permit-golang/v2/tools/e2e/fake TestAccessRequestActors
+github.com/permitio/permit-golang/v2/tools/e2e/fake TestAccessRequestLists
+github.com/permitio/permit-golang/v2/tools/e2e/fake TestAccessRequestGets
+github.com/permitio/permit-golang/v2/tools/e2e/fake TestAccessRequestReviews
+github.com/permitio/permit-golang/v2/tools/e2e/fake TestAccessRequestCancels
+github.com/permitio/permit-golang/v2/tools/e2e/fake TestAccessRequestUpdateReviewer
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestLevelOf
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestNewChecksConfig
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestPDPDecisions

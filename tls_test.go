@@ -78,6 +78,9 @@ func TestWithTLSConfigTrustsItsAuthority(t *testing.T) {
 		t.Fatalf("a client without WithTLSConfig returned %v, want the error of a certificate "+
 			"that the system does not trust", err)
 	}
+	// The failed handshake closes its connection. Taking that close here makes each later wait
+	// need a close of a connection of the trusted client.
+	waitClosed(t, srv.closed, func() {}, "the server kept the connection of the failed handshake")
 
 	config := &tls.Config{RootCAs: srv.authority, MinVersion: tls.VersionTLS12}
 	c := urlClient(t, key, srv.URL, WithTLSConfig(config), WithRetry(RetryPolicy{}))

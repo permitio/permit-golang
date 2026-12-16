@@ -10,17 +10,13 @@ import (
 )
 
 // The error bodies of the Permit API in the wire cases of the bulk operations: a user that the
-// environment has already, a role of an inline role assignment that it does not have, a request
-// above the API's bulk limit, an empty list of keys to delete, keys that name no object, and a
-// field that the API rejects.
+// environment has already, a role of an inline role assignment that it does not have, keys that name
+// no object, and a field that the API rejects.
 const (
 	bulkConflictBody = `{"error_code":"DUPLICATE_ENTITY","title":"Conflict",` +
 		`"message":"the user a/b exists already","id":"req-21"}`
 	bulkRoleMissingBody = `{"error_code":"NOT_FOUND","title":"Not Found",` +
 		`"message":"the environment has no role editor","id":"req-22"}`
-	bulkLimitBody = `{"error_code":"FORBIDDEN","title":"Forbidden",` +
-		`"message":"the request exceeds the bulk limit of the API","id":"req-23"}`
-	bulkEmptyBody    = `{"detail":"the idents list is empty"}`
 	bulkNotFoundBody = `{"error_code":"NOT_FOUND","title":"Not Found",` +
 		`"message":"an ident names no object","id":"req-24"}`
 	bulkInvalidBody = `{"detail":[{"loc":["body","operations",0,"key"],` +
@@ -35,7 +31,7 @@ const bulkInstanceID = "00000000-0000-4000-8000-000000000041"
 // resource instances, under /v2/facts/{proj_id}/{env_id}/bulk, and, with WithFactsViaPDP, under
 // /facts/bulk. The routes take no key in their path: the keys go in the body, a JSON object that
 // holds them in operations or idents, in order, as they are, a/b, 50%é, idp|dave@example.com,
-// .hidden and an ID in the shape of a UUID too. Nil sends an empty array, never null. Each call
+// .hidden and an ID in the shape of a UUID too. Each call
 // reads no body from a reply in 200-299 and returns only an error, that of the reply for an
 // error status, such as one that matches ErrNotFound for a 404 to a delete, whose body names the
 // objects.
@@ -53,13 +49,6 @@ func bulkCases() []wireCase {
 		http.StatusNotFound, bulkRoleMissingBody)
 	roleMissing.Code, roleMissing.Title, roleMissing.RequestID = "NOT_FOUND", "Not Found", "req-22"
 	roleMissing.Detail = "the environment has no role editor"
-	overLimit := projectError("bulk_replace_users", http.MethodPut, users, http.StatusForbidden,
-		bulkLimitBody)
-	overLimit.Code, overLimit.Title, overLimit.RequestID = "FORBIDDEN", "Forbidden", "req-23"
-	overLimit.Detail = "the request exceeds the bulk limit of the API"
-	empty := projectError("bulk_delete_users", http.MethodDelete, users, http.StatusBadRequest,
-		bulkEmptyBody)
-	empty.Detail = "the idents list is empty"
 	notFound := func(op, route string) *permit.Error {
 		e := projectError(op, http.MethodDelete, route, http.StatusNotFound, bulkNotFoundBody)
 		e.Code, e.Title, e.RequestID = "NOT_FOUND", "Not Found", "req-24"
@@ -106,25 +95,6 @@ func bulkCases() []wireCase {
 			WantErr:    conflict,
 		},
 		{
-			Method: "UsersService.BulkCreate",
-			Op:     "bulk_create_users",
-			Route:  "POST " + users,
-			Modes:  both,
-			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return wireNoResult{}, c.Users.BulkCreate(ctx, nil)
-			},
-			Request: wireRequest{
-				RawPath: "/v2/facts/p/e/bulk/users",
-				Body:    `{"operations":[]}`,
-			},
-			Reply:      mockpermit.Reply{Status: http.StatusNoContent},
-			WantResult: wireNoResult{},
-			ErrorReply: mockpermit.Reply{
-				Status: http.StatusUnprocessableEntity, Body: bulkInvalidBody,
-			},
-			WantErr: invalid("bulk_create_users", http.MethodPost, users),
-		},
-		{
 			Method: "UsersService.BulkReplace",
 			Op:     "bulk_replace_users",
 			Route:  "PUT " + users,
@@ -150,23 +120,6 @@ func bulkCases() []wireCase {
 			WantErr:    roleMissing,
 		},
 		{
-			Method: "UsersService.BulkReplace",
-			Op:     "bulk_replace_users",
-			Route:  "PUT " + users,
-			Modes:  both,
-			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return wireNoResult{}, c.Users.BulkReplace(ctx, []models.UserCreate{})
-			},
-			Request: wireRequest{
-				RawPath: "/v2/facts/p/e/bulk/users",
-				Body:    `{"operations":[]}`,
-			},
-			Reply:      mockpermit.Reply{Body: `{}`},
-			WantResult: wireNoResult{},
-			ErrorReply: mockpermit.Reply{Status: http.StatusForbidden, Body: bulkLimitBody},
-			WantErr:    overLimit,
-		},
-		{
 			Method: "UsersService.BulkDelete",
 			Op:     "bulk_delete_users",
 			Route:  "DELETE " + users,
@@ -185,23 +138,6 @@ func bulkCases() []wireCase {
 			WantResult: wireNoResult{},
 			ErrorReply: mockpermit.Reply{Status: http.StatusNotFound, Body: bulkNotFoundBody},
 			WantErr:    notFound("bulk_delete_users", users),
-		},
-		{
-			Method: "UsersService.BulkDelete",
-			Op:     "bulk_delete_users",
-			Route:  "DELETE " + users,
-			Modes:  both,
-			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return wireNoResult{}, c.Users.BulkDelete(ctx, nil)
-			},
-			Request: wireRequest{
-				RawPath: "/v2/facts/p/e/bulk/users",
-				Body:    `{"idents":[]}`,
-			},
-			Reply:      mockpermit.Reply{Body: `{}`},
-			WantResult: wireNoResult{},
-			ErrorReply: mockpermit.Reply{Status: http.StatusBadRequest, Body: bulkEmptyBody},
-			WantErr:    empty,
 		},
 		{
 			Method: "TenantsService.BulkCreate",

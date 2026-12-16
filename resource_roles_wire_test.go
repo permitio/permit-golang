@@ -3,7 +3,6 @@ package permit_test
 import (
 	"context"
 	"encoding/json"
-	"iter"
 	"net/http"
 
 	"github.com/permitio/permit-golang/v2"
@@ -91,23 +90,6 @@ func resourceEditorAt(updated string, permissions, extends []string,
 	return &r
 }
 
-// firstResourceRoles returns the first n roles that seq yields, and ends the loop there, so that
-// it asks for no page past them; or the first error that seq yields.
-func firstResourceRoles(seq iter.Seq2[models.ResourceRoleRead, error], n int,
-) ([]models.ResourceRoleRead, error) {
-	var got []models.ResourceRoleRead
-	for role, err := range seq {
-		if err != nil {
-			return nil, err
-		}
-		got = append(got, role)
-		if len(got) == n {
-			break
-		}
-	}
-	return got, nil
-}
-
 // resourceRoleCases returns the wire cases of the roles of a resource. Each sends one request to
 // the API, along a route that the runner's scope fills, p and e, as WithScope gives it. The keys of
 // the resources and of the roles hold characters that the path escapes, a space, a | and a letter
@@ -182,7 +164,7 @@ func resourceRoleCases() []wireCase {
 			Route:  "GET " + rolesRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return firstResourceRoles(c.ResourceRoles.All(ctx, "50|é", nil), 3)
+				return firstOf(c.ResourceRoles.All(ctx, "50|é", nil), 3)
 			},
 			Request: wireRequest{
 				RawPath: schema + "50%7C%C3%A9/roles", RawQuery: "page=1&per_page=100",

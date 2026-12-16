@@ -3,7 +3,6 @@ package permit_test
 import (
 	"context"
 	"encoding/json"
-	"iter"
 	"net/http"
 
 	"github.com/permitio/permit-golang/v2"
@@ -87,22 +86,6 @@ func editorAt(updated string, permissions, extends []string, attributes models.A
 	r.Description, r.Permissions, r.Extends = "Edits documents", permissions, extends
 	r.Attributes = attributes
 	return &r
-}
-
-// firstRoles returns the first n roles that seq yields, and ends the loop there, so that it
-// asks for no page past them; or the first error that seq yields.
-func firstRoles(seq iter.Seq2[models.RoleRead, error], n int) ([]models.RoleRead, error) {
-	var got []models.RoleRead
-	for role, err := range seq {
-		if err != nil {
-			return nil, err
-		}
-		got = append(got, role)
-		if len(got) == n {
-			break
-		}
-	}
-	return got, nil
 }
 
 // roleCases returns the wire cases of the roles of an environment. Each sends one request to the
@@ -193,7 +176,7 @@ func roleCases() []wireCase {
 			Route:  "GET " + rolesRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return firstRoles(c.Roles.All(ctx, &permit.RolesListOptions{
+				return firstOf(c.Roles.All(ctx, &permit.RolesListOptions{
 					Attributes: []permit.AttributeFilter{permit.AttributeEquals("a/b", "50%é")},
 				}), 3)
 			},

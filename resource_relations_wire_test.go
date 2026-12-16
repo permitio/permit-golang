@@ -2,7 +2,6 @@ package permit_test
 
 import (
 	"context"
-	"iter"
 	"net/http"
 
 	"github.com/permitio/permit-golang/v2"
@@ -66,23 +65,6 @@ func createdRelation() *models.RelationRead {
 	return &r
 }
 
-// firstRelations returns the first n relations that seq yields, and ends the loop there, so that
-// it asks for no page past them; or the first error that seq yields.
-func firstRelations(seq iter.Seq2[models.RelationRead, error], n int,
-) ([]models.RelationRead, error) {
-	var got []models.RelationRead
-	for relation, err := range seq {
-		if err != nil {
-			return nil, err
-		}
-		got = append(got, relation)
-		if len(got) == n {
-			break
-		}
-	}
-	return got, nil
-}
-
 // relationCases returns the wire cases of the relations of a resource. Each sends one request to
 // the API, along a route that the runner's scope fills, p and e, as WithScope gives it. The keys of
 // the resources and of the relations hold characters that the path escapes, a space, a | and a
@@ -140,7 +122,7 @@ func relationCases() []wireCase {
 			Route:  "GET " + relationsRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return firstRelations(c.ResourceRelations.All(ctx, resourceID(21), nil), 2)
+				return firstOf(c.ResourceRelations.All(ctx, resourceID(21), nil), 2)
 			},
 			Request: wireRequest{
 				RawPath:  "/v2/schema/p/e/resources/" + resourceID(21) + "/relations",

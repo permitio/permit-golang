@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -423,37 +424,62 @@ func TestInvalidAccessRequestListOptions(t *testing.T) {
 
 // TestAccessRequestsUseTheScope checks that the calls of the access requests act on the
 // environment of the client's scope. Without WithScope, the client looks up the scope of its API
-// key once, and each call fills the route with the project and the environment of an
-// environment-level key. A scope without an environment, that of a project-level or an
-// organization-level key, is an error that matches ErrInvalidConfig and names the operation, and
-// no call sends a request but the lookup.
+// key once, and each call, and the page of a loop over All, fills the route with the project and
+// the environment of an environment-level key. A client with WithFactsViaPDP and WithWaitForSync
+// sends them to the API too, with no header of a wait for sync, and sends nothing to the PDP,
+// whose server fails the test when anything reaches it. A scope without an environment, that of
+// a project-level or an organization-level key, is an error that matches ErrInvalidConfig and
+// names the operation, and no call sends a request but the lookup.
 func TestAccessRequestsUseTheScope(t *testing.T) {
 	const prefix = "/v2/facts/" + scopeProjectID + "/" + scopeEnvironmentID +
 		"/access_requests/approvals/user/alice/tenant/acme"
-	t.Run("an environment-level key", func(t *testing.T) {
-		api := mockpermit.NewAPI(t)
-		api.Handle(scopeRoute, scopeReply(t, ""))
-		for _, m := range accessRequestCalls() {
-			api.Handle(m.route, m.reply)
-		}
-		c := projectClient(t, api)
-		for _, m := range accessRequestCalls() {
-			if err := m.call(t.Context(), c, accessRequestUser, accessRequestTestID); err != nil {
-				t.Errorf("the call of %s returned %v", m.op, err)
+	for _, tc := range []struct {
+		name string
+		opts []Option
+	}{
+		{"an environment-level key", nil},
+		{"an environment-level key with WithFactsViaPDP", []Option{
+			WithFactsViaPDP(), WithWaitForSync(time.Second, WithSyncPolicy(SyncPolicyFail)),
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := mockpermit.NewAPI(t)
+			api.Handle(scopeRoute, scopeReply(t, ""))
+			for _, m := range accessRequestCalls() {
+				replies := []mockpermit.Reply{m.reply}
+				if m.op == opListAccessRequests {
+					replies = append(replies, m.reply)
+				}
+				api.Handle(m.route, replies...)
 			}
-		}
-		requests := api.Requests()
-		if len(requests) != len(accessRequestCalls())+1 ||
-			requests[0].RawPath != "/v2/api-key/scope" {
-			t.Fatalf("the calls sent %+v, want the lookup of the scope and one request for each "+
-				"of the %d calls", requests, len(accessRequestCalls()))
-		}
-		for _, r := range requests[1:] {
-			if !strings.HasPrefix(r.RawPath, prefix) {
-				t.Errorf("a call sent its request to %s, want a path under %s", r.RawPath, prefix)
+			c := projectClient(t, api, tc.opts...)
+			if _, errs := collect(t, c.AccessRequests.All(t.Context(), accessRequestUser,
+				nil)); errs != nil {
+				t.Errorf("All yielded the errors %v", errs)
 			}
-		}
-	})
+			for _, m := range accessRequestCalls() {
+				err := m.call(t.Context(), c, accessRequestUser, accessRequestTestID)
+				if err != nil {
+					t.Errorf("the call of %s returned %v", m.op, err)
+				}
+			}
+			requests := api.Requests()
+			if len(requests) != len(accessRequestCalls())+2 ||
+				requests[0].RawPath != "/v2/api-key/scope" {
+				t.Fatalf("the calls sent %+v, want the lookup of the scope, the page of All "+
+					"and one request for each of the %d calls", requests,
+					len(accessRequestCalls()))
+			}
+			for _, r := range requests[1:] {
+				if !strings.HasPrefix(r.RawPath, prefix) ||
+					r.Header.Get("X-Wait-Timeout") != "" ||
+					r.Header.Get("X-Timeout-Policy") != "" {
+					t.Errorf("a call sent %s with the headers %v, want a path under %s "+
+						"without a wait", r.RawPath, r.Header, prefix)
+				}
+			}
+		})
+	}
 	for _, suffix := range []string{".project", ".organization"} {
 		t.Run("the scope of the fixture"+suffix, func(t *testing.T) {
 			api := mockpermit.NewAPI(t)

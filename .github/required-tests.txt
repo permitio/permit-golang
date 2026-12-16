@@ -1618,6 +1618,7 @@ github.com/permitio/permit-golang/v2 TestAuthZENOfBothPDPs
 github.com/permitio/permit-golang/v2 TestInvalidAuthZENCalls
 github.com/permitio/permit-golang/v2 TestAuthZENSearchAllFollowsTheToken
 github.com/permitio/permit-golang/v2 TestAuthZENSearchAllStops
+github.com/permitio/permit-golang/v2 TestAuthZENSearchAllIsSafeForConcurrentUse
 github.com/permitio/permit-golang/v2 TestAuthZENAfterClose
 github.com/permitio/permit-golang/v2 ExampleAuthZENService
 

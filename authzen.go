@@ -648,8 +648,9 @@ func (r AuthZENSubjectSearchRequest) search(at string) authzenSearch {
 		op: opAuthZENSubjects, invalid: invalid, required: []string{"type", "id"},
 		first: firstPage(r.Page),
 		body: func(page AuthZENPageRequest) any {
-			r.Page = sentPage(page)
-			return r
+			sent := r
+			sent.Page = sentPage(page)
+			return sent
 		},
 	}
 }
@@ -663,8 +664,9 @@ func (r AuthZENResourceSearchRequest) search(at string) authzenSearch {
 		required: []string{"type"},
 		first:    firstPage(r.Page),
 		body: func(page AuthZENPageRequest) any {
-			r.Page = sentPage(page)
-			return r
+			sent := r
+			sent.Page = sentPage(page)
+			return sent
 		},
 	}
 }
@@ -680,15 +682,17 @@ func (r AuthZENActionSearchRequest) search(at string) authzenSearch {
 		op: opAuthZENActions, invalid: invalid, required: []string{"name"},
 		first: firstPage(r.Page),
 		body: func(page AuthZENPageRequest) any {
-			r.Page = sentPage(page)
-			return r
+			sent := r
+			sent.Page = sentPage(page)
+			return sent
 		},
 	}
 }
 
 // authzenSearch is a search of the AuthZEN API: its operation, the error of its request when the
 // request is not valid, the page that the request asks for, the body of the request of a page,
-// and the keys whose values each result of a reply holds as strings.
+// and the keys whose values each result of a reply holds as strings. Loops over one iterator of
+// searchAll call body at the same time, so body writes to no variable that it shares.
 type authzenSearch struct {
 	op       string
 	invalid  error

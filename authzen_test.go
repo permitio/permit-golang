@@ -4,17 +4,21 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"iter"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/permitio/permit-golang/v2/internal/testkit/canary"
+	"github.com/permitio/permit-golang/v2/internal/testkit/concurrent"
 	"github.com/permitio/permit-golang/v2/internal/testkit/fixtures"
 	"github.com/permitio/permit-golang/v2/internal/testkit/mockpermit"
 )
@@ -1072,6 +1076,98 @@ func TestAuthZENSearchAllStops(t *testing.T) {
 			}
 			api.AssertUntouched()
 		})
+	}
+}
+
+// TestAuthZENSearchAllIsSafeForConcurrentUse ranges one iterator of each search from 8
+// goroutines at once, under -race, against a PDP that answers each request by the next_token of
+// its page, and checks that each loop yields the result of each of the 3 pages, in order: each
+// loop sends the next_token of the page that it read last, whatever the other loops send.
+func TestAuthZENSearchAllIsSafeForConcurrentUse(t *testing.T) {
+	pages := map[string]struct{ key, next string }{
+		"": {"p1", "t2"}, "t2": {"p2", "t3"}, "t3": {"p3", ""},
+	}
+	ctx := t.Context()
+	for _, tc := range []struct {
+		method string
+		route  string
+		result string
+		loop   func(c *Client) func() ([]string, error)
+	}{
+		{
+			method: "SearchSubjectsAll", route: authzenSubjectsRoute,
+			result: `{"type":"user","id":"%s"}`,
+			loop: func(c *Client) func() ([]string, error) {
+				return searchKeys(c.AuthZEN.SearchSubjectsAll(ctx, zenSubjectSearch),
+					func(s AuthZENSubject) string { return s.ID })
+			},
+		},
+		{
+			method: "SearchResourcesAll", route: authzenResourcesRoute,
+			result: `{"type":"document","id":"%s"}`,
+			loop: func(c *Client) func() ([]string, error) {
+				return searchKeys(c.AuthZEN.SearchResourcesAll(ctx, zenResourceSearch),
+					func(r AuthZENResource) string { return r.ID })
+			},
+		},
+		{
+			method: "SearchActionsAll", route: authzenActionsRoute, result: `{"name":"%s"}`,
+			loop: func(c *Client) func() ([]string, error) {
+				return searchKeys(c.AuthZEN.SearchActionsAll(ctx, zenActionSearch),
+					func(a AuthZENAction) string { return a.Name })
+			},
+		},
+	} {
+		t.Run(tc.method, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,
+				r *http.Request,
+			) {
+				var body struct {
+					Page AuthZENPageRequest `json:"page"`
+				}
+				err := json.NewDecoder(r.Body).Decode(&body)
+				page, ok := pages[body.Page.NextToken]
+				route := r.Method + " " + r.URL.Path
+				if err != nil || route != tc.route || !ok {
+					t.Errorf("the PDP got the request %s with the page %+v: %v", route,
+						body.Page, err)
+					http.Error(w, "no such page", http.StatusBadRequest)
+					return
+				}
+				_, _ = fmt.Fprintf(w, `{"results":[`+tc.result+`],"page":{"next_token":"%s"}}`,
+					page.key, page.next)
+			}))
+			t.Cleanup(srv.Close)
+			loop := tc.loop(urlClient(t, mockpermit.APIKey, srv.URL))
+			err := concurrent.Run(t, 8, 30*time.Second, func(_ context.Context, i int) error {
+				got, err := loop()
+				if err != nil {
+					return fmt.Errorf("loop %d yielded %v, then the error %w", i, got, err)
+				}
+				if want := []string{"p1", "p2", "p3"}; !slices.Equal(got, want) {
+					return fmt.Errorf("loop %d yielded %v, want %v", i, got, want)
+				}
+				return nil
+			})
+			if err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
+
+// searchKeys returns a loop over seq, the iterator of a search of the AuthZEN API, to its end,
+// that returns the key of each item, or the keys before the first error and the error.
+func searchKeys[T any](seq iter.Seq2[T, error], key func(T) string) func() ([]string, error) {
+	return func() ([]string, error) {
+		var keys []string
+		for item, err := range seq {
+			if err != nil {
+				return keys, err
+			}
+			keys = append(keys, key(item))
+		}
+		return keys, nil
 	}
 }
 

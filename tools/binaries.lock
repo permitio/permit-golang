@@ -86,7 +86,7 @@ sha256.linux/amd64 = 5470e4aa0fc0ad9d3de7dfaf088fb746d59c2eda3b173c06418e7c8861a
 sha256.linux/arm64 = 420451a13aaf3de670dfe73b25e18dbca0d96bc3b153cc3924b9d01c3b7caa12
 
 [trivy]
-version = 0.75.0
+version = 0.77.0
 url = https://github.com/aquasecurity/trivy/releases/download/v{version}/trivy_{version}_{os}-{arch}.tar.gz
 archive = tar.gz
 binary = trivy
@@ -94,19 +94,19 @@ os.darwin = macOS
 os.linux = Linux
 arch.amd64 = 64bit
 arch.arm64 = ARM64
-sha256.darwin/arm64 = 4a77108cccf8e55c8d6823e1e759939a622277e66cd0daa3c1fc621ed69e4568
-sha256.darwin/amd64 = 291edaa9778acbe4693d067b5ad60ee11570e5ac68296e85595417528ca641e4
-sha256.linux/amd64 = c6e65abddb348e25f10549df887045629cf28cc72453cd1c63acb717316b3f3f
-sha256.linux/arm64 = a1ee9f6ffb7d112b64ff726a2a0717c21175c1114361391f4a132956751a13b3
+sha256.darwin/arm64 = 83a0ed9b360e31c07b9bdfed3dadea01136f83fbe3b7f6f57112b2aa033783c5
+sha256.darwin/amd64 = 80418b41b3371b2013a28d438f6051e0d430ba6619a71efb4bcb423b367fdfd7
+sha256.linux/amd64 = c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+sha256.linux/arm64 = fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595
 
 # Run only through .github/scripts/security-scan.sh, which never prints its output: with
 # --results=verified, it reports secrets that work.
 [trufflehog]
-version = 3.99.2
+version = 3.100.1
 url = https://github.com/trufflesecurity/trufflehog/releases/download/v{version}/trufflehog_{version}_{os}_{arch}.tar.gz
 archive = tar.gz
 binary = trufflehog
-sha256.darwin/arm64 = b612143d840b4c75d41fe40436c5932efead001951283f18c87013c4145e1675
-sha256.darwin/amd64 = c23a1b10522b8b84cfd04dc88a3a8819d3dc23b20f15e23540ba442b4b2fbeed
-sha256.linux/amd64 = 3c7b0d1dc4278294269bfdd7594bca8bb28c78da0a4a06ad202ded37b48deca4
-sha256.linux/arm64 = 929b81efffca752eafd58bf6f17bf725d354f338636a7bbbee65c086d2f9ddf3
+sha256.darwin/arm64 = baf7600403c029adcaabbc7efd262c5e26b7c654fb88d7334eb56682aaa2f000
+sha256.darwin/amd64 = 928cb350c72861077e1e05cca1570513418c54ad22a4fd61141f9fc97634c62f
+sha256.linux/amd64 = b2460688116f29ce33f1afe16d14fef3fa3db928e74ba55a6c9fed392c60ad69
+sha256.linux/arm64 = 017b4f2124199c164579caff85c07839be1c79f6e5908b0f1dd3bccc775c6452

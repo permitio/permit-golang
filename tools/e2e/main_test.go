@@ -92,7 +92,7 @@ func legPDP(legName string) pdpKind {
 // dry run only a scenario that fails waits it out.
 const (
 	liveSync           = 2 * time.Minute
-	liveSyncInterval   = 2 * time.Second
+	liveSyncInterval   = 500 * time.Millisecond
 	dryRunSync         = 2 * time.Second
 	dryRunSyncInterval = 100 * time.Millisecond
 )

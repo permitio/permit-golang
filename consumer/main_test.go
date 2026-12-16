@@ -58,12 +58,17 @@ func TestModuleGraph(t *testing.T) {
 
 // TestMustFail compiles each fixture in mustfail/, a program that an application must not be able
 // to write. Its first line is "// want: " and a part of the message that the compiler must give.
+// Every file in mustfail/ must be a fixture, so that none with a wrong name is left out unseen.
 func TestMustFail(t *testing.T) {
-	fixtures, globErr := filepath.Glob("mustfail/*.go.txt")
+	fixtures, globErr := filepath.Glob("mustfail/*")
 	if globErr != nil || len(fixtures) == 0 {
 		t.Fatalf("mustfail/ holds the fixtures %v, want one or more: %v", fixtures, globErr)
 	}
 	for _, fixture := range fixtures {
+		if !strings.HasSuffix(fixture, ".go.txt") {
+			t.Errorf("%s is not a fixture; name it <name>.go.txt", fixture)
+			continue
+		}
 		t.Run(filepath.Base(fixture), func(t *testing.T) {
 			source, err := os.ReadFile(fixture)
 			if err != nil {

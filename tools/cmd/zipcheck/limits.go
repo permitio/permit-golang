@@ -43,9 +43,6 @@ var zipLimits = limits{
 			"that raised the budget for them, and the headroom leaves room for the API " +
 			"services that v2.0.0 still adds for parity with the Python SDK, while growth of " +
 			"more than 256 KiB fails, such as v1's 910 KB image split into files under the " +
-			"per-file cap. The release dry run builds the zip for v<Version>-dryrun, and a zip " +
-			"holds the path of each file, which starts with <module>@<version>/, twice, so " +
-			"the dry run measures 14 bytes more for each file, 10906 bytes for 779 files, and " +
-			"reaches the budget that much sooner.",
+			"per-file cap.",
 	},
 }

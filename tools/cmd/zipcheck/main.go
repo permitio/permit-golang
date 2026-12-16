@@ -42,13 +42,16 @@
 //     a license it allows.
 //   - No file is larger than the per-file cap, uncompressed, unless an exception in limits.go
 //     names it with a cap of its own and the reason; every exception names a file of the zip.
-//   - The zip is no larger, compressed, than the budget in limits.go: a size measured on a given
-//     day plus headroom, with the reason.
+//   - The zip, as built for v<N>.0.0, is no larger, compressed, than the budget in limits.go: a
+//     size measured on a given day plus headroom, with the reason. A zip holds the path of each
+//     file twice, after the prefix <module path>@<version>/, so the zip of a longer version,
+//     such as v2.0.0-dryrun, is larger by twice the extra bytes for each file; zipcheck counts
+//     it as built for v<N>.0.0, so a longer version changes no verdict.
 //
 // It prints the module path and version with the zip's h1: hash, the one that go.sum and the
-// checksum database record for the version, then the number of files, the zip's size and its
-// budget, and the 10 largest files with their sizes uncompressed and compressed, on every run
-// that builds or reads the zip.
+// checksum database record for the version, then the number of files, the zip's size, its size
+// as built for v<N>.0.0 when the two differ, and its budget, and the 10 largest files with their
+// sizes uncompressed and compressed, on every run that builds or reads the zip.
 //
 // Exit codes:
 //
@@ -527,8 +530,8 @@ func readZip(version module.Version, data []byte) ([]zipFile, error) {
 	return files, nil
 }
 
-// report prints what the zip holds and every rule it breaks, then the verdict, and returns the
-// exit code.
+// report prints what the zip holds, with its size as built for v<N>.0.0 when that differs, and
+// every rule it breaks, then the verdict, and returns the exit code.
 func report(w io.Writer, version module.Version, files []zipFile, zipSize int64,
 	lim limits,
 ) int {
@@ -536,10 +539,14 @@ func report(w io.Writer, version module.Version, files []zipFile, zipSize int64,
 		return abort(w, fmt.Errorf("the zip of %s holds no file, so there is nothing to check",
 			version))
 	}
-	fmt.Fprintf(w, "zipcheck: %s: %d files, %d bytes compressed, of a budget of %d bytes\n",
-		version, len(files), zipSize, lim.budget.bytes())
+	sizes := fmt.Sprintf("%d bytes compressed", zipSize)
+	if counted := countedSize(version, files, zipSize); counted != zipSize {
+		sizes += fmt.Sprintf(", %d as built for %s", counted, zipVersion(version.Path))
+	}
+	fmt.Fprintf(w, "zipcheck: %s: %d files, %s, of a budget of %d bytes\n", version, len(files),
+		sizes, lim.budget.bytes())
 	printLargest(w, files)
-	problems := check(files, zipSize, lim)
+	problems := check(files, version, zipSize, lim)
 	for _, problem := range problems {
 		fmt.Fprintf(w, "zipcheck: FAIL: %s\n", problem)
 	}
@@ -563,8 +570,19 @@ func printLargest(w io.Writer, files []zipFile) {
 	}
 }
 
-// check returns a problem for each rule that the zip's files, or its compressed size, break.
-func check(files []zipFile, zipSize int64, lim limits) []string {
+// countedSize returns the compressed size that the budget counts for the zip of version, which
+// holds files and has zipSize bytes: its size as built for v<N>.0.0, the version zipVersion
+// gives its module path. A zip holds the path of each file twice, uncompressed, in its local
+// header and in its central directory, after the prefix <module path>@<version>/, so each byte
+// of version beyond v<N>.0.0 adds two bytes for each file.
+func countedSize(version module.Version, files []zipFile, zipSize int64) int64 {
+	extra := int64(len(version.Version) - len(zipVersion(version.Path)))
+	return zipSize - 2*int64(len(files))*extra
+}
+
+// check returns a problem for each rule that the files of the zip of version, or its compressed
+// size as countedSize counts it, break.
+func check(files []zipFile, version module.Version, zipSize int64, lim limits) []string {
 	var problems []string
 	exceptions := map[string]exception{}
 	for _, e := range lim.exceptions {
@@ -602,11 +620,11 @@ func check(files []zipFile, zipSize int64, lim limits) []string {
 				"exception for it; remove the exception")
 		}
 	}
-	if b := lim.budget; zipSize > b.bytes() {
-		problems = append(problems, fmt.Sprintf("the zip has %d bytes compressed, over the "+
-			"budget of %d: %d measured on %s plus %d of headroom; make it smaller, or raise the "+
-			"budget in limits.go with the reason", zipSize, b.bytes(), b.baseline, b.measured,
-			b.headroom))
+	if b, counted := lim.budget, countedSize(version, files, zipSize); counted > b.bytes() {
+		problems = append(problems, fmt.Sprintf("the zip, as built for %s, has %d bytes "+
+			"compressed, over the budget of %d: %d measured on %s plus %d of headroom; make it "+
+			"smaller, or raise the budget in limits.go with the reason",
+			zipVersion(version.Path), counted, b.bytes(), b.baseline, b.measured, b.headroom))
 	}
 	return problems
 }

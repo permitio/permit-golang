@@ -636,6 +636,7 @@ func TestReportWithoutFiles(t *testing.T) {
 
 func TestCheck(t *testing.T) {
 	license := zipFile{name: "LICENSE", size: 10, compressed: 8, text: true}
+	version := module.Version{Path: "example.com/m/v2", Version: "v2.0.0"}
 	lim := limits{
 		fileCap: 100,
 		exceptions: []exception{
@@ -671,9 +672,9 @@ func TestCheck(t *testing.T) {
 					"an exception for it to limits.go with its own cap and the reason",
 				"testdata/big.txt: 201 bytes, over the cap of 200 bytes that its exception in " +
 					"limits.go allows; make it smaller, or raise the cap with the reason",
-				"the zip has 1501 bytes compressed, over the budget of 1500: 1000 measured on " +
-					"2026-10-14 plus 500 of headroom; make it smaller, or raise the budget in " +
-					"limits.go with the reason",
+				"the zip, as built for v2.0.0, has 1501 bytes compressed, over the budget of " +
+					"1500: 1000 measured on 2026-10-14 plus 500 of headroom; make it smaller, or " +
+					"raise the budget in limits.go with the reason",
 			},
 		},
 		{
@@ -697,7 +698,7 @@ func TestCheck(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := check(tt.files, tt.zipSize, lim)
+			got := check(tt.files, version, tt.zipSize, lim)
 
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("check returned\n\t%s\nwant\n\t%s", strings.Join(got, "\n\t"),

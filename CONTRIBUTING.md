@@ -652,7 +652,9 @@ change that needs it, and say why next to it:
   256 KiB, and fails once its file is gone.
 - The budget is the zip's compressed size measured on a given day, `baseline` and `measured`, plus
   `headroom`. To raise it, measure the zip of your change with zipcheck, write its size and the
-  day, choose the headroom, and say in `reason` what the zip grew by and why.
+  day, choose the headroom, and say in `reason` what the zip grew by and why. The budget counts
+  the zip as built for `v<N>.0.0`, the size that zipcheck prints without `-version`, so a longer
+  version changes no verdict.
 
 `TestRepositoryLicense` in `tools/license_test.go` checks that `LICENSE` is the MIT License word
 for word, with the copyright line `Copyright (c) 2023-2026 Permit.io, Ltd.`: pkg.go.dev detects a

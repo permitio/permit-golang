@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -74,6 +75,77 @@ func TestRunBuildsTheZipOfAVersion(t *testing.T) {
 	for _, f := range r.File {
 		if !strings.HasPrefix(f.Name, "example.com/m/v2@v2.1.0-rc.1/") {
 			t.Errorf("the zip written holds %s, outside the version's prefix", f.Name)
+		}
+	}
+}
+
+// The budget counts the zip as built without -version, for v<N>.0.0. A zip holds the path of each
+// file twice, uncompressed, after the prefix <module path>@<version>/, so the zip of
+// v2.0.0-dryrun has 7 bytes more for each path, and counts the same, built or given with -zip.
+func TestRunCountsTheZipAsBuiltWithoutAVersion(t *testing.T) {
+	dir := committedRepo(t, validFiles())
+	build := func(name string, args ...string) (string, int64) {
+		t.Helper()
+		out := filepath.Join(t.TempDir(), name)
+		exit, stdout := runZipcheck(t, dir, testLimits, append(args, "-out", out)...)
+		assertResult(t, exit, exitPassed, stdout)
+		info, err := os.Stat(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out, info.Size()
+	}
+	_, base := build("base.zip")
+	dryrun, longer := build("dryrun.zip", "-version", "v2.0.0-dryrun")
+
+	if want := 2 * int64(len(validZip)) * int64(len("-dryrun")); longer-base != want {
+		t.Fatalf("the zip of v2.0.0-dryrun has %d bytes, %d more than that of v2.0.0, want %d "+
+			"more: 2 x %d files x 7 bytes", longer, longer-base, want, len(validZip))
+	}
+	baseLine := fmt.Sprintf("zipcheck: example.com/m/v2@v2.0.0: 21 files, %d bytes compressed, "+
+		"of a budget of ", base)
+	longerLine := fmt.Sprintf("zipcheck: example.com/m/v2@v2.0.0-dryrun: 21 files, %d bytes "+
+		"compressed, %d as built for v2.0.0, of a budget of ", longer, base)
+	runs := []struct {
+		name string
+		args []string
+		line string
+	}{
+		{name: "without -version", line: baseLine},
+		{name: "-version v2.0.0", args: []string{"-version", "v2.0.0"}, line: baseLine},
+		{
+			name: "-version v2.0.0-dryrun", args: []string{"-version", "v2.0.0-dryrun"},
+			line: longerLine,
+		},
+		{name: "-zip of v2.0.0-dryrun", args: []string{"-zip", dryrun}, line: longerLine},
+	}
+	budgets := []struct {
+		name     string
+		baseline int64
+		wantExit int
+		fail     string
+	}{
+		{name: "at the budget", baseline: base, wantExit: exitPassed},
+		{
+			name: "one byte over the budget", baseline: base - 1, wantExit: exitFailed,
+			fail: fmt.Sprintf("zipcheck: FAIL: the zip, as built for v2.0.0, has %d bytes "+
+				"compressed, over the budget of %d: %d measured on", base, base-1, base-1),
+		},
+	}
+	for _, b := range budgets {
+		for _, r := range runs {
+			t.Run(b.name+"/"+r.name, func(t *testing.T) {
+				lim := testLimits
+				lim.budget.baseline = b.baseline
+
+				exit, stdout := runZipcheck(t, dir, lim, r.args...)
+
+				want := []string{fmt.Sprintf("%s%d bytes\n", r.line, b.baseline)}
+				if b.fail != "" {
+					want = append(want, b.fail)
+				}
+				assertResult(t, exit, b.wantExit, stdout, want...)
+			})
 		}
 	}
 }

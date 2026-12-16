@@ -40,7 +40,8 @@ import (
 //     grep runs STUB_GREP, the real one.
 //   - gh: prints STUB_DIR/alerts.json.
 //   - trufflehog: --version prints STUB_TRUFFLEHOG_VERSION; a scan logs GIT_CONFIG_GLOBAL,
-//     prints STUB_DIR/trufflehog.json and logs STUB_DIR/trufflehog.log on stderr.
+//     prints STUB_DIR/trufflehog.json and logs STUB_DIR/trufflehog.log on stderr. As TruffleHog
+//     does, it exits 1 on a bare repository without --bare.
 const scanStub = `#!/bin/sh
 name=${0##*/}
 {
@@ -153,6 +154,15 @@ trufflehog)
 	fi
 	step=trufflehog
 	echo "GIT_CONFIG_GLOBAL=$GIT_CONFIG_GLOBAL" >>"$STUB_LOG"
+	case " $* " in
+	*" --bare "*) ;;
+	*)
+		if [ ! -e "${2#file://}/.git" ]; then
+			echo '{"level":"error","msg":"error running scan","error":"failed to stat .git"}' >&2
+			exit 1
+		fi
+		;;
+	esac
 	[ ! -f "$STUB_DIR/trufflehog.json" ] || cat "$STUB_DIR/trufflehog.json"
 	[ ! -f "$STUB_DIR/trufflehog.log" ] || cat "$STUB_DIR/trufflehog.log" >&2
 	;;

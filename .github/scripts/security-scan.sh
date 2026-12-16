@@ -488,14 +488,15 @@ check_history() {
 # check_verified runs TruffleHog over the mirror with --results=verified, and returns the
 # source's exit code. Its output and its log may hold the secrets it found, so neither is
 # printed. The log ends with the count of what it scanned, which must show that it read
-# something and verified as many secrets as it printed.
+# something and verified as many secrets as it printed. Without --bare, TruffleHog looks for a
+# .git directory in the mirror and fails.
 check_verified() {
   local name=verified-secrets code=0 verified scanned
   install_tool trufflehog --version 'trufflehog ' || return 2
   mirror || return 2
   (cd -- "$work/empty" && GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
-    "$root/bin/trufflehog" git "file://$work/mirror.git" --results=verified --json \
-    --no-update --no-ignore-tag --fail-on-scan-errors) >"$work/trufflehog.json" \
+    "$root/bin/trufflehog" git "file://$work/mirror.git" --bare --results=verified \
+    --json --no-update --no-ignore-tag --fail-on-scan-errors) >"$work/trufflehog.json" \
     2>"$work/trufflehog.log" || code=$?
   if [[ $code -ne 0 ]]; then
     echo "security-scan: trufflehog exited $code; its log may hold secrets, so run it on your" \

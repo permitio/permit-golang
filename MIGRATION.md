@@ -328,9 +328,11 @@ key, as [M-scope-2](#M-scope-2) says.
 The scope of a client is fixed for its life. Where v1's `SetContext` changed the scope of the
 client for every goroutine that used it, call `Client.WithScope(project, environment)`: it returns
 a client for that scope, which shares the connections and the settings of the client it is called
-on, and leaves that client as it is. It checks the scope as `permit.WithScope` does.
-`Client.Close` of the client that `permit.New` built closes the connections, and ends the calls of
-every client that `Client.WithScope` returned from it.
+on, and leaves that client as it is. It checks the scope as `permit.WithScope` does. The scope
+reaches the calls to the Permit API only: a decision, and with `permit.WithFactsViaPDP` a call of
+the facts API, acts on the environment of the PDP's API key, as it does from the client that
+`Client.WithScope` is called on. `Client.Close` of the client that `permit.New` built closes the
+connections, and ends the calls of every client that `Client.WithScope` returned from it.
 
 <a id="M-scope-2"></a>
 ### M-scope-2: GetContext becomes Client.Scope

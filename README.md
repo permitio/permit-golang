@@ -565,9 +565,14 @@ as it is, so other goroutines may go on with their calls of `client`. The two sh
 connections, the settings of `New` and the credentials that they replace in their errors and log
 lines. `client.WithScope` checks the scope as `WithScope` does, and sends no request: a call
 outside the scope of the API key returns the API's error, such as one that matches
-`permit.ErrForbidden`. `client.Close` closes the connections and ends the calls of every client
-that `client.WithScope` returned, which then return an error that matches `permit.ErrClosed`;
-`Close` of a client that `client.WithScope` returned ends its own calls only.
+`permit.ErrForbidden`. The scope reaches the calls to the Permit API only. A decision, such as
+`client.Check`, and, with `permit.WithFactsViaPDP`, a call of the facts API go to the PDP as they
+do from `client`, and act on the environment of the PDP's API key: such a write lands there, not in
+the scope given, and returns no error. For the decisions or the facts of another environment,
+build a client with `permit.New`, the API key of that environment and the URL of a PDP that serves
+it. `client.Close` closes the connections and ends the calls of every client that
+`client.WithScope` returned, which then return an error that matches `permit.ErrClosed`; `Close` of
+a client that `client.WithScope` returned ends its own calls only.
 
 <!-- compile -->
 ```go

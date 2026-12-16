@@ -445,11 +445,16 @@ type suite struct {
 	// pdp is the kind of PDP that the clients of the scenario that runs call.
 	pdp pdpKind
 
-	// env is the scratch environment, and api and ledger are what seeds it: the API of the
-	// project's key, and the ledger of the suite, which tears the seed down.
-	env    framework.Environment
-	api    *framework.API
-	ledger *framework.Ledger
+	// env is the scratch environment, and api, with the project's key, seeds it.
+	env framework.Environment
+	api *framework.API
+
+	// environments holds each environment that a scenario creates, and ledger each object in the
+	// scratch environment. The suite tears environments down at its end. A dry run has one ledger
+	// for both, so it tears down ledger too, and must reconcile it; a live run leaves the objects
+	// of ledger to the deletion of its scratch environment, as a deletion of each, one by one,
+	// takes as long as the scenarios.
+	environments, ledger *framework.Ledger
 
 	// logs holds what the suite's clients log at Debug, and logger writes to it.
 	logs   *lockedBuffer
@@ -487,9 +492,9 @@ func newLogger(w io.Writer) *slog.Logger {
 
 // startSuite starts a suite of cfg on t, whose clients record to record. A dry run starts a fake
 // and creates the scratch environment, whose teardown it registers on t first; a live run uses
-// the one that e2e-env.sh created, and deletes after the run. After the teardown of a dry run,
-// each object that the fake still holds and that a request of the run created makes the run
-// DID NOT RUN, as tearDownRun says.
+// the one that e2e-env.sh created, which is deleted, with every object in it, after the run.
+// After the teardown of a dry run, each object that the fake still holds and that a request of
+// the run created makes the run DID NOT RUN, as tearDownRun says.
 func startSuite(t *testing.T, cfg config, record *testhook.File) *suite {
 	t.Helper()
 	s := &suite{
@@ -511,16 +516,17 @@ func startSuite(t *testing.T, cfg config, record *testhook.File) *suite {
 		markBroken(t, "%v", apiErr)
 		t.FailNow()
 	}
-	ledger := newLedger(t.Name())
-	s.api, s.ledger = api, ledger
+	s.api, s.environments = api, newLedger(t.Name())
 	t.Cleanup(func() {
-		tearDownRun(t, ledger, f, s.env.ID, func(reason string) { markBroken(t, "%s", reason) })
+		tearDownRun(t, s.environments, f, s.env.ID,
+			func(reason string) { markBroken(t, "%s", reason) })
 	})
 	if cfg.mode == testhook.Live {
-		s.env = cfg.env
+		s.env, s.ledger = cfg.env, &framework.Ledger{}
 	} else {
+		s.ledger = s.environments
 		var err error
-		s.env, err = framework.CreateEnvironment(t.Context(), api, ledger, cfg.project,
+		s.env, err = framework.CreateEnvironment(t.Context(), api, s.ledger, cfg.project,
 			string(cfg.prefix))
 		if err != nil {
 			t.Fatalf("creating the scratch environment: %v", err)

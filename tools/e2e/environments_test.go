@@ -40,7 +40,7 @@ func environmentLifecycle(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		key := s.cfg.prefix.Key("sdk-environment")
 		var createdID string
-		framework.RegisterEnvironment(s.ledger, s.api, s.cfg.project, key,
+		framework.RegisterEnvironment(s.environments, s.api, s.cfg.project, key,
 			func() string { return createdID })
 		c := s.client(t, s.cfg.projectKey)
 		ctx := s.ctx(t)
@@ -304,7 +304,8 @@ func copyInto(t *testing.T, s *suite, key string,
 ) string {
 	t.Helper()
 	var id string
-	framework.RegisterEnvironment(s.ledger, s.api, s.cfg.project, key, func() string { return id })
+	framework.RegisterEnvironment(s.environments, s.api, s.cfg.project, key,
+		func() string { return id })
 	got, err := send(models.EnvironmentCopy{
 		TargetEnv: models.EnvironmentCopyTarget{New: &models.EnvironmentCreate{
 			Key: key, Name: key,

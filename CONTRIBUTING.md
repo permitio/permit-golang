@@ -600,8 +600,11 @@ not in `.github/required-tests.txt`, so a new test in `consumer/` needs a `-requ
 zipcheck (`tools/cmd/zipcheck`) builds the module zip of the commit that `HEAD` names, the way
 the Go module proxy builds it for a version tagged on that commit: from the committed files, with
 `git archive`, through `golang.org/x/mod/zip`, which leaves out the files of nested modules such as
-`tools/` and `consumer/`, and symbolic links. It reads committed files only, so commit a change
-before you check it. It checks the whole repository from any directory in it. It fails when:
+`tools/` and `consumer/`, and symbolic links. As `go` does, it runs `git archive` with
+`export-ignore` and `export-subst` turned off for every file, so `.gitattributes` changes nothing
+in the zip: only a `go.mod` of its own keeps a directory out. It reads committed files only, so
+commit a change before you check it. It checks the whole repository from any directory in it. It
+fails when:
 
 - a file has a name that a module zip cannot hold, such as `testdata/aux.json` (Windows reserves
   `aux`) or a name with `:`; the module proxy cannot serve such a commit;
@@ -610,8 +613,7 @@ before you check it. It checks the whole repository from any directory in it. It
   `AGENTS.md`, `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md` and `SECURITY.md`, the configuration files
   at the root (dotfiles and `_typos.toml`), and the files under `.github`;
 - a file is an image or an API specification, or is under `tools/`, `consumer/` or `skills/`,
-  which must stay out of the zip: a `go.mod` of their own, or `export-ignore` in
-  `.gitattributes`, keeps them out;
+  which must stay out of the zip: a `go.mod` of their own keeps them out;
 - a file outside `testdata` directories is not text: valid UTF-8 without a NUL byte;
 - `LICENSE` is missing: pkg.go.dev shows the documentation of a module only when it detects a
   license it allows;
@@ -682,7 +684,7 @@ requires: it fails unless every job it needs succeeded, or was not selected for 
 | `spec-drift` | Weekly: compares the published specs and the container PDP's latest image with the snapshots in `tools/specs`, checks the models against the published specs, and posts the result to Slack; it also reports the API coverage against the published specs. See [Spec snapshots](#spec-snapshots) and [Model drift](#model-drift). |
 | `bench` | On a push to `master` and weekly: runs the benchmarks of the decision calls, compares them with the previous result on `master`, writes the report to the job summary and posts a regression, or a run that did not complete, to Slack. Advisory: it never fails CI. See [Benchmarks](#benchmarks). |
 | `e2e` | On a push to `master`, in the mode `e2e` and in a release: the end-to-end scenarios against Permit in a scratch environment, with the container PDP pinned by digest, then the [upgrade test](#the-upgrade-test) in the same environment. See [Against Permit](#against-permit). |
-| `e2e-latest` | When `e2e` runs: the same scenarios with the newest release of the container PDP, by tag, and its spec compared with the snapshot of the pinned image. Advisory: it never fails CI. See [Against Permit](#against-permit). |
+| `e2e-latest` | When `e2e` runs: the same scenarios with the candidate release of the container PDP, pinned by digest, and its spec compared with the snapshot of the pinned image. Advisory: it never fails CI. See [Against Permit](#against-permit). |
 | `e2e-cloudpdp` | When `e2e` runs: the scenarios of the cloud PDP's leg, against the cloud PDP. Advisory: it never fails CI. See [Against Permit](#against-permit). |
 | `CI` | Decides the result with `.github/scripts/ci-aggregate.sh`. |
 | `notify-gate-failure` | After `CI`, when it failed on a push to `master` or in a release: on `master`, posts one line to Slack; in a release, which passes no webhook to the CI it calls, it only warns, and the `notify-failure` job of `release.yml` posts the failure. `CI` does not need it. |
@@ -944,6 +946,10 @@ Two scanners look at each tree:
   `go.mod`, so it also sees a module that `go.mod` requires but no package imports. A
   vulnerability of HIGH or CRITICAL severity that has a fixed version fails the floor and the
   ceiling; in `tools/` it is reported only.
+
+A fifth scan, `trivy-sbom`, writes the CycloneDX SBOM of the floor with `trivy.sh sbom` to a
+temporary file, as a [release](#releases) writes it, so that a Trivy that cannot write it fails
+a pull request before it fails a release.
 
 secreport (`tools/cmd/secreport`) decides the job's result from the scans and writes the job
 summary. On a pull request from a branch of this repository, it posts a comment when a scan fails
@@ -1823,14 +1829,19 @@ and the same allowed skips, each in a scratch environment of its own,
 `gosdk-ci-<run>-<attempt>-<leg>`. They sweep nothing: the `e2e` job of the same run sweeps the old
 environments of every leg.
 
-- `e2e-latest`, the leg `latest`, starts the newest release of the container PDP by its tag,
-  `PDP_IMAGE_LATEST` in the workflow's `env`, and `pdp-up.sh` prints the digest that the tag
-  resolved to in the run. It runs the scenarios of the PDP container, checks them against
-  `tools/e2e/required.txt`, and uploads its request record as the artifact `e2e-record-latest`.
-  Then `specsnap -check-pdp http://127.0.0.1:7766`, without `-image`, compares the spec that this
-  PDP serves with `tools/specs/pdp-container.json`, the snapshot of the pinned image. It proves
-  that the SDK works with a release of the PDP before the pin moves to it, and a difference in
-  the spec shows what moving the pin must change.
+- `e2e-latest`, the leg `latest`, starts the candidate release of the container PDP, the one the
+  pin moves to next: `PDP_IMAGE_CANDIDATE_TAG` pinned by `PDP_IMAGE_CANDIDATE_DIGEST` in the
+  workflow's `env`, the newest release that is at least 7 days old. The `spec-drift` job
+  compares the digest of Docker Hub's `latest` `permitio/pdp-v2` with the image of the pinned
+  snapshot, not with the candidate; a pull request moves the candidate when `latest` is a
+  release newer than the candidate and at least 7 days old, with the digest that
+  `docker buildx imagetools inspect permitio/pdp-v2:<tag>` prints. No job runs an image by its
+  tag alone. It runs the scenarios of the PDP container, checks them
+  against `tools/e2e/required.txt`, and uploads its request record as the artifact
+  `e2e-record-latest`. Then `specsnap -check-pdp http://127.0.0.1:7766`, without `-image`,
+  compares the spec that this PDP serves with `tools/specs/pdp-container.json`, the snapshot of
+  the pinned image. It proves that the SDK works with a release of the PDP before the pin moves
+  to it, and a difference in the spec shows what moving the pin must change.
 - `e2e-cloudpdp`, the leg `cloudpdp`, starts no container: the SDK's clients call the cloud PDP,
   `https://cloudpdp.api.permit.io`, the origin of the URL of the `pdp-cloud` entry of
   `tools/specs/lock.json`. It runs the scenarios of every PDP and
@@ -1840,9 +1851,9 @@ environments of every leg.
   and is never an input of apicoverage: its one request to `POST /allowed_url`, of `CheckURL`,
   gets a 404 from a PDP that does not serve that route, which is no end-to-end check of the route.
 
-Both are in `ADVISORY_JOBS`, so a new release of the PDP or a change of the cloud PDP that fails
-them makes `CI` warn and never fails it, on `master`, in a release or on a pull request. Each uses
-the `integration` environment with `deployment: false`: it gets the key, under the
+Both are in `ADVISORY_JOBS`, so a candidate release of the PDP or a change of the cloud PDP that
+fails them makes `CI` warn and never fails it, on `master`, in a release or on a pull request.
+Each uses the `integration` environment with `deployment: false`: it gets the key, under the
 environment's branch policies, but makes no deployment, so that a failure of it cannot stand in
 the way of the successful deployment to `integration` that a pull request into `master` needs,
 which the `e2e` job makes.
@@ -1855,7 +1866,8 @@ or on the leg `cloudpdp` the origin of the URL of the `pdp-cloud` entry of
 `tools/specs/lock.json`. It checks the list of required tests of its leg, deletes its environment
 under `if: always()`, reads the key only in `integration`, and checks the spec of the PDP
 container that it starts. The legs `latest` and `cloudpdp` are in `ADVISORY_JOBS`, and an advisory
-leg sets `deployment: false`; the leg `latest` starts an image with a tag and no digest; and the
+leg sets `deployment: false`; every leg that starts the PDP container starts a release by its
+tag, pinned by digest, `<image>:<tag>@sha256:<digest>`, with a tag other than `latest`; and the
 leg `cloudpdp` starts no container and uploads no artifact.
 
 ### The upgrade test
@@ -1914,7 +1926,7 @@ committed, until `go -C tools/upgrade mod tidy` is run and its change pushed.
 | Offline | Every pull request and push to `master` | The tests of both modules, the end-to-end dry run, the dry run of the upgrade test and the tests of the migration skill's scanner, with no network | Yes: `CI` | The pull request's `CI` check |
 | Local full stack | Before a release | A maintainer-run local full-stack suite | For a [release](#releases) | The release's harness evidence, which the release workflow checks |
 | Production scratch | A push to `master`, a manual run with the mode `e2e`, a release, and a pull request from a branch of this repository | The `e2e` job above, in a scratch environment of Permit's production API | Yes on `master`, in a release and in a manual run; on a pull request into `master`, through the deployment rule | On `master`, `notify-gate-failure`; in a release, the `notify-failure` job of `release.yml`; on a pull request, the lane's `CI` check and its `integration` deployment |
-| Production scratch, advisory | Whenever the `e2e` job runs | The [advisory legs](#the-advisory-legs): the scenarios with the newest release of the container PDP, `e2e-latest`, and against the cloud PDP, `e2e-cloudpdp`, each in a scratch environment of its own | No: they never fail `CI`, and make no deployment | A warning of `CI`, and the failed job in the run |
+| Production scratch, advisory | Whenever the `e2e` job runs | The [advisory legs](#the-advisory-legs): the scenarios with the candidate release of the container PDP, `e2e-latest`, and against the cloud PDP, `e2e-cloudpdp`, each in a scratch environment of its own | No: they never fail `CI`, and make no deployment | A warning of `CI`, and the failed job in the run |
 | Post-release smoke | After a release *(added in a later commit on this branch)* | The scenarios against the released module | No | *(Added in a later commit on this branch.)* |
 
 The tiers are owned by `@permitio/r-d`.
@@ -2320,7 +2332,8 @@ request, and the tag watchdog reports a tag created outside the workflow; see
 
 3. Approve the `draft` job in the `release` environment once the SHA-256 of the report matches
    the `report_sha256` that the `validate` job printed, and the `publish` job once the draft's
-   notes and assets are right.
+   notes and assets are right. The environment's required reviewers are `@permitio/r-d`: a
+   member of the team approves each job, the one who ran the workflow included.
 
 Its jobs run in order, and each stops the release when it fails, except `gates`, whose result
 `coverage` decides from `CI` and the `e2e` job. Nothing in it is cached.
@@ -2329,15 +2342,17 @@ Its jobs run in order, and each stops the release when it fails, except `gates`,
 | --- | --- |
 | `validate` | `releasecheck validate`, below, and `apisurface -mode release`, whose list of incompatible changes, allowed after a release candidate, goes to the notes. |
 | `gates` | Calls CI with the mode `release`: the pull request checks and the end-to-end jobs, the [upgrade test](#the-upgrade-test) of the `e2e` job included, and the secret scan of the commits since the last release; see [CI](#ci). |
-| `coverage` | `releasecheck e2e`, below; `apicoverage -release` with the record of the `e2e` job, which fails on a planned row and on a covered row without end-to-end evidence (see [API coverage](#api-coverage)); and the [vulnerability scan](#vulnerability-scan), whose report the release keeps. |
-| `draft` | Builds the module zip of the commit for the tag with `zipcheck -version -out`, which checks it and prints its `h1:` hash; writes the SBOM with `go list -m -json all`, the notes from the version's section of `CHANGELOG.md`, and `SHA256SUMS`; and creates a draft release at the commit with these assets and the vulnerability report, through `.github/scripts/release-github.sh draft`. A draft creates no tag, and its assets can be checked before publishing locks them. |
+| `coverage` | `releasecheck e2e`, below; `apicoverage -release` with the record of the `e2e` job, which fails on a planned row and on a covered row without end-to-end evidence (see [API coverage](#api-coverage)); the [vulnerability scan](#vulnerability-scan), whose report the release keeps; and the CycloneDX SBOM of `go.mod`, `permit-golang-<tag>.cdx.json`, which `.github/scripts/trivy.sh sbom` writes with the Trivy that `tools/binaries.lock` pins. Trivy runs here, with a read-only token, and not in `draft`, which can sign. |
+| `draft` | Builds the module zip of the commit for the tag with `zipcheck -version -out`, which checks it and prints its `h1:` hash; writes the notes from the version's section of `CHANGELOG.md`, and `SHA256SUMS` of the zip and of the SBOM and the vulnerability report that `coverage` wrote; attests with `actions/attest` the build provenance of the zip and the SBOM, and the SBOM of the zip; and creates a draft release at the commit with these assets, through `.github/scripts/release-github.sh draft`. An attestation that fails fails `draft`, so `publish` never runs and nothing is public. A draft creates no tag, and its assets can be checked before publishing locks them. |
 | `publish` | Publishes the draft with the token of the release GitHub App, through `release-github.sh publish`, which creates the tag at the commit: a release candidate as a prerelease that is never the latest release, any other version as the latest. |
-| `verify` | Checks the version as an application gets it, through `.github/scripts/release-verify.sh`, attests the provenance of the zip and the SBOM, and posts the result to Slack: a version that does not verify, which must be retracted, or a check that did not run, such as when `sum.golang.org` does not answer, after which the `verify` job is run again. The tag watchdog checks a v2 tag by the attestation of its zip; see [Tags created by hand](#tags-created-by-hand). |
+| `verify` | Checks the version as an application gets it, through `.github/scripts/release-verify.sh`; checks the build provenance and the SBOM attestations of the release's zip with `gh attestation verify`, as a user does but by the exact signer identity, `release.yml` at `refs/heads/master`, and for the run's commit; and posts the result to Slack: a version that does not verify, which must be retracted, or a check that did not run, such as when `sum.golang.org` does not answer, after which the `verify` job is run again. The tag watchdog checks a v2 tag by the provenance attestation of its zip; see [Tags created by hand](#tags-created-by-hand). |
 | `notify-failure` | When a job before `verify` failed, `coverage` on a failure of `CI` or the `e2e` job included: posts the failure to Slack, which the `notify-gate-failure` job of the called CI, without a webhook, does not. |
 
-The workflow reads these settings by name: the `release` environment and its reviewers, which
-hold the variable `RELEASE_APP_CLIENT_ID` and the secret `RELEASE_APP_PRIVATE_KEY` of the release
-GitHub App; the `integration` environment of the end-to-end jobs and the organization secret
+The workflow reads these settings by name: the `release` environment, which deploys only from
+the branch `master`, so `draft` and `publish` run from no other ref, and whose reviewers,
+`@permitio/r-d`, approve both, with no bypass for administrators; it holds the variable
+`RELEASE_APP_CLIENT_ID` and the secret `RELEASE_APP_PRIVATE_KEY` of the release GitHub App, and
+nothing else; the `integration` environment of the end-to-end jobs and the organization secret
 `PERMITIO_SDK_CI_PROJECT_API_KEY`, which `gates` passes to the CI it calls; and the
 organization secret `PERMITIO_RND_SLACK_WEBHOOK_URL`. Without the App's settings, `publish`
 fails before it asks for a token, and the draft stays a draft. A run that fails before `publish`
@@ -2386,15 +2401,15 @@ exits 0 when the version verifies; 1 when it does not, such as when the checksum
 it with a checksum mismatch, and the version must then be retracted, as below; and 2 when it did
 not run, such as when the checksum database does not answer for the version after its attempts,
 which says nothing of the version: run it again later. Anyone can verify a release the same way,
-with the `h1:` hash that `zipcheck -zip` prints for the zip of the release's assets, and its
-provenance with `gh attestation verify`:
+with the `h1:` hash that `zipcheck -zip` prints for the zip of the release's assets, and check
+the zip's provenance and SBOM attestations with `gh attestation verify`, as
+[Verify a release](README.md#verify-a-release) in the README says:
 
 ```sh
 go -C tools build -o ../bin/zipcheck ./cmd/zipcheck
 bin/zipcheck -zip permit-golang-v2.1.0.zip
 GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org \
   .github/scripts/release-verify.sh github.com/permitio/permit-golang/v2@v2.1.0 h1:...
-gh attestation verify permit-golang-v2.1.0.zip --repo permitio/permit-golang
 ```
 
 `.github/scripts/release-dryrun.sh <sha>` runs the checks of a release that need no release, on
@@ -2442,10 +2457,12 @@ runs `releasecheck watchdog`, which checks each tag that is a semantic version:
 - a tag that `.github/accepted-tags.txt` lists names the commit that the file gives it;
 - any other v2 tag has a published GitHub release whose module zip, `permit-golang-<tag>.zip`,
   has a build provenance attestation signed by `.github/workflows/release.yml` of this
-  repository at `refs/heads/master`, for the tag's commit: the one that `verify` makes. While a
-  run of `release.yml` named `release <tag>`, from `master`, for the tag's commit is in
-  progress, as when `publish` has just created the tag and `verify` has not attested the zip
-  yet, the tag is pending and passes, and the next run checks it;
+  repository at `refs/heads/master`, for the tag's commit: the one that `draft` makes. It proves
+  that the release workflow built and attested the zip from `master`, not that `publish` created
+  the tag: a draft that `draft` attested and an admin then published by hand passes too. While a
+  run of `release.yml` named `release <tag>`, from `master`, for the tag's commit is in progress,
+  the tag is pending and passes, and the next run checks it: a tag created by hand that such a
+  run is publishing, as in step 1 below;
 - any other v1 tag has a published GitHub release, and `CI` succeeded for a push of its commit to
   `release/v1`, or to `master` for a tag up to v1.3.0, the last v1 version released from
   `master`;
@@ -2460,20 +2477,19 @@ commit and a reason, within the retention period, as v1.3.0 is. The file also li
 published before these rules, v0 and v1 up to v1.2.8, each at its commit.
 
 On a finding, or when it could not read or check the tags, the releases, the runs or the
-attestations, it posts to `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` and fails.
-When a release run of a v2 tag
-published it and then failed, as when `verify` failed, the zip has no attestation yet, and the
-watchdog names that run and its conclusion: re-run its failed jobs, as the `verify` row above
-says, and the tag passes once `verify` attests the zip; when `verify` cannot pass, go to step 2
-below. After a tag created by hand:
+attestations, it posts to `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` and fails. As `draft`
+attests the zip before `publish` creates the tag, a v2 tag that a release run published has its
+attestation, even when `verify` failed after it; for a v2 tag without one, when a run of
+`release.yml` for it completed, the watchdog names that run and its conclusion. After a tag
+created by hand:
 
 1. For a v2 tag, run the release workflow for the same tag while the tag's commit is the head of
    `master`, as [Publishing a release](#publishing-a-release) says. This works only while the
    module proxy does not list the version, as gorelease rejects a version that exists already,
    so in practice only for the first v2 version; only for a lightweight tag, as `publish`
    compares the commit with what the tag's ref names; and only while the tag has no GitHub
-   release, as `draft` creates one. When its checks pass, it publishes the release of the tag,
-   and `verify` attests the zip, which is what the watchdog asks for. Otherwise go to step 2.
+   release, as `draft` creates one. When its checks pass, `draft` attests the zip and `publish`
+   publishes the release of the tag, which is what the watchdog asks for. Otherwise go to step 2.
    For a v1 tag, publish its GitHub release once `CI` succeeded for a push of its commit to
    `release/v1`, and add the tag to `.github/accepted-tags.txt` once the watchdog passes it.
 2. When that cannot be done, because `master` has moved, a check fails or the version must not be

@@ -37,15 +37,15 @@
 //     for the leg cloudpdp and tools/e2e/required.txt for any other. When a step runs
 //     .github/scripts/e2e-env.sh create, a step runs e2e-env.sh delete, and each step that runs
 //     it has the if: always(). ADVISORY_JOBS does not name e2e, and names each job of the legs
-//     latest and cloudpdp, whose PDP this repository does not pin; in a job that it does not
-//     name, each step that runs .github/scripts/pdp-up.sh up has a PDP_IMAGE, its own, its job's
-//     or its workflow's, that is <image>@sha256:<64 hex digits> once each ${{ env.NAME }} in it
-//     is replaced with the job's or the workflow's value. In a job of the leg latest, the
-//     PDP_IMAGE of such a step is <image>:<tag> with no digest: the newest release of the PDP. A
-//     job of the leg cloudpdp runs no pdp-up.sh up, and uploads no artifact, so that its request
-//     record stays out of the API coverage: its one request to POST /allowed_url gets a 404 from
-//     a PDP that does not serve that route. A job that ADVISORY_JOBS names uses its environment
-//     with deployment: false, so that it makes no deployment: a pull request into master needs a
+//     latest and cloudpdp, whose PDP is not the pinned one: the candidate release that the pin
+//     moves to next, and the cloud PDP. Each step that runs .github/scripts/pdp-up.sh up has a
+//     PDP_IMAGE, its own, its job's or its workflow's, that is <image>:<tag>@sha256:<64 hex
+//     digits> with a tag other than latest, a release by its tag pinned by digest, once each
+//     ${{ env.NAME }} in it is replaced with the job's or the workflow's value. A job of the leg
+//     cloudpdp runs no pdp-up.sh up, and uploads no artifact, so that its request record stays
+//     out of the API coverage: its one request to POST /allowed_url gets a 404 from a PDP that
+//     does not serve that route. A job that ADVISORY_JOBS names uses its environment with
+//     deployment: false, so that it makes no deployment: a pull request into master needs a
 //     successful deployment to the integration environment, which a job that may fail must not
 //     decide. When a job runs pdp-up.sh up, a step after the first such step runs specsnap
 //     -check-pdp with the if: always() && steps.<id>.outcome == 'success', where <id> is the id:
@@ -232,8 +232,8 @@ const (
 	containerRequiredTests = "tools/e2e/required.txt"
 	cloudRequiredTests     = "tools/e2e/required-cloudpdp.txt"
 	// pinnedLeg is the leg of pinnedE2EJob, cloudPDPLeg the leg of the end-to-end jobs whose
-	// clients call the cloud PDP, and latestLeg the one that starts the newest release of the PDP
-	// container.
+	// clients call the cloud PDP, and latestLeg the one that starts the candidate release of the
+	// PDP container, which the pin moves to next.
 	pinnedLeg   = "pinned"
 	cloudPDPLeg = "cloudpdp"
 	latestLeg   = "latest"
@@ -308,15 +308,16 @@ var (
 	// legFlag matches an -e2e.leg flag and its value, and captures the value in double quotes
 	// or, without them, up to the next space.
 	legFlag = regexp.MustCompile(`(?:^|\s)--?e2e\.leg(?:=|\s+)(?:"([^"]*)"|(\S*))`)
-	// taggedImage matches an image reference with a tag and no digest, as pdp-up.sh takes it.
-	taggedImage = regexp.MustCompile(`^[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9._-]+$`)
+	// pinnedImage matches an image reference with a tag, pinned by digest, as pdp-up.sh takes it,
+	// and captures the tag.
+	pinnedImage = regexp.MustCompile(
+		`^[a-z0-9][a-z0-9._/-]*:([A-Za-z0-9._-]+)@sha256:[0-9a-f]{64}$`,
+	)
 	// pdpSpecCall matches a command line that runs specsnap -check-pdp, which checks that a
 	// running PDP serves the spec of its snapshot.
 	pdpSpecCall = regexp.MustCompile(`^"?[^\s"]*specsnap"?\s(?:[^&|;]*\s)?-check-pdp[\s=]`)
 	// envExpression matches a read of the env context, ${{ env.NAME }}, and captures the name.
 	envExpression = regexp.MustCompile(`\$\{\{\s*env\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}`)
-	// digestImage matches an image reference pinned by digest.
-	digestImage = regexp.MustCompile(`^[^\s@]+@sha256:[0-9a-f]{64}$`)
 )
 
 // pullRequestLanes are the workflows that run on pull requests outside the CI workflow, so
@@ -1644,10 +1645,10 @@ func (c *checker) checkCI(w workflow, jobs []pair, env map[string]envVar) {
 // leg, and the PERMIT_PDP_URL of the leg's PDP; one runs checkgotest with -require-file and the
 // list of required tests of that leg; when one creates a scratch environment with e2e-env.sh
 // create, one deletes it with e2e-env.sh delete, and each such delete runs under if: always();
-// each step that starts the PDP with pdp-up.sh up gives it an image pinned by digest when the job
-// is required, and one with a tag and no digest when the leg is latest, and a later step checks
-// the PDP's spec; the job of the leg cloudpdp starts no PDP and uploads no artifact; the jobs of
-// the legs latest and cloudpdp are advisory; and an advisory job makes no deployment.
+// each step that starts the PDP with pdp-up.sh up gives it a release by its tag, pinned by digest,
+// and a later step checks the PDP's spec; the job of the leg cloudpdp starts no PDP and uploads no
+// artifact; the jobs of the legs latest and cloudpdp are advisory; and an advisory job makes no
+// deployment.
 func (c *checker) checkE2EJob(path string, job pair, env map[string]envVar, advisory bool) string {
 	leg, _ := scalar(field(field(job.value, "env"), "LEG"))
 	knownLeg := slices.Contains(e2eLegs, leg)
@@ -1693,15 +1694,11 @@ func (c *checker) checkE2EJob(path string, job pair, env map[string]envVar, advi
 						"would leave the environment behind", job.key)
 				}
 			case runsScript(command, "pdp-up.sh", "up"):
-				if !advisory {
-					c.checkPinnedPDP(path, job, step, env)
-				}
-				switch leg {
-				case latestLeg:
-					c.checkLatestPDP(path, job, step, env)
-				case cloudPDPLeg:
+				if leg == cloudPDPLeg {
 					c.add(path, step.Line, "job %s runs the leg %s, whose clients call the cloud "+
 						"PDP, so it starts no PDP container with pdp-up.sh up", job.key, leg)
+				} else {
+					c.checkPinnedPDP(path, job, step, env)
 				}
 			}
 		}
@@ -1720,8 +1717,8 @@ func (c *checker) checkE2EJob(path string, job pair, env map[string]envVar, advi
 			"step of it under if: always() deletes it with e2e-env.sh delete", job.key)
 	}
 	if (leg == latestLeg || leg == cloudPDPLeg) && !advisory {
-		c.add(path, job.line, "job %s runs the leg %s, against a PDP that this repository does "+
-			"not pin, so ADVISORY_JOBS names it: a new release of the PDP, or a change of the "+
+		c.add(path, job.line, "job %s runs the leg %s, against a PDP other than the pinned one, "+
+			"so ADVISORY_JOBS names it: the candidate release of the PDP, or a change of the "+
 			"cloud PDP, must not fail CI", job.key, leg)
 	}
 	if advisory {
@@ -1847,36 +1844,27 @@ func runsScript(command, name, arg string) bool {
 	return len(args) > 0 && strings.Trim(args[0], `"'`) == arg
 }
 
-// checkPinnedPDP checks that a step of a required end-to-end job that starts the PDP gives it an
-// image pinned by digest in its PDP_IMAGE.
+// checkPinnedPDP checks that a step of an end-to-end job that starts the PDP gives it a release
+// by its tag, pinned by digest, in its PDP_IMAGE: <image>:<tag>@sha256:<64 hex digits>, with a
+// tag other than latest, which names whatever release is newest.
 func (c *checker) checkPinnedPDP(path string, job pair, step *yaml.Node,
 	env map[string]envVar,
 ) {
 	image, line, ok := stepEnv(job, step, env, "PDP_IMAGE")
+	pinned := pinnedImage.FindStringSubmatch(image)
 	switch {
 	case !ok:
-		c.add(path, step.Line, "job %s starts the PDP without a PDP_IMAGE; a required "+
-			"end-to-end job runs <image>@sha256:<64 hex digits>", job.key)
-	case !digestImage.MatchString(image):
-		c.add(path, line, "job %s starts the PDP image %s, which is not pinned by digest; a "+
-			"required end-to-end job runs <image>@sha256:<64 hex digits>", job.key, image)
-	}
-}
-
-// checkLatestPDP checks that a step of an end-to-end job of the leg latest that starts the PDP
-// gives it the newest release, an image with a tag and no digest, in its PDP_IMAGE.
-func (c *checker) checkLatestPDP(path string, job pair, step *yaml.Node,
-	env map[string]envVar,
-) {
-	image, line, ok := stepEnv(job, step, env, "PDP_IMAGE")
-	switch {
-	case !ok:
-		c.add(path, step.Line, "job %s starts the PDP without a PDP_IMAGE; the leg %s runs "+
-			"<image>:<tag>, the newest release, with no digest", job.key, latestLeg)
-	case !taggedImage.MatchString(image):
-		c.add(path, line, "job %s is the leg %s, so it starts the newest release of the PDP by "+
-			"its tag: its PDP_IMAGE is <image>:<tag>, with no digest, and not %s", job.key,
-			latestLeg, image)
+		c.add(path, step.Line, "job %s starts the PDP without a PDP_IMAGE; an end-to-end job "+
+			"runs a release of the PDP by its tag, pinned by digest: "+
+			"<image>:<tag>@sha256:<64 hex digits>", job.key)
+	case pinned == nil:
+		c.add(path, line, "job %s starts the PDP image %s, which is not "+
+			"<image>:<tag>@sha256:<64 hex digits>; an end-to-end job runs a release of the PDP "+
+			"by its tag, pinned by digest", job.key, image)
+	case pinned[1] == "latest":
+		c.add(path, line, "job %s starts the PDP image %s, whose tag latest names no release; "+
+			"an end-to-end job runs a release of the PDP by its tag, pinned by digest", job.key,
+			image)
 	}
 }
 

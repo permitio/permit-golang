@@ -84,10 +84,10 @@
 //     zip by its name and SHA-256. Workflow runs are deleted after the retention period, and
 //     attestations are kept, so a run only says why a tag has none: while a run of release.yml
 //     named release <tag>, from master by workflow_dispatch, for the tag's commit, is
-//     in_progress, as when publish has just created the tag and verify has not attested the zip,
-//     the tag is pending and passes, and the next run checks it; when such a run completed, the
-//     failure names it and its conclusion; and without one, the tag was created outside
-//     release.yml;
+//     in_progress, the tag is pending and passes, and the next run checks it, as for a tag
+//     created by hand that such a run is publishing, before its draft job attests the zip;
+//     when such a run completed, the failure names it and its conclusion; and without one, the
+//     tag was created outside release.yml;
 //   - any other v1 tag has a published GitHub release, and a run of ci.yml for a push of its
 //     commit that completed with success in its latest attempt, on master for a tag up to
 //     v1.3.0, the last v1 version released from master, and on release/v1 for a later one;

@@ -88,7 +88,7 @@ func TestRunChecksAGivenZip(t *testing.T) {
 	exit := run(t.Context(), []string{"-zip", out}, &stdout, &stderr, testLimits)
 
 	assertResult(t, exit, exitPassed, stdout.String(), hashLine+"\n",
-		"zipcheck: example.com/m/v2@v2.1.0: 19 files, ")
+		"zipcheck: example.com/m/v2@v2.1.0: 21 files, ")
 
 	data, err := os.ReadFile(out)
 	if err != nil {

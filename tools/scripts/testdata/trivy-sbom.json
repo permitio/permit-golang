@@ -1,0 +1,108 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "serialNumber": "urn:uuid:00000000-0000-4000-8000-000000000000",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-16T00:00:00+00:00",
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "manufacturer": {
+            "name": "Aqua Security Software Ltd."
+          },
+          "group": "aquasecurity",
+          "name": "trivy",
+          "version": "0.75.0"
+        }
+      ]
+    },
+    "component": {
+      "bom-ref": "00000000-0000-4000-8000-000000000001",
+      "type": "application",
+      "name": "/work/m/go.mod",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:SchemaVersion",
+          "value": "2"
+        }
+      ]
+    }
+  },
+  "components": [
+    {
+      "bom-ref": "00000000-0000-4000-8000-000000000002",
+      "type": "application",
+      "name": "go.mod",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:Class",
+          "value": "lang-pkgs"
+        },
+        {
+          "name": "aquasecurity:trivy:Type",
+          "value": "gomod"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:golang/golang.org/x/oauth2@v0.14.0",
+      "type": "library",
+      "name": "golang.org/x/oauth2",
+      "version": "v0.14.0",
+      "purl": "pkg:golang/golang.org/x/oauth2@v0.14.0",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:PkgID",
+          "value": "golang.org/x/oauth2@v0.14.0"
+        },
+        {
+          "name": "aquasecurity:trivy:PkgType",
+          "value": "gomod"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:golang/example.com/m",
+      "type": "library",
+      "name": "example.com/m",
+      "purl": "pkg:golang/example.com/m",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:PkgID",
+          "value": "example.com/m"
+        },
+        {
+          "name": "aquasecurity:trivy:PkgType",
+          "value": "gomod"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "00000000-0000-4000-8000-000000000002",
+      "dependsOn": [
+        "pkg:golang/example.com/m"
+      ]
+    },
+    {
+      "ref": "00000000-0000-4000-8000-000000000001",
+      "dependsOn": [
+        "00000000-0000-4000-8000-000000000002"
+      ]
+    },
+    {
+      "ref": "pkg:golang/golang.org/x/oauth2@v0.14.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:golang/example.com/m",
+      "dependsOn": [
+        "pkg:golang/golang.org/x/oauth2@v0.14.0"
+      ]
+    }
+  ]
+}

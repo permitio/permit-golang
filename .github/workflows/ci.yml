@@ -86,8 +86,13 @@ env:
   # The container PDP of the e2e job, pinned by digest. Dependabot does not update it.
   PDP_IMAGE_PINNED_TAG: permitio/pdp-v2:0.9.16
   PDP_IMAGE_PINNED_DIGEST: sha256:e3cf30794ec2d256636b4714641df46e51ee58a3f1f0d24c606e214e0bf8669a
-  # The container PDP of the advisory e2e-latest job: the newest release, by tag.
-  PDP_IMAGE_LATEST: permitio/pdp-v2:latest
+  # The container PDP of the advisory e2e-latest job: the candidate that the pin moves to next,
+  # the newest release at least 7 days old, pinned by digest. spec-drift compares Docker Hub's
+  # latest with the image of the pinned snapshot, not with the candidate: a pull request moves
+  # the candidate when latest is a release newer than it and at least 7 days old.
+  PDP_IMAGE_CANDIDATE_TAG: permitio/pdp-v2:0.9.17
+  PDP_IMAGE_CANDIDATE_DIGEST: >-
+    sha256:8ff1c2ce4d568ece7d9651d3909106b853ffb02d1a2f09d3c9e48fef76dbe848
   # The Permit API of the end-to-end jobs, which e2e-env.sh, sweep-envs.sh, pdp-up.sh and the
   # tests read; none of them has a default.
   PERMIT_E2E_API_URL: https://api.permit.io
@@ -1421,11 +1426,11 @@ jobs:
           PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
         run: .github/scripts/e2e-env.sh delete "$LEG"
 
-  # Advisory, in the runs that run e2e: the scenarios against Permit with the newest release of
-  # the container PDP, PDP_IMAGE_LATEST, by tag, so that a release that breaks the SDK shows
-  # before the pin moves to it; pdp-up.sh prints the digest that the tag resolved to in the run.
-  # The job runs as e2e does, with the same scripts, the same rule for a missing secret and
-  # tools/e2e/required.txt, in a scratch environment of its own, gosdk-ci-<run>-<attempt>-latest.
+  # Advisory, in the runs that run e2e: the scenarios against Permit with the candidate release
+  # of the container PDP, PDP_IMAGE_CANDIDATE_TAG pinned by PDP_IMAGE_CANDIDATE_DIGEST, so that a
+  # release that breaks the SDK shows before the pin moves to it. The job runs as e2e does, with
+  # the same scripts, the same rule for a missing secret and tools/e2e/required.txt, in a
+  # scratch environment of its own, gosdk-ci-<run>-<attempt>-latest.
   # It sweeps nothing: the e2e job of the same run sweeps the old environments of every leg.
   # specsnap -check-pdp, without -image, compares the spec that this PDP serves with
   # tools/specs/pdp-container.json, the snapshot of the pinned image: a difference fails this job
@@ -1434,7 +1439,7 @@ jobs:
   # its environment sets deployment: false, so that it makes no deployment: a pull request into
   # master needs a successful deployment to integration, which the e2e job makes.
   e2e-latest:
-    name: e2e (latest PDP)
+    name: e2e (candidate PDP)
     if: >-
       (!inputs.mode && github.event_name == 'push') || inputs.mode == 'e2e'
       || inputs.mode == 'release'
@@ -1466,7 +1471,7 @@ jobs:
         id: pdp
         if: steps.env.outputs.created == 'true'
         env:
-          PDP_IMAGE: ${{ env.PDP_IMAGE_LATEST }}
+          PDP_IMAGE: ${{ env.PDP_IMAGE_CANDIDATE_TAG }}@${{ env.PDP_IMAGE_CANDIDATE_DIGEST }}
         run: .github/scripts/pdp-up.sh up
       - name: Run the end-to-end tests
         id: tests

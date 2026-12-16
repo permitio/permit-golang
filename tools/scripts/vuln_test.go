@@ -17,8 +17,8 @@ import (
 // its working directory, its arguments and its GH_TOKEN and GITHUB_TOKEN to the file STUB_LOG
 // names; go get also logs the files of the ceiling, and secreport the results it was given. Each
 // step exits with the code that STUB_CODES gives it, as space-separated "<step>=<code>" pairs, and
-// 0 otherwise. A step is build:<package>, get, mod, fetch, vulnscan, trivy:<directory> or
-// secreport.
+// 0 otherwise. A step is build:<package>, get, mod, fetch, vulnscan, trivy:<directory> for a scan
+// of trivy.sh, sbom for its SBOM, or secreport.
 const vulnStub = `#!/bin/sh
 name=${0##*/}
 {
@@ -37,7 +37,11 @@ go)
 	fi
 	;;
 fetch-tool.sh) step=fetch ;;
-trivy.sh) step="trivy:$2"; echo "trivy $1 $2" ;;
+trivy.sh)
+	step="trivy:$2"
+	[ "$1" != sbom ] || step=sbom
+	echo "trivy $1 $2"
+	;;
 vulnscan) step=vulnscan; echo "vulnscan: scanned" ;;
 secreport)
 	step=secreport
@@ -58,7 +62,7 @@ func TestVuln(t *testing.T) {
 	t.Parallel()
 	const (
 		scanned = "|GH_TOKEN=unset|GITHUB_TOKEN=unset"
-		names   = "govulncheck trivy-floor trivy-ceiling trivy-tools "
+		names   = "govulncheck trivy-floor trivy-ceiling trivy-tools trivy-sbom "
 	)
 	build := func(out, pkg string) string {
 		return "go|ROOT|-C tools build -o ROOT/bin/" + out + " " + pkg + " " + scanned
@@ -77,6 +81,7 @@ func TestVuln(t *testing.T) {
 		"trivy.sh|ROOT|block . " + scanned,
 		"trivy.sh|WORK|block ceiling " + scanned,
 		"trivy.sh|ROOT|report tools " + scanned,
+		"trivy.sh|ROOT|sbom . WORK/sbom.cdx.json " + scanned,
 	}
 	report := "secreport|ROOT|-id vuln -title Vulnerabilities -dir WORK/results "
 	// results are the lines secreport logs for the results directory, whose scans exited with
@@ -86,6 +91,7 @@ func TestVuln(t *testing.T) {
 			{"govulncheck", "vulnscan: scanned"},
 			{"trivy-ceiling", "trivy block ceiling"},
 			{"trivy-floor", "trivy block ."},
+			{"trivy-sbom", "trivy sbom ."},
 			{"trivy-tools", "trivy report tools"},
 		}
 		var lines []string
@@ -111,11 +117,12 @@ func TestVuln(t *testing.T) {
 			name: "every scan runs, and secreport decides", wantExit: 0,
 			wantLog: slices.Concat(prepared, scans, []string{
 				report + names + "|GH_TOKEN=gh-token|GITHUB_TOKEN=unset",
-			}, results("0", "0", "0", "0")),
+			}, results("0", "0", "0", "0", "0")),
 			wantStdout: []string{
 				"vuln: govulncheck\nvulnscan: scanned\nvuln: trivy-floor\ntrivy block .\n" +
 					"vuln: trivy-ceiling\ntrivy block ceiling\nvuln: trivy-tools\n" +
-					"trivy report tools\n::TOKEN::\nsecreport: verdict\n",
+					"trivy report tools\nvuln: trivy-sbom\ntrivy sbom .\n::TOKEN::\n" +
+					"secreport: verdict\n",
 			},
 		},
 		{
@@ -130,20 +137,28 @@ func TestVuln(t *testing.T) {
 					"-run-url https://github.com/octo/repo/actions/runs/99 " +
 					"-pr 7 -repo octo/repo -head-repo fork/repo " + names +
 					"|GH_TOKEN=gh-token|GITHUB_TOKEN=unset",
-			}, results("0", "0", "0", "0")),
+			}, results("0", "0", "0", "0", "0")),
 		},
 		{
 			name: "scans that fail or do not run", wantExit: 1,
 			codes: "vulnscan=1 trivy:ceiling=2 secreport=1",
 			wantLog: slices.Concat(prepared, scans, []string{
 				report + names + "|GH_TOKEN=gh-token|GITHUB_TOKEN=unset",
-			}, results("1", "2", "0", "0")),
+			}, results("1", "2", "0", "0", "0")),
+		},
+		{
+			// An SBOM that trivy.sh cannot write is a scan that did not run.
+			name: "an SBOM that cannot be written", wantExit: 2,
+			codes: "sbom=2 secreport=2",
+			wantLog: slices.Concat(prepared, scans, []string{
+				report + names + "|GH_TOKEN=gh-token|GITHUB_TOKEN=unset",
+			}, results("0", "0", "0", "2", "0")),
 		},
 		{
 			name: "secreport exits 2", codes: "secreport=2", wantExit: 2,
 			wantLog: slices.Concat(prepared, scans, []string{
 				report + names + "|GH_TOKEN=gh-token|GITHUB_TOKEN=unset",
-			}, results("0", "0", "0", "0")),
+			}, results("0", "0", "0", "0", "0")),
 		},
 		{
 			name: "a program that does not build", codes: "build:./cmd/vulnscan=1", wantExit: 2,

@@ -2,9 +2,9 @@
 # admin who bypasses or disables a tag ruleset. release.yml is the one way to publish a v2
 # version, and a v1 version is published with a GitHub release once CI succeeded on its commit;
 # tools/cmd/releasecheck watchdog checks every tag of the repository against these rules and
-# .github/accepted-tags.txt, as Releases in CONTRIBUTING.md says. A v2 tag passes on the
-# attestation that release.yml's verify job made of the module zip of its release, which GitHub
-# keeps, as it deletes workflow runs after the retention period.
+# .github/accepted-tags.txt, as Releases in CONTRIBUTING.md says. A v2 tag passes on the build
+# provenance attestation that release.yml's draft job made of the module zip of its release,
+# which GitHub keeps, as it deletes workflow runs after the retention period.
 #
 # The security mode of ci.yml calls it twice a week (SECURITY_CRON), from master, which checks
 # every tag whatever its commit: that is the run to rely on. It also runs on a push of a tag v*,

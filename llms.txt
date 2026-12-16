@@ -12,7 +12,7 @@ the URL it uses, the level of API key it needs, how it retries and the errors it
 
 - [README](README.md): quick start, configuration, which URL each call uses, the PDP container
   and the cloud PDP, facts through the PDP container, API key levels, retries, errors, lists,
-  logging and redaction, and the support policy
+  logging and redaction, the support policy, and how to verify a release
 - [package permit](https://pkg.go.dev/github.com/permitio/permit-golang/v2): its API reference,
   the text that go doc -all github.com/permitio/permit-golang/v2 prints
 - [package models](https://pkg.go.dev/github.com/permitio/permit-golang/v2/models): its API

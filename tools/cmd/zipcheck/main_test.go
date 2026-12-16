@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,11 +34,12 @@ var verdicts = map[int]string{
 
 // validFiles are the files of a repository whose module zip keeps every rule of testLimits. The
 // zip leaves out the nested modules tools/ and consumer/, with the specification and the image in
-// them, and ignored.txt, which .gitattributes marks export-ignore.
+// them. As cmd/go builds a module zip, it holds ignored.go, which .gitattributes marks
+// export-ignore, and subst.go as committed, though .gitattributes marks it export-subst.
 func validFiles() map[string]string {
 	return map[string]string{
 		".editorconfig":                   "root = true\n",
-		".gitattributes":                  "ignored.txt export-ignore\n",
+		".gitattributes":                  "ignored.go export-ignore\nsubst.go export-subst\n",
 		".github/workflows/ci.yml":        "name: CI\n",
 		"AGENTS.md":                       "# Agents\n",
 		"CHANGELOG.md":                    "# Changelog\n",
@@ -53,10 +55,11 @@ func validFiles() map[string]string {
 		"doc.go":                          "// Package m is a module.\npackage m\n",
 		"go.mod":                          "module example.com/m/v2\n\ngo 1.26.0\n",
 		"go.sum":                          "",
-		"ignored.txt":                     "left out by git archive\n",
+		"ignored.go":                      "package m\n",
 		"internal/x/testdata/golden.json": "{}\n",
 		"internal/x/x_test.go":            "package x\n",
 		"llms.txt":                        "# m\n",
+		"subst.go":                        substGo,
 		"testdata/blob.bin":               "\x00\xff binary\n",
 		"tools/go.mod":                    "module example.com/m/v2/tools\n",
 		"tools/logo.png":                  "\x89PNG\r\n",
@@ -64,12 +67,36 @@ func validFiles() map[string]string {
 	}
 }
 
+// substGo is subst.go of validFiles, with a placeholder that git archive replaces with the
+// commit's hash in a file marked export-subst, unless an attribute turns export-subst off.
+const substGo = "// Commit $Format:%H$.\npackage m\n"
+
 // validZip lists the files of the module zip of validFiles.
 var validZip = []string{
 	".editorconfig", ".gitattributes", ".github/workflows/ci.yml", "AGENTS.md", "CHANGELOG.md",
 	"CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "LICENSE", "MIGRATION.md", "README.md",
-	"SECURITY.md", "_typos.toml", "doc.go", "go.mod", "go.sum", "internal/x/testdata/golden.json",
-	"internal/x/x_test.go", "llms.txt", "testdata/blob.bin",
+	"SECURITY.md", "_typos.toml", "doc.go", "go.mod", "go.sum", "ignored.go",
+	"internal/x/testdata/golden.json", "internal/x/x_test.go", "llms.txt", "subst.go",
+	"testdata/blob.bin",
+}
+
+// zipContent returns the content of the file name of the module zip data of version.
+func zipContent(t *testing.T, version module.Version, data []byte, name string) string {
+	t.Helper()
+	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := archive.Open(version.Path + "@" + version.Version + "/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	content, err := io.ReadAll(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(content)
 }
 
 // gitIn runs git in dir with a fixed author, no user or system configuration and no automatic
@@ -192,7 +219,7 @@ func TestBuildZip(t *testing.T) {
 		names = append(names, f.name)
 	}
 	if !slices.Equal(names, validZip) {
-		t.Errorf("the zip holds\n\t%s\nwant\n\t%s", strings.Join(names, "\n\t"),
+		t.Fatalf("the zip holds\n\t%s\nwant\n\t%s", strings.Join(names, "\n\t"),
 			strings.Join(validZip, "\n\t"))
 	}
 	blob := files[slices.Index(validZip, "testdata/blob.bin")]
@@ -201,6 +228,10 @@ func TestBuildZip(t *testing.T) {
 	}
 	if license := files[slices.Index(validZip, "LICENSE")]; !license.text {
 		t.Errorf("LICENSE is %+v, want a text file", license)
+	}
+	if got := zipContent(t, version, data, "subst.go"); got != substGo {
+		t.Errorf("subst.go holds %q, want %q as committed: cmd/go turns export-subst off", got,
+			substGo)
 	}
 }
 
@@ -224,7 +255,8 @@ func TestBuildZipWithoutAMajorVersionSuffix(t *testing.T) {
 }
 
 // TestBuildZipIgnoresGitConfiguration checks that the zip is the same with or without git
-// configuration that would change what git archive prints, as the module proxy has none.
+// configuration or attributes that would change what git archive prints, as the module proxy has
+// none.
 func TestBuildZipIgnoresGitConfiguration(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -267,6 +299,31 @@ func TestBuildZipIgnoresGitConfiguration(t *testing.T) {
 					t.Fatal(err)
 				}
 				t.Setenv("XDG_CONFIG_HOME", home)
+			},
+		},
+		{
+			// It takes precedence over every .gitattributes; cmd/go uses its own.
+			name: "the repository's info/attributes",
+			configure: func(t *testing.T, dir string) {
+				t.Helper()
+				attributes := filepath.Join(dir, ".git", "info", "attributes")
+				if err := os.MkdirAll(filepath.Dir(attributes), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(attributes, []byte("LICENSE export-ignore\n"),
+					0o600); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		{
+			name: "a .gitattributes that is not committed",
+			configure: func(t *testing.T, dir string) {
+				t.Helper()
+				if err := os.WriteFile(filepath.Join(dir, ".gitattributes"),
+					[]byte("LICENSE export-ignore\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
 			},
 		},
 	}
@@ -317,10 +374,10 @@ func TestRunPasses(t *testing.T) {
 	exit, stdout := runZipcheck(t, dir, testLimits)
 
 	assertResult(t, exit, exitPassed, stdout,
-		"zipcheck: example.com/m/v2@v2.0.0: 19 files, ",
+		"zipcheck: example.com/m/v2@v2.0.0: 21 files, ",
 		" bytes compressed, of a budget of 1048576 bytes\n"+
 			"zipcheck: the 10 largest files, in bytes uncompressed and compressed:\n"+
-			"zipcheck:         36 ")
+			"zipcheck:         47 ")
 	if strings.Contains(stdout, "FAIL") {
 		t.Errorf("output reports a failure:\n%s", stdout)
 	}
@@ -656,8 +713,8 @@ func TestDisallowed(t *testing.T) {
 			"zip may hold"
 		image    = "an image; images stay out of the module zip, so link to them from the docs"
 		spec     = "an API specification; specifications stay out of the module zip, in tools/"
-		outOfZip = " must stay out of the module zip; keep it out with a go.mod of its own, or " +
-			"export-ignore in .gitattributes"
+		outOfZip = " must stay out of the module zip; keep it out with a go.mod of its own, as " +
+			"the module proxy ignores export-ignore in .gitattributes"
 	)
 	tests := map[string]string{
 		"doc.go":                         "",

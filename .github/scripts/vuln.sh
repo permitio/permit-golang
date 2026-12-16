@@ -12,12 +12,15 @@
 # It builds bin/govulncheck (the version tools/go.mod pins), bin/vulnscan and bin/secreport,
 # installs bin/trivy with fetch-tool.sh, and copies the repository without .git and bin/ to a
 # temporary directory, in which go get -u -t ./... and go mod tidy move every dependency of the
-# root module to its newest version: the ceiling. Then it runs four scans:
+# root module to its newest version: the ceiling. Then it runs five scans; the last writes the
+# SBOM that a release attaches, so that a Trivy that cannot write it fails a pull request before
+# a release does:
 #
 #   govulncheck    vulnscan on the floor (the root module as committed), the ceiling and tools/
 #   trivy-floor    trivy.sh block on the root module
 #   trivy-ceiling  trivy.sh block on the ceiling
 #   trivy-tools    trivy.sh report on tools/
+#   trivy-sbom     trivy.sh sbom on the root module, to a temporary file that it then deletes
 #
 # Everything it prints until the scans end is inside a stop-commands block, so that no scanner
 # output can issue a workflow command; the annotations secreport prints come after it. The
@@ -96,6 +99,7 @@ scan trivy-floor "$root" .github/scripts/trivy.sh block .
 # From the temporary directory, so the report names the ceiling's go.mod ceiling/go.mod.
 scan trivy-ceiling "$work" "$root/.github/scripts/trivy.sh" block ceiling
 scan trivy-tools "$root" .github/scripts/trivy.sh report tools
+scan trivy-sbom "$root" .github/scripts/trivy.sh sbom . "$work/sbom.cdx.json"
 
 echo "::$token::"
 trap 'rm -rf -- "$work"' EXIT
@@ -110,5 +114,6 @@ if [[ -n ${PR_NUMBER:-} ]]; then
   report+=(-pr "$PR_NUMBER" -repo "${GITHUB_REPOSITORY:-}" -head-repo "${PR_HEAD_REPO:-}")
 fi
 code=0
-GH_TOKEN=$gh_token "${report[@]}" govulncheck trivy-floor trivy-ceiling trivy-tools || code=$?
+GH_TOKEN=$gh_token "${report[@]}" govulncheck trivy-floor trivy-ceiling trivy-tools trivy-sbom ||
+  code=$?
 exit "$code"

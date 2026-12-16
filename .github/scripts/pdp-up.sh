@@ -12,8 +12,8 @@
 #   PDP_HEALTH_TIMEOUT      up: the seconds that the PDP has to become healthy; 300 when it is
 #                           not set
 #
-# up pulls the image, prints the digest it resolved to, which tells what a tag such as latest
-# named in the run, and starts the container permit-e2e-pdp with the port published on
+# up pulls the image, prints the digest it resolved to, which tells what a tag without a digest
+# named in a local run, and starts the container permit-e2e-pdp with the port published on
 # 127.0.0.1 only. The API key goes to docker by name from the environment (--env PDP_API_KEY),
 # never on its command line. Then it prints the bound it waits for, and asks
 # http://127.0.0.1:<port>/healthy, every 2 seconds, each try up to 5 seconds, until it answers

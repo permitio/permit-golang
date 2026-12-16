@@ -15,12 +15,15 @@
 // module zip that exists, such as the one the module proxy serves, instead of building one; its
 // module path and version are those of the prefix <module path>@<version>/ of its files.
 //
-// zipcheck lists the committed files and their content with git archive, as the proxy does, so
-// the commit's .gitattributes applies, and files that are not committed are not in the zip:
-// commit a change before you check it. golang.org/x/mod/zip then leaves out what a module zip
-// never holds: the files of nested modules, directories with a go.mod of their own such as tools/
-// and consumer/, most files under vendor/, and symbolic links. The zip's module path is the one
-// the committed go.mod names, and its version is v<N>.0.0 for the path's major version N.
+// zipcheck lists the committed files and their content with git archive as cmd/go does when the
+// proxy fetches the module: from a git directory of its own whose info/attributes turns
+// export-ignore and export-subst off for every file, so no .gitattributes, committed or not, and
+// no info/attributes of the repository changes the zip. Files that are not committed are not in
+// the zip: commit a change before you check it. golang.org/x/mod/zip then leaves out what a
+// module zip never holds: the files of nested modules, directories with a go.mod of their own
+// such as tools/ and consumer/, most files under vendor/, and symbolic links. The zip's module
+// path is the one the committed go.mod names, and its version is v<N>.0.0 for the path's major
+// version N.
 //
 // zipcheck checks these rules:
 //
@@ -33,8 +36,7 @@
 //     the root (each file whose name starts with a dot, and _typos.toml), and the files under
 //     .github. All but the Go sources, testdata and .github are at the root only.
 //   - No file is an image or an API specification, wherever it is, and no file is under tools/,
-//     consumer/ or skills/, which a go.mod of their own, or export-ignore in .gitattributes,
-//     keeps out of the zip.
+//     consumer/ or skills/, which a go.mod of their own keeps out of the zip.
 //   - Every file outside testdata directories is text: valid UTF-8 without a NUL byte.
 //   - LICENSE is in the zip: pkg.go.dev shows the documentation of a module only when it detects
 //     a license it allows.
@@ -79,6 +81,7 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -111,8 +114,8 @@ var rootFiles = []string{
 }
 
 // excludedDirs are the directories at the root whose files must stay out of the zip. A go.mod of
-// its own keeps a directory out, as the zip leaves out nested modules, and so does export-ignore
-// in .gitattributes, as git archive leaves out the files it marks.
+// its own keeps a directory out, as the zip leaves out nested modules; export-ignore in
+// .gitattributes does not, as cmd/go turns it off.
 var excludedDirs = []string{"tools", "consumer", "skills"}
 
 // imageExtensions are the extensions of image files, in lower case.
@@ -350,10 +353,10 @@ func (l limits) validate() error {
 
 // buildZip builds the module zip of the commit that HEAD names in the repository that holds the
 // directory repo, from the repository's top level, as the Go module proxy builds it: git archive
-// lists the committed files and their content, and golang.org/x/mod/zip leaves out what a module
-// zip never holds. The zip is for version, or for v<N>.0.0 when version is empty. It returns the
-// zip's module and version, and the zip. zip.CreateFromVCS does the same, but it does not accept
-// a git worktree.
+// lists the committed files and their content, as archiveHead runs it, and golang.org/x/mod/zip
+// leaves out what a module zip never holds. The zip is for version, or for v<N>.0.0 when version
+// is empty. It returns the zip's module and version, and the zip. zip.CreateFromVCS does the
+// same, but it does not accept a git worktree, and it keeps the commit's .gitattributes.
 func buildZip(ctx context.Context, repo, version string) (module.Version, []byte, error) {
 	out, err := git(ctx, repo, "rev-parse", "--show-toplevel")
 	if err != nil {
@@ -361,8 +364,7 @@ func buildZip(ctx context.Context, repo, version string) (module.Version, []byte
 			err)
 	}
 	top := strings.TrimSuffix(string(out), "\n")
-	out, err = git(ctx, top, "-c", "core.autocrlf=input", "-c", "core.eol=lf", "archive",
-		"--format=zip", "HEAD")
+	out, err = archiveHead(ctx, top)
 	if err != nil {
 		return module.Version{}, nil, fmt.Errorf("git archive HEAD in %s: %w", top, err)
 	}
@@ -406,6 +408,53 @@ func buildZip(ctx context.Context, repo, version string) (module.Version, []byte
 			err)
 	}
 	return mv, zipped.Bytes(), nil
+}
+
+// goAttributes is the line that cmd/go writes to the info/attributes of the git directory from
+// which it archives a module (ensureGitAttributes in cmd/go/internal/modfetch/codehost), so that
+// the zip of a commit is the same whatever the commit's .gitattributes say.
+const goAttributes = "* -export-subst -export-ignore\n"
+
+// archiveHead returns what git archive prints for the commit that HEAD names in the repository
+// whose top level is top, as cmd/go archives it: from a git directory of its own, whose
+// objects/info/alternates borrows the objects of the repository and whose info/attributes is
+// goAttributes. info/attributes takes precedence over every .gitattributes, so neither the
+// commit's nor the working tree's .gitattributes, nor the repository's own info/attributes,
+// changes the zip.
+func archiveHead(ctx context.Context, top string) ([]byte, error) {
+	out, err := git(ctx, top, "rev-parse", "--verify", "HEAD^{commit}")
+	if err != nil {
+		return nil, err
+	}
+	commit := strings.TrimSuffix(string(out), "\n")
+	out, err = git(ctx, top, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return nil, err
+	}
+	objects := filepath.Join(strings.TrimSuffix(string(out), "\n"), "objects")
+	dir, err := os.MkdirTemp("", "zipcheck-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	gitDir := "--git-dir=" + dir
+	if _, err = git(ctx, dir, gitDir, "init", "--bare", "--quiet"); err != nil {
+		return nil, err
+	}
+	for name, content := range map[string]string{
+		filepath.Join("objects", "info", "alternates"): objects + "\n",
+		filepath.Join("info", "attributes"):            goAttributes,
+	} {
+		file := filepath.Join(dir, name)
+		if err = os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			return nil, err
+		}
+		if err = os.WriteFile(file, []byte(content), 0o600); err != nil {
+			return nil, err
+		}
+	}
+	return git(ctx, dir, gitDir, "-c", "core.autocrlf=input", "-c", "core.eol=lf", "archive",
+		"--format=zip", commit)
 }
 
 // git runs git with args in dir and returns what it printed on stdout. It runs without the
@@ -569,7 +618,7 @@ func disallowed(name string) string {
 	switch {
 	case nested && slices.Contains(excludedDirs, top):
 		return fmt.Sprintf("%s/ must stay out of the module zip; keep it out with a go.mod of "+
-			"its own, or export-ignore in .gitattributes", top)
+			"its own, as the module proxy ignores export-ignore in .gitattributes", top)
 	case slices.Contains(imageExtensions, path.Ext(base)):
 		return "an image; images stay out of the module zip, so link to them from the docs"
 	case isSpec(name):

@@ -12,20 +12,29 @@
 # accepts is cut, and a link it would reject is left out. The file is written only when the scan
 # counts.
 #
+# trivy.sh sbom <module directory> <SBOM file> writes the CycloneDX SBOM that Trivy makes of the
+# go.mod in the directory to the SBOM file, with no vulnerabilities in it; the release workflow
+# attaches it to a release and attests it. Trivy reads a copy of go.mod, alone in a directory of
+# its own, as go.mod, so that the SBOM names no path of the machine. The SBOM must have the
+# bomFormat CycloneDX, a specVersion and a serialNumber, which actions/attest requires. The file
+# is written only when the SBOM counts.
+#
 # Trivy reads go.mod as it is: it lists the module itself and one package for each module a
 # require directive names, except a module that a replace directive points at a local directory,
 # for every version or for the version go.mod requires. The scan counts only when Trivy lists
 # exactly as many packages, besides the module itself, as go.mod has require directives (go mod
 # edit -json), not counting the ones replaced by a local directory. A report without results,
-# which Trivy writes as "Results": null or leaves out, counts only when that count is 0. Trivy runs
+# which Trivy writes as "Results": null or leaves out, counts only when that count is 0. The SBOM
+# counts only when its library components, besides the module itself, are that many. Trivy runs
 # in an empty directory with every setting on its command line, so no trivy.yaml, .trivyignore or
-# TRIVY_ environment variable can change the scan.
+# TRIVY_ environment variable can change the scan or the SBOM.
 #
-# Exit codes: 0 when nothing fails the scan; 1 when block finds a HIGH or CRITICAL vulnerability
-# with a fixed version; 2 when the scan did not run: the arguments are wrong, the directory has no
-# go.mod, jq is missing, bin/trivy is missing or is not the version the lock pins, go mod edit or
-# Trivy failed, Trivy's output is not a JSON report, its package count is not the number of
-# requirements, or the findings file cannot be written.
+# Exit codes: 0 when nothing fails the scan, or the SBOM is written; 1 when block finds a HIGH or
+# CRITICAL vulnerability with a fixed version; 2 when the scan or the SBOM did not run: the
+# arguments are wrong, the directory has no go.mod, jq is missing, bin/trivy is missing or is not
+# the version the lock pins, go mod edit or Trivy failed, Trivy's output is not a JSON report or
+# a CycloneDX SBOM, its package count is not the number of requirements, or the findings file or
+# the SBOM file cannot be written.
 set -euo pipefail
 
 fail() {
@@ -34,12 +43,15 @@ fail() {
   exit 2
 }
 
-[[ $# -eq 2 || $# -eq 3 ]] ||
-  fail "usage: trivy.sh <block|report> <module directory> [<findings file>]"
+usage="usage: trivy.sh <block|report> <module directory> [<findings file>], or trivy.sh sbom"
+usage+=" <module directory> <SBOM file>"
+[[ $# -eq 2 || $# -eq 3 ]] || fail "$usage"
 policy=$1
 dir=$2
 findings=${3:-}
-[[ $policy == block || $policy == report ]] || fail "the policy \"$policy\" is not block or report"
+[[ $policy == block || $policy == report || $policy == sbom ]] ||
+  fail "the mode \"$policy\" is not block, report or sbom"
+[[ $policy != sbom || -n $findings ]] || fail "$usage"
 [[ -f $dir/go.mod ]] || fail "$dir has no go.mod"
 command -v jq >/dev/null 2>&1 || fail "jq is not installed, so Trivy's report cannot be read"
 gomod=$(CDPATH='' cd -- "$dir" && pwd)/go.mod
@@ -79,6 +91,34 @@ mkdir "$work/empty"
 for var in $(compgen -e); do
   [[ $var != TRIVY_* ]] || unset "$var"
 done
+
+if [[ $policy == sbom ]]; then
+  mkdir "$work/module"
+  cp -- "$gomod" "$work/module/go.mod" || fail "copying $dir/go.mod failed"
+  code=0
+  (cd "$work/module" && "$bin" fs --format cyclonedx --config '' --ignorefile '' \
+    --skip-version-check --disable-telemetry --no-progress go.mod) >"$work/sbom.json" \
+    2>"$work/log" || code=$?
+  if [[ $code -ne 0 ]]; then
+    cat -- "$work/log"
+    fail "Trivy exited $code"
+  fi
+  jq -e '.bomFormat == "CycloneDX" and (.specVersion | type == "string")
+    and (.serialNumber | type == "string")' "$work/sbom.json" >/dev/null 2>&1 ||
+    fail "Trivy's output is not a CycloneDX SBOM"
+  module=$(jq -r '.Module.Path' <<<"$modfile")
+  packages=$(jq --arg module "$module" '[.components // [] | .[]
+    | select(.type == "library" and .name != $module)] | length' "$work/sbom.json")
+  [[ $packages -eq $expected ]] || fail "Trivy listed $packages packages in the SBOM of" \
+    "$dir/go.mod, which has $requires require directives$note"
+  sbom=$findings
+  cat -- "$work/sbom.json" >"$sbom" || fail "writing the SBOM to $sbom failed"
+  echo "trivy: $dir/go.mod: Trivy $want; CycloneDX SBOM, packages: $packages, require" \
+    "directives: $requires$note"
+  echo "trivy: PASS"
+  exit 0
+fi
+
 code=0
 (cd "$work/empty" && "$bin" fs --scanners vuln --list-all-pkgs --format json --exit-code 0 \
   --config '' --ignorefile '' --skip-version-check --disable-telemetry --no-progress \

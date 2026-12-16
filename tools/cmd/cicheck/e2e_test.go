@@ -11,6 +11,18 @@ import (
 const pinnedPDP = "permitio/pdp-v2:0.9.16@sha256:" +
 	"0000000000000000000000000000000000000000000000000000000000000000"
 
+// candidatePDP is the candidate release of the PDP, pinned by digest, a digest of ones.
+const candidatePDP = "permitio/pdp-v2:0.9.17@sha256:" +
+	"1111111111111111111111111111111111111111111111111111111111111111"
+
+// latestPinned is the PDP image by the tag latest, pinned by digest, a digest of ones.
+const latestPinned = "permitio/pdp-v2:latest@sha256:" +
+	"1111111111111111111111111111111111111111111111111111111111111111"
+
+// imageRule ends the problem of a step that starts the PDP image that it follows.
+const imageRule = ", which is not <image>:<tag>@sha256:<64 hex digits>; an end-to-end job runs " +
+	"a release of the PDP by its tag, pinned by digest\n"
+
 // specStep is the step of e2eJob that checks the PDP's spec.
 const specStep = "      - name: Check the PDP's spec\n" +
 	"        if: always() && steps.pdp.outcome == 'success'\n        run: |\n" +
@@ -175,9 +187,18 @@ func TestCheckE2E(t *testing.T) {
 			changes:  withE2E(pinnedPDP, "permitio/pdp-v2:0.9.16"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: " + ciE2E + ":94: job e2e starts the PDP image permitio/pdp-v2:0.9.16, " +
-					"which is not pinned by digest; a required end-to-end job runs " +
-					"<image>@sha256:<64 hex digits>\n",
+				"cicheck: " + ciE2E + ":94: job e2e starts the PDP image permitio/pdp-v2:0.9.16" +
+					imageRule,
+			},
+		},
+		{
+			name: "an e2e job that starts a PDP by its digest without a tag",
+			changes: withE2E(pinnedPDP,
+				"permitio/pdp-v2@sha256:"+strings.Repeat("0", 64)),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: " + ciE2E + ":94: job e2e starts the PDP image permitio/pdp-v2@sha256:" +
+					strings.Repeat("0", 64) + imageRule,
 			},
 		},
 		{
@@ -185,8 +206,9 @@ func TestCheckE2E(t *testing.T) {
 			changes:  withE2E("        env:\n          PDP_IMAGE: "+pinnedPDP+"\n", ""),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: " + ciE2E + ":91: job e2e starts the PDP without a PDP_IMAGE; a " +
-					"required end-to-end job runs <image>@sha256:<64 hex digits>\n",
+				"cicheck: " + ciE2E + ":91: job e2e starts the PDP without a PDP_IMAGE; an " +
+					"end-to-end job runs a release of the PDP by its tag, pinned by digest: " +
+					"<image>:<tag>@sha256:<64 hex digits>\n",
 			},
 		},
 		{
@@ -202,10 +224,8 @@ func TestCheckE2E(t *testing.T) {
 			changes: append(withE2E("PDP_IMAGE: "+pinnedPDP, "PDP_IMAGE: ${{ env.PDP_TAG }}"),
 				inCI("  WEEKLY_CRON: \"0 1 * * 1\"\n", "  WEEKLY_CRON: \"0 1 * * 1\"\n"+
 					"  PDP_TAG: permitio/pdp-v2:0.9.16\n")),
-			wantExit: exitFailed,
-			wantStdout: []string{
-				"job e2e starts the PDP image permitio/pdp-v2:0.9.16, which is not pinned",
-			},
+			wantExit:   exitFailed,
+			wantStdout: []string{"job e2e starts the PDP image permitio/pdp-v2:0.9.16" + imageRule},
 		},
 		{
 			name: "an e2e job that starts a PDP of a variable the env does not set",
@@ -986,13 +1006,13 @@ const uploadStep = "      - name: Upload the request record\n" +
 	"        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2\n" +
 	"        with:\n          name: e2e-record\n          path: e2e-record.jsonl\n"
 
-// e2eLatestJob is the advisory leg latest, which follows every rule: the newest release of the
-// PDP container by tag, its tests run against it and checked against tools/e2e/required.txt, and
-// its spec checked.
+// e2eLatestJob is the advisory leg latest, which follows every rule: the candidate release of the
+// PDP container by its tag, pinned by digest, its tests run against it and checked against
+// tools/e2e/required.txt, and its spec checked.
 const e2eLatestJob = "  e2e-latest:\n" + advisoryLegStart +
 	"    env:\n      LEG: latest\n    steps:\n" + createStep +
 	"      - name: Start the PDP\n        id: pdp\n        env:\n" +
-	"          PDP_IMAGE: permitio/pdp-v2:latest\n" +
+	"          PDP_IMAGE: " + candidatePDP + "\n" +
 	"        run: .github/scripts/pdp-up.sh up\n" +
 	"      - name: Run the end-to-end tests\n" + containerPDPEnv + "        run: |\n" + stopRun +
 	goTestLine +
@@ -1044,15 +1064,15 @@ func withLegs(t *testing.T, job, from, to string) []change {
 // of pinned, latest and cloudpdp, runs the tests of that leg against the PDP of that leg, checks
 // its run against the list of required tests of that leg, deletes its scratch environment under
 // always() and reads the secret only in the integration environment; the leg latest starts the
-// newest release of the PDP, by tag; the leg cloudpdp starts no PDP; and an advisory leg makes no
-// deployment. Each case adds the e2e job and the advisory legs to ci.yml, with from replaced with
-// to in the job job, and then makes the changes extra.
+// candidate release of the PDP, by its tag pinned by digest; the leg cloudpdp starts no PDP; and
+// an advisory leg makes no deployment. Each case adds the e2e job and the advisory legs to
+// ci.yml, with from replaced with to in the job job, and then makes the changes extra.
 func TestCheckE2ELegs(t *testing.T) {
 	const (
 		at         = "cicheck: .github/workflows/ci.yml:"
 		cloudList  = "-require-file tools/e2e/required-cloudpdp.txt "
 		noDeploy   = "    environment:\n      name: integration\n      deployment: false\n"
-		latestPDP  = "PDP_IMAGE: permitio/pdp-v2:latest"
+		latestPDP  = "PDP_IMAGE: " + candidatePDP
 		deleteIf   = "        if: always()\n        run: .github/scripts/e2e-env.sh delete"
 		deleteNoIf = "        run: .github/scripts/e2e-env.sh delete"
 		testStep   = "      - name: Run the end-to-end tests\n"
@@ -1072,10 +1092,13 @@ func TestCheckE2ELegs(t *testing.T) {
 		lockMsg = "cicheck: DID NOT RUN: tools/specs/lock.json: the url of pdp-cloud, %q, is " +
 			"not an absolute URL such as https://cloudpdp.api.permit.io/openapi.json; cicheck " +
 			"checks the PERMIT_PDP_URL of the leg cloudpdp against its origin\n"
-		latestMsg = "job e2e-latest is the leg latest, so it starts the newest release of the " +
-			"PDP by its tag: its PDP_IMAGE is <image>:<tag>, with no digest, and not "
-		unpinnedMsg = ", against a PDP that this repository does not pin, so ADVISORY_JOBS " +
-			"names it: a new release of the PDP, or a change of the cloud PDP, must not fail CI\n"
+		latestMsg   = "job e2e-latest starts the PDP image "
+		unpinnedMsg = ", against a PDP other than the pinned one, so ADVISORY_JOBS names it: " +
+			"the candidate release of the PDP, or a change of the cloud PDP, must not fail CI\n"
+		ones = "1111111111111111111111111111111111111111111111111111111111111111"
+		// shortDigest is candidatePDP with a digest of 63 hex digits.
+		shortDigest = "permitio/pdp-v2:0.9.17@sha256:" +
+			"111111111111111111111111111111111111111111111111111111111111111"
 		deployMsg = "is in ADVISORY_JOBS, so it uses the integration environment with " +
 			"deployment: false and makes no deployment: a pull request into master needs a " +
 			"successful deployment to that environment, which a job that may fail must not " +
@@ -1306,48 +1329,82 @@ func TestCheckE2ELegs(t *testing.T) {
 			wantStdout: []string{"job e2e-latest deletes its scratch environment in a step"},
 		},
 		{
-			name: "the latest leg pinned by digest",
-			job:  latestJob, from: latestPDP, to: "PDP_IMAGE: " + pinnedPDP,
-			wantExit: exitFailed, wantStdout: []string{at + "135: " + latestMsg + pinnedPDP + "\n"},
+			name: "the latest leg by its tag without a digest",
+			job:  latestJob, from: latestPDP, to: "PDP_IMAGE: permitio/pdp-v2:0.9.17",
+			wantExit:   exitFailed,
+			wantStdout: []string{at + "135: " + latestMsg + "permitio/pdp-v2:0.9.17" + imageRule},
 		},
 		{
-			name: "the latest leg without a tag",
+			name: "the latest leg by the tag latest",
+			job:  latestJob, from: latestPDP, to: "PDP_IMAGE: permitio/pdp-v2:latest",
+			wantExit:   exitFailed,
+			wantStdout: []string{at + "135: " + latestMsg + "permitio/pdp-v2:latest" + imageRule},
+		},
+		{
+			name: "the latest leg by the tag latest pinned by digest",
+			job:  latestJob, from: latestPDP, to: "PDP_IMAGE: " + latestPinned,
+			wantExit: exitFailed,
+			wantStdout: []string{
+				at + "135: " + latestMsg + latestPinned + ", whose tag latest names no " +
+					"release; an end-to-end job runs a release of the PDP by its tag, pinned " +
+					"by digest\n",
+			},
+		},
+		{
+			name: "the latest leg by its digest without a tag",
+			job:  latestJob, from: latestPDP, to: "PDP_IMAGE: permitio/pdp-v2@sha256:" + ones,
+			wantExit:   exitFailed,
+			wantStdout: []string{latestMsg + "permitio/pdp-v2@sha256:" + ones + imageRule},
+		},
+		{
+			name: "the latest leg without a tag or a digest",
 			job:  latestJob, from: latestPDP, to: "PDP_IMAGE: permitio/pdp-v2",
-			wantExit: exitFailed, wantStdout: []string{latestMsg + "permitio/pdp-v2\n"},
+			wantExit: exitFailed, wantStdout: []string{latestMsg + "permitio/pdp-v2" + imageRule},
+		},
+		{
+			name: "the latest leg with a short digest",
+			job:  latestJob, from: latestPDP, to: "PDP_IMAGE: " + shortDigest,
+			wantExit: exitFailed, wantStdout: []string{latestMsg + shortDigest + imageRule},
+		},
+		{
+			name: "the latest leg with an upper-case digest",
+			job:  latestJob, from: latestPDP, to: "PDP_IMAGE: permitio/pdp-v2:0.9.17@sha256:" +
+				strings.Repeat("A", 64),
+			wantExit:   exitFailed,
+			wantStdout: []string{latestMsg + "permitio/pdp-v2:0.9.17@sha256:AAAA"},
 		},
 		{
 			name: "the latest leg without a PDP_IMAGE",
 			job:  latestJob, from: "        env:\n          " + latestPDP + "\n", to: "",
 			wantExit: exitFailed,
 			wantStdout: []string{
-				at + "132: job e2e-latest starts the PDP without a PDP_IMAGE; the leg latest " +
-					"runs <image>:<tag>, the newest release, with no digest\n",
+				at + "132: job e2e-latest starts the PDP without a PDP_IMAGE; an end-to-end job " +
+					"runs a release of the PDP by its tag, pinned by digest: " +
+					"<image>:<tag>@sha256:<64 hex digits>\n",
 			},
 		},
 		{
 			name: "the latest leg's image from the workflow env", wantExit: exitPassed,
-			job: latestJob, from: latestPDP, to: "PDP_IMAGE: ${{ env.PDP_IMAGE_LATEST }}",
+			job: latestJob, from: latestPDP,
+			to: "PDP_IMAGE: ${{ env.PDP_IMAGE_CANDIDATE_TAG }}@" +
+				"${{ env.PDP_IMAGE_CANDIDATE_DIGEST }}",
 			extra: []change{inCI("  WEEKLY_CRON: \"0 1 * * 1\"\n",
-				"  WEEKLY_CRON: \"0 1 * * 1\"\n  PDP_IMAGE_LATEST: permitio/pdp-v2:latest\n")},
+				"  WEEKLY_CRON: \"0 1 * * 1\"\n  PDP_IMAGE_CANDIDATE_TAG: permitio/pdp-v2:0.9.17\n"+
+					"  PDP_IMAGE_CANDIDATE_DIGEST: >-\n    sha256:"+ones+"\n")},
 		},
 		{
 			name: "the latest leg's image from a variable the env does not set",
-			job:  latestJob, from: latestPDP, to: "PDP_IMAGE: ${{ env.PDP_IMAGE_LATEST }}",
+			job:  latestJob, from: latestPDP, to: "PDP_IMAGE: ${{ env.PDP_IMAGE_CANDIDATE_TAG }}",
 			wantExit:   exitFailed,
-			wantStdout: []string{latestMsg + "${{ env.PDP_IMAGE_LATEST }}\n"},
+			wantStdout: []string{latestMsg + "${{ env.PDP_IMAGE_CANDIDATE_TAG }}" + imageRule},
 		},
 		{
 			name: "the latest leg outside ADVISORY_JOBS",
 			extra: []change{
 				inCI("ADVISORY_JOBS: e2e-latest e2e-cloudpdp", "ADVISORY_JOBS: e2e-cloudpdp"),
 			},
-			wantExit: exitFailed,
-			wantStdout: []string{
-				at + "116: job e2e-latest runs the leg latest" + unpinnedMsg,
-				at + "135: job e2e-latest starts the PDP image permitio/pdp-v2:latest, which " +
-					"is not pinned by digest; a required end-to-end job runs " +
-					"<image>@sha256:<64 hex digits>\n",
-			},
+			wantExit:   exitFailed,
+			wantStdout: []string{at + "116: job e2e-latest runs the leg latest" + unpinnedMsg},
 		},
 		{
 			name: "the cloud leg outside ADVISORY_JOBS",

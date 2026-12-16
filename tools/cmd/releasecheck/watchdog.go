@@ -187,9 +187,9 @@ func watchdog(r *report, in watchdogInputs) {
 // release.yml attested from master for the tag's commit. GitHub deletes workflow runs after the
 // retention period and keeps attestations, so the runs of release.yml named release <tag>, from
 // master, for the commit, only say why a tag has no such attestation: one in progress leaves the
-// tag pending, as release.yml creates the tag in publish, before verify attests the zip; one that
-// completed is reported with its conclusion; and without one, the tag was created outside
-// release.yml.
+// tag pending, as for a tag created by hand that the run is publishing, before its draft job
+// attests the zip; one that completed is reported with its conclusion; and without one, the tag
+// was created outside release.yml.
 func checkV2Tag(r *report, t tag, in watchdogInputs) {
 	missing := missingAttestation(t, in)
 	if missing == "" {

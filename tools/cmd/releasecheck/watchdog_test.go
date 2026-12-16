@@ -92,9 +92,9 @@ func (p provenance) json() string {
 		`"buildSignerURI": %q, "sourceRepositoryRef": %q, "sourceRepositoryDigest": %q, `+
 		`"buildTrigger": "workflow_dispatch"}}, "statement": {"_type": `+
 		`"https://in-toto.io/Statement/v1", "predicateType": %q, "subject": [{"name": %q, `+
-		`"digest": {"sha256": %q}}, {"name": "permit-golang.sbom.json", "digest": {"sha256": `+
-		`%q}}], "predicate": {}}}}`, p.signer, p.signer, p.ref, p.commit, p.predicateType, p.zip,
-		p.sum, sbomSum)
+		`"digest": {"sha256": %q}}, {"name": %q, "digest": {"sha256": %q}}], "predicate": `+
+		`{}}}}`, p.signer, p.signer, p.ref, p.commit, p.predicateType, p.zip, p.sum,
+		strings.TrimSuffix(p.zip, ".zip")+".cdx.json", sbomSum)
 }
 
 // zipOf is what tag-watchdog.yml found for the module zip of the tag's release: its SHA-256,

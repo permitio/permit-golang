@@ -2,6 +2,8 @@ package scripts
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -14,9 +16,10 @@ import (
 )
 
 // trivyStub is a stand-in for Trivy. For --version it prints the version that STUB_VERSION names.
-// For a scan it appends its working directory, its arguments, the files in its working directory
-// and the TRIVY_ variables of its environment to the file STUB_LOG names, prints the file that
-// STUB_REPORT names, logs a line to stderr and exits with STUB_EXIT.
+// For a scan it appends its working directory, its arguments, the files in its working directory,
+// the lines of the go.mod there if there is one, and the TRIVY_ variables of its environment to
+// the file STUB_LOG names, prints the file that STUB_REPORT names, logs a line to stderr and
+// exits with STUB_EXIT.
 const trivyStub = `#!/bin/sh
 if [ "$1" = --version ]; then
 	printf 'Version: %s\nVulnerability DB:\n  Version: 2\n' "$STUB_VERSION"
@@ -26,6 +29,7 @@ fi
 	echo "pwd $PWD"
 	for arg in "$@"; do echo "arg $arg"; done
 	ls -A | sed 's/^/file /'
+	[ ! -f go.mod ] || sed 's/^/gomod /' go.mod
 	env | grep '^TRIVY_' | sed 's/^/env /'
 } >>"$STUB_LOG"
 cat "$STUB_REPORT"
@@ -34,6 +38,28 @@ exit "$STUB_EXIT"
 `
 
 const trivyLock = "[trivy]\nversion = 0.75.0\nurl = https://example.com/trivy-{version}.tar.gz\n"
+
+// minimalSBOM is the least that trivy.sh takes for a CycloneDX SBOM, with no components.
+const minimalSBOM = `{"bomFormat":"CycloneDX","specVersion":"1.7",` +
+	`"serialNumber":"urn:uuid:00000000-0000-4000-8000-000000000000"}`
+
+// trivyUsage is the usage line of trivy.sh.
+const trivyUsage = "usage: trivy.sh <block|report> <module directory> [<findings file>], or " +
+	"trivy.sh sbom <module directory> <SBOM file>"
+
+// trivyScanArgs are the arguments of a scan before the go.mod, as the stub logs them, and
+// trivySBOMArgs the arguments of an SBOM.
+var (
+	trivyScanArgs = []string{
+		"arg fs", "arg --scanners", "arg vuln", "arg --list-all-pkgs", "arg --format", "arg json",
+		"arg --exit-code", "arg 0", "arg --config", "arg ", "arg --ignorefile", "arg ",
+		"arg --skip-version-check", "arg --disable-telemetry", "arg --no-progress",
+	}
+	trivySBOMArgs = []string{
+		"arg fs", "arg --format", "arg cyclonedx", "arg --config", "arg ", "arg --ignorefile",
+		"arg ", "arg --skip-version-check", "arg --disable-telemetry", "arg --no-progress",
+	}
+)
 
 // trivyReport returns the Trivy report fixture name, with change applied to its decoded form when
 // change is not nil.
@@ -84,8 +110,8 @@ func TestTrivy(t *testing.T) {
 	resultsNull := func(report map[string]any) { report["Results"] = nil }
 	tests := []struct {
 		name string
-		// policy is the first argument, block when empty; gomod is the module's go.mod, which is
-		// not written when empty; report is what Trivy prints, and code its exit code.
+		// policy is the first argument, the mode, block when empty; gomod is the module's go.mod,
+		// which is not written when empty; report is what Trivy prints, and code its exit code.
 		policy, gomod, report string
 		code                  string
 		// version is what bin/trivy --version reports, 0.75.0 when empty; noTrivy leaves
@@ -95,10 +121,11 @@ func TestTrivy(t *testing.T) {
 		args          []string
 		wantExit      int
 		wantStdout    []string
-		// findings passes a findings file, whose lines must be wantFindings; findingsDir
-		// passes a directory instead.
-		findings, findingsDir bool
-		wantFindings          []string
+		// findings passes a findings file, whose lines must be wantFindings; sbom passes an SBOM
+		// file, which must hold the report when the exit is 0 and not exist otherwise;
+		// findingsDir passes a directory as the third argument instead.
+		findings, sbom, findingsDir bool
+		wantFindings                []string
 	}{
 		{
 			name: "Results null and no requirements", gomod: noRequires,
@@ -377,18 +404,81 @@ func TestTrivy(t *testing.T) {
 			wantStdout: []string{"trivy: MODULE has no go.mod\n" + didNotRun},
 		},
 		{
-			name: "another policy", policy: "warn", gomod: noRequires, wantExit: 2,
-			wantStdout: []string{"trivy: the policy \"warn\" is not block or report\n"},
+			name: "another mode", policy: "warn", gomod: noRequires, wantExit: 2,
+			wantStdout: []string{"trivy: the mode \"warn\" is not block, report or sbom\n"},
 		},
 		{
 			name: "no arguments", args: []string{}, wantExit: 2,
-			wantStdout: []string{
-				"trivy: usage: trivy.sh <block|report> <module directory> [<findings file>]\n",
-			},
+			wantStdout: []string{"trivy: " + trivyUsage + "\n" + didNotRun},
 		},
 		{
 			name: "four arguments", args: []string{"block", ".", "f", "g"}, wantExit: 2,
-			wantStdout: []string{"trivy: usage: trivy.sh <block|report> <module directory> "},
+			wantStdout: []string{"trivy: " + trivyUsage + "\n"},
+		},
+		{
+			name: "an SBOM", policy: "sbom", gomod: oneRequire, sbom: true,
+			report: trivyReport(t, "trivy-sbom.json", nil), wantExit: 0,
+			wantStdout: []string{
+				"trivy: MODULE/go.mod: Trivy 0.75.0; CycloneDX SBOM, packages: 1, require " +
+					"directives: 1\ntrivy: PASS\n",
+			},
+		},
+		{
+			name: "an SBOM of a module without requirements", policy: "sbom", gomod: noRequires,
+			sbom: true, report: minimalSBOM, wantExit: 0,
+			wantStdout: []string{"CycloneDX SBOM, packages: 0, require directives: 0\n"},
+		},
+		{
+			name: "an SBOM of a module with a local replacement", policy: "sbom", sbom: true,
+			gomod:  oneRequire + local + "replace example.com/local => ../local\n",
+			report: trivyReport(t, "trivy-sbom.json", nil), wantExit: 0,
+			wantStdout: []string{
+				"CycloneDX SBOM, packages: 1, require directives: 2, 1 of them replaced by a " +
+					"local directory, which Trivy leaves out\n",
+			},
+		},
+		{
+			name: "an SBOM without a package", policy: "sbom", sbom: true, wantExit: 2,
+			gomod:  oneRequire + "require golang.org/x/net v0.23.0\n",
+			report: trivyReport(t, "trivy-sbom.json", nil),
+			wantStdout: []string{
+				"trivy: Trivy listed 1 packages in the SBOM of MODULE/go.mod, which has 2 " +
+					"require directives\n" + didNotRun,
+			},
+		},
+		{
+			name: "an SBOM without components", policy: "sbom", gomod: oneRequire, sbom: true,
+			report: minimalSBOM, wantExit: 2,
+			wantStdout: []string{"trivy: Trivy listed 0 packages in the SBOM of MODULE/go.mod"},
+		},
+		{
+			name: "an SBOM without a serial number", policy: "sbom", gomod: noRequires,
+			sbom: true, report: `{"bomFormat":"CycloneDX","specVersion":"1.7"}`, wantExit: 2,
+			wantStdout: []string{"trivy: Trivy's output is not a CycloneDX SBOM\n" + didNotRun},
+		},
+		{
+			name: "an SBOM that is a scan report", policy: "sbom", gomod: oneRequire, sbom: true,
+			report: trivyReport(t, "trivy-oauth2.json", nil), wantExit: 2,
+			wantStdout: []string{"trivy: Trivy's output is not a CycloneDX SBOM\n" + didNotRun},
+		},
+		{
+			name: "an SBOM that is not JSON", policy: "sbom", gomod: noRequires, sbom: true,
+			report: "not JSON", wantExit: 2,
+			wantStdout: []string{"trivy: Trivy's output is not a CycloneDX SBOM\n"},
+		},
+		{
+			name: "an SBOM that Trivy fails", policy: "sbom", gomod: noRequires, sbom: true,
+			report: trivyReport(t, "trivy-sbom.json", nil), code: "1", wantExit: 2,
+			wantStdout: []string{"FATAL stub log line\ntrivy: Trivy exited 1\n" + didNotRun},
+		},
+		{
+			name: "an SBOM file that cannot be written", policy: "sbom", gomod: oneRequire,
+			findingsDir: true, report: trivyReport(t, "trivy-sbom.json", nil), wantExit: 2,
+			wantStdout: []string{"trivy: writing the SBOM to FINDINGS failed\n" + didNotRun},
+		},
+		{
+			name: "an SBOM without a file", args: []string{"sbom", "."}, wantExit: 2,
+			wantStdout: []string{"trivy: " + trivyUsage + "\n" + didNotRun},
 		},
 	}
 	// Every repository links bin/trivy to one stub, since some systems check each new executable
@@ -439,7 +529,7 @@ func TestTrivy(t *testing.T) {
 			switch {
 			case tt.args != nil:
 				args = tt.args
-			case tt.findings:
+			case tt.findings, tt.sbom:
 				args = append(args, findings)
 			case tt.findingsDir:
 				findings = t.TempDir()
@@ -472,10 +562,13 @@ func TestTrivy(t *testing.T) {
 				t.Errorf("stdout does not end with the verdict:\n%s", stdout)
 			}
 			if tt.wantExit != 2 || strings.Contains(stdout, "packages:") {
-				checkTrivyCall(t, logFile, module, root)
+				checkTrivyCall(t, logFile, module, root, policy == "sbom")
 			}
 			if tt.findings {
 				checkFindings(t, findings, tt.wantFindings)
+			}
+			if tt.sbom {
+				checkSBOM(t, findings, tt.report, tt.wantExit == 0)
 			}
 		})
 	}
@@ -536,9 +629,28 @@ func checkFindings(t *testing.T, path string, want []string) {
 	}
 }
 
-// checkTrivyCall checks that the stub ran once, in an empty directory outside the repository and
-// the module, with every setting on its command line and no TRIVY_ variable in its environment.
-func checkTrivyCall(t *testing.T, logFile, module, root string) {
+// checkSBOM checks that the SBOM file holds report when written is true, and does not exist
+// otherwise.
+func checkSBOM(t *testing.T, path, report string, written bool) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	switch {
+	case !written && !errors.Is(err, fs.ErrNotExist):
+		t.Errorf("the SBOM file exists or cannot be read (%v), want no file", err)
+	case !written:
+	case err != nil:
+		t.Fatal(err)
+	case string(data) != report:
+		t.Errorf("the SBOM file holds\n%s\nwant\n%s", data, report)
+	}
+}
+
+// checkTrivyCall checks that the stub ran once, in a directory outside the repository and the
+// module, with every setting on its command line and no TRIVY_ variable in its environment: a
+// scan in an empty directory, of the module's go.mod by its path, or, with sbom, an SBOM in a
+// directory that holds only a copy of the module's go.mod, which Trivy reads as go.mod, so that
+// the SBOM names no path of the machine.
+func checkTrivyCall(t *testing.T, logFile, module, root string, sbom bool) {
 	t.Helper()
 	data, err := os.ReadFile(logFile)
 	if err != nil {
@@ -549,19 +661,31 @@ func checkTrivyCall(t *testing.T, logFile, module, root string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{
-		"arg fs", "arg --scanners", "arg vuln", "arg --list-all-pkgs", "arg --format", "arg json",
-		"arg --exit-code", "arg 0", "arg --config", "arg ", "arg --ignorefile", "arg ",
-		"arg --skip-version-check", "arg --disable-telemetry", "arg --no-progress",
-	}
-	if len(lines) != len(want)+2 || !strings.HasPrefix(lines[0], "pwd ") ||
-		!slices.Equal(lines[1:len(want)+1], want) {
-		t.Fatalf("Trivy ran with:\n%s\nwant one run with the arguments:\n%s",
-			data, strings.Join(want, "\n"))
-	}
-	scanned, err := filepath.EvalSymlinks(strings.TrimPrefix(lines[len(want)+1], "arg "))
-	if err != nil || scanned != gomod {
-		t.Errorf("Trivy scanned %s, want %s", lines[len(want)+1], gomod)
+	if sbom {
+		content, err := os.ReadFile(gomod)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := slices.Concat(trivySBOMArgs, []string{"arg go.mod", "file go.mod"})
+		for line := range strings.SplitSeq(strings.TrimSuffix(string(content), "\n"), "\n") {
+			want = append(want, "gomod "+line)
+		}
+		if len(lines) == 0 || !strings.HasPrefix(lines[0], "pwd ") ||
+			!slices.Equal(lines[1:], want) {
+			t.Fatalf("Trivy ran with:\n%s\nwant one run with:\n%s", data,
+				strings.Join(want, "\n"))
+		}
+	} else {
+		want := trivyScanArgs
+		if len(lines) != len(want)+2 || !strings.HasPrefix(lines[0], "pwd ") ||
+			!slices.Equal(lines[1:len(want)+1], want) {
+			t.Fatalf("Trivy ran with:\n%s\nwant one run with the arguments:\n%s",
+				data, strings.Join(want, "\n"))
+		}
+		scanned, err := filepath.EvalSymlinks(strings.TrimPrefix(lines[len(want)+1], "arg "))
+		if err != nil || scanned != gomod {
+			t.Errorf("Trivy scanned %s, want %s", lines[len(want)+1], gomod)
+		}
 	}
 	dir := strings.TrimPrefix(lines[0], "pwd ")
 	for _, other := range []string{module, root} {

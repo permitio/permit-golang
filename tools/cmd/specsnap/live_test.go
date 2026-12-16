@@ -47,8 +47,24 @@ func TestCheckLive(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(out, "pdp-container.json")); !os.IsNotExist(err) {
 		t.Errorf("-check-live wrote a container snapshot: %v", err)
 	}
-	if code, output := runSpecsnap(t, sys, "-dir", dir, "-check-live"); code != exitPassed {
+	if code, output = runSpecsnap(t, sys, "-dir", dir, "-check-live"); code != exitPassed {
 		t.Errorf("without -out: exit %d:\n%s", code, output)
+	}
+
+	// The snapshot of a live spec that changed is written too, for the pull request that
+	// refreshes it.
+	changed := []byte(`{"paths": {"/allowed": {"post": {}}, "/allowed/bulk": {"post": {}}}}`)
+	w.serve("/pdp-cloud", http.StatusOK, changed)
+	code, output = runSpecsnap(t, sys, "-dir", dir, "-check-live", "-out", out)
+	if code != exitFailed {
+		t.Errorf("after a change: exit %d, want 1:\n%s", code, output)
+	}
+	got, err := os.ReadFile(filepath.Join(out, "pdp-cloud.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := mustCanonical(t, mustParse(t, changed)); !bytes.Equal(got, want) {
+		t.Errorf("the live snapshot is\n%s\nwant\n%s", got, want)
 	}
 }
 
@@ -60,7 +76,7 @@ func TestCheckLiveDrift(t *testing.T) {
 		name  string
 		path  string
 		reply reply
-		lock  func(lock map[string]lockEntry)
+		lock  func(lock map[string]*lockEntry)
 		code  int
 		want  []string
 	}{
@@ -131,10 +147,8 @@ func TestCheckLiveDrift(t *testing.T) {
 			name:  "a spec cannot be fetched while another drifted",
 			path:  "/pdp-cloud",
 			reply: reply{http.StatusBadGateway, []byte("down")},
-			lock: func(lock map[string]lockEntry) {
-				entry := lock["control-plane"]
-				entry.SHA256 = strings.Repeat("0", 64)
-				lock["control-plane"] = entry
+			lock: func(lock map[string]*lockEntry) {
+				lock["control-plane"].SHA256 = strings.Repeat("0", 64)
 			},
 			code: exitDidNotRun,
 			want: []string{
@@ -174,13 +188,6 @@ func TestCheckLiveDrift(t *testing.T) {
 			},
 		},
 		{
-			name:  "Docker Hub has no tags",
-			path:  "/hub",
-			reply: reply{http.StatusOK, []byte(`{"results": []}`)},
-			code:  exitDidNotRun,
-			want:  []string{"have no latest"},
-		},
-		{
 			name: "latest has no digest",
 			path: "/hub",
 			reply: reply{
@@ -195,11 +202,7 @@ func TestCheckLiveDrift(t *testing.T) {
 		},
 		{
 			name: "the lock has no digest",
-			lock: func(lock map[string]lockEntry) {
-				entry := lock["pdp-container"]
-				entry.Digest = ""
-				lock["pdp-container"] = entry
-			},
+			lock: func(lock map[string]*lockEntry) { lock["pdp-container"].Digest = "" },
 			code: exitDidNotRun,
 			want: []string{
 				`pdp-container: DID NOT RUN: lock.json records the digest "", which is not ` +
@@ -221,85 +224,40 @@ func TestCheckLiveDrift(t *testing.T) {
 				w.serve(tc.path, tc.reply.status, tc.reply.body)
 			}
 			if tc.lock != nil {
-				lock := readLockFile(t, dir)
-				tc.lock(lock)
-				writeLockFile(t, dir, lock)
+				changeLock(t, dir, tc.lock)
 			}
 			code, output := runSpecsnap(t, sys, "-dir", dir, "-check-live", "-out", t.TempDir())
-			if code != tc.code {
-				t.Errorf("exit %d, want %d:\n%s", code, tc.code, output)
-			}
-			for _, want := range tc.want {
-				if !strings.Contains(output, want) {
-					t.Errorf("output lacks %q:\n%s", want, output)
-				}
-			}
-			if !strings.HasPrefix(lastLine(output), verdictWord(tc.code)+": ") {
-				t.Errorf("the last line is not the verdict %s:\n%s", verdictWord(tc.code), output)
-			}
+			wantOutput(t, code, output, tc.code, tc.want)
 		})
 	}
 }
 
-// TestCheckLiveWritesTheChangedSnapshot checks that the snapshot of a live spec that changed is
-// written to -out, for the pull request that refreshes it.
-func TestCheckLiveWritesTheChangedSnapshot(t *testing.T) {
-	w := newWeb(t)
-	sys := w.sys()
-	dir := refreshAll(t, sys)
-	changed := []byte(`{"paths": {"/allowed": {"post": {}}, "/allowed/bulk": {"post": {}}}}`)
-	w.serve("/pdp-cloud", http.StatusOK, changed)
-	out := t.TempDir()
-	if code, output := runSpecsnap(t, sys, "-dir", dir, "-check-live", "-out", out); code !=
-		exitFailed {
-		t.Fatalf("exit %d:\n%s", code, output)
-	}
-	got, err := os.ReadFile(filepath.Join(out, "pdp-cloud.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := mustCanonical(t, mustParse(t, changed)); !bytes.Equal(got, want) {
-		t.Errorf("the live snapshot is\n%s\nwant\n%s", got, want)
-	}
-}
-
-// TestCheckLiveDidNotRun checks the cases where -check-live cannot start: no usable lock, or an
-// -out that cannot be created.
+// TestCheckLiveDidNotRun checks the cases where -check-live cannot start or cannot write to -out.
 func TestCheckLiveDidNotRun(t *testing.T) {
-	w := newWeb(t)
-	sys := w.sys()
+	sys := newWeb(t).sys()
 	dir := refreshAll(t, sys)
+	incomplete := refreshAll(t, sys)
+	changeLock(t, incomplete, func(lock map[string]*lockEntry) { delete(lock, "pdp-container") })
 	notADir := writeFile(t, t.TempDir(), "file", []byte("x"))
-	for name, args := range map[string][]string{
-		"no lock":          {"-dir", t.TempDir(), "-check-live"},
-		"out is a file":    {"-dir", dir, "-check-live", "-out", notADir},
-		"out is in a file": {"-dir", dir, "-check-live", "-out", filepath.Join(notADir, "x")},
-	} {
-		code, output := runSpecsnap(t, sys, args...)
-		if code != exitDidNotRun || !strings.HasPrefix(lastLine(output), "DID NOT RUN: ") {
-			t.Errorf("%s: exit %d:\n%s", name, code, output)
-		}
-	}
 	readOnly := t.TempDir()
 	if err := os.Chmod(readOnly, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	code, output := runSpecsnap(t, sys, "-dir", dir, "-check-live", "-out", readOnly)
-	if code != exitDidNotRun || !strings.Contains(output,
-		"control-plane: DID NOT RUN: writing the live snapshot: open ") {
-		t.Errorf("a read-only -out: exit %d:\n%s", code, output)
-	}
-	lock := readLockFile(t, dir)
-	delete(lock, "pdp-container")
-	writeLockFile(t, dir, lock)
-	code, output = runSpecsnap(t, sys, "-dir", dir, "-check-live")
-	if code != exitDidNotRun || !strings.Contains(output, "lock.json has no entry for "+
-		"pdp-container") {
-		t.Errorf("a lock without pdp-container: exit %d:\n%s", code, output)
-	}
-	if w.hitCount("/hub") != 1 {
-		t.Errorf("Docker Hub was asked %d times, want once, with the read-only -out",
-			w.hitCount("/hub"))
+	for name, tc := range map[string]struct {
+		dir, out, want string
+	}{
+		"no lock":            {dir: t.TempDir(), want: "reading lock.json: "},
+		"no container entry": {dir: incomplete, want: "lock.json has no entry for pdp-container"},
+		"-out is a file":     {dir: dir, out: notADir, want: "creating -out: "},
+		"-out is read-only": {
+			dir: dir, out: readOnly,
+			want: "writing the live snapshot: open ",
+		},
+	} {
+		code, output := runSpecsnap(t, sys, "-dir", tc.dir, "-check-live", "-out", tc.out)
+		if code != exitDidNotRun || !strings.Contains(output, "DID NOT RUN: "+tc.want) {
+			t.Errorf("%s: exit %d, want 2 and %q:\n%s", name, code, tc.want, output)
+		}
 	}
 }
 

@@ -11,6 +11,11 @@
     },
     "schemas": {
       "Note": {
+        "dependentRequired": {
+          "title": [
+            "summary"
+          ]
+        },
         "discriminator": {
           "mapping": {
             "title": "#/components/schemas/Note"
@@ -53,6 +58,9 @@
           },
           "title": {
             "maxLength": 100,
+            "type": "string"
+          },
+          "x-name": {
             "type": "string"
           }
         },
@@ -97,6 +105,9 @@
             }
           },
           "404": {}
+        },
+        "security": {
+          "title": "kept, though security should be an array"
         },
         "x-internal": {
           "description": "kept: an extension is data"

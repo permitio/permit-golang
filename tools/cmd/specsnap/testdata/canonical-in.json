@@ -15,6 +15,7 @@
         "summary": "Prose",
         "description": "Prose.",
         "x-internal": {"description": "kept: an extension is data"},
+        "security": {"title": "kept, though security should be an array"},
         "responses": {
           "200": {
             "description": "Prose.",
@@ -52,8 +53,10 @@
             "properties": {"summary": {"type": "integer", "minimum": 1.50, "maximum": 1e3}},
             "default": {"description": "kept: a default is data", "big": 9007199254740993}
           },
-          "pattern": {"type": "string", "pattern": "^<a&b>$"}
+          "pattern": {"type": "string", "pattern": "^<a&b>$"},
+          "x-name": {"type": "string", "description": "dropped: the x- key is a name"}
         },
+        "dependentRequired": {"title": ["summary"]},
         "discriminator": {"propertyName": "kind", "mapping": {"title": "#/components/schemas/Note"}},
         "example": {"title": "dropped"}
       }

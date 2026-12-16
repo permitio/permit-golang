@@ -106,18 +106,21 @@ type ResourceCreate struct {
 	Relations map[string]string `json:"relations,omitzero"`
 }
 
-// ResourceReplace is the whole definition of a resource, which a replace sends in place of the
-// one that the API stores. Name and Actions are required, and the request always holds them;
-// each other field that is its zero value (nil for a map, empty for a string) is left out of the
-// request.
+// ResourceReplace is the definition of a resource, which a replace sends in place of the one that
+// the API stores. Name and Actions are required, and the request always holds them; each other
+// field that is its zero value (nil for a map, empty for a string) is left out of the request. A
+// resource that exists keeps what it has for each field that is left out, but for its URN, which
+// the API replaces with one that it generates.
 type ResourceReplace struct {
 	// Name is the resource's name.
 	Name string `json:"name"`
 
-	// URN is the resource's Uniform Resource Name. Empty leaves it out.
+	// URN is the resource's Uniform Resource Name. Empty leaves it out, and the API generates
+	// one, also for a resource that has a URN: send that URN to keep it.
 	URN string `json:"urn,omitzero"`
 
-	// Description is the resource's description. Empty leaves it out.
+	// Description is the resource's description. Empty leaves it out, and the resource keeps its
+	// description.
 	Description string `json:"description,omitzero"`
 
 	// Actions are the actions of the resource, by their keys, which replace the whole set of its
@@ -125,18 +128,20 @@ type ResourceReplace struct {
 	// sends null.
 	Actions map[string]ActionBlockEditable `json:"actions"`
 
-	// TypeAttributes are the resource's own attributes, its metadata. Nil leaves them out.
+	// TypeAttributes are the resource's own attributes, its metadata. Nil leaves them out, and
+	// the resource keeps its own.
 	TypeAttributes Attributes `json:"type_attributes,omitzero"`
 
 	// Attributes are the attributes that each instance of the resource has, by their keys. Nil
-	// leaves them out.
+	// leaves them out, and the resource keeps its own.
 	Attributes map[string]AttributeBlockEditable `json:"attributes,omitzero"`
 
-	// Roles are the roles of the resource, by their keys. Nil leaves them out.
+	// Roles are the roles of the resource, by their keys. Nil leaves them out, and the resource
+	// keeps its own.
 	Roles map[string]RoleBlockEditable `json:"roles,omitzero"`
 
 	// Relations are the relations of the resource, each the key of the related resource, by the
-	// keys of the relations. Nil leaves them out.
+	// keys of the relations. Nil leaves them out, and the resource keeps its own.
 	Relations map[string]string `json:"relations,omitzero"`
 }
 

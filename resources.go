@@ -203,6 +203,13 @@ func (s *ResourcesService) Create(ctx context.Context, resource models.ResourceC
 // the resource. Give a resource without actions an empty map, which sends {}, as a nil map sends
 // null, which the API's documentation does not allow for the required actions.
 //
+// A replace does not clear what it leaves out: the API keeps the description, the type
+// attributes, the attributes, the roles and the relations that the resource has, and the
+// description of an action or an attribute whose entry leaves it out. The URN is the exception:
+// the API replaces one that is left out with a URN that it generates, so send the URN of the
+// resource to keep it. A key that the environment does not have creates the resource, so a
+// mistyped key creates one too.
+//
 // Replace is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [ResourcesService] says. Sending the same definition twice leaves the resource
 // with it, so the call sends its request again after a 500, 502, 503 or 504 reply or a failed

@@ -1659,6 +1659,12 @@ and that the actions that the definition leaves out or renames lose their role a
 assignments. A replace is sent again after a 500, 502, 503 or 504 reply or a failed connection,
 as sending the same definition twice leaves the resource with it.
 
+A replace does not clear what the definition leaves out: the API keeps the description, the type
+attributes, the attributes, the roles and the relations that the resource has. The URN is the
+exception: the API replaces one that is left out with a URN that it generates, so send the URN of
+the resource to keep it. A key that the environment does not have creates the resource, so check
+the key before a replace that must not create one.
+
 <a id="M-resources-7"></a>
 ### M-resources-7: Resources.Update takes models.ResourceUpdate, which can send a null description
 

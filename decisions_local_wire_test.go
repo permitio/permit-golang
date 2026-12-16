@@ -44,10 +44,10 @@ func firstAssignments(seq iter.Seq2[permit.LocalRoleAssignment, error], n int,
 	return got, nil
 }
 
-// localCases returns the wire cases of the role assignments that the PDP container holds: a page,
-// a page without options, which asks for 100 role assignments, and the first page of the
-// iterator, which reads the role assignments of that page and asks for no other. They go to the
-// PDP and never to the API.
+// localCases returns the wire cases of the role assignments that the PDP container holds: a page
+// with every filter, a page without options, which asks for 100 role assignments, and the first
+// page of the iterator, which reads the role assignments of that page and asks for no other. They
+// go to the PDP and never to the API.
 func localCases() []wireCase {
 	perPageErr := &permit.Error{
 		Op: "list_role_assignments_local_role_assignments_get", Method: http.MethodGet,
@@ -68,13 +68,15 @@ func localCases() []wireCase {
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
 				return c.LocalRoleAssignments(ctx, &permit.LocalRoleAssignmentsOptions{
 					ListOptions: permit.ListOptions{Page: 2, PerPage: 10},
-					User:        "alice",
-					Tenant:      "tenant-a",
+					User:        "alice", Role: "editor", Tenant: "tenant-a",
+					Resource: "document", ResourceInstance: "document:2026-report",
 				})
 			},
 			Request: wireRequest{
-				RawPath:  "/local/role_assignments",
-				RawQuery: "page=2&per_page=10&tenant=tenant-a&user=alice",
+				RawPath: "/local/role_assignments",
+				RawQuery: "page=2&per_page=10&resource=document&" +
+					"resource_instance=document%3A2026-report&role=editor&tenant=tenant-a&" +
+					"user=alice",
 			},
 			Reply: mockpermit.Reply{
 				Body: replyFixture("list_role_assignments_local_role_assignments_get.200.json"),

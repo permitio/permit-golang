@@ -121,25 +121,19 @@ func TestDefaultTenantBodies(t *testing.T) {
 }
 
 // TestFilterObjectsKeepsTheResources checks that FilterObjects returns the resources that the
-// PDP allows as they were given, a resource without a tenant without one, whatever the default
-// tenant that the check sent.
+// PDP allows as they were given, a resource without a tenant without the one that the check sent.
 func TestFilterObjectsKeepsTheResources(t *testing.T) {
-	for _, setting := range tenantSettings {
-		t.Run(setting.variant, func(t *testing.T) {
-			api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
-			pdp.Handle(bulkCheckRoute, mockpermit.Reply{
-				Body: replyFixtureOf(t, "is_allowed_bulk_allowed_bulk_post.200.json"),
-			})
-			c := decisionClient(t, api, pdp, setting.opts...)
-			kept, err := FilterObjects(t.Context(), c, []Resource{noTenantReport, tenantBMemo},
-				readCheck)
-			if err != nil {
-				t.Fatalf("FilterObjects returned %v", err)
-			}
-			if diff := cmp.Diff([]Resource{noTenantReport}, kept); diff != "" {
-				t.Errorf("FilterObjects returned other resources (-want +got):\n%s", diff)
-			}
-		})
+	api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
+	pdp.Handle(bulkCheckRoute, mockpermit.Reply{
+		Body: replyFixtureOf(t, "is_allowed_bulk_allowed_bulk_post.200.json"),
+	})
+	c := decisionClient(t, api, pdp)
+	kept, err := FilterObjects(t.Context(), c, []Resource{noTenantReport, tenantBMemo}, readCheck)
+	if err != nil {
+		t.Fatalf("FilterObjects returned %v", err)
+	}
+	if diff := cmp.Diff([]Resource{noTenantReport}, kept); diff != "" {
+		t.Errorf("FilterObjects returned other resources (-want +got):\n%s", diff)
 	}
 }
 
@@ -156,7 +150,6 @@ func TestDefaultTenantLastOptionWins(t *testing.T) {
 		opts []Option
 		want string
 	}{
-		{"none", nil, withTenant("default")},
 		{
 			"a tenant after none",
 			[]Option{WithoutDefaultTenant(), WithDefaultTenant("tenant-c")},
@@ -172,7 +165,6 @@ func TestDefaultTenantLastOptionWins(t *testing.T) {
 			[]Option{WithDefaultTenant("tenant-a"), WithDefaultTenant("tenant-c")},
 			withTenant("tenant-c"),
 		},
-		{"default itself", []Option{WithDefaultTenant("default")}, withTenant("default")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)

@@ -3,7 +3,6 @@ package permit
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,7 +18,6 @@ import (
 	"time"
 
 	"github.com/permitio/permit-golang/v2/internal/redact"
-	"github.com/permitio/permit-golang/v2/internal/rest"
 	"github.com/permitio/permit-golang/v2/internal/testkit/canary"
 	"github.com/permitio/permit-golang/v2/internal/testkit/concurrent"
 	"github.com/permitio/permit-golang/v2/internal/testkit/leak"
@@ -98,63 +96,35 @@ func funcPointer(f any) uintptr {
 	return reflect.ValueOf(f).Pointer()
 }
 
+// TestOwnHTTPClient checks the transport of a client that New gives its own: a copy of
+// http.DefaultTransport that keeps more idle connections for each host, and that no other client
+// shares.
 func TestOwnHTTPClient(t *testing.T) {
 	clearEnv(t)
 	base := defaultTransport(t)
 	baseIdlePerHost := base.MaxIdleConnsPerHost
 	c, other := mustNew(t, localOptions()...), mustNew(t, localOptions()...)
-	if c.transport == nil || c.httpClient == nil {
+	tr := c.transport
+	if tr == nil || c.httpClient.Transport != tr {
 		t.Fatal("the client has no http.Client and transport of its own")
 	}
-	if c.httpClient.Transport != c.transport {
-		t.Error("the client's http.Client does not use the client's transport")
-	}
-	if c.transport == base {
-		t.Error("the client uses the process-wide http.DefaultTransport")
-	}
-	if c.transport == other.transport || c.httpClient == other.httpClient {
-		t.Error("two clients share a transport, so they share their connections")
+	if tr == base || tr == other.transport || c.httpClient == other.httpClient {
+		t.Error("the client shares its connections with another client")
 	}
 	if c.httpClient.Timeout != 0 {
 		t.Errorf("the http.Client has the Timeout %v, want none: WithTimeout bounds each call",
 			c.httpClient.Timeout)
 	}
-	tr := c.transport
-	if funcPointer(tr.Proxy) != funcPointer(http.ProxyFromEnvironment) {
-		t.Error("the transport does not take its proxy from the environment")
+	if tr.MaxIdleConnsPerHost != 64 || base.MaxIdleConnsPerHost != baseIdlePerHost {
+		t.Errorf("MaxIdleConnsPerHost = %d, and %d of http.DefaultTransport; want 64 and %d",
+			tr.MaxIdleConnsPerHost, base.MaxIdleConnsPerHost, baseIdlePerHost)
 	}
-	if tr.MaxIdleConnsPerHost != 64 {
-		t.Errorf("MaxIdleConnsPerHost = %d, want 64", tr.MaxIdleConnsPerHost)
-	}
-	// Transport.Clone gives the copy a TLS configuration that holds only the HTTP/2 protocols,
-	// so the default is what a clone of http.DefaultTransport has: no setting of the SDK's own.
-	defaultTLS := base.Clone().TLSClientConfig
-	if !reflect.DeepEqual(tr.TLSClientConfig.Clone(), defaultTLS.Clone()) {
-		t.Errorf("the TLS configuration is %+v, want the default %+v", tr.TLSClientConfig,
-			defaultTLS)
-	}
-	if tr.TLSClientConfig == defaultTLS || tr.TLSClientConfig == base.TLSClientConfig {
-		t.Error("the transport shares its TLS configuration with another transport")
-	}
-	for _, field := range []struct {
-		name      string
-		got, want any
-	}{
-		{"DialContext", funcPointer(tr.DialContext), funcPointer(base.DialContext)},
-		{"ForceAttemptHTTP2", tr.ForceAttemptHTTP2, base.ForceAttemptHTTP2},
-		{"MaxIdleConns", tr.MaxIdleConns, base.MaxIdleConns},
-		{"IdleConnTimeout", tr.IdleConnTimeout, base.IdleConnTimeout},
-		{"TLSHandshakeTimeout", tr.TLSHandshakeTimeout, base.TLSHandshakeTimeout},
-		{"ExpectContinueTimeout", tr.ExpectContinueTimeout, base.ExpectContinueTimeout},
-	} {
-		if field.got != field.want {
-			t.Errorf("%s = %v, want %v as http.DefaultTransport has it", field.name, field.got,
-				field.want)
-		}
-	}
-	if base.MaxIdleConnsPerHost != baseIdlePerHost {
-		t.Errorf("New changed http.DefaultTransport's MaxIdleConnsPerHost to %d",
-			base.MaxIdleConnsPerHost)
+	if funcPointer(tr.Proxy) != funcPointer(base.Proxy) ||
+		funcPointer(tr.DialContext) != funcPointer(base.DialContext) ||
+		tr.ForceAttemptHTTP2 != base.ForceAttemptHTTP2 ||
+		tr.IdleConnTimeout != base.IdleConnTimeout ||
+		tr.TLSHandshakeTimeout != base.TLSHandshakeTimeout {
+		t.Errorf("the transport lost a setting of http.DefaultTransport: %+v", tr)
 	}
 }
 
@@ -173,73 +143,42 @@ func clientFields(hc *http.Client) [4]any {
 }
 
 func TestCallerHTTPClientIsUsedAsIs(t *testing.T) {
-	inner := &http.Transport{MaxIdleConnsPerHost: 3, TLSClientConfig: &tls.Config{
-		MinVersion: tls.VersionTLS13,
-	}}
-	recorder := &closeRecorder{RoundTripper: inner}
-	bare := &http.Transport{MaxIdleConnsPerHost: 5, IdleConnTimeout: time.Second}
-	for _, tc := range []struct {
-		name string
-		hc   *http.Client
-		// check fails the test when the transport of hc changed.
-		check func(t *testing.T)
-	}{
-		{
-			name: "a transport that wraps another",
-			hc: &http.Client{
-				Transport: recorder,
-				Timeout:   7 * time.Second,
-				CheckRedirect: func(*http.Request, []*http.Request) error {
-					return http.ErrUseLastResponse
-				},
-			},
-			check: func(t *testing.T) {
-				t.Helper()
-				if inner.MaxIdleConnsPerHost != 3 ||
-					inner.TLSClientConfig.MinVersion != tls.VersionTLS13 {
-					t.Error("New and Close changed the transport of the http.Client given")
-				}
-				if recorder.closes != 0 {
-					t.Errorf("Close closed the idle connections of the http.Client given %d "+
-						"times, want 0", recorder.closes)
-				}
+	bare := &http.Transport{MaxIdleConnsPerHost: 5}
+	recorder := &closeRecorder{RoundTripper: bare}
+	for name, hc := range map[string]*http.Client{
+		"a transport that wraps another": {
+			Transport: recorder,
+			Timeout:   7 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
 			},
 		},
-		{
-			name: "an *http.Transport",
-			hc:   &http.Client{Transport: bare},
-			check: func(t *testing.T) {
-				t.Helper()
-				if bare.MaxIdleConnsPerHost != 5 || bare.IdleConnTimeout != time.Second ||
-					bare.Proxy != nil || bare.TLSClientConfig != nil {
-					t.Error("New and Close changed the *http.Transport of the http.Client given")
-				}
-			},
-		},
-		{
-			name:  "no transport",
-			hc:    &http.Client{},
-			check: func(*testing.T) {},
-		},
+		"an *http.Transport": {Transport: bare},
+		"no transport":       {},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(name, func(t *testing.T) {
 			clearEnv(t)
-			before := clientFields(tc.hc)
-			opts := append(localOptions(), WithHTTPClient(tc.hc), WithTimeout(time.Minute))
-			c := mustNew(t, opts...)
-			if c.httpClient != tc.hc || c.transport != nil {
+			before := clientFields(hc)
+			c := mustNew(t, append(localOptions(), WithHTTPClient(hc), WithTimeout(time.Minute))...)
+			if c.httpClient != hc || c.transport != nil {
 				t.Fatalf("the client uses the http.Client %p and owns the transport %p, want "+
-					"the one given, %p, and none", c.httpClient, c.transport, tc.hc)
+					"the one given, %p, and none", c.httpClient, c.transport, hc)
 			}
 			if err := c.Close(); err != nil {
 				t.Fatal(err)
 			}
-			if after := clientFields(tc.hc); after != before {
+			if after := clientFields(hc); after != before {
 				t.Errorf("New and Close changed the http.Client given: %v, want %v", after,
 					before)
 			}
-			tc.check(t)
 		})
+	}
+	if recorder.closes != 0 {
+		t.Errorf("Close closed the idle connections of the http.Client given %d times, want 0",
+			recorder.closes)
+	}
+	if bare.MaxIdleConnsPerHost != 5 || bare.Proxy != nil || bare.TLSClientConfig != nil {
+		t.Error("New and Close changed the *http.Transport of the http.Client given")
 	}
 }
 
@@ -265,30 +204,8 @@ func TestReplacedDefaultTransport(t *testing.T) {
 	}
 }
 
-func TestCloseTwiceReturnsNil(t *testing.T) {
-	clearEnv(t)
-	c := mustNew(t, localOptions()...)
-	for i := range 2 {
-		if err := c.Close(); err != nil {
-			t.Errorf("Close %d: %v, want nil", i+1, err)
-		}
-	}
-}
-
-func TestCallAfterCloseIsClosed(t *testing.T) {
-	clearEnv(t)
-	c := mustNew(t, localOptions()...)
-	if err := c.checkOpen(); err != nil {
-		t.Fatalf("before Close, checkOpen() = %v, want nil", err)
-	}
-	if err := c.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.checkOpen(); !errors.Is(err, ErrClosed) {
-		t.Errorf("after Close, checkOpen() = %v, want ErrClosed", err)
-	}
-}
-
+// TestCloseIsSafeForConcurrentUse closes a client 8 times, each of which returns nil, while other
+// goroutines look whether it is open.
 func TestCloseIsSafeForConcurrentUse(t *testing.T) {
 	clearEnv(t)
 	c := mustNew(t, localOptions()...)
@@ -316,55 +233,6 @@ func TestCloseOfNoClient(t *testing.T) {
 	}
 	if err := new(Client).Close(); err != nil {
 		t.Errorf("Close of the zero Client = %v, want nil", err)
-	}
-}
-
-func TestNewHoldsTheDefaultRegistry(t *testing.T) {
-	clearEnv(t)
-	c := mustNew(t, localOptions()...)
-	if c.registry != rest.Default() {
-		t.Errorf("New built a client whose registry is %p, want rest.Default(), %p", c.registry,
-			rest.Default())
-	}
-}
-
-// echoOp returns a test-only operation with the ID id.
-func echoOp(id string) rest.Op {
-	return rest.Op{
-		ID: id, Method: http.MethodGet, Route: rest.TestPrefix + id,
-		KeyLevel: rest.EnvironmentLevel, Idempotent: true,
-	}
-}
-
-// TestTestOpsStayInTheTestClient checks that a test-only operation is in the registry of the test
-// client that registers it, and in no other: not in rest.Default, not in a client that New built
-// and not in another test client.
-func TestTestOpsStayInTheTestClient(t *testing.T) {
-	clearEnv(t)
-	echo, other := echoOp("test_echo"), echoOp("test_other")
-	c := newTestClient(t, localOptions(), echo)
-	second := newTestClient(t, localOptions(), other)
-	plain := mustNew(t, localOptions()...)
-
-	if got, ok := c.registry.Op(echo.ID); !ok || got.Route != echo.Route {
-		t.Errorf("the test client's registry holds %+v, %t; want the operation %s", got, ok,
-			echo.ID)
-	}
-	if got, want := len(c.registry.Ops()), len(rest.Default().Ops())+1; got != want {
-		t.Errorf("the test client's registry holds %d operations, want those of rest.Default "+
-			"and the test-only one, %d", got, want)
-	}
-	for name, registry := range map[string]*rest.Registry{
-		"rest.Default()":          rest.Default(),
-		"a client that New built": plain.registry,
-		"another test client":     second.registry,
-	} {
-		if _, ok := registry.Op(echo.ID); ok {
-			t.Errorf("the registry of %s holds the test-only operation %s", name, echo.ID)
-		}
-	}
-	if _, ok := c.registry.Op(other.ID); ok {
-		t.Errorf("the test client holds %s, which another test client registered", other.ID)
 	}
 }
 

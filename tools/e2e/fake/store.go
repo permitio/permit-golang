@@ -104,7 +104,7 @@ func (f *Fake) answer(rt route, segments []string, fields object, key scope,
 	if status, body, refused := refusedBody(rt.Op, fields); refused {
 		return status, body
 	}
-	if status, body, unknown := f.unknownResource(rt.Op, segments, query); unknown {
+	if status, body, unknown := f.unknownFiltered(rt.Op, segments, query); unknown {
 		return status, body
 	}
 	if rt.Op == opCreateActionGroup && fields != nil && f.isActionKey(segments, fields) {

@@ -50,7 +50,8 @@ func TestShortListRoutes(t *testing.T) {
 // alone; and the time window of the audit logs, which holds its bounds and applies only when the
 // query holds both and neither is 0. The plain and the detailed list of the resource instances and
 // of the relationship tuples filter alike, and the attribute filters of the roles and the actions
-// apply as those of the tenants do.
+// apply as those of the tenants do. A resource that the environment does not have keeps no
+// resource instance, and the list answers 200: only the lists of the role assignments answer 404.
 func TestListFilters(t *testing.T) {
 	h := newHarness(t)
 	env, _ := h.createEnv("dev")
@@ -169,6 +170,7 @@ func TestListFilters(t *testing.T) {
 		{schema + "/condition_sets?type=userset&search=docs", nil},
 		{facts + "/resource_instances?tenant=t1", []string{"document:d1", "folder:d1x"}},
 		{facts + "/resource_instances?resource=document", []string{"document:d1", "document:d2"}},
+		{facts + "/resource_instances?resource=album", nil},
 		{facts + "/resource_instances?search=d1", []string{"document:d1", "folder:d1x"}},
 		{facts + "/resource_instances?search=d2&search=x", []string{"document:d2", "folder:d1x"}},
 		{

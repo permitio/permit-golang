@@ -49,8 +49,9 @@ func detailedAssigned(a models.RoleAssignmentDetailedRead) assigned {
 // ledger before, and finds both, the one on the instance too, in the lists of the user's role
 // assignments of List, All, ListDetailed and AllDetailed, and only the one on the instance in
 // those lists with the filter of its resource, alone and with the instance. List and ListDetailed
-// with the filter of a resource that the environment does not have each return an error that
-// matches ErrNotFound. It removes both with Unassign, after which List of the user is an empty
+// with the filter of a resource that the environment does not have, and with that of an instance
+// of the resource that it does not have, each return an error that matches ErrNotFound. It
+// removes both with Unassign, after which List of the user is an empty
 // page again. Then it assigns both again in one request with BulkAssign, with the policy fail for
 // a missing user, each registered with the ledger before, whose report counts both, finds both in
 // the lists again, and removes both in one request with BulkUnassign, whose report counts both,
@@ -105,15 +106,20 @@ func roleAssignmentLifecycle(s *suite) func(t *testing.T) {
 		listAssignments(ctx, t, c, &permit.RoleAssignmentsListOptions{
 			Users: []string{user}, Resource: resource, ResourceInstance: resource + ":" + instance,
 		}, onInstance)
-		unknown := &permit.RoleAssignmentsListOptions{Resource: s.cfg.prefix.Key("sdk-ra-none")}
-		if _, err := c.RoleAssignments.List(ctx, unknown); !errors.Is(err, permit.ErrNotFound) {
-			t.Errorf("List with %+v returned %v, want an error that matches ErrNotFound", *unknown,
-				err)
-		}
-		if _, err := c.RoleAssignments.ListDetailed(ctx, unknown); !errors.Is(err,
-			permit.ErrNotFound) {
-			t.Errorf("ListDetailed with %+v returned %v, want an error that matches ErrNotFound",
-				*unknown, err)
+		for _, unknown := range []*permit.RoleAssignmentsListOptions{
+			{Resource: s.cfg.prefix.Key("sdk-ra-none")},
+			{ResourceInstance: resource + ":doc-none"},
+		} {
+			if _, err := c.RoleAssignments.List(ctx, unknown); !errors.Is(err,
+				permit.ErrNotFound) {
+				t.Errorf("List with %+v returned %v, want an error that matches ErrNotFound",
+					*unknown, err)
+			}
+			if _, err := c.RoleAssignments.ListDetailed(ctx, unknown); !errors.Is(err,
+				permit.ErrNotFound) {
+				t.Errorf("ListDetailed with %+v returned %v, want an error that matches "+
+					"ErrNotFound", *unknown, err)
+			}
 		}
 		removals := make([]models.RoleAssignmentRemove, len(assignments))
 		for i, a := range assignments {

@@ -6,11 +6,13 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	permit "github.com/permitio/permit-golang/v2"
+	"github.com/permitio/permit-golang/v2/internal/testhook"
 	"github.com/permitio/permit-golang/v2/models"
 	"github.com/permitio/permit-golang/v2/tools/e2e/framework/seed"
 )
@@ -177,6 +179,108 @@ func factsInstancesAndTuple(ctx context.Context, t *testing.T, s *suite, c *perm
 		got.Object != tuple.Object {
 		t.Errorf("Create of the relationship tuple %+v through the PDP container returned %+v, "+
 			"%v", tuple, got, err)
+	}
+}
+
+// factsListMethods are the public methods that factsListOfTwoKeys calls through the PDP
+// container.
+var factsListMethods = []string{
+	"RoleAssignmentsService.List", "RoleAssignmentsService.All",
+	"RoleAssignmentsService.ListDetailed", "RoleAssignmentsService.AllDetailed",
+}
+
+// factsContainer is a PDP container that factsListOfTwoKeys lists through: the name of its
+// subtest, its URL, empty for the PDP at PERMIT_PDP_URL, and whether it sends a request under
+// /facts on with only the last value of each query parameter that the request repeats.
+type factsContainer struct {
+	name, url string
+	lastValue bool
+}
+
+// factsContainers returns the PDP containers that factsListOfTwoKeys lists through: in a live
+// run, the leg's, which sends on only the last value on the legs that legLastValue names, and
+// every value on the others; in a dry run, a fake of each.
+func (s *suite) factsContainers() []factsContainer {
+	every := factsContainer{name: "every_value", url: s.pdpURL}
+	last := factsContainer{name: "last_value", url: s.lastValuePDP, lastValue: true}
+	switch {
+	case s.cfg.mode == testhook.DryRun:
+		return []factsContainer{every, last}
+	case s.cfg.lastValue:
+		return []factsContainer{last}
+	}
+	return []factsContainer{every}
+}
+
+// factsListOfTwoKeys checks a list of the role assignments with two keys of one filter, Users,
+// through the PDP container with WithFactsViaPDP, which sends the query parameter user once for
+// each key. Its seed has three users, each with a role of its own in a tenant, all of its own;
+// the list of the first two holds the role assignments of both from the Permit API, with a client
+// without WithFactsViaPDP. Each request of the lists through the container carries both keys. A
+// container that sends on every value, as the container does from 0.9.17 on, lists the role
+// assignments of both too, with List, All, ListDetailed and AllDetailed. One that sends on only
+// the last value, as an older release does, such as the 0.9.16 of the leg pinned, lists those of
+// the second user alone, and each call returns no error: the subtest of such a container asserts
+// that result, a known difference of those releases, and logs it.
+func factsListOfTwoKeys(s *suite) func(t *testing.T) {
+	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
+		tenant := s.cfg.prefix.Key("facts-keys-tenant")
+		var users []string
+		var roles []seed.Role
+		var assignments []seed.RoleAssignment
+		var both []assigned
+		for _, name := range []string{"a", "b", "c"} {
+			user := s.cfg.prefix.Key("facts-keys-user-" + name)
+			role := s.cfg.prefix.Key("facts-keys-role-" + name)
+			users = append(users, user)
+			roles = append(roles, seed.Role{Key: role})
+			assignments = append(assignments, seed.RoleAssignment{
+				User: user, Role: role, Tenant: tenant,
+			})
+			both = append(both, assigned{user: user, role: role, tenant: tenant})
+		}
+		s.seed(t, world{
+			roles: roles, tenants: []string{tenant}, users: users, assignments: assignments,
+		})
+		opts := &permit.RoleAssignmentsListOptions{Users: users[:2]}
+		both = both[:2]
+		listAssignments(s.ctx(t), t, s.client(t, s.env.APIKey()), opts, both)
+		for _, container := range s.factsContainers() {
+			t.Run(container.name, func(t *testing.T) {
+				log := &requestLog{}
+				options := []permit.Option{
+					permit.WithFactsViaPDP(), permit.WithHTTPClient(&http.Client{Transport: log}),
+				}
+				if container.url != "" {
+					options = append(options, permit.WithPDPURL(container.url))
+				}
+				c := s.client(t, s.env.APIKey(), options...)
+				want := both
+				if container.lastValue {
+					want = both[1:]
+				}
+				listAssignments(s.ctx(t), t, c, opts, want)
+				for _, path := range []string{
+					"/facts/role_assignments", "/facts/role_assignments/detailed",
+				} {
+					requests := log.to(path)
+					if len(requests) == 0 {
+						t.Errorf("the lists sent no request to %s", path)
+					}
+					for _, r := range requests {
+						if !slices.Equal(r.query["user"], opts.Users) {
+							t.Errorf("a list sent %s with the users %q, want %q", path,
+								r.query["user"], opts.Users)
+						}
+					}
+				}
+				if container.lastValue {
+					t.Logf("the PDP container sent on only the last of the users %q: each list "+
+						"held the role assignment of %s alone, and returned no error", opts.Users,
+						users[1])
+				}
+			})
+		}
 	}
 }
 

@@ -1628,6 +1628,7 @@ github.com/permitio/permit-golang/v2/tools/e2e/fake TestPDPAuthorizedUsers
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestPDPLocalRoleAssignments
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestPDPFactsRoleAssignments
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestPDPFactsGoToTheAPI
+github.com/permitio/permit-golang/v2/tools/e2e/fake TestPDPFactsRepeatedQuery
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestPDPFactsAccess
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestPDPURLChecks
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestPDPAccess
@@ -1684,6 +1685,9 @@ github.com/permitio/permit-golang/v2/tools/e2e TestCloud/tenants_and_local_role_
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/url_check
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/facts_wait_for_sync
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/facts_through_the_pdp_container
+github.com/permitio/permit-golang/v2/tools/e2e TestCloud/facts_list_of_two_keys
+github.com/permitio/permit-golang/v2/tools/e2e TestCloud/facts_list_of_two_keys/every_value
+github.com/permitio/permit-golang/v2/tools/e2e TestCloud/facts_list_of_two_keys/last_value
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/container_only_routes_on_cloud_pdp
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/facts_on_cloud_pdp
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/logs_hold_no_key

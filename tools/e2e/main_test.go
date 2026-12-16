@@ -85,6 +85,16 @@ func legPDP(legName string) pdpKind {
 	return containerPDP
 }
 
+// legLastValue reports whether the PDP container of the leg legName sends a request under /facts
+// on to the Permit API with only the last value of each query parameter that the request
+// repeats, as a release older than 0.9.17 does: on the leg pinned, whose container,
+// PDP_IMAGE_PINNED_TAG of ci.yml, is 0.9.16. The container of each other leg, such as the 0.9.17
+// of latest, sends on every value, and the leg local is taken to run 0.9.17 or later. When the
+// pin moves to 0.9.17 or later, pinned sends on every value too.
+func legLastValue(legName string) bool {
+	return legName == pinnedLeg
+}
+
 // How long a scenario waits for its seed to reach the PDP, and how long between two tries: a live
 // PDP syncs the seed from the Permit API, and the fake PDP of a dry run reads it at once, so in a
 // dry run only a scenario that fails waits it out.
@@ -139,6 +149,11 @@ type config struct {
 	// pdp is the kind of PDP that the clients of a live run call, as its leg says. A dry run
 	// fakes both and runs the scenarios of each leg, as legs says.
 	pdp pdpKind
+
+	// lastValue says that the PDP container of a live run's leg sends on only the last value of
+	// a query parameter that a request under /facts repeats, as legLastValue says. A dry run
+	// fakes a container of each kind.
+	lastValue bool
 
 	// syncTimeout bounds the wait of a scenario for its seed to reach the PDP, and syncInterval
 	// is the wait between two tries.
@@ -328,7 +343,8 @@ func configure() (config, string, error) {
 		projectKey: getenv(envProjectKey), prefix: prefix,
 		env: framework.ExistingEnvironment(getenv(envProjectID), getenv(envEnvID), string(prefix),
 			getenv(envEnvAPIKey)),
-		pdp: legPDP(*leg), syncTimeout: liveSync, syncInterval: liveSyncInterval,
+		pdp: legPDP(*leg), lastValue: legLastValue(*leg), syncTimeout: liveSync,
+		syncInterval: liveSyncInterval,
 	}, "", nil
 }
 
@@ -413,8 +429,8 @@ func TestConfigure(t *testing.T) {
 		if err != nil || skip != "" || cfg.mode != testhook.Live || cfg.env != want ||
 			string(cfg.prefix) != prefix || cfg.project != "project-id-1" ||
 			cfg.projectKey != "permit_key_FAKEproject" || cfg.apiURL != "https://api.example.com" ||
-			cfg.pdp != legPDP(*leg) || cfg.syncTimeout != liveSync ||
-			cfg.syncInterval != liveSyncInterval {
+			cfg.pdp != legPDP(*leg) || cfg.lastValue != legLastValue(*leg) ||
+			cfg.syncTimeout != liveSync || cfg.syncInterval != liveSyncInterval {
 			t.Errorf("configure() = %+v (environment %s), %q, %v; want a live run in %s", cfg,
 				cfg.env, skip, err, want)
 		}
@@ -425,8 +441,20 @@ func TestConfigure(t *testing.T) {
 		t.Cleanup(func() { *leg = savedLeg })
 		setenv(t, "")
 		cfg, _, err := configure()
-		if err != nil || cfg.pdp != cloudPDP || string(cfg.prefix) != "gosdk-ci-1234-2-cloudpdp" {
+		if err != nil || cfg.pdp != cloudPDP || cfg.lastValue ||
+			string(cfg.prefix) != "gosdk-ci-1234-2-cloudpdp" {
 			t.Errorf("configure() = %+v, %v; want a live run of the cloud PDP", cfg, err)
+		}
+	})
+	t.Run("the pinned container's leg", func(t *testing.T) {
+		savedLeg := *leg
+		*leg = pinnedLeg
+		t.Cleanup(func() { *leg = savedLeg })
+		setenv(t, "")
+		cfg, _, err := configure()
+		if err != nil || cfg.pdp != containerPDP || !cfg.lastValue {
+			t.Errorf("configure() = %+v, %v; want a live run of a PDP container that sends on "+
+				"only the last value of a repeated query parameter", cfg, err)
 		}
 	})
 	for _, name := range []string{envEnvID, envProjectID, envEnvAPIKey, envRun, envAPIURL} {
@@ -452,7 +480,8 @@ func TestConfigure(t *testing.T) {
 
 // TestLegPDP checks the kind of PDP that the clients of each leg call: the cloud PDP on the leg
 // cloudpdp, and the PDP container on every other, such as pinned, the leg of a run without
-// -e2e.leg, latest and local.
+// -e2e.leg, latest and local; and that only the container of pinned sends on only the last value
+// of a query parameter that a request under /facts repeats.
 func TestLegPDP(t *testing.T) {
 	for legName, want := range map[string]pdpKind{
 		"cloudpdp": cloudPDP, "pinned": containerPDP, "latest": containerPDP,
@@ -460,6 +489,9 @@ func TestLegPDP(t *testing.T) {
 	} {
 		if got := legPDP(legName); got != want {
 			t.Errorf("legPDP(%q) = %q, want %q", legName, got, want)
+		}
+		if got := legLastValue(legName); got != (legName == "pinned") {
+			t.Errorf("legLastValue(%q) = %t, want %t", legName, got, !got)
 		}
 	}
 	if f := flag.Lookup("e2e.leg"); f == nil || f.DefValue != pinnedLeg {

@@ -1602,7 +1602,9 @@ names an object, such as the unassignment of a role, only the object whose ident
 the body's, so the unassignment of a role in a tenant never removes a role on an instance, and
 checks each request body with the walker of `tools/drift`. As the API, it answers with 409 a `PUT` of a user that the
 environment does not have while another `PUT` creates that user, and the create of an action group
-whose key an action of the resource has. The SDK's clients of a dry run call a fake PDP beside it,
+whose key an action of the resource has; and with 404 a list of the role assignments whose
+`resource` or `resource_instance` names an object that the environment does not have. The SDK's
+clients of a dry run call a fake PDP beside it,
 `Fake.StartPDP`, which answers the decisions and the lists of the PDP that the scenarios send from
 the same store: the role assignments of the environment, by user, role, tenant and resource
 instance, and the permissions of its roles and resource roles. A role assignment counts only when
@@ -1613,7 +1615,12 @@ nothing. It checks each body against the spec of the PDP container,
 sends each request under `/facts` on to the fake of the Permit API, under
 `/v2/facts/{proj_id}/{env_id}` of the environment of its API key, which answers it and checks its
 body as a request of the API's route, as the container sends it on to the Permit API; as the cloud
-PDP, it answers each with 404 and an empty body. It is an approximation that
+PDP, it answers each with 404 and an empty body. A dry run also starts the fake of a PDP container
+older than 0.9.17, `fake.LastValueContainerPDP`, which sends a request under `/facts` on with only
+the last value of each query parameter that it repeats, as those releases do;
+`facts_list_of_two_keys` lists through both fakes, and on a live leg through the leg's container,
+which sends on only the last value on the leg `pinned`, as `legLastValue` says. It is an
+approximation that
 proves that a scenario's calls and its seed reach a PDP, never how the PDP decides: it knows no
 attributes, conditions, relations or role derivations, lists tenants without attributes, and filters
 the role assignments that it lists by user only. The `test` job runs the dry run on every pull

@@ -264,7 +264,7 @@ func resourceOf(name string) filter {
 // an instance as <resource>:<key>, is an instance of the resource that the value of the filter
 // names by its key or its ID, as find says, of the environment of the list: the API reads the
 // filter either way. It keeps none for a resource that the environment does not have, which
-// unknownResource answers with a 404 before any filter runs. The caller holds f.mu.
+// unknownFiltered answers with a 404 before any filter runs. The caller holds f.mu.
 func onResource(name string) filter {
 	return func(f *Fake, r listRequest, o object, values []string) bool {
 		resource, ok := find(f.objectsOf(scopeOf(r.segments), "schema", "resources"), values[0])
@@ -273,20 +273,29 @@ func onResource(name string) filter {
 	}
 }
 
-// unknownResource returns the 404 with which the API answers op, a list of the role assignments
-// whose path has segments, with IDs in place of keys, when its query names in resource a resource
-// that the environment does not have, by its key or its ID, as find says, and true; or false for
-// any other request. The caller holds f.mu.
-func (f *Fake) unknownResource(op string, segments []string, query url.Values) (int, any, bool) {
-	assignments := op == opListRoleAssignments || op == opListRoleAssignmentsDetailed
-	if !assignments || !query.Has("resource") {
+// unknownFiltered returns the 404 with which the API answers op, a list of the role assignments
+// whose path has segments, with IDs in place of keys, when its query names an object that the
+// environment does not have, by its key or its ID, as find says, and true: a resource in
+// resource, or a resource instance in resource_instance, as <resource>:<key>. It returns false
+// for any other request. The caller holds f.mu.
+func (f *Fake) unknownFiltered(op string, segments []string, query url.Values) (int, any, bool) {
+	if op != opListRoleAssignments && op != opListRoleAssignmentsDetailed {
 		return 0, nil, false
 	}
-	ident := query.Get("resource")
-	if _, ok := find(f.objectsOf(scopeOf(segments), "schema", "resources"), ident); ok {
-		return 0, nil, false
+	s := scopeOf(segments)
+	for _, filter := range []struct{ param, area, collection, name string }{
+		{"resource", "schema", "resources", "resource"},
+		{"resource_instance", "facts", "resource_instances", "resource instance"},
+	} {
+		if !query.Has(filter.param) {
+			continue
+		}
+		ident := query.Get(filter.param)
+		if _, ok := find(f.objectsOf(s, filter.area, filter.collection), ident); !ok {
+			return http.StatusNotFound, errorBody("NOT_FOUND", "no "+filter.name+" "+ident), true
+		}
 	}
-	return http.StatusNotFound, errorBody("NOT_FOUND", "no resource "+ident), true
+	return 0, nil, false
 }
 
 // withRole keeps the users that have the role of the filter, by its key, in a tenant, as

@@ -565,6 +565,52 @@ func TestPDPFactsGoToTheAPI(t *testing.T) {
 	h.expect(404, http.MethodGet, "/v2/facts/proj/dev/users/u6", "", projectKey)
 }
 
+// TestPDPFactsRepeatedQuery checks a query parameter that a request under /facts repeats:
+// ContainerPDP sends every value on to the Permit API, as the PDP container does from 0.9.17 on,
+// so the role assignments of u1 and u3 are those of both; LastValueContainerPDP sends on only the
+// last value, as an older release does, so they are those of the last user alone, and of the last
+// tenant with a second repeated parameter; a parameter of one value goes on as it is through
+// either. LastValueContainerPDP serves the routes that only the PDP container serves.
+func TestPDPFactsRepeatedQuery(t *testing.T) {
+	h := newPDPHarness(t)
+	older := h.fake.StartPDP(LastValueContainerPDP)
+	users := func(base, query string) []string {
+		t.Helper()
+		path := "/facts/role_assignments" + query
+		status, data := h.send(base, http.MethodGet, path, "", h.envKey)
+		var listed []map[string]any
+		if err := json.Unmarshal(data, &listed); status != http.StatusOK || err != nil {
+			t.Fatalf("GET %s answered %d %s, want 200 and a list", path, status, data)
+		}
+		got := []string{}
+		for _, a := range listed {
+			got = append(got, fmt.Sprint(a["user"]))
+		}
+		return got
+	}
+	for _, tc := range []struct {
+		name, base, query string
+		want              []string
+	}{
+		{"the container", h.container, "?user=u1&user=u3", []string{"u1", "u3"}},
+		{"the container", h.container, "?user=u1", []string{"u1"}},
+		{"the older container", older, "?user=u1&user=u3", []string{"u3"}},
+		{"the older container", older, "?user=u3&user=u1", []string{"u1"}},
+		{"the older container", older, "?user=u1&user=u3&tenant=t2&tenant=t1", []string{}},
+		{"the older container", older, "?user=u1", []string{"u1"}},
+	} {
+		if got := users(tc.base, tc.query); !slices.Equal(got, tc.want) {
+			t.Errorf("%s listed the role assignments of %q for %s, want those of %q", tc.name,
+				got, tc.query, tc.want)
+		}
+	}
+	if status, data := h.send(older, http.MethodGet, "/local/role_assignments?user=u1", "",
+		h.envKey); status != http.StatusOK {
+		t.Errorf("the older container answered GET /local/role_assignments with %d %s, want 200",
+			status, data)
+	}
+}
+
 // TestPDPFactsAccess checks the requests under /facts that the fake PDP container refuses: one
 // without the API key of an environment that its fake issued gets 401 and reaches no check of a
 // body, and one whose route under /v2/facts/{proj_id}/{env_id} the fake's API does not serve gets

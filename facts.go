@@ -38,6 +38,14 @@ const (
 // empty body, which a call returns as an error that matches [ErrContainerPDPOnly]. [New] logs a
 // warning when the option is given with the URL of the cloud PDP, https://cloudpdp.api.permit.io,
 // as [WithLogger] describes.
+//
+// A list whose filter takes more than one value, such as the Users, Roles and Tenants of
+// [RoleAssignmentsListOptions] and the Search of [ResourceInstancesListOptions], sends its query
+// parameter once for each value, such as user=alice&user=bob. The PDP container sends every
+// value on to the API from its release 0.9.17 on. An older container sends on only the last value
+// of each such parameter, so the list holds what the filter keeps for bob alone, and the call
+// returns no error: the client does not know the release of the container. With an older
+// container, give such a filter one value at most, with a call for each value.
 func WithFactsViaPDP() Option {
 	return Option{name: "WithFactsViaPDP", apply: func(s *settings) error {
 		s.factsViaPDP = true

@@ -25,6 +25,12 @@ const (
 	// CloudPDP is the cloud PDP, which answers each route that only the PDP container serves, and
 	// every path under /facts, with 404 and an empty body.
 	CloudPDP
+
+	// LastValueContainerPDP is a PDP container of a release older than 0.9.17, such as 0.9.16. It
+	// serves what ContainerPDP serves, but sends a request under /facts on to the Permit API with
+	// only the last value of each query parameter that the request repeats, as such a release
+	// does: user=alice&user=bob goes on as user=bob.
+	LastValueContainerPDP
 )
 
 // pdpRoute is a route of the PDP that a fake PDP serves.
@@ -166,11 +172,12 @@ func (f *Fake) servePDP(kind PDPKind, w http.ResponseWriter, r *http.Request) {
 // key. The PDP container sends the request on to f's Permit API, as the container sends each
 // request under /facts on to the Permit API, those of the routes that its spec lists and the
 // others alike: with its method, its query and its body, to its escaped path under
-// /v2/facts/{proj_id}/{env_id} of the environment of its API key, in place of /facts. The key must
-// be one of an environment that f issued, or the request gets 401; a path whose route there f
-// does not serve gets 404 and fails the test. f answers the request as its API does, and checks
-// its body as that of the API's route; a request that creates an object is the request to the
-// PDP, in the report of Leftovers. The fake PDP decides from f's store, so a check after the
+// /v2/facts/{proj_id}/{env_id} of the environment of its API key, in place of /facts; as
+// LastValueContainerPDP, with only the last value of each query parameter that it repeats. The
+// key must be one of an environment that f issued, or the request gets 401; a path whose route
+// there f does not serve gets 404 and fails the test. f answers the request as its API does, and
+// checks its body as that of the API's route; a request that creates an object is the request to
+// the PDP, in the report of Leftovers. The fake PDP decides from f's store, so a check after the
 // request sees its change at once, as it would after a wait for sync of the container; the fake
 // reads no header of the wait.
 func (f *Fake) serveFacts(kind PDPKind, w http.ResponseWriter, r *http.Request) {
@@ -202,7 +209,13 @@ func (f *Fake) serveFacts(kind PDPKind, w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	f.request = r.Method + " " + r.URL.Path + " of the PDP"
-	status, answer := f.handle(rt, values, key, r.URL.Query(), body)
+	query := r.URL.Query()
+	if kind == LastValueContainerPDP {
+		for name, all := range query {
+			query[name] = all[len(all)-1:]
+		}
+	}
+	status, answer := f.handle(rt, values, key, query, body)
 	reply(w, status, answer)
 }
 

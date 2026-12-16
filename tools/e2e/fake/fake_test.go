@@ -1176,7 +1176,8 @@ func TestUserRoles(t *testing.T) {
 // user, role, tenant and resource instance each equal one of the values of the query parameter
 // of the same name, and those on an instance of the resource that resource names by its key or
 // its ID, in order, as a JSON array, and a page of them with page and per_page; both lists answer
-// 404 for a resource that the environment does not have; the detailed list gives each with the
+// 404 for a resource and for a resource instance, by its key or its ID, that the environment does
+// not have, an instance of another resource too; the detailed list gives each with the
 // objects of its user, its role, its tenant and its resource instance, the role of the resource
 // of the instance for a role on an instance, and an empty object for one that the environment
 // does not have, in the paginated object.
@@ -1228,6 +1229,15 @@ func TestRoleAssignmentLists(t *testing.T) {
 	}
 	for _, path := range []string{assignments, assignments + "/detailed"} {
 		h.expect(404, "GET", path+"?resource=folder", "", projectKey)
+		for _, instance := range []string{
+			"document:d9", "folder:d1", "00000000-0000-4000-8000-000000000009",
+		} {
+			got := h.expect(404, "GET", path+"?resource_instance="+instance, "", projectKey)
+			if want := "no resource instance " + instance; got["message"] != want {
+				t.Errorf("GET %s?resource_instance=%s answered %v, want the message %q", path,
+					instance, got, want)
+			}
+		}
 	}
 	page := h.expect(200, "GET", assignments+"/detailed?user=alice&user=bob", "", projectKey)
 	items, _ := page["data"].([]any)

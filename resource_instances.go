@@ -74,7 +74,9 @@ type ResourceInstancesListOptions struct {
 	// that holds the text matches, not only the key equal to it, so Search is no filter of one
 	// key. Each text that is not empty is sent in a search parameter of its own, in order, such
 	// as search=a&search=b, and the API keeps the instances that any of the texts matches. The
-	// API's spec allows at most 25 texts in a list and 100 in a detailed list.
+	// API's spec allows at most 25 texts in a list and 100 in a detailed list. Through a PDP
+	// container older than 0.9.17, with [WithFactsViaPDP], only the last text searches, as
+	// WithFactsViaPDP says.
 	Search []string
 }
 

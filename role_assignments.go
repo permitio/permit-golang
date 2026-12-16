@@ -56,18 +56,21 @@ type RoleAssignmentsListOptions struct {
 	// Users keeps the role assignments of the users with these keys, such as alice. Each is sent
 	// as it is given, the empty string too, in the query parameter user, which the request
 	// repeats for each, in order: user=alice&user=bob. Nil or empty keeps the role assignments of
-	// every user. The API's spec takes at most 100 of them.
+	// every user. The API's spec takes at most 100 of them. Through a PDP container older than
+	// 0.9.17, with [WithFactsViaPDP], only the last key filters, as WithFactsViaPDP says.
 	Users []string
 
 	// Roles keeps the role assignments of the roles with these keys, such as editor, each sent as
 	// Users says, in the query parameter role. A key matches a role of the environment, in a
 	// tenant, and a role of a resource with that key, on an instance. Nil or empty keeps the role
-	// assignments of every role. The API's spec takes at most 100 of them.
+	// assignments of every role. The API's spec takes at most 100 of them. Through a PDP
+	// container older than 0.9.17, only the last key filters, as Users says.
 	Roles []string
 
 	// Tenants keeps the role assignments in the tenants with these keys, such as tenant-a, each
 	// sent as Users says, in the query parameter tenant. Nil or empty keeps the role assignments
-	// of every tenant. The API's spec takes at most 100 of them.
+	// of every tenant. The API's spec takes at most 100 of them. Through a PDP container older
+	// than 0.9.17, only the last key filters, as Users says.
 	Tenants []string
 
 	// Resource keeps the role assignments on the instances of the resource with this key or ID,
@@ -79,7 +82,8 @@ type RoleAssignmentsListOptions struct {
 
 	// ResourceInstance keeps the role assignments on this resource instance, as
 	// <resource>:<key>, such as document:doc-1, sent in the query parameter resource_instance.
-	// Empty keeps the role assignments in a tenant and those on every resource instance.
+	// The API answers an instance that the environment does not have with a 404. Empty keeps the
+	// role assignments in a tenant and those on every resource instance.
 	ResourceInstance string
 }
 
@@ -151,8 +155,8 @@ func (s *RoleAssignmentsService) WaitForSync(timeout time.Duration, opts ...Sync
 //   - through a copy of [RoleAssignmentsService.WaitForSync]: an error that matches
 //     ErrInvalidConfig, and no request, as the PDP container answers a list without waiting;
 //   - a reply with an error status, such as 422 for a PerPage above 1000: an [Error] with the
-//     status and the body of the reply, which matches [ErrNotFound] for a Resource that the
-//     environment does not have;
+//     status and the body of the reply, which matches [ErrNotFound] for a Resource or a
+//     ResourceInstance that the environment does not have;
 //   - a reply in 200-299 that is not a list of role assignments, a JSON array or the paginated
 //     JSON object: an Error that says so;
 //   - a request that got no reply: an Error whose Err wraps the cause.
@@ -217,8 +221,8 @@ func (s *RoleAssignmentsService) All(ctx context.Context, opts *RoleAssignmentsL
 //   - through a copy of [RoleAssignmentsService.WaitForSync]: an error that matches
 //     ErrInvalidConfig, and no request, as the PDP container answers a list without waiting;
 //   - a reply with an error status, such as 422 for a PerPage above 1000: an [Error] with the
-//     status and the body of the reply, which matches [ErrNotFound] for a Resource that the
-//     environment does not have;
+//     status and the body of the reply, which matches [ErrNotFound] for a Resource or a
+//     ResourceInstance that the environment does not have;
 //   - a reply in 200-299 that is not the paginated JSON object of a list of role assignments,
 //     such as a JSON array: an Error that says so;
 //   - a request that got no reply: an Error whose Err wraps the cause.

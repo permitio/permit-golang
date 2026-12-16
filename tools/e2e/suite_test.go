@@ -311,6 +311,10 @@ var cloudScenarios = []scenario{
 		pdp: containerPDP, run: factsThroughTheContainer,
 	},
 	{
+		name: "facts_list_of_two_keys", methods: factsListMethods, pdp: containerPDP,
+		run: factsListOfTwoKeys,
+	},
+	{
 		name: "container_only_routes_on_cloud_pdp", methods: containerOnlyMethods,
 		pdp: cloudPDP, run: containerOnlyRoutesOnCloudPDP,
 	},
@@ -409,6 +413,11 @@ type suite struct {
 	fakePDPs map[pdpKind]string
 	pdpURL   string
 
+	// lastValuePDP is the URL of the fake of a PDP container older than 0.9.17 of a dry run,
+	// which sends a request under /facts on with only the last value of each query parameter that
+	// the request repeats, as fake.LastValueContainerPDP says. A live run has none.
+	lastValuePDP string
+
 	// pdp is the kind of PDP that the clients of the scenario that runs call.
 	pdp pdpKind
 
@@ -471,6 +480,7 @@ func startSuite(t *testing.T, cfg config, record *testhook.File) *suite {
 		s.fakePDPs = map[pdpKind]string{
 			containerPDP: f.StartPDP(fake.ContainerPDP), cloudPDP: f.StartPDP(fake.CloudPDP),
 		}
+		s.lastValuePDP = f.StartPDP(fake.LastValueContainerPDP)
 	}
 	api, apiErr := framework.NewAPI(s.apiURL, cfg.projectKey, &http.Client{Timeout: time.Minute})
 	if apiErr != nil {

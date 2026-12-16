@@ -320,6 +320,13 @@ With `WithFactsViaPDP`, the client sends these calls to the PDP container at the
 environment of the container's own API key, so it needs no scope. `New` logs a warning when
 `WithFactsViaPDP` is given with the URL of the cloud PDP, which does not serve them.
 
+A list filter that takes more than one value, such as `Users`, `Roles` and `Tenants` of
+`permit.RoleAssignmentsListOptions` and `Search` of `permit.ResourceInstancesListOptions`, sends
+its query parameter once for each value. The PDP container sends every value on to Permit from
+its release 0.9.17 on. An older container sends on only the last value, so the list holds what
+that value alone keeps, and the call returns no error. With an older container, give such a
+filter one value at most, with a call for each value.
+
 The PDP container can hold its answer to a write until the write reaches its policy, so that a
 check made after the write returns sees it. The `WaitForSync` method of a facts service, such as
 `client.Users.WaitForSync`, returns a copy of the service whose calls ask for that wait, with a

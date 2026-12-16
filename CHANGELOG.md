@@ -117,6 +117,11 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
 - A timeout of a wait for sync less than zero, from `WaitForSync` or `WithWaitForSync`, is sent as
   `X-Wait-Timeout: -1`, which makes the PDP container wait without a limit, until the call's
   timeout, `WithAPITimeout`, ends it.
+- A list filter that takes more than one value, `Users`, `Roles` and `Tenants` of
+  `permit.RoleAssignmentsListOptions` and `Search` of `permit.ResourceInstancesListOptions`, needs
+  a PDP container of 0.9.17 or later with `WithFactsViaPDP`: an older container sends on only the
+  last value of a repeated query parameter, so the list holds what that value alone keeps, with
+  no error. The documentation of `WithFactsViaPDP` and of the filters says so.
 
 ### Decisions
 
@@ -770,7 +775,8 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   a list of keys sent in its query parameter once for each key, `Resource`, the key or ID of a
   resource, whose instances' role assignments the lists keep, and `ResourceInstance`; a filter
   that is not set is not sent. `Users.GetAssignedRoles` of v1 is a `List` with `Users` and
-  `Tenants`.
+  `Tenants`. A `Resource` or a `ResourceInstance` that the environment does not have is an error
+  that matches `ErrNotFound`, as the API answers it with a 404.
 - `ListDetailed` reads `GET /v2/facts/{proj_id}/{env_id}/role_assignments/detailed`, where v1
   sent the deprecated query parameter `detailed=true` to the list; no call sends `detailed`,
   `include_total_count` or `return_deleted`.

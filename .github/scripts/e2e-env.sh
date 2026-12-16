@@ -25,8 +25,9 @@
 # reads its API key with GET /v2/api-key/<project ID>/<environment ID>. It masks the API key with
 # ::add-mask:: before anything else, and only then appends PERMIT_E2E_ENV_API_KEY,
 # PERMIT_E2E_ENV_ID and PERMIT_E2E_PROJECT_ID to GITHUB_ENV, for the later steps of the job, and
-# created=true to GITHUB_OUTPUT when that is set. A 401 or 403 to either request says which key
-# level the lane needs.
+# created=true to GITHUB_OUTPUT when that is set. Before the create, it appends the environment's
+# key, PERMIT_E2E_ENV_KEY, to GITHUB_ENV, for the job's delete step. A 401 or 403 to either
+# request says which key level the lane needs.
 #
 # delete: deletes the environment with DELETE /v2/projects/<project>/envs/<key>. A 404 means
 # that it is gone already or was never created; without PERMIT_E2E_PROJECT_KEY the leg created
@@ -208,6 +209,10 @@ fi
 jq -n --arg key "$env_key" --arg description "A scratch environment of the Go SDK's tests" \
   '{key: $key, name: $key, description: $description}' >"$work/create.json" ||
   fail "writing the request body failed"
+# The key goes to GITHUB_ENV before the create, so that the job's delete step can delete the
+# environment by its key when the reply is lost or the job stops before the exports below.
+echo "PERMIT_E2E_ENV_KEY=$env_key" >>"$GITHUB_ENV" ||
+  fail "writing the environment's key to GITHUB_ENV failed"
 request POST "$envs" "$work/create.json"
 case $status in
 200 | 201) ;;

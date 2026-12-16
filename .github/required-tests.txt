@@ -1789,6 +1789,7 @@ github.com/permitio/permit-golang/v2/tools/cmd/cicheck TestCheckSecrets
 github.com/permitio/permit-golang/v2/tools/scripts TestCIAggregateE2EJobs
 github.com/permitio/permit-golang/v2/tools/scripts TestE2EEnvCreate
 github.com/permitio/permit-golang/v2/tools/scripts TestE2EEnvMasksBeforeExport
+github.com/permitio/permit-golang/v2/tools/scripts TestE2EEnvRecordsTheKeyFirst
 github.com/permitio/permit-golang/v2/tools/scripts TestE2EEnvCreateFails
 github.com/permitio/permit-golang/v2/tools/scripts TestE2EEnvRefusesAKeyNotOfAProject
 github.com/permitio/permit-golang/v2/tools/scripts TestE2EEnvFollowsNoRedirect

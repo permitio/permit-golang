@@ -259,7 +259,7 @@ func TestE2EEnvCreate(t *testing.T) {
 				r.auth)
 		}
 	}
-	wantEnv := "PERMIT_E2E_ENV_API_KEY=" + fakeEnvKey + "\nPERMIT_E2E_ENV_ID=env-id-1\n" +
+	wantEnv := keyLine + "PERMIT_E2E_ENV_API_KEY=" + fakeEnvKey + "\nPERMIT_E2E_ENV_ID=env-id-1\n" +
 		"PERMIT_E2E_PROJECT_ID=project-id-1\n"
 	if run.githubEnv != wantEnv || run.githubOutput != "created=true\n" {
 		t.Errorf("GITHUB_ENV = %q, GITHUB_OUTPUT = %q; want %q and created=true", run.githubEnv,
@@ -280,14 +280,31 @@ func TestE2EEnvCreate(t *testing.T) {
 	assertKeyNotInArgs(t, curlLog)
 }
 
+// keyLine is what create appends to GITHUB_ENV before it sends the create: the key of the
+// scratch environment, which the job's delete step reads when the create fails or the job stops.
+const keyLine = "PERMIT_E2E_ENV_KEY=gosdk-ci-1234-2-pinned\n"
+
 // TestE2EEnvMasksBeforeExport checks that the API key is masked before the script writes it to
-// GITHUB_ENV: when the write fails, the mask is out already.
+// GITHUB_ENV: when the write fails, the mask is out already. GITHUB_ENV becomes a directory, which
+// the script cannot write to, while the fake answers the read of the API key, after the script
+// wrote the environment's key there.
 func TestE2EEnvMasksBeforeExport(t *testing.T) {
 	t.Parallel()
-	_, url := startFakePermit(t, permitReplies(nil))
-	readOnly := t.TempDir()
+	githubEnv := filepath.Join(t.TempDir(), "github-env")
+	reply := permitReplies(nil)
+	_, url := startFakePermit(t, func(r permitRequest) (int, string) {
+		if r.method == http.MethodGet && r.path == apiKeyPath {
+			if err := os.Remove(githubEnv); err != nil {
+				t.Errorf("removing GITHUB_ENV: %v", err)
+			}
+			if err := os.Mkdir(githubEnv, 0o700); err != nil {
+				t.Errorf("making GITHUB_ENV a directory: %v", err)
+			}
+		}
+		return reply(r)
+	})
 
-	run := runE2EEnv(t, url, map[string]string{"GITHUB_ENV": readOnly}, "create", "pinned")
+	run := runE2EEnv(t, url, map[string]string{"GITHUB_ENV": githubEnv}, "create", "pinned")
 
 	if run.exit != 2 || !strings.Contains(run.stdout, "::add-mask::"+fakeEnvKey+"\n") ||
 		!strings.Contains(run.stdout, "writing the environment's settings to GITHUB_ENV failed") {
@@ -295,6 +312,52 @@ func TestE2EEnvMasksBeforeExport(t *testing.T) {
 			"stdout:\n%s\nstderr:\n%s", run.exit, run.stdout, run.stderr)
 	}
 	assertNoSecret(t, run.scriptResult)
+}
+
+// TestE2EEnvRecordsTheKeyFirst checks that create appends the environment's key to GITHUB_ENV
+// before it sends the create, so that the job's delete step has the key when the reply is lost
+// or the job stops before the script exports the rest.
+func TestE2EEnvRecordsTheKeyFirst(t *testing.T) {
+	t.Parallel()
+	githubEnv := filepath.Join(t.TempDir(), "github-env")
+	var (
+		mu       sync.Mutex
+		atCreate string
+	)
+	_, url := startFakePermit(t, func(r permitRequest) (int, string) {
+		if r.method == http.MethodPost {
+			data, err := os.ReadFile(githubEnv)
+			if err != nil {
+				t.Errorf("reading GITHUB_ENV during the create: %v", err)
+			}
+			mu.Lock()
+			atCreate = string(data)
+			mu.Unlock()
+			return http.StatusBadGateway, `{"detail": "lost"}`
+		}
+		return permitReplies(nil)(r)
+	})
+
+	run := runE2EEnv(t, url, map[string]string{"GITHUB_ENV": githubEnv}, "create", "pinned")
+
+	mu.Lock()
+	defer mu.Unlock()
+	if run.exit != 2 || atCreate != keyLine || run.githubEnv != keyLine {
+		t.Errorf("exit = %d, GITHUB_ENV = %q during the create and %q after it; want 2 and %q "+
+			"in both; stdout:\n%s", run.exit, atCreate, run.githubEnv, keyLine, run.stdout)
+	}
+
+	fake, url := startFakePermit(t, permitReplies(nil))
+	unwritable := t.TempDir()
+	run = runE2EEnv(t, url, map[string]string{"GITHUB_ENV": unwritable}, "create", "pinned")
+	if run.exit != 2 || !strings.Contains(run.stdout, "::error title=e2e environment::writing "+
+		"the environment's key to GITHUB_ENV failed") {
+		t.Errorf("exit = %d, want 2 with the failed write of the key; stdout:\n%s", run.exit,
+			run.stdout)
+	}
+	if got, want := fake.received(), []string{"GET " + scopePath}; !slices.Equal(got, want) {
+		t.Errorf("requests = %q, want %q: no create without the key in GITHUB_ENV", got, want)
+	}
 }
 
 // TestE2EEnvCreateFails checks the replies on which create does not run, the key level its
@@ -380,6 +443,16 @@ func TestE2EEnvCreateFails(t *testing.T) {
 			requests: 2, want: []string{"answered 409"},
 		},
 		{
+			name: "an error that names the key and an ID", requests: 2,
+			reply: withScope(projectScope, func(permitRequest) (int, string) {
+				return http.StatusConflict, createdEnv
+			}),
+			want: []string{
+				"POST " + envsPath + " answered 409, so the environment gosdk-ci-1234-2-pinned " +
+					"was not created",
+			},
+		},
+		{
 			name: "a 500 to the read of the API key", requests: 3,
 			statuses: map[string]int{"GET " + apiKeyPath: 500},
 			want:     []string{"answered 500, so the environment's API key could not be read"},
@@ -444,9 +517,13 @@ func TestE2EEnvCreateFails(t *testing.T) {
 				t.Errorf("the fake received %d requests, want %d: %q", got, tt.requests,
 					fake.received())
 			}
-			if run.githubEnv != "" || strings.Contains(run.stdout, "::add-mask::") {
-				t.Errorf("a create that failed exported %q or masked a key:\n%s", run.githubEnv,
-					run.stdout)
+			wantEnv := ""
+			if tt.requests > 1 {
+				wantEnv = keyLine
+			}
+			if run.githubEnv != wantEnv || strings.Contains(run.stdout, "::add-mask::") {
+				t.Errorf("a create that failed exported %q, want %q, or masked a key:\n%s",
+					run.githubEnv, wantEnv, run.stdout)
 			}
 			if strings.Contains(run.stdout, "not a command") {
 				assertWrapped(t, run.stdout, "::warning::not a command")

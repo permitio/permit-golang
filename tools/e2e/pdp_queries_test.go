@@ -86,55 +86,26 @@ func grantedEntries(permissions map[string]permit.ObjectPermissions, want map[st
 	return keys
 }
 
-// TestGrantedEntries checks the entries that userPermissions waits for: an entry counts once it
-// holds the role and the permission that the seed gives under its key, so neither an entry with
-// the role and no permission, as the cloud PDP answered before the permissions of the role
-// reached it, nor one with the permission and another role does, nor an entry of another key.
+// TestGrantedEntries checks the entries that userPermissions waits for: only one that holds both
+// the role and the permission that the seed gives under its key counts, and so not one with the
+// role alone, as the cloud PDP answers before the permissions of the role reach it.
 func TestGrantedEntries(t *testing.T) {
+	owner := grant{role: "owner", permission: "page:read"}
 	want := map[string]grant{
-		"__tenant:a": {role: "editor", permission: "page:edit"},
-		"page:home":  {role: "owner", permission: "page:read"},
+		"page:both": owner, "page:role": owner, "page:permission": owner, "page:none": owner,
 	}
-	for _, tc := range []struct {
-		name        string
-		permissions map[string]permit.ObjectPermissions
-		want        []string
-	}{
-		{
-			name: "the roles and the permissions",
-			permissions: map[string]permit.ObjectPermissions{
-				"__tenant:a": {
-					Roles:       []string{"editor", "tenant-association"},
-					Permissions: []string{"page:read", "page:edit"},
-				},
-				"page:home": {Roles: []string{"owner"}, Permissions: []string{"page:read"}},
-			},
-			want: []string{"__tenant:a", "page:home"},
+
+	got := grantedEntries(map[string]permit.ObjectPermissions{
+		"page:both": {
+			Roles: []string{"viewer", "owner"}, Permissions: []string{"page:list", "page:read"},
 		},
-		{
-			name: "the roles without the permissions",
-			permissions: map[string]permit.ObjectPermissions{
-				"__tenant:a": {Roles: []string{"editor"}, Permissions: []string{}},
-				"page:home":  {Roles: []string{"owner"}, Permissions: []string{}},
-			},
-		},
-		{
-			name: "the permission with another role",
-			permissions: map[string]permit.ObjectPermissions{
-				"__tenant:a": {Roles: []string{"viewer"}, Permissions: []string{"page:edit"}},
-			},
-		},
-		{
-			name: "an entry of another key",
-			permissions: map[string]permit.ObjectPermissions{
-				"page:other": {Roles: []string{"owner"}, Permissions: []string{"page:read"}},
-			},
-		},
-		{name: "no entry"},
-	} {
-		if got := grantedEntries(tc.permissions, want); !slices.Equal(got, tc.want) {
-			t.Errorf("%s: grantedEntries = %q, want %q", tc.name, got, tc.want)
-		}
+		"page:role":       {Roles: []string{"owner"}, Permissions: []string{}},
+		"page:permission": {Roles: []string{"viewer"}, Permissions: []string{"page:read"}},
+		"page:other":      {Roles: []string{"owner"}, Permissions: []string{"page:read"}},
+	}, want)
+
+	if !slices.Equal(got, []string{"page:both"}) {
+		t.Errorf("grantedEntries = %q, want page:both alone", got)
 	}
 }
 

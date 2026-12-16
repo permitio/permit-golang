@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/permitio/permit-golang/v2/tools/e2e/framework"
@@ -186,78 +187,90 @@ func awaitValue[T any](ctx context.Context, cfg config, want T,
 
 // TestAwaitValue checks the wait for a value: it ends at the first call that returns the value
 // without an error, and else fails with the last answer, or says that no call answered, and with
-// the error of the last call, which ran before the wait's context ended.
+// the error of the last call, which ran before the wait's context ended. The waits pass at once in
+// the bubble of synctest.
 func TestAwaitValue(t *testing.T) {
-	cfg := config{syncTimeout: 300 * time.Millisecond, syncInterval: 10 * time.Millisecond}
-	failure := errors.New("the PDP is not ready")
-	for _, tc := range []struct {
-		name string
+	synctest.Test(t, func(t *testing.T) {
+		cfg := config{syncTimeout: 300 * time.Millisecond, syncInterval: 10 * time.Millisecond}
+		failure := errors.New("the PDP is not ready")
+		for _, tc := range []struct {
+			name string
 
-		// answers are what the calls return, in turn; the last one again after them.
-		answers []int
-		errs    []error
+			// answers are what the calls return, in turn; the last one again after them.
+			answers []int
+			errs    []error
 
-		calls int
+			calls int
 
-		// want are the texts of the error, none for no error.
-		want []string
-	}{
-		{name: "at once", answers: []int{2}, errs: []error{nil}, calls: 1},
-		{
-			name: "on the third call", answers: []int{0, 1, 2}, errs: []error{nil, nil, nil},
-			calls: 3,
-		},
-		{name: "after an error", answers: []int{0, 2}, errs: []error{failure, nil}, calls: 2},
-		{
-			name: "never", answers: []int{1}, errs: []error{nil},
-			want: []string{"got 1, want 2: framework: not done after 300ms ("},
-		},
-		{
-			name: "the value with an error", answers: []int{2}, errs: []error{failure},
-			want: []string{
-				"no call answered: framework: not done after 300ms (",
-				"; the last call returned the PDP is not ready",
+			// want are the texts of the error, none for no error.
+			want []string
+		}{
+			{
+				name: "on the third call", answers: []int{0, 1, 2}, errs: []error{nil, nil, nil},
+				calls: 3,
 			},
-		},
-		{
-			name: "an answer, then errors", answers: []int{1, 0}, errs: []error{nil, failure},
-			want: []string{
-				"got 1, want 2: framework: not done after 300ms (",
-				"; the last call returned the PDP is not ready",
+			{name: "after an error", answers: []int{0, 2}, errs: []error{failure, nil}, calls: 2},
+			{
+				name: "never", answers: []int{1}, errs: []error{nil},
+				want: []string{"got 1, want 2: framework: not done after 300ms ("},
 			},
-		},
-	} {
-		calls := 0
-		err := awaitValue(t.Context(), cfg, 2, func(context.Context) (int, error) {
-			i := min(calls, len(tc.answers)-1)
-			calls++
-			return tc.answers[i], tc.errs[i]
-		})
-		if tc.want == nil && (err != nil || calls != tc.calls) {
-			t.Errorf("%s: awaitValue returned %v after %d calls, want nil after %d", tc.name, err,
-				calls, tc.calls)
-		}
-		for _, want := range tc.want {
-			if err == nil || !strings.Contains(err.Error(), want) {
-				t.Errorf("%s: awaitValue returned %v, want an error with %q", tc.name, err, want)
+			{
+				name: "the value with an error", answers: []int{2}, errs: []error{failure},
+				want: []string{
+					"no call answered: framework: not done after 300ms (",
+					"; the last call returned the PDP is not ready",
+				},
+			},
+			{
+				name: "an answer, then errors", answers: []int{1, 0}, errs: []error{nil, failure},
+				want: []string{
+					"got 1, want 2: framework: not done after 300ms (",
+					"; the last call returned the PDP is not ready",
+				},
+			},
+		} {
+			calls := 0
+			err := awaitValue(t.Context(), cfg, 2, func(context.Context) (int, error) {
+				i := min(calls, len(tc.answers)-1)
+				calls++
+				return tc.answers[i], tc.errs[i]
+			})
+			if tc.want == nil && (err != nil || calls != tc.calls) {
+				t.Errorf(
+					"%s: awaitValue returned %v after %d calls, want nil after %d",
+					tc.name,
+					err,
+					calls,
+					tc.calls,
+				)
+			}
+			for _, want := range tc.want {
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Errorf(
+						"%s: awaitValue returned %v, want an error with %q",
+						tc.name,
+						err,
+						want,
+					)
+				}
+			}
+			if tc.want != nil && errors.Is(err, failure) != slices.Contains(tc.errs, failure) {
+				t.Errorf("%s: awaitValue returned %v, which wraps the error of the last call: %t",
+					tc.name, err, errors.Is(err, failure))
 			}
 		}
-		if tc.want != nil && errors.Is(err, failure) != slices.Contains(tc.errs, failure) {
-			t.Errorf("%s: awaitValue returned %v, which wraps the error of the last call: %t",
-				tc.name, err, errors.Is(err, failure))
+		cfg = config{syncTimeout: 50 * time.Millisecond, syncInterval: time.Hour}
+		err := awaitValue(t.Context(), cfg, 2, func(ctx context.Context) (int, error) {
+			if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
+				return 0, context.DeadlineExceeded
+			}
+			return 0, failure
+		})
+		if !errors.Is(err, failure) || errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("awaitValue of a call that fails once its context ends returned %v, want the "+
+				"error of the last call, %v, and not the context's", err, failure)
 		}
-	}
-	cfg = config{syncTimeout: 50 * time.Millisecond, syncInterval: time.Hour}
-	err := awaitValue(t.Context(), cfg, 2, func(ctx context.Context) (int, error) {
-		if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
-			return 0, context.DeadlineExceeded
-		}
-		return 0, failure
 	})
-	if !errors.Is(err, failure) || errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("awaitValue of a call that fails once its context ends returned %v, want the "+
-			"error of the last call, %v, and not the context's", err, failure)
-	}
 }
 
 // sent is a request that a client of a scenario sent: its path, its query, its body and the

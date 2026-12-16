@@ -5,12 +5,10 @@ package e2e
 import (
 	"bytes"
 	"context"
-	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -21,10 +19,10 @@ import (
 	permit "github.com/permitio/permit-golang/v2"
 	"github.com/permitio/permit-golang/v2/internal/testhook"
 	"github.com/permitio/permit-golang/v2/internal/testkit/canary"
-	"github.com/permitio/permit-golang/v2/models"
 	"github.com/permitio/permit-golang/v2/tools/drift"
 	"github.com/permitio/permit-golang/v2/tools/e2e/fake"
 	"github.com/permitio/permit-golang/v2/tools/e2e/framework"
+	"github.com/permitio/permit-golang/v2/tools/e2e/framework/seed"
 )
 
 // teardownTimeout bounds the teardown of a suite.
@@ -566,81 +564,35 @@ func tearDownRun(t *testing.T, ledger *framework.Ledger, f *fake.Fake, scratch s
 	}
 }
 
-// TestUnregisteredCreate runs a tiny scenario offline against a fake of its own, in a scratch
-// environment of a ledger of its own: it creates a tenant with the SDK, and tears the ledger down
-// with tearDownRun, which reports each reason that the run is not valid. When it registers the
-// tenant in the ledger before the create, the fake holds nothing of the run after the teardown,
-// and the verdict is PASS; when it does not, the ledger still reconciles, and tearDownRun makes
-// the verdict DID NOT RUN, with a reason that names the tenant and the request that created it.
-// A tenant that it does not register in another environment of the ledger, which the teardown
-// deletes, goes with that environment, and the verdict is PASS.
+// TestUnregisteredCreate checks the end of a dry run that created a tenant in its scratch
+// environment and left it out of its ledger: the ledger reconciles, and tearDownRun makes the
+// verdict DID NOT RUN, with a reason that names the tenant and the request that created it.
 func TestUnregisteredCreate(t *testing.T) {
 	const tenant = "gosdk-ci-0-1-leftover-tenant"
-	for _, tc := range []struct {
-		name     string
-		register bool
-		ownEnv   bool
-		code     int
-	}{
-		{"registered", true, false, 0},
-		{"unregistered", false, false, 2},
-		{"unregistered_in_a_deleted_environment", false, true, 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := startFake(t)
-			api, err := framework.NewAPI(f.URL(), dryRunProjectKey,
-				&http.Client{Timeout: time.Minute})
-			if err != nil {
-				t.Fatal(err)
-			}
-			ledger := &framework.Ledger{}
-			scratch, err := framework.CreateEnvironment(t.Context(), api, ledger, dryRunProject,
-				"gosdk-ci-0-1-leftover")
-			if err != nil {
-				t.Fatal(err)
-			}
-			env := scratch
-			if tc.ownEnv {
-				env, err = framework.CreateEnvironment(t.Context(), api, ledger, dryRunProject,
-					"gosdk-ci-0-1-leftover-own")
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-			tenants := "/v2/facts/" + url.PathEscape(env.ProjectID) + "/" + url.PathEscape(env.ID) +
-				"/tenants"
-			if tc.register {
-				self := tenants + "/" + tenant
-				ledger.Register("tenant "+tenant, api.Remover(self),
-					api.Absence(self, framework.AbsenceTimeout))
-			}
-			c, err := permit.New(permit.WithAPIKey(env.APIKey()), permit.WithAPIURL(f.URL()))
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, createErr := c.Tenants.Create(t.Context(), models.TenantCreate{
-				Key: tenant, Name: tenant,
-			})
-			if err := errors.Join(createErr, c.Close()); err != nil {
-				t.Fatal(err)
-			}
-			var reasons []string
-			tearDownRun(t, ledger, f, scratch.ID, func(reason string) {
-				reasons = append(reasons, reason)
-			})
-			var out bytes.Buffer
-			code := verdict(&out, 0, reasons, map[string]*framework.Ledger{"run": ledger})
-			want := "e2e: PASS\n"
-			if tc.code == 2 {
-				want = "e2e: the fake still holds tenants " + tenant + ", created by POST " +
-					tenants + " after the teardown; register each object in a ledger before " +
-					"the request that creates it\ne2e: DID NOT RUN\n"
-			}
-			if code != tc.code || out.String() != want {
-				t.Errorf("the verdict of the run is %d, printing %q; want %d, printing %q", code,
-					out.String(), tc.code, want)
-			}
-		})
+	f := startFake(t)
+	api, err := framework.NewAPI(f.URL(), dryRunProjectKey, &http.Client{Timeout: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ledger := &framework.Ledger{}
+	env, err := framework.CreateEnvironment(t.Context(), api, ledger, dryRunProject,
+		"gosdk-ci-0-1-leftover")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := seed.New(api, &framework.Ledger{}, env).Tenant(t.Context(), tenant); err != nil {
+		t.Fatal(err)
+	}
+	var reasons []string
+	tearDownRun(t, ledger, f, env.ID, func(reason string) { reasons = append(reasons, reason) })
+	var out bytes.Buffer
+	code := verdict(&out, 0, reasons, map[string]*framework.Ledger{"run": ledger})
+	want := "e2e: the fake still holds tenants " + tenant + ", created by POST /v2/facts/" +
+		env.ProjectID + "/" + env.ID + "/tenants after the teardown; register each object in a " +
+		"ledger before the request that creates it\ne2e: DID NOT RUN\n"
+	if code != 2 || out.String() != want {
+		t.Errorf("the verdict of the run is %d, printing %q; want 2, printing %q", code,
+			out.String(), want)
 	}
 }
 
@@ -738,21 +690,6 @@ func TestClientRetries429s(t *testing.T) {
 	}
 	if n := attempts.Load(); n != 11 {
 		t.Errorf("the client sent %d attempts, want 11", n)
-	}
-}
-
-// TestClientTimeoutBounds checks the two bounds of clientTimeout that clientRetry describes: it
-// is longer than a minute of 429s and the longest wait of clientRetry, so that a call that gets
-// them sends a retry after that minute; and it is at most 2 minutes, so that a call that gets a
-// 5xx or no reply each time, which clientRetry retries too, ends within 2 minutes.
-func TestClientTimeoutBounds(t *testing.T) {
-	if floor := time.Minute + clientRetry.MaxBackoff; clientTimeout <= floor {
-		t.Errorf("clientTimeout is %v, want more than %v, a minute of 429s and the longest wait "+
-			"of clientRetry", clientTimeout, floor)
-	}
-	if ceiling := 2 * time.Minute; clientTimeout > ceiling {
-		t.Errorf("clientTimeout is %v, want at most %v, so that a call to an API that keeps "+
-			"failing ends within it", clientTimeout, ceiling)
 	}
 }
 

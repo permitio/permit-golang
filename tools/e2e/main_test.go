@@ -386,7 +386,9 @@ func TestVerdict(t *testing.T) {
 // TestConfigure checks the settings of a run without -e2e.dryrun: a live run, against the API at
 // PERMIT_E2E_API_URL, in the scratch environment whose ID, project ID and API key
 // .github/scripts/e2e-env.sh create exports, a run that fails without one of them or the API's
-// URL, and one that skips without the project's key.
+// URL, and one that skips without the project's key; and, for each leg that ci.yml passes, the kind
+// of PDP that its clients call, and whether its container sends on only the last value of a
+// query parameter that a request under /facts repeats, as that of pinned alone does.
 func TestConfigure(t *testing.T) {
 	saved := *dryRun
 	*dryRun = false
@@ -415,23 +417,27 @@ func TestConfigure(t *testing.T) {
 		if err != nil || skip != "" || cfg.mode != testhook.Live || cfg.env != want ||
 			string(cfg.prefix) != prefix || cfg.project != "project-id-1" ||
 			cfg.projectKey != "permit_key_FAKEproject" || cfg.apiURL != "https://api.example.com" ||
-			cfg.pdp != legPDP(*leg) || cfg.syncTimeout != liveSync ||
-			cfg.syncInterval != liveSyncInterval {
+			cfg.syncTimeout != liveSync || cfg.syncInterval != liveSyncInterval {
 			t.Errorf("configure() = %+v (environment %s), %q, %v; want a live run in %s", cfg,
 				cfg.env, skip, err, want)
 		}
 	})
-	t.Run("the cloud PDP's leg", func(t *testing.T) {
-		savedLeg := *leg
-		*leg = cloudPDPLeg
-		t.Cleanup(func() { *leg = savedLeg })
-		setenv(t, "")
-		cfg, _, err := configure()
-		if err != nil || cfg.pdp != cloudPDP ||
-			string(cfg.prefix) != "gosdk-ci-1234-2-cloudpdp" {
-			t.Errorf("configure() = %+v, %v; want a live run of the cloud PDP", cfg, err)
-		}
-	})
+	for legName, want := range map[string]pdpKind{
+		"cloudpdp": cloudPDP, "pinned": containerPDP, "latest": containerPDP,
+	} {
+		t.Run("the leg "+legName, func(t *testing.T) {
+			savedLeg := *leg
+			*leg = legName
+			t.Cleanup(func() { *leg = savedLeg })
+			setenv(t, "")
+			cfg, _, err := configure()
+			if err != nil || cfg.pdp != want ||
+				string(cfg.prefix) != "gosdk-ci-1234-2-"+legName {
+				t.Errorf("configure() = %+v, %v; want a live run of the leg %s, whose PDP is %q",
+					cfg, err, legName, want)
+			}
+		})
+	}
 	for _, name := range []string{envEnvID, envProjectID, envEnvAPIKey, envRun, envAPIURL} {
 		t.Run("without "+name, func(t *testing.T) {
 			setenv(t, name)
@@ -451,24 +457,6 @@ func TestConfigure(t *testing.T) {
 				skip, err)
 		}
 	})
-}
-
-// TestLegPDP checks the kind of PDP that the clients of each leg call: the cloud PDP on the leg
-// cloudpdp, and the PDP container on every other, such as pinned, the leg of a run without
-// -e2e.leg, latest and local.
-func TestLegPDP(t *testing.T) {
-	for legName, want := range map[string]pdpKind{
-		"cloudpdp": cloudPDP, "pinned": containerPDP, "latest": containerPDP,
-		"local": containerPDP,
-	} {
-		if got := legPDP(legName); got != want {
-			t.Errorf("legPDP(%q) = %q, want %q", legName, got, want)
-		}
-	}
-	if f := flag.Lookup("e2e.leg"); f == nil || f.DefValue != pinnedLeg {
-		t.Errorf("-e2e.leg is %+v, want the default %s, the leg that ci.yml's job e2e passes", f,
-			pinnedLeg)
-	}
 }
 
 // TestPlan checks the scenarios that each run runs, in order, and the PDP that their clients

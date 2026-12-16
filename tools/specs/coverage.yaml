@@ -38,10 +38,10 @@ reasons:
   account-admin: "Account and organization administration: organizations, members, invites, the API history, the activity log and data export, which the dashboard and the CLI cover."
   dashboard-only: "Setup forms and helpers of the dashboard: email configurations and templates, and the check of a JWKS URL."
   deprecated: "Deprecated in the spec; the SDK uses the route that replaces it, where there is one."
-  eap: "In early access (EAP); the SDK adds an EAP feature once it is generally available."
   elements-session: "Routes that the embedded pages of Permit Elements call with the session of a logged-in user, such as for their user management, audit log and runtime config. The SDK sends only the access requests and the operation approvals of a session, with an ElementsSession; an application manages users, roles and invites, and reads audit logs, with its API key."
   integration: "Routes that an API gateway or a database integration calls directly (Kong, nginx, Trino), not an application."
   operator: "Routes for whoever runs a PDP: its configuration and keys, callbacks, reloads, connectivity and health checks; an application does not call them."
+  pdp-data: "Internal routes that serve the data of an environment to its PDPs, which read it through OPAL; an application does not call them."
   project-setup: "One-time setup of a project: policy Git repositories and the OPAL scope configuration, which the CLI and Terraform cover."
   testing-tool: "A testing tool that only selected organizations can use."
 
@@ -193,11 +193,11 @@ control-plane:
   - {op: update_organization_member, route: "PATCH /v2/members/{member_id}", stage: GA, status: excluded, reason: account-admin}
   - {op: delete_organization_member, route: "DELETE /v2/members/{member_id}", stage: GA, status: excluded, reason: account-admin}
   # OPAL Data ( EAP )
-  - {op: get_all_data, route: "GET /v2/internal/opal_data/{org_id}/{proj_id}/{env_id}", stage: EAP, status: excluded, reason: eap}
-  - {op: get_all_relationships_data, route: "GET /v2/internal/opal_data/{org_id}/{proj_id}/{env_id}/relationships", stage: EAP, status: excluded, reason: eap}
-  - {op: get_all_resource_instances_data, route: "GET /v2/internal/opal_data/{org_id}/{proj_id}/{env_id}/resource_instances", stage: EAP, status: excluded, reason: eap}
-  - {op: get_all_role_assignments_data, route: "GET /v2/internal/opal_data/{org_id}/{proj_id}/{env_id}/role_assignments", stage: EAP, status: excluded, reason: eap}
-  - {op: get_all_users_data, route: "GET /v2/internal/opal_data/{org_id}/{proj_id}/{env_id}/users", stage: EAP, status: excluded, reason: eap}
+  - {op: get_all_data, route: "GET /v2/internal/opal_data/{org_id}/{proj_id}/{env_id}", stage: EAP, status: excluded, reason: pdp-data}
+  - {op: get_all_relationships_data, route: "GET /v2/internal/opal_data/{org_id}/{proj_id}/{env_id}/relationships", stage: EAP, status: excluded, reason: pdp-data}
+  - {op: get_all_resource_instances_data, route: "GET /v2/internal/opal_data/{org_id}/{proj_id}/{env_id}/resource_instances", stage: EAP, status: excluded, reason: pdp-data}
+  - {op: get_all_role_assignments_data, route: "GET /v2/internal/opal_data/{org_id}/{proj_id}/{env_id}/role_assignments", stage: EAP, status: excluded, reason: pdp-data}
+  - {op: get_all_users_data, route: "GET /v2/internal/opal_data/{org_id}/{proj_id}/{env_id}/users", stage: EAP, status: excluded, reason: pdp-data}
   # Operation Approval (EAP)
   - {op: list_operation_approvals, route: "GET /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/operation_approval", stage: EAP, status: covered}
   - {op: create_operation_approval, route: "POST /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/operation_approval", stage: EAP, status: covered}

@@ -25,6 +25,7 @@ import {
 } from "./release-slack.ts";
 import { main as specDriftMain, SECRET_NAME as SPEC_DRIFT_SECRET } from "./spec-drift-slack.ts";
 import { runFailedStep } from "./run-failed-step.ts";
+import { main as sweepMain, SECRET_NAME as SWEEP_SECRET } from "./scratch-env-sweep-slack.ts";
 import {
   main as securityMain,
   SECRET_NAME as SECURITY_SECRET,
@@ -926,6 +927,102 @@ export const MESSAGES: readonly PreviewMessage[] = [
           "The tag watchdog alert did not succeed, here because Node could not be set up, so " +
           "the job's last step posts this with bash, jq and curl.",
         main: runFailedStep({ file: "tag-watchdog.yml", job: "notify" }),
+      },
+    ],
+  },
+  {
+    message: "scratch-env-sweep",
+    channel: "rnd",
+    secretName: SWEEP_SECRET,
+    main: sweepMain,
+    env: {
+      GITHUB_EVENT_NAME: "schedule",
+      SWEEP_RESULT: "success",
+      SWEEP_EXIT: "0",
+      FOUND: "3",
+      DELETED: "0",
+      FAILED: "0",
+      MODE: "list",
+    },
+    cases: [
+      {
+        case: "found",
+        when:
+          "The daily sweep found leftover scratch environments and only listed them, as " +
+          "deletes are not turned on.",
+      },
+      {
+        case: "deleted",
+        when: "The daily sweep, with deletes turned on, deleted every leftover it found.",
+        env: { DELETED: "3", MODE: "delete" },
+      },
+      {
+        case: "could-not-delete",
+        when:
+          "The daily sweep deleted some leftovers, but one may still exist, here because the " +
+          "API kept answering 503, so scratchenvs exited 1.",
+        env: {
+          SWEEP_RESULT: "failure",
+          SWEEP_EXIT: "1",
+          DELETED: "2",
+          FAILED: "1",
+          MODE: "delete",
+        },
+      },
+      {
+        case: "did-not-run",
+        when:
+          "scratchenvs did not run, exit 2, here because the CI project's environments could " +
+          "not be listed.",
+        env: { SWEEP_RESULT: "failure", SWEEP_EXIT: "2", FOUND: "", DELETED: "", FAILED: "" },
+      },
+      {
+        case: "cancelled",
+        when: "The sweep job was cancelled before scratchenvs wrote its result.",
+        env: {
+          SWEEP_RESULT: "cancelled",
+          SWEEP_EXIT: "",
+          FOUND: "",
+          DELETED: "",
+          FAILED: "",
+          MODE: "",
+        },
+      },
+      {
+        case: "none-manual",
+        when: "A manual run found no leftover, which it posts so the Slack path can be tried.",
+        env: { GITHUB_EVENT_NAME: "workflow_dispatch", FOUND: "0" },
+      },
+      {
+        case: "none-scheduled",
+        when:
+          "The daily sweep found no leftover, which the job's if: never runs the script for, " +
+          "so nothing is posted if it does.",
+        env: { FOUND: "0" },
+      },
+      {
+        case: "worst-case",
+        when:
+          "A test of the limits, not a real run: a manual run on a long branch with special " +
+          "characters, with large counts, where most leftovers may still exist.",
+        env: {
+          GITHUB_EVENT_NAME: "workflow_dispatch",
+          GITHUB_REF_NAME: LONG_BRANCH,
+          SWEEP_RESULT: "failure",
+          SWEEP_EXIT: "1",
+          FOUND: "9999",
+          DELETED: "1",
+          FAILED: "9998",
+          MODE: "delete",
+        },
+      },
+      {
+        case: "fallback",
+        when:
+          "The sweep post did not succeed, here because Node could not be set up, so the job's " +
+          "last step posts this with bash, jq and curl.",
+        env: { SWEEP_RESULT: "failure" },
+        main: runFailedStep({ file: "scratch-env-sweep.yml", job: "notify" }),
       },
     ],
   },

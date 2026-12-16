@@ -724,8 +724,8 @@ Which jobs a run selects depends on its mode:
   Each cron is listed in `on.schedule` and set once more in the workflow's `env`, as
   `<MODE>_CRON`, which cicheck and ci-aggregate.sh read.
 - `.github/workflows/scratch-env-sweep.yml`, outside CI, lists once a day the scratch environments
-  that the end-to-end jobs left behind, and deletes them once an admin turns that on; see
-  [Leftover scratch environments](#leftover-scratch-environments).
+  that the end-to-end jobs left behind, deletes them once an admin turns that on, and posts what
+  it found to Slack; see [Leftover scratch environments](#leftover-scratch-environments).
 
 The `CI` job fails when a job it needs failed or was cancelled, or was skipped in a run that
 selects it, and passes a job that the run does not select. Four lists in its step change that:
@@ -1079,10 +1079,10 @@ scan](#vulnerability-scan) checks the dependencies of both modules.
 
 ## Scheduled scans and alerts
 
-These jobs of `ci.yml` post to Slack. `@permitio/r-d`, the owner of every file in
-`.github/CODEOWNERS`, owns them and acts on what they post. When `spec-drift` finds drift, the
-post names the owner and the day, 7 days on, by which a pull request must fix it, as
-[Spec snapshots](#spec-snapshots) says.
+These jobs post to Slack, each from `ci.yml` unless the table names another workflow.
+`@permitio/r-d`, the owner of every file in `.github/CODEOWNERS`, owns them and acts on what they
+post. When `spec-drift` finds drift, the post names the owner and the day, 7 days on, by which a
+pull request must fix it, as [Spec snapshots](#spec-snapshots) says.
 
 | Job | When | Channel |
 | --- | --- | --- |
@@ -1094,6 +1094,7 @@ post names the owner and the day, 7 days on, by which a pull request must fix it
 | `spec-drift-notify` | After `spec-drift`: Mondays, and in the mode `weekly` | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 | `bench-notify` | After `bench`: a push to `master`, Mondays and the mode `weekly`, when the benchmarks regressed or their report did not complete | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 | `notify-gate-failure` | After `CI`, when it did not pass on a push to `master`, such as when `e2e` failed or the run was cancelled; in a release, the `notify` job of `release.yml` posts the release's result instead | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
+| `scratch-env-sweep-notify` of `scratch-env-sweep.yml` | Every day at 05:17 UTC (`SWEEP_CRON`), after its `scratch-env-sweep` job, when that job found a leftover scratch environment or did not pass, the run cancelled included; and after every manual run | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 
 Each of them posts with a Slack script, as [Slack messages](#slack-messages) says. Only the
 step that posts gets the webhook, and only the step that reads the alerts gets their token; no
@@ -1188,9 +1189,9 @@ The scan needs these settings, which a maintainer makes before its first run on 
 
 - the organization secrets `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` and
   `PERMITIO_RND_SLACK_WEBHOOK_URL`, the incoming webhooks of the security channel and of the
-  channel for releases, failures, the weekly mutation report, spec drift and benchmark
-  regressions, which the organization shares with this repository. The Slack scripts read them
-  by these names;
+  channel for releases, failures, the weekly mutation report, spec drift, benchmark
+  regressions and leftover scratch environments, which the organization shares with this
+  repository. The Slack scripts read them by these names;
 - the environment `security-scan`, which deploys only from `master`, with two secrets:
   `DEPENDABOT_ALERTS_TOKEN`, a fine-grained token that can read this repository's Dependabot
   alerts and nothing else, and `GITLEAKS_HISTORY_ACCEPT_SHA256`, once the secrets of the findings
@@ -1239,6 +1240,7 @@ each from a job of `ci.yml` unless the table names another workflow:
 | `security-slack.ts` | `security-notify`; `security-scan` from inside the job; and `gitleaks-history-notify` of `gitleaks-history.yml` | The security scan's results: an alert, a notice, or nothing when every part ran and found nothing; when `security-scan` fails, where each verified secret and new finding in the history is; and, when the scheduled scan of `gitleaks-history.yml` does not pass, that its report did not reach code scanning. |
 | `release-slack.ts` | `notify` of `release.yml` | The release, with its links and whether it is the Latest release or a release candidate, when every job passed; otherwise that it failed, how each job ended, and why `verify` did not pass. |
 | `tag-watchdog-slack.ts` | `tag-watchdog-notify` of `tag-watchdog.yml` | On a push of a tag, the tags that the release rules did not publish, or that the check did not complete and why. |
+| `scratch-env-sweep-slack.ts` | `scratch-env-sweep-notify` of `scratch-env-sweep.yml` | How many leftover scratch environments the sweep found, deleted and could not delete, from its outputs: a notice when it only listed them, that it deleted them, or an alert when one may still exist or the sweep did not complete, and why; on a manual run, that it found none. A clean scheduled run posts nothing. |
 
 A job that posts the result of another job needs that job, runs whatever its result, and reads
 that job's report from an artifact it uploads, or from its outputs. It downloads the artifact
@@ -2041,12 +2043,37 @@ gh api --method POST repos/permitio/permit-golang/actions/variables \
 gh api --method DELETE repos/permitio/permit-golang/actions/variables/SCRATCH_ENV_SWEEP
 ```
 
+The job `scratch-env-sweep-notify` posts to the R&D channel, `PERMITIO_RND_SLACK_WEBHOOK_URL`,
+after every manual run and after a scheduled run that found a leftover or did not pass, a
+cancelled one included; a clean scheduled run posts nothing.
+`.github/scripts/scratch-env-sweep-slack.ts` words the message from the outputs of the job
+`sweep`, and gives only the counts: the job summary names the environments. It says which of these
+happened:
+
+- **found, none deleted**, a notice (`:information_source:`): the run only listed them. The key of
+  each names the run that left it, `gosdk-ci-<run>-<attempt>-<leg>`, and the warning of that run's
+  delete step says why. Once a summary names only this repository's environments, an admin turns
+  deletes on, as above.
+- **deleted** (`:wastebasket:`): the run deleted them. Look at the runs that left them, as above.
+- **could not all be deleted**, an alert (`:rotating_light:`) with the counts found, deleted and
+  still there: the job summary says what the API answered for each one still there. Run the
+  workflow again, or delete them by hand in the CI project.
+- **did not complete**, an alert: the job `sweep` failed, was cancelled or did not run before
+  scratchenvs wrote its result, or scratchenvs exited 2, as when `PERMITIO_SDK_CI_PROJECT_API_KEY`
+  is not set or the environments could not be listed. There is no result, which is not a clean
+  one. Read the log and run the workflow again.
+- **no leftover** (`:white_check_mark:`): only a manual run posts it.
+
+A post that Slack refuses, or a missing webhook on `permitio/permit-golang`, fails the job, and its
+last step then posts that the run failed, as [Slack messages](#slack-messages) says.
+
 cicheck checks that the workflow runs on its schedule and on a manual run whose input `delete` is
 a boolean that defaults to `false`, that its one call of `scratchenvs sweep` passes
 `-older-than-hours` of at least 6 and `-delete="$DELETE"`, that the step's `DELETE` is true only
-when `SCRATCH_ENV_SWEEP` is `delete`, and that its job `sweep` reads the key, in the `env:` of the
-step, and no other secret. To list the leftovers from your machine, with a project-level key of
-the project:
+when `SCRATCH_ENV_SWEEP` is `delete`, that its job `sweep` reads the key, in the `env:` of the
+step, and no other secret, and that one job posts to Slack with a script, needs `sweep` alone and
+has the `if:` that posts on the runs above. To list the leftovers from your machine, with a
+project-level key of the project:
 
 ```sh
 PERMIT_E2E_PROJECT_KEY=... PERMIT_E2E_API_URL=https://api.permit.io \

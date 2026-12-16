@@ -59,6 +59,12 @@ const POSTING_JOBS = [
     resultOf: "The history job",
     result: "HISTORY_RESULT",
   },
+  {
+    posting: { file: "scratch-env-sweep.yml", job: "notify" },
+    secret: "PERMITIO_RND_SLACK_WEBHOOK_URL",
+    resultOf: "The sweep job",
+    result: "SWEEP_RESULT",
+  },
 ] as const;
 
 const BASE_ENV = {

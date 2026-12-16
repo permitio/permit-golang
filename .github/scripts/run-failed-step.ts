@@ -38,6 +38,7 @@ const EXPRESSIONS: Readonly<Record<string, string>> = {
   "needs.publish.result": "PUBLISH_RESULT",
   "needs.watchdog.result": "WATCHDOG_RESULT",
   "needs.history.result": "HISTORY_RESULT",
+  "needs.sweep.result": "SWEEP_RESULT",
   "secrets.PERMITIO_RND_SLACK_WEBHOOK_URL": "PERMITIO_RND_SLACK_WEBHOOK_URL",
   "secrets.PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL":
     "PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL",

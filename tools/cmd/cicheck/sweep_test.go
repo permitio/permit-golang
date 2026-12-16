@@ -6,9 +6,11 @@ import (
 )
 
 // sweepFixture is a scratch-env-sweep.yml, at sweepFile, that follows every rule. sweepDeleteEnv
-// is the DELETE of its sweep step, and sweepCall the command line that runs the sweep.
+// is the DELETE of its sweep step, and sweepCall the command line that runs the sweep. Its job
+// notify posts the sweep's result with sweepScript, under sweepNotifyIfYAML, and is last.
 const (
 	sweepFile      = ".github/workflows/scratch-env-sweep.yml"
+	sweepScript    = ".github/scripts/scratch-env-sweep-slack.ts"
 	sweepDeleteEnv = "          DELETE: >-\n" +
 		"            ${{ vars.SCRATCH_ENV_SWEEP == 'delete' && (github.event_name == " +
 		"'schedule'\n" +
@@ -29,23 +31,46 @@ const (
 		"        run: |\n" +
 		"          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \\n')\n" +
 		"          echo \"::stop-commands::$token\"\n" +
-		"          trap 'echo \"::$token::\"' EXIT\n" + sweepCall
+		"          trap 'echo \"::$token::\"' EXIT\n" + sweepCall + sweepNotify
+	sweepNotifyIfYAML = "    if: >-\n" +
+		"      ${{ always() && (github.event_name == 'workflow_dispatch' ||\n" +
+		"      (github.event_name == 'schedule' &&\n" +
+		"      (needs.sweep.result != 'success' || needs.sweep.outputs.found != '0'))) }}\n"
+	sweepNotify = "  notify:\n    needs: sweep\n" + sweepNotifyIfYAML +
+		"    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n" +
+		"    permissions:\n      contents: read\n    steps:\n" + slackCheckout +
+		"      - name: Post the result to Slack\n        id: post\n" +
+		"        if: ${{ always() }}\n        env:\n" +
+		"          PERMITIO_RND_SLACK_WEBHOOK_URL:" +
+		" ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}\n" +
+		"        run: |\n" +
+		"          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \\n')\n" +
+		"          echo \"::stop-commands::$token\"\n" +
+		"          trap 'echo \"::$token::\"' EXIT\n" +
+		"          echo \"::$token::\"\n          trap - EXIT\n" +
+		"          node .github/scripts/scratch-env-sweep-slack.ts\n" + fallback
 )
 
-// withSweep adds sweepFixture to the valid repository, with from replaced by to.
-func withSweep(t *testing.T, from, to string) change {
+// withSweep adds sweepFixture, with from replaced by to, and the Slack script of its job notify
+// to the valid repository.
+func withSweep(t *testing.T, from, to string) []change {
 	t.Helper()
 	if !strings.Contains(sweepFixture, from) {
 		t.Fatalf("the sweep workflow has no %q", from)
 	}
-	return change{file: sweepFile, to: strings.Replace(sweepFixture, from, to, 1)}
+	return []change{
+		{file: sweepFile, to: strings.Replace(sweepFixture, from, to, 1)},
+		{file: sweepScript, to: "process.exitCode = 0;\n"},
+	}
 }
 
 // TestCheckSweep checks the rules of scratch-env-sweep.yml: it runs on a schedule and on a
 // manual run whose input delete defaults to false; its one sweep call passes -delete="$DELETE"
 // and an age of at least 6 hours; DELETE is true only when the repository variable
-// SCRATCH_ENV_SWEEP is delete; and only its job sweep may read the key of the CI project outside
-// the integration environment, with no other secret.
+// SCRATCH_ENV_SWEEP is delete; only its job sweep may read the key of the CI project outside
+// the integration environment, with no other secret; and one job posts the sweep's result to
+// Slack, after sweep alone, on every manual run and on a scheduled run that found a leftover or
+// did not pass.
 func TestCheckSweep(t *testing.T) {
 	const (
 		keyRead = "          PERMIT_E2E_PROJECT_KEY: " +
@@ -59,23 +84,33 @@ func TestCheckSweep(t *testing.T) {
 		hoursMsg = "pass at least 6, past the longest job that creates a scratch environment " +
 			"and GitHub's limit of 6 hours on a job, so that it never picks the environment of " +
 			"a run that is still going\n"
+		notifyIf = "always() && (github.event_name == 'workflow_dispatch' || " +
+			"(github.event_name == 'schedule' && (needs.sweep.result != 'success' || " +
+			"needs.sweep.outputs.found != '0')))"
+		notifyCountMsg = "post it from one job, which runs a Slack script, needs sweep alone " +
+			"and has the if: " + notifyIf + "\n"
+		notifyNeedsMsg = "37: job notify posts the sweep's result, so it needs sweep alone, " +
+			"whose result and outputs its if: reads\n"
+		notifyIfMsg = "; use " + notifyIf + ", so that it posts after every manual run and " +
+			"after a scheduled run that found a leftover or did not pass, a cancelled run " +
+			"included, and a clean scheduled run posts nothing\n"
 	)
 	at := "cicheck: " + sweepFile + ":"
 	tests := []checkCase{
 		{
 			name:     "the sweep as it should be",
-			changes:  []change{withSweep(t, "", "")},
+			changes:  withSweep(t, "", ""),
 			wantExit: exitPassed,
 		},
 		{
 			name: "the sweep with $DELETE in braces and the flag written out",
-			changes: []change{withSweep(t, `-delete="$DELETE"`,
-				`--delete=${DELETE}`)},
+			changes: withSweep(t, `-delete="$DELETE"`,
+				`--delete=${DELETE}`),
 			wantExit: exitPassed,
 		},
 		{
 			name:     "the sweep on a push too",
-			changes:  []change{withSweep(t, "on:\n", "on:\n  push:\n")},
+			changes:  withSweep(t, "on:\n", "on:\n  push:\n"),
 			wantExit: exitFailed,
 			wantStdout: []string{
 				at + "3: the sweep runs on push; run it on a schedule and on " +
@@ -84,46 +119,44 @@ func TestCheckSweep(t *testing.T) {
 		},
 		{
 			name: "the sweep without a schedule",
-			changes: []change{
-				withSweep(t, "  schedule:\n    - cron: '17 5 * * *'\n", ""),
-				{file: sweepFile, from: "env:\n  SWEEP_CRON: '17 5 * * *'\n", to: ""},
-			},
+			changes: append(withSweep(t, "  schedule:\n    - cron: '17 5 * * *'\n", ""),
+				change{file: sweepFile, from: "env:\n  SWEEP_CRON: '17 5 * * *'\n", to: ""}),
 			wantExit:   exitFailed,
 			wantStdout: []string{at + "3: " + inputMsg},
 		},
 		{
 			name: "the sweep with no triggers",
-			changes: []change{withSweep(t, "on:\n  schedule:\n    - cron: '17 5 * * *'\n"+
+			changes: withSweep(t, "on:\n  schedule:\n    - cron: '17 5 * * *'\n"+
 				"  workflow_dispatch:\n    inputs:\n      delete:\n        description: Delete\n"+
 				"        type: boolean\n        default: false\nenv:\n  SWEEP_CRON: '17 5 * * *'\n",
-				"")},
+				""),
 			wantExit:   exitFailed,
 			wantStdout: []string{at + "1: " + inputMsg},
 		},
 		{
 			name:       "the sweep's input delete defaults to true",
-			changes:    []change{withSweep(t, "default: false", "default: true")},
+			changes:    withSweep(t, "default: false", "default: true"),
 			wantExit:   exitFailed,
 			wantStdout: []string{at + "3: " + inputMsg},
 		},
 		{
 			name:       "the sweep's input delete is a string",
-			changes:    []change{withSweep(t, "type: boolean", "type: string")},
+			changes:    withSweep(t, "type: boolean", "type: string"),
 			wantExit:   exitFailed,
 			wantStdout: []string{at + "3: " + inputMsg},
 		},
 		{
 			name: "the sweep has another input",
-			changes: []change{withSweep(t, "    inputs:\n",
-				"    inputs:\n      age:\n        type: string\n")},
+			changes: withSweep(t, "    inputs:\n",
+				"    inputs:\n      age:\n        type: string\n"),
 			wantExit:   exitFailed,
 			wantStdout: []string{at + "3: " + inputMsg},
 		},
 		{
 			name: "the sweep deletes on a manual run without the variable",
-			changes: []change{withSweep(t, sweepDeleteEnv, "          DELETE: ${{ "+
+			changes: withSweep(t, sweepDeleteEnv, "          DELETE: ${{ "+
 				"(github.event_name == 'workflow_dispatch' && inputs.delete) || "+
-				"(github.event_name == 'schedule' && vars.SCRATCH_ENV_SWEEP == 'delete') }}\n")},
+				"(github.event_name == 'schedule' && vars.SCRATCH_ENV_SWEEP == 'delete') }}\n"),
 			wantExit: exitFailed,
 			wantStdout: []string{
 				at + "24: " + deleteMsg + "\"${{ (github.event_name == 'workflow_dispatch' && " +
@@ -137,15 +170,14 @@ func TestCheckSweep(t *testing.T) {
 		},
 		{
 			name:       "the sweep without DELETE",
-			changes:    []change{withSweep(t, sweepDeleteEnv, "")},
+			changes:    withSweep(t, sweepDeleteEnv, ""),
 			wantExit:   exitFailed,
 			wantStdout: []string{at + "24: " + deleteMsg + "\"\"; set it to"},
 		},
 		{
 			name: "the sweep without SCRATCH_ENV_SWEEP",
-			changes: []change{
-				withSweep(t, "          SCRATCH_ENV_SWEEP: ${{ vars.SCRATCH_ENV_SWEEP }}\n", ""),
-			},
+			changes: withSweep(t, "          SCRATCH_ENV_SWEEP: ${{ vars.SCRATCH_ENV_SWEEP }}\n",
+				""),
 			wantExit: exitFailed,
 			wantStdout: []string{
 				at + "24: the sweep's SCRATCH_ENV_SWEEP is \"\"; set it to " +
@@ -154,13 +186,13 @@ func TestCheckSweep(t *testing.T) {
 		},
 		{
 			name:       "the sweep always deletes",
-			changes:    []change{withSweep(t, `-delete="$DELETE"`, "-delete")},
+			changes:    withSweep(t, `-delete="$DELETE"`, "-delete"),
 			wantExit:   exitFailed,
 			wantStdout: []string{at + "24: the sweep passes -delete; " + flagMsg},
 		},
 		{
 			name:     "the sweep deletes whatever DELETE says",
-			changes:  []change{withSweep(t, `-delete="$DELETE"`, `-delete="$DELETE" -delete`)},
+			changes:  withSweep(t, `-delete="$DELETE"`, `-delete="$DELETE" -delete`),
 			wantExit: exitFailed,
 			wantStdout: []string{
 				at + "24: the sweep passes -delete=\"$DELETE\" -delete; " + flagMsg,
@@ -168,35 +200,32 @@ func TestCheckSweep(t *testing.T) {
 		},
 		{
 			name:       "the sweep without -delete",
-			changes:    []change{withSweep(t, ` -delete="$DELETE"`, "")},
+			changes:    withSweep(t, ` -delete="$DELETE"`, ""),
 			wantExit:   exitFailed,
 			wantStdout: []string{at + "24: the sweep passes no -delete; " + flagMsg},
 		},
 		{
-			name: "the sweep of environments an hour old",
-			changes: []change{
-				withSweep(t, "-older-than-hours 6", "-older-than-hours 1"),
-			},
+			name:       "the sweep of environments an hour old",
+			changes:    withSweep(t, "-older-than-hours 6", "-older-than-hours 1"),
 			wantExit:   exitFailed,
 			wantStdout: []string{at + "24: the sweep passes -older-than-hours \"1\"; " + hoursMsg},
 		},
 		{
 			name: "the sweep of environments 6 hours old, then an hour old",
-			changes: []change{
-				withSweep(t, "-older-than-hours 6", "-older-than-hours 6 -older-than-hours=1"),
-			},
+			changes: withSweep(t, "-older-than-hours 6",
+				"-older-than-hours 6 -older-than-hours=1"),
 			wantExit:   exitFailed,
 			wantStdout: []string{"the sweep passes -older-than-hours \"1\""},
 		},
 		{
 			name:       "the sweep without an age",
-			changes:    []change{withSweep(t, " -older-than-hours 6", "")},
+			changes:    withSweep(t, " -older-than-hours 6", ""),
 			wantExit:   exitFailed,
 			wantStdout: []string{at + "24: the sweep passes -older-than-hours \"\"; " + hoursMsg},
 		},
 		{
 			name:     "the sweep that never runs scratchenvs sweep",
-			changes:  []change{withSweep(t, sweepCall, "          echo nothing\n")},
+			changes:  withSweep(t, sweepCall, "          echo nothing\n"),
 			wantExit: exitFailed,
 			wantStdout: []string{
 				at + "1: the sweep runs scratchenvs sweep 0 times, in the jobs []; run it once, " +
@@ -206,7 +235,7 @@ func TestCheckSweep(t *testing.T) {
 		},
 		{
 			name:     "the sweep that runs scratchenvs sweep twice",
-			changes:  []change{withSweep(t, sweepCall, sweepCall+sweepCall)},
+			changes:  withSweep(t, sweepCall, sweepCall+sweepCall),
 			wantExit: exitFailed,
 			wantStdout: []string{
 				at + "1: the sweep runs scratchenvs sweep 2 times, in the jobs " +
@@ -215,7 +244,7 @@ func TestCheckSweep(t *testing.T) {
 		},
 		{
 			name:     "the sweep in a job of another name",
-			changes:  []change{withSweep(t, "jobs:\n  sweep:\n", "jobs:\n  clean:\n")},
+			changes:  withSweep(t, "jobs:\n  sweep:\n", "jobs:\n  clean:\n"),
 			wantExit: exitFailed,
 			wantStdout: []string{
 				at + "1: the sweep runs scratchenvs sweep 1 times, in the jobs [\"clean\"]",
@@ -225,8 +254,8 @@ func TestCheckSweep(t *testing.T) {
 		},
 		{
 			name: "the sweep reads the R&D webhook too",
-			changes: []change{withSweep(t, keyRead,
-				keyRead+"          HOOK: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}\n")},
+			changes: withSweep(t, keyRead,
+				keyRead+"          HOOK: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}\n"),
 			wantExit: exitFailed,
 			wantStdout: []string{
 				at + "27: job sweep sweeps the scratch environments and reads the secret " +
@@ -236,8 +265,8 @@ func TestCheckSweep(t *testing.T) {
 		},
 		{
 			name: "the sweep reads the key in the job's env",
-			changes: []change{withSweep(t, "    steps:\n", "    env:\n  "+keyRead+
-				"    steps:\n")},
+			changes: withSweep(t, "    steps:\n", "    env:\n  "+keyRead+
+				"    steps:\n"),
 			wantExit: exitFailed,
 			wantStdout: []string{
 				at + "24: job sweep reads the secret PERMITIO_SDK_CI_PROJECT_API_KEY in its " +
@@ -246,9 +275,9 @@ func TestCheckSweep(t *testing.T) {
 		},
 		{
 			name: "another job of the sweep workflow reads the key",
-			changes: []change{withSweep(t, "jobs:\n", "jobs:\n  peek:\n"+
+			changes: withSweep(t, "jobs:\n", "jobs:\n  peek:\n"+
 				"    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n"+
-				"      - env:\n  "+keyRead+"        run: .github/scripts/wrap.sh\n")},
+				"      - env:\n  "+keyRead+"        run: .github/scripts/wrap.sh\n"),
 			wantExit: exitFailed,
 			wantStdout: []string{
 				at + "23: job peek reads the secret PERMITIO_SDK_CI_PROJECT_API_KEY outside " +
@@ -257,14 +286,85 @@ func TestCheckSweep(t *testing.T) {
 		},
 		{
 			name: "a job sweep of another workflow reads the key",
-			changes: []change{{
-				file: ".github/workflows/other-sweep.yml",
-				to:   strings.Replace(sweepFixture, "group: scratch-env-sweep", "group: other", 1),
-			}},
+			changes: []change{
+				{
+					file: ".github/workflows/other-sweep.yml",
+					to: strings.Replace(sweepFixture, "group: scratch-env-sweep", "group: other",
+						1),
+				},
+				{file: sweepScript, to: "process.exitCode = 0;\n"},
+			},
 			wantExit: exitFailed,
 			wantStdout: []string{
 				"cicheck: .github/workflows/other-sweep.yml:26: job sweep reads the secret " +
 					"PERMITIO_SDK_CI_PROJECT_API_KEY outside the integration environment",
+			},
+		},
+		{
+			name:     "the sweep's notify with its if: on one line, without ${{ }}",
+			changes:  withSweep(t, sweepNotifyIfYAML, "    if: "+notifyIf+"\n"),
+			wantExit: exitPassed,
+		},
+		{
+			name:     "the sweep without a job that posts its result",
+			changes:  withSweep(t, sweepNotify, ""),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				at + "1: the sweep posts its result to Slack from 0 jobs; " + notifyCountMsg,
+			},
+		},
+		{
+			name: "the sweep posts its result from two jobs",
+			changes: withSweep(t, sweepNotify,
+				sweepNotify+strings.Replace(sweepNotify, "  notify:", "  notify-again:", 1)),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				at + "1: the sweep posts its result to Slack from 2 jobs; " + notifyCountMsg,
+			},
+		},
+		{
+			name:       "the sweep's notify needs no job",
+			changes:    withSweep(t, "    needs: sweep\n", ""),
+			wantExit:   exitFailed,
+			wantStdout: []string{at + notifyNeedsMsg},
+		},
+		{
+			name:       "the sweep's notify needs another job too",
+			changes:    withSweep(t, "    needs: sweep\n", "    needs: [sweep, peek]\n"),
+			wantExit:   exitFailed,
+			wantStdout: []string{at + notifyNeedsMsg},
+		},
+		{
+			name: "the sweep's notify posts after every scheduled run",
+			changes: withSweep(t, sweepNotifyIfYAML, "    if: always() && (github.event_name == "+
+				"'workflow_dispatch' || github.event_name == 'schedule')\n"),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				at + "37: job notify posts the sweep's result with the if: \"always() && " +
+					"(github.event_name == 'workflow_dispatch' || github.event_name == " +
+					"'schedule')\"" + notifyIfMsg,
+			},
+		},
+		{
+			name: "the sweep's notify posts after no manual run",
+			changes: withSweep(t, sweepNotifyIfYAML, "    if: always() && github.event_name == "+
+				"'schedule' && (needs.sweep.result != 'success' || "+
+				"needs.sweep.outputs.found != '0')\n"),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				at + "37: job notify posts the sweep's result with the if: \"always() && " +
+					"github.event_name == 'schedule'",
+			},
+		},
+		{
+			name: "the sweep's notify does not post after a cancelled run",
+			changes: withSweep(t, "${{ always() && (github.event_name == 'workflow_dispatch'",
+				"${{ !cancelled() && (github.event_name == 'workflow_dispatch'"),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				at + "37: job notify posts the sweep's result with the if: \"!cancelled() && ",
+				at + "37: job notify posts to Slack after the jobs it needs, so its if: must " +
+					"start with always()",
 			},
 		},
 	}

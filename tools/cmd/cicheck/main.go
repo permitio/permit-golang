@@ -128,7 +128,13 @@
 //     ${{ vars.SCRATCH_ENV_SWEEP == 'delete' && (github.event_name == 'schedule' ||
 //     (github.event_name == 'workflow_dispatch' && inputs.delete)) }} and SCRATCH_ENV_SWEEP to
 //     ${{ vars.SCRATCH_ENV_SWEEP }}: the sweep deletes only when an admin set that repository
-//     variable to delete, and lists otherwise.
+//     variable to delete, and lists otherwise. One job of it posts to Slack with a script: the
+//     sweep's result, so it needs sweep alone and has the if: always() &&
+//     (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' &&
+//     (needs.sweep.result != 'success' || needs.sweep.outputs.found != '0'))), with or without
+//     ${{ }} and over any lines: it posts after every manual run and after a scheduled run that
+//     found a leftover or did not pass, a cancelled run included, and a clean scheduled run posts
+//     nothing.
 //   - pull_request has no branches, branches-ignore, paths or paths-ignore filter, so every pull
 //     request runs CI, and no workflow runs on pull_request_target.
 //   - Every uses: outside this repository is pinned to a 40-character commit SHA with a comment
@@ -281,6 +287,12 @@ const (
 	sweepDelete = "${{ vars.SCRATCH_ENV_SWEEP == 'delete' && (github.event_name == 'schedule' " +
 		"|| (github.event_name == 'workflow_dispatch' && inputs.delete)) }}"
 	sweepVariable = "${{ vars.SCRATCH_ENV_SWEEP }}"
+	// sweepNotifyIf is the if: of the job of sweepYAML that posts the result of sweepJob to
+	// Slack: whatever that result, after every manual run and after a scheduled run that found a
+	// leftover or did not pass, so that a clean scheduled run posts nothing.
+	sweepNotifyIf = "always() && (github.event_name == 'workflow_dispatch' || " +
+		"(github.event_name == 'schedule' && (needs.sweep.result != 'success' || " +
+		"needs.sweep.outputs.found != '0')))"
 	// minSweepHours is the least age of an environment that the sweep picks: past the longest
 	// job that creates one, and GitHub's limit of 6 hours on a job.
 	minSweepHours = 6
@@ -2076,8 +2088,9 @@ func (c *checker) checkE2EJob(path string, job pair, env map[string]envVar, advi
 }
 
 // checkSweep checks sweepYAML: it runs on a schedule and on workflow_dispatch only, with the
-// one input delete, a boolean that defaults to false; and one command line of it runs
-// scratchenvs sweep, as checkSweepStep checks.
+// one input delete, a boolean that defaults to false; one command line of it runs scratchenvs
+// sweep, as checkSweepStep checks; and one job of it posts the sweep's result to Slack, as
+// checkSweepNotify checks.
 func (c *checker) checkSweep(w workflow) {
 	on := field(w.doc, "on")
 	for _, trigger := range pairs(on) {
@@ -2102,7 +2115,11 @@ func (c *checker) checkSweep(w workflow) {
 	}
 	var calls []*yaml.Node
 	var jobs []string
+	var notify []pair
 	for _, job := range pairs(field(w.doc, "jobs")) {
+		if len(slackPosts(items(field(job.value, "steps")))) > 0 {
+			notify = append(notify, job)
+		}
 		for _, step := range items(field(job.value, "steps")) {
 			script, _ := scalar(field(step, "run"))
 			for _, command := range commandLines(script) {
@@ -2118,6 +2135,31 @@ func (c *checker) checkSweep(w workflow) {
 		c.add(w.path, 1, "the sweep runs scratchenvs sweep %d times, in the jobs %q; run it "+
 			"once, in the job %s, the one job here that may read the secret %s", len(calls),
 			jobs, sweepJob, e2eKey)
+	}
+	if len(notify) != 1 {
+		c.add(w.path, 1, "the sweep posts its result to Slack from %d jobs; post it from one "+
+			"job, which runs a Slack script, needs %s alone and has the if: %s", len(notify),
+			sweepJob, sweepNotifyIf)
+	}
+	for _, job := range notify {
+		c.checkSweepNotify(w.path, job)
+	}
+}
+
+// checkSweepNotify checks a job of sweepYAML that posts to Slack with a script: it needs sweepJob
+// alone, and its if: is sweepNotifyIf.
+func (c *checker) checkSweepNotify(path string, job pair) {
+	needs := items(field(job.value, "needs"))
+	if len(needs) != 1 || needs[0].Value != sweepJob {
+		c.add(path, job.line, "job %s posts the sweep's result, so it needs %s alone, whose "+
+			"result and outputs its if: reads", job.key, sweepJob)
+	}
+	cond, _ := scalar(field(job.value, "if"))
+	if got := strings.Join(strings.Fields(expression(cond)), " "); got != sweepNotifyIf {
+		c.add(path, job.line, "job %s posts the sweep's result with the if: %q; use %s, so "+
+			"that it posts after every manual run and after a scheduled run that found a "+
+			"leftover or did not pass, a cancelled run included, and a clean scheduled run "+
+			"posts nothing", job.key, got, sweepNotifyIf)
 	}
 }
 

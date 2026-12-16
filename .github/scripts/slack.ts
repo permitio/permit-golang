@@ -14,6 +14,8 @@
 // - release-slack.ts: a release's announcement, or that it failed, in release.yml's notify job.
 // - tag-watchdog-slack.ts: a tag that the release rules did not publish, or a check that did
 //   not complete, on a push of a tag, in tag-watchdog.yml's notify job.
+// - scratch-env-sweep-slack.ts: the leftover scratch environments that the daily sweep found or
+//   deleted, or a sweep that did not complete, in scratch-env-sweep.yml's notify job.
 // slack-previews.ts runs each of them over its cases. The one post not made here is the last
 // step of each job that posts, in bash, which says the run failed when the script's post did
 // not succeed; run-failed-step.ts runs it for the tests and the previews. Node 24 runs those

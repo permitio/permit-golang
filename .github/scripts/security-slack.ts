@@ -83,6 +83,7 @@ import {
   runStep,
   section,
   type SlackPayload,
+  stepOutcome,
 } from "./slack.ts";
 
 export const SECRET_NAME = "PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL";
@@ -1196,10 +1197,6 @@ export function buildHistoryPayload(context: RunContext, result: JobResult): Sla
 // ---------------------------------------------------------------------------
 // The step
 
-function optionalResult(env: Env, name: string): JobResult | null {
-  return (env[name] ?? "") === "" ? null : jobResult(env, name);
-}
-
 async function scanRun(env: Env, context: RunContext): Promise<ScanRun> {
   const tags = (env["TAG_WATCHDOG_TAGS"] ?? "").split(/\s+/).filter((tag) => tag !== "");
   return {
@@ -1218,7 +1215,7 @@ async function scanRun(env: Env, context: RunContext): Promise<ScanRun> {
       env["TRUFFLEHOG"] === "run"
         ? { exit: optionalCount(env, "VERIFIED_EXIT"), verified: optionalCount(env, "VERIFIED") }
         : null,
-    locationsPost: optionalResult(env, "LOCATIONS_POST"),
+    locationsPost: stepOutcome(env, "LOCATIONS_POST"),
     dependabotQueue: {
       open: optionalCount(env, "DEPENDABOT_OPEN"),
       oldestDays: optionalCount(env, "DEPENDABOT_OLDEST_DAYS"),

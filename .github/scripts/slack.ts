@@ -435,15 +435,18 @@ export interface RunContext {
   readonly repoUrl: string;
 }
 
-/** The repository, branch, commit and run, as the closing line of every message. */
-export function contextBlock(context: RunContext): Block {
+/**
+ * The branch, commit and run, as the closing line of every message. `label` names the ref:
+ * "Tag" for a run on a pushed tag.
+ */
+export function contextBlock(context: RunContext, label: "Branch" | "Tag" = "Branch"): Block {
   return {
     type: "context",
     elements: [
       {
         type: "mrkdwn",
         text:
-          `Branch ${codeSpan(context.branch)} · ` +
+          `${label} ${codeSpan(context.branch)} · ` +
           `Commit <${context.commitUrl}|${context.sha.slice(0, 7)}> · ` +
           `<${context.runUrl}|View the run>`,
       },

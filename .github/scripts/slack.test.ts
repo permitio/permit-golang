@@ -8,6 +8,7 @@ import { describe, it } from "node:test";
 import { posted, recordingIo, RUNNER_ENV, WEBHOOK } from "./slack-testing.ts";
 import {
   codeSpan,
+  contextBlock,
   ended,
   escapeMrkdwn,
   fitLines,
@@ -503,6 +504,23 @@ describe("runContext", () => {
       assert.throws(() => runContext({ ...RUNNER_ENV, [name]: value }), InputError);
     });
   }
+});
+
+describe("contextBlock", () => {
+  it("closes with the branch, or the tag, the commit and the run", () => {
+    const context = runContext(RUNNER_ENV);
+    const line = (label: string) =>
+      `${label} \`master\` · Commit <${context.commitUrl}|0123456> · ` +
+      `<${context.runUrl}|View the run>`;
+    assert.deepEqual(contextBlock(context), {
+      type: "context",
+      elements: [{ type: "mrkdwn", text: line("Branch") }],
+    });
+    assert.deepEqual(contextBlock(context, "Tag"), {
+      type: "context",
+      elements: [{ type: "mrkdwn", text: line("Tag") }],
+    });
+  });
 });
 
 describe("readReport", async () => {

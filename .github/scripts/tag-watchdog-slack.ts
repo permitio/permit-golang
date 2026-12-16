@@ -32,6 +32,7 @@
 import {
   type Block,
   codeSpan,
+  contextBlock,
   ended,
   type Env,
   escapeMrkdwn,
@@ -61,22 +62,6 @@ export interface WatchdogRun {
   /** releasecheck's exit code; null when the job stopped before it ended. */
   readonly exit: number | null;
   readonly tags: readonly string[];
-}
-
-/** The pushed tag, the commit and the run, as the closing line of every message. */
-function tagContextBlock(context: RunContext): Block {
-  return {
-    type: "context",
-    elements: [
-      {
-        type: "mrkdwn",
-        text:
-          `Tag ${codeSpan(context.branch)} · ` +
-          `Commit <${context.commitUrl}|${context.sha.slice(0, 7)}> · ` +
-          `<${context.runUrl}|View the run>`,
-      },
-    ],
-  };
 }
 
 /** Why the tags were not checked. */
@@ -145,7 +130,7 @@ export function buildWatchdogMessage(run: WatchdogRun): SlackPayload | null {
   }
   return {
     text,
-    blocks: [...blocks, tagContextBlock(context)],
+    blocks: [...blocks, contextBlock(context, "Tag")],
     unfurl_links: false,
     unfurl_media: false,
   };

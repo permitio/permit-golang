@@ -76,6 +76,8 @@ tests, docs, workflow and job names, pull request text and test evidence:
 - No `Claude-Session` trailer, no claude.ai links and no local paths (`/Users/`, `/private/tmp/`).
   Evidence from planted failures uses paths relative to the repository root.
 - Commit messages contain no `#N` references, `@handles` or closing keywords.
+- The documents at the root name the code owners in words, whom `.github/CODEOWNERS` lists, and
+  hold no handle of an organization team; `TestPublicTextBans` checks them.
 - No backend file paths, private repository names, internal hostnames, traffic counts or ranks,
   customer or support references, incidents or session URLs.
 - A commit body is 1-3 plain sentences a public reader can follow, written fresh for the commit,

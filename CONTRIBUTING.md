@@ -1083,7 +1083,7 @@ scan](#vulnerability-scan) checks the dependencies of both modules.
 ## Scheduled scans and alerts
 
 These jobs post to Slack, each from `ci.yml` unless the table names another workflow.
-`@permitio/r-d`, the owner of every file in `.github/CODEOWNERS`, owns them and acts on what they
+The code owners, whom `.github/CODEOWNERS` names for every file, own them and act on what they
 post. When `spec-drift` finds drift, the post names the owner and the day, 7 days on, by which a
 pull request must fix it, as [Spec snapshots](#spec-snapshots) says.
 
@@ -1360,9 +1360,9 @@ their snapshots as `-refresh` does, and compares them with the committed ones, a
 digest of Docker Hub's `latest` `permitio/pdp-v2` with the image of `pdp-container.json`. It
 uploads the live snapshots as the `spec-snapshots` artifact, and `spec-drift-notify` posts the
 result to `PERMITIO_RND_SLACK_WEBHOOK_URL` with `.github/scripts/spec-drift-slack.ts`. When
-something drifted, the post names the owner, `@permitio/r-d`, and the day, 7 days on, by which a
-pull request must refresh `tools/specs`; when specsnap exits 2, it says the check did not
-complete. The job fails in both cases. A step after the check runs the
+something drifted, the post names the owner, as `.github/CODEOWNERS` does, and the day, 7 days
+on, by which a pull request must refresh `tools/specs`; when specsnap exits 2, it says the check
+did not complete. The job fails in both cases. A step after the check runs the
 [API coverage](#api-coverage) report with `-live`, against the live snapshots, and adds it to
 the job summary without changing the job's result, so that an operation the published specs add
 shows there before the snapshots are refreshed. Another step runs the [model drift](#model-drift)
@@ -2143,7 +2143,7 @@ committed, until `go -C tools/upgrade mod tidy` is run and its change pushed.
 | Production scratch, advisory | Whenever the `e2e` job runs | The [advisory legs](#the-advisory-legs): the scenarios with the candidate release of the container PDP, `e2e-latest`, and against the cloud PDP, `e2e-cloudpdp`, each in a scratch environment of its own | No: they never fail `CI`, and make no deployment | A warning of `CI`, and the failed job in the run |
 | Post-release smoke | After a release *(added in a later commit on this branch)* | The scenarios against the released module | No | *(Added in a later commit on this branch.)* |
 
-The tiers are owned by `@permitio/r-d`.
+The code owners, whom `.github/CODEOWNERS` names, own the tiers.
 
 ## Dependency updates
 
@@ -2567,8 +2567,9 @@ request, and the tag watchdog reports a tag created outside the workflow; see
 
 3. Approve the `draft` job in the `release` environment once the SHA-256 of the report matches
    the `report_sha256` that the `validate` job printed, and the `publish` job once the draft's
-   notes and assets are right. The environment's required reviewers are `@permitio/r-d`: a
-   member of the team approves each job, the one who ran the workflow included.
+   notes and assets are right. The environment's required reviewers are the team that
+   `.github/CODEOWNERS` names: a member of the team approves each job, the one who ran the
+   workflow included.
 
 Its jobs run in order, and each stops the release when it fails, except `gates`, whose result
 `coverage` decides from `CI` and the `e2e` job, and `notify`, which posts the result. Nothing in
@@ -2584,16 +2585,15 @@ it is cached.
 | `verify` | Checks the version as an application gets it, through `.github/scripts/release-verify.sh`; checks the build provenance and the SBOM attestations of the release's zip with `gh attestation verify`, as a user does but by the exact signer identity, `release.yml` at `refs/heads/master`, and for the run's commit; and gives the exit code of `release-verify.sh` and the outcome of the check of the attestations as outputs, for `notify`. The tag watchdog checks a v2 tag by the provenance attestation of its zip; see [Tags created by hand](#tags-created-by-hand). |
 | `notify` | Once every other job has ended, whatever their results, the run cancelled included: `.github/scripts/release-slack.ts` posts the release's result to Slack, which the `notify-gate-failure` job of the called CI, which runs on a push only, does not. When every job passed, it announces the tag, its release, its page on `pkg.go.dev`, and whether it is the Latest release or a release candidate. Otherwise it says that the release failed and how each job ended, and, when `verify` did not pass, why: a version that does not verify, which must be retracted in the next patch release; a check that did not run, such as when `sum.golang.org` does not answer, after which the `verify` job is run again; or attestations that did not verify. A failed `gates` alone is no failure. No job needs it, so it cannot stop a release; see [Slack messages](#slack-messages). |
 
-The workflow reads these settings by name: the `release` environment, which deploys only from
-the branch `master`, so `draft` and `publish` run from no other ref, and whose reviewers,
-`@permitio/r-d`, approve both, with no bypass for administrators; it holds the variable
+The workflow reads these settings by name: the `release` environment, which deploys only from the
+branch `master`, so `draft` and `publish` run from no other ref, and whose reviewers, the team that
+`.github/CODEOWNERS` names, approve both, with no bypass for administrators; it holds the variable
 `RELEASE_APP_CLIENT_ID` and the secret `RELEASE_APP_PRIVATE_KEY` of the release GitHub App, and
 nothing else; the `integration` environment of the end-to-end jobs and the organization secret
-`PERMITIO_SDK_CI_PROJECT_API_KEY`, which `gates` passes to the CI it calls; and the
-organization secret `PERMITIO_RND_SLACK_WEBHOOK_URL`. Without the App's settings, `publish`
-fails before it asks for a token, and the draft stays a draft. A run that fails before `publish`
-leaves at most a draft, which only maintainers see: delete it, fix the cause in a pull request,
-and run the workflow again.
+`PERMITIO_SDK_CI_PROJECT_API_KEY`, which `gates` passes to the CI it calls; and the organization
+secret `PERMITIO_RND_SLACK_WEBHOOK_URL`. Without the App's settings, `publish` fails before it asks
+for a token, and the draft stays a draft. A run that fails before `publish` leaves at most a draft,
+which only maintainers see: delete it, fix the cause in a pull request, and run the workflow again.
 
 ### Checking a release
 

@@ -314,13 +314,15 @@ func isDotSegment(s string) bool {
 //
 // Before a line reaches the handler, the client replaces its credentials in it with a marker:
 // its API key when it has at least 16 bytes, the credentials of at least 8 bytes that its calls
-// return or send in the secret of a proxy config, every Permit API key and the value of an
-// Authorization header. It replaces them in the message, in the keys and string values of
-// attributes, in groups at any depth and in what a [slog.LogValuer] returns. An error reaches the
-// handler as an error that holds its text, with the credentials replaced, and nothing else: no
-// cause to unwrap. A value of another type, such as a struct, reaches it as its text, as fmt
-// prints it with %+v. The attributes that the application gave the logger itself, such as with
-// [slog.Logger.With], are its own, and the client leaves them as they are.
+// send in the secret of a proxy config or return in the secret of an API key, in the secret of
+// a proxy config or in the configurations of the PDPs of the statistics of an environment, every
+// Permit API key and the value of an Authorization header. It replaces them in the message, in
+// the keys and string values of attributes, in groups at any depth and in what a
+// [slog.LogValuer] returns. An error reaches the handler as an error that holds its text, with
+// the credentials replaced, and nothing else: no cause to unwrap. A value of another type, such
+// as a struct, reaches it as its text, as fmt prints it with %+v. The attributes that the
+// application gave the logger itself, such as with [slog.Logger.With], are its own, and the
+// client leaves them as they are.
 //
 // To tell the client's lines apart from the application's, give it a logger with an attribute
 // of its own:

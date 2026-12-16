@@ -13,7 +13,8 @@
 // or does not read on purpose, each with a reason and a trigger, and an entry that accepts
 // nothing fails. The tests of waits_test.go check the routes on which the PDP container
 // waits for sync, which the spec of the container lists, against the root's doc.go, the registry
-// and coverage.yaml.
+// and coverage.yaml. Those of replyfields_test.go check the ReplyCredentials of each operation of
+// the registry against the fields of its ResponseModel that hold a models.Secret.
 //
 // The checks share one walker of the part of JSON Schema that the snapshots use. A schema with
 // a keyword that the walker does not know stops the check that meets it, which then reports DID

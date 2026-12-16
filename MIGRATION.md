@@ -480,7 +480,11 @@ whatever the method, with the attributes `route`, the route template, `status`, 
 `duration` and `error`. Warn lines are warnings about the configuration, which `permit.New` writes
 once, such as for an API URL that uses `http://` to a host that is not loopback. Every line has a
 fixed message that starts with `permit: `, and the client replaces its credentials in each line
-before the handler gets it.
+before the handler gets it, as it does in its errors: its API key, the credentials that its calls
+send in the secret of a proxy config, and those that they return in the secret of an API key, in
+the secret of a proxy config or in the configurations of the PDPs of an environment's
+statistics. The values that its calls return as data, such as an attribute of a user named
+`password`, are not among them.
 
 <a id="M-errors-1"></a>
 ### M-errors-1: PermitError becomes *permit.Error

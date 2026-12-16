@@ -1032,10 +1032,17 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
 - The cause of a request that got no reply stays wrapped, so `errors.Is(err,
   context.DeadlineExceeded)` reports a deadline.
 - An error has its credentials replaced with a marker when the SDK creates it: the client's API
-  key and the credentials its calls return other than those of an Elements login, which each
-  client keeps to itself, Permit API keys, Authorization header values, and the values of JSON
-  fields that name a credential, such as `token` or `password`. A reply in 200-299 that the SDK
-  cannot decode gives an error that names the model and keeps nothing of the body.
+  key and the credentials that its calls send in the secret of a proxy config, or return in the
+  secret of an API key, in the secret of a proxy config or in the configurations of the PDPs of
+  an environment's statistics, which each client keeps to itself, Permit API keys, Authorization
+  header values, and the values of JSON fields that name a credential, such as `token` or
+  `password`. A reply in 200-299 that the SDK cannot decode gives an error that names the model
+  and keeps nothing of the body.
+- The client keeps no other value that its calls return: not the credentials of an Elements
+  login, and not the data that it reads, such as the attributes of users and resources, even
+  one named `password` or `token`, so the credentials that it keeps do not grow with the data
+  that it reads. A later error that holds such a value outside a JSON field that names a
+  credential, such as in its message, shows it as it is.
 - A client replaces its API key in its errors, its log lines and the URLs that `Client.String`
   shows only when the key has at least 16 bytes, as v1.3.0 did, and a credential that its calls
   send or return only when it has at least 8 bytes, so that a short value, such as a header value

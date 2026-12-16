@@ -2,11 +2,12 @@
 //
 // Each client owns a [Set] that holds its own credentials: its API key, which [NewSet] takes, the
 // credentials that its calls send, which [Set.Add] takes, and those that its calls return, which
-// [Set.AddFields] finds in their replies. A value joins a Set only when it is long enough not to
-// turn up by chance in other text: the API key with at least 16 bytes, and each other credential
-// with at least 8. [Scrub] replaces with [Marker] the members of a Set, and the values that a
-// fixed list of patterns finds whatever their length. Nothing here is shared between clients, so
-// a client's credentials are kept only as long as the client's Set.
+// [Set.AddFields] finds in their replies under the fields that the caller names, never by the name
+// of a key alone, so that the application's data does not join. A value joins a Set only when it
+// is long enough not to turn up by chance in other text: the API key with at least 16 bytes, and
+// each other credential with at least 8. [Scrub] replaces with [Marker] the members of a Set, and
+// the values that a fixed list of patterns finds whatever their length. Nothing here is shared
+// between clients, so a client's credentials are kept only as long as the client's Set.
 package redact
 
 import (
@@ -101,7 +102,8 @@ const (
 // The zero value is an empty Set ready to use. A Set is safe for concurrent use.
 //
 // A Set only grows: a client that rotates its API key keeps the old key in its Set too, for as
-// long as the client lives.
+// long as the client lives. It grows only with the credentials that the client's calls send or
+// that the fields named to AddFields return, not with the data that the client reads.
 type Set struct {
 	mu      sync.RWMutex
 	secrets []string
@@ -132,32 +134,16 @@ func (s *Set) add(minLength int, values ...string) {
 	}
 }
 
-// returnedCredentialNames are the object keys, normalized, under which AddFields takes a value
-// for a credential whatever fields it is given.
-var returnedCredentialNames = []string{
-	"secret", "token", "apikey", "password", "passwd", "pwd", "privatekey", "accesskey",
-	"secretkey", "credential", "credentials", "authorization", "accesstoken", "refreshtoken",
-	"clientsecret", "cookie", "setcookie",
-}
-
 // AddFields adds to s the credentials that data, a JSON document such as the body of a reply,
-// holds under an object key that is one of fields or a credential name, each that has at least 8
-// bytes, as [Set.Add] adds them:
-//
-//   - under one of fields, at any depth: the key's value when it is a string, and every string
-//     inside it when it is an object or a list;
-//   - under a credential name, at any depth: the key's value when it is a string, and each string
-//     of a list that is the key's value. An object under such a key is searched by its own keys,
-//     so a word such as basic in "credentials": {"type": "basic"} does not join the Set.
-//
-// The credential names are secret, token, apikey, password, passwd, pwd, privatekey, accesskey,
-// secretkey, credential, credentials, authorization, accesstoken, refreshtoken, clientsecret,
-// cookie and setcookie. A key matches a field or a name when the two are equal in lower case and
-// without '-' and '_', so access_token and Access-Token match accesstoken. Unlike [Scrub], which
-// hides the value of any key that contains such a name, AddFields does not add the value of a key
-// such as token_type or secret_type, so that common words such as bearer do not join the Set.
-// AddFields adds nothing from data that is not JSON, and does not decode data in which no key
-// can match, so a reply without a credential costs one pass over its bytes.
+// holds under an object key that is one of fields, at any depth: the key's value when it is a
+// string, and every string inside it when it is an object or a list, each that has at least 8
+// bytes, as [Set.Add] adds them. A key matches a field when the two are equal in lower case and
+// without '-' and '_', so access_token and Access-Token match accessToken; a key that only
+// contains a field, such as secret_type for secret, does not. AddFields takes no value for the
+// name of its key alone: the caller names the fields that hold a credential, so that a value of
+// the application's data, such as an attribute password, does not join the Set. It reads nothing
+// of data when fields names none, adds nothing from data that is not JSON, and does not decode
+// data in which no key can match, so a reply without such a field costs one pass over its bytes.
 func (s *Set) AddFields(data []byte, fields ...string) {
 	var listed []string
 	for _, field := range fields {
@@ -165,7 +151,7 @@ func (s *Set) AddFields(data []byte, fields ...string) {
 			listed = append(listed, name)
 		}
 	}
-	if !mayHoldName(data, listed) {
+	if len(listed) == 0 || !mayHoldName(data, listed) {
 		return
 	}
 	var value any
@@ -176,8 +162,8 @@ func (s *Set) AddFields(data []byte, fields ...string) {
 	s.Add(fieldStrings(value, listed, false)...)
 }
 
-// mayHoldName reports whether data, lowercased and without '-' and '_', holds one of the
-// credential names or of listed: false means that no object key of data can match one.
+// mayHoldName reports whether data, lowercased and without '-' and '_', holds one of listed:
+// false means that no object key of data can match one.
 func mayHoldName(data []byte, listed []string) bool {
 	folded := make([]byte, 0, len(data))
 	for _, b := range bytes.ToLower(data) {
@@ -185,7 +171,7 @@ func mayHoldName(data []byte, listed []string) bool {
 			folded = append(folded, b)
 		}
 	}
-	for _, name := range slices.Concat(returnedCredentialNames, listed) {
+	for _, name := range listed {
 		if bytes.Contains(folded, []byte(name)) {
 			return true
 		}
@@ -195,7 +181,7 @@ func mayHoldName(data []byte, listed []string) bool {
 
 // fieldStrings returns the strings of value, a decoded JSON value, that AddFields adds: every
 // string of value when under says that value is under one of listed, the normalized fields;
-// else those under one of listed or of the credential names inside value.
+// else those under one of listed inside value.
 func fieldStrings(value any, listed []string, under bool) []string {
 	var found []string
 	switch value := value.(type) {
@@ -209,33 +195,11 @@ func fieldStrings(value any, listed []string, under bool) []string {
 		}
 	case map[string]any:
 		for key, element := range value {
-			name := normalize(key)
-			if !under && slices.Contains(returnedCredentialNames, name) {
-				found = append(found, directStrings(element)...)
-			}
-			named := under || slices.Contains(listed, name)
+			named := under || slices.Contains(listed, normalize(key))
 			found = append(found, fieldStrings(element, listed, named)...)
 		}
 	}
 	return found
-}
-
-// directStrings returns value when it is a string, and the strings of value when it is a list;
-// nothing for an object, whose own keys fieldStrings checks.
-func directStrings(value any) []string {
-	switch value := value.(type) {
-	case string:
-		return []string{value}
-	case []any:
-		var found []string
-		for _, element := range value {
-			if s, ok := element.(string); ok {
-				found = append(found, s)
-			}
-		}
-		return found
-	}
-	return nil
 }
 
 // Contains reports whether s holds secret.

@@ -248,12 +248,12 @@ const (
 )
 
 // TestStatsCredentialsJoinTheRedaction checks that the credentials of the PDPs that a reply of
-// Stats holds, its client_secret, which the client finds by its name, and its
-// opal_server_access_token, which the registry lists as a sensitive field, join the client's
-// redaction: after Stats, the error of a later call whose reply echoes them in its message holds
-// the marker in their place, in its text, its Detail and its Body, and so does the client's Debug
-// log; the statistics print them as the marker with %+v. A client that did not read the
-// statistics keeps them in the same error, which shows that the reply of Stats added them.
+// Stats holds, its client_secret and its opal_server_access_token, which the registry names as
+// the operation's ReplyCredentials, join the client's redaction: after Stats, the error of a
+// later call whose reply echoes them in its message holds the marker in their place, in its
+// text, its Detail and its Body, and so does the client's Debug log; the statistics print them
+// as the marker with %+v. A client that did not read the statistics keeps them in the same
+// error, which shows that the reply of Stats added them.
 func TestStatsCredentialsJoinTheRedaction(t *testing.T) {
 	statsBody := `{"key":"production","id":"e","name":"Production","pdp_configs":[{"id":"c",` +
 		`"client_secret":"` + pdpClientValue + `","opal_server_access_token":"` +

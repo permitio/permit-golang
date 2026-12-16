@@ -70,7 +70,7 @@ var (
 	opSigning = rest.Op{
 		ID: "test_signing", Method: http.MethodPost, Route: rest.TestPrefix + "signing",
 		KeyLevel: rest.EnvironmentLevel, SensitiveBodyFields: []string{"signing_value"},
-		ResponseModel: "TestObject",
+		ReplyCredentials: []string{"issued_value"}, ResponseModel: "TestObject",
 	}
 	opUnnamed = rest.Op{
 		ID: "test_unnamed", Method: http.MethodGet, Route: rest.TestPrefix + "unnamed",
@@ -111,6 +111,10 @@ func urlClient(t *testing.T, key, url string, opts ...Option) *Client {
 func get(key string) request {
 	return request{op: opGet.ID, target: apiTarget, params: []string{key}}
 }
+
+// issueRequest is the request of opSigning, whose reply holds a credential under issued_value,
+// its ReplyCredentials.
+var issueRequest = request{op: opSigning.ID, target: apiTarget}
 
 // mustError returns err as a *Error, and fails the test when it is not one.
 func mustError(t *testing.T, err error) *Error {
@@ -860,21 +864,25 @@ func TestDebugLineForEachAttempt(t *testing.T) {
 }
 
 // TestCallsKeepTheCredentialsTheyReturn checks that the values of an operation's
-// SensitiveBodyFields, and of a key that is a credential name such as access_token, in a reply in
-// 200-299 join the client's Set, so that the client's later errors and log lines replace them;
-// that the value of a key that only contains a credential name, such as token_type, does not;
-// and that a call of the operation that reads no body adds nothing.
+// ReplyCredentials in a reply in 200-299, every string inside them, join the client's Set, so that
+// the client's later errors and log lines replace them; and that no other value does: not that of
+// a field of its SensitiveBodyFields, not that of a key that names a credential, such as
+// access_token, in the reply of an operation that names no ReplyCredentials, and nothing of a
+// call of the operation that reads no body.
 func TestCallsKeepTheCredentialsTheyReturn(t *testing.T) {
 	const (
-		signing = "opaque-signing-value-one"
-		unread  = "opaque-signing-value-two"
+		issued  = "opaque-issued-value-one"
+		nested  = "opaque-issued-nested"
+		unread  = "opaque-issued-value-two"
+		signing = "opaque-signing-value"
 		access  = "opaque-access-value"
 	)
 	logger, logged := debugLog()
 	api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
 	api.Handle(route(opSigning),
-		mockpermit.Reply{Body: `{"key":"a","signing_value":"` + signing + `"}`},
-		mockpermit.Reply{Body: `{"key":"b","signing_value":"` + unread + `"}`},
+		mockpermit.Reply{Body: `{"key":"a","issued_value":{"header":"` + issued +
+			`","more":["` + nested + `"]},"signing_value":"` + signing + `"}`},
+		mockpermit.Reply{Body: `{"key":"b","issued_value":"` + unread + `"}`},
 	)
 	api.Handle(route(opCreate), mockpermit.Reply{
 		Status: http.StatusCreated,
@@ -882,18 +890,22 @@ func TestCallsKeepTheCredentialsTheyReturn(t *testing.T) {
 	})
 	api.Handle(route(opGet), mockpermit.Reply{
 		Status: http.StatusBadRequest,
-		Body:   `{"message":"the values ` + signing + ` and ` + access + ` expired"}`,
+		Body: `{"message":"the values ` + issued + `, ` + nested + ` and ` + access +
+			` expired"}`,
 	})
 	c := wireClient(t, api, pdp, WithLogger(logger))
-	if c.secrets.Contains(signing) {
+	if c.secrets.Contains(issued) {
 		t.Fatal("the Set holds the value before a call returned it")
 	}
-	got, err := do[testObject](t.Context(), c, request{op: opSigning.ID, target: apiTarget})
+	got, err := do[testObject](t.Context(), c, issueRequest)
 	if err != nil || got.Key != "a" {
 		t.Fatalf("do returned %v, %v", got, err)
 	}
-	if !c.secrets.Contains(signing) {
-		t.Error("the value of the sensitive field did not join the client's Set")
+	if !c.secrets.Contains(issued) || !c.secrets.Contains(nested) {
+		t.Error("a value of the reply credentials did not join the client's Set")
+	}
+	if c.secrets.Contains(signing) {
+		t.Error("the value of a sensitive field of the reply joined the client's Set")
 	}
 	got, err = do[testObject](t.Context(), c, request{
 		op: opCreate.ID, target: apiTarget, body: testObject{Key: "c"},
@@ -901,45 +913,119 @@ func TestCallsKeepTheCredentialsTheyReturn(t *testing.T) {
 	if err != nil || got.Key != "c" {
 		t.Fatalf("do returned %v, %v", got, err)
 	}
-	if !c.secrets.Contains(access) || c.secrets.Contains("bearer-type") {
-		t.Error("the Set does not hold the value of access_token, or holds that of token_type")
+	if c.secrets.Contains(access) || c.secrets.Contains("bearer-type") {
+		t.Error("the Set holds a value of a reply whose operation names no reply credentials")
 	}
-	if err = c.doNoValue(t.Context(), request{op: opSigning.ID, target: apiTarget}); err != nil {
+	if err = c.doNoValue(t.Context(), issueRequest); err != nil {
 		t.Fatal(err)
 	}
 	if c.secrets.Contains(unread) {
 		t.Error("a call that reads no body added a value to the Set")
 	}
 	_, err = do[testObject](t.Context(), c, get("a"))
-	if e := mustError(t, err); e.StatusCode != http.StatusBadRequest {
-		t.Fatalf("the 400 gave %v", err)
+	e := mustError(t, err)
+	if e.StatusCode != http.StatusBadRequest || !strings.Contains(e.Detail, access) {
+		t.Fatalf("the 400 gave %v, want its detail with the value of access_token as it is", err)
 	}
-	scanner := canary.NewScanner(signing, access)
+	scanner := canary.NewScanner(issued, nested)
 	_, _ = scanner.Write([]byte(err.Error()))
 	_, _ = scanner.Write(logged())
 	scanner.Check(t)
 }
 
+// TestDataRepliesAddNothingToTheSet checks that the values that a client reads as data do not
+// join its Set, not even under a key that names a credential: 1,000 users, each with an
+// attribute password of its own, which Users.All reads in 10 pages, and an instance with an
+// attribute token. After the reads, a later error whose body echoes such values in its message
+// shows them as they are, as the client keeps none of the application's data.
+func TestDataRepliesAddNothingToTheSet(t *testing.T) {
+	const (
+		users   = 1000
+		perPage = 100
+		token   = "opaque-instance-token"
+	)
+	passwords := make([]string, 0, users)
+	replies := make([]mockpermit.Reply, 0, users/perPage)
+	for page := range users / perPage {
+		items := make([]string, 0, perPage)
+		for i := page * perPage; i < (page+1)*perPage; i++ {
+			password := "opaque-password-" + strconv.Itoa(10000+i)
+			passwords = append(passwords, password)
+			items = append(items, `{"key":"u`+strconv.Itoa(i)+`","attributes":{"password":"`+
+				password+`"}}`)
+		}
+		replies = append(replies, mockpermit.Reply{Body: `{"data":[` + strings.Join(items, ",") +
+			`],"total_count":` + strconv.Itoa(users) + `}`})
+	}
+	api := mockpermit.NewAPI(t)
+	api.Handle(listUsersRoute, replies...)
+	api.Handle(getInstanceRoute, mockpermit.Reply{Body: strings.Replace(instanceBody,
+		`"attributes":{}`, `"attributes":{"token":"`+token+`"}`, 1)})
+	api.Handle(getUserRoute, mockpermit.Reply{
+		Status: http.StatusBadRequest,
+		Body:   `{"message":"the user of ` + passwords[0] + ` and ` + token + ` is locked"}`,
+	})
+	c := userClient(t, api)
+	ctx := t.Context()
+	read := 0
+	for user, err := range c.Users.All(ctx, nil) {
+		if err != nil {
+			t.Fatalf("All yielded %v after %d users", err, read)
+		}
+		if got := user.Attributes["password"]; got != passwords[read] {
+			t.Fatalf("user %d has the password %v, want %s", read, got, passwords[read])
+		}
+		read++
+	}
+	if read != users {
+		t.Fatalf("All yielded %d users, want %d", read, users)
+	}
+	instance, err := c.ResourceInstances.Get(ctx, "document:doc-1")
+	if err != nil || instance.Attributes["token"] != token {
+		t.Fatalf("Get returned %+v, %v; want the instance with its token", instance, err)
+	}
+	var joined []string
+	for _, value := range append(passwords, token) {
+		if c.secrets.Contains(value) {
+			joined = append(joined, value)
+		}
+	}
+	if len(joined) > 0 {
+		t.Errorf("%d of the %d values that the client read as data joined its Set, such as %s",
+			len(joined), users+1, joined[0])
+	}
+	_, err = c.Users.Get(ctx, "alice")
+	if e := mustError(t, err); !strings.Contains(e.Detail, passwords[0]) ||
+		!strings.Contains(e.Detail, token) {
+		t.Errorf("the error of a later call has the detail %q, want both values as they are",
+			e.Detail)
+	}
+}
+
 // TestErrorRepliesHideTheSensitiveFieldsOfTheirRoute checks that the body of an error reply keeps
-// the values of its operation's SensitiveBodyFields out, also a value that no call returned
-// before, which the client's Set does not hold.
+// the values of its operation's SensitiveBodyFields and ReplyCredentials out, also values that no
+// call returned before, which the client's Set does not hold.
 func TestErrorRepliesHideTheSensitiveFieldsOfTheirRoute(t *testing.T) {
-	const value = "opaque-only-in-error"
+	values := []string{"opaque-signing-in-error", "opaque-issued-in-error"}
 	api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
 	api.Handle(route(opSigning), mockpermit.Reply{
-		Status: http.StatusBadRequest, Body: `{"signing_value":"` + value + `","message":"x"}`,
+		Status: http.StatusBadRequest,
+		Body: `{"signing_value":"` + values[0] + `","issued_value":"` + values[1] +
+			`","message":"x"}`,
 	})
 	c := wireClient(t, api, pdp)
-	if c.secrets.Contains(value) {
-		t.Fatal("the Set of a new client holds the value")
-	}
-	_, err := do[testObject](t.Context(), c, request{op: opSigning.ID, target: apiTarget})
+	_, err := do[testObject](t.Context(), c, issueRequest)
 	e := mustError(t, err)
 	if e.StatusCode != http.StatusBadRequest || e.Detail != "x" {
 		t.Fatalf("do returned %#v, want the 400 with what its body says", e)
 	}
-	if !bytes.Contains(e.Body, []byte(redact.Marker)) || bytes.Contains(e.Body, []byte(value)) {
-		t.Errorf("the error's body is %q, want the field's value replaced with %s", e.Body,
+	if bytes.Count(e.Body, []byte(redact.Marker)) != len(values) {
+		t.Errorf("the error's body is %q, want the value of each field replaced with %s", e.Body,
 			redact.Marker)
+	}
+	for _, value := range values {
+		if c.secrets.Contains(value) || bytes.Contains(e.Body, []byte(value)) {
+			t.Errorf("the client's Set or the error's body holds %s", value)
+		}
 	}
 }

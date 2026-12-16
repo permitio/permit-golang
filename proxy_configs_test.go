@@ -998,13 +998,12 @@ func TestMalformedProxyConfigReplies(t *testing.T) {
 }
 
 // TestProxyConfigSecretsJoinTheClientSet checks that the credentials of the secrets that Get and
-// List return join the client's Set: the value of each header of a secret of headers, which only
-// the field secret of the operations' SensitiveBodyFields adds, as the credential name secret
-// adds a string under it and not the strings of an object under it, and the Basic credential and
-// the Bearer token. A later error of the client whose body echoes each credential outside a
-// credential field, as a message can, holds the marker in its place, in its body, its Detail and
-// its text, and so does the client's Debug line of that error. A client that called nothing does
-// not hold them.
+// List return join the client's Set: the value of each header of a secret of headers, as the
+// field secret of the operations' ReplyCredentials adds every string inside it, and the Basic
+// credential and the Bearer token. A later error of the client whose body echoes each credential
+// outside a credential field, as a message can, holds the marker in its place, in its body, its
+// Detail and its text, and so does the client's Debug line of that error. A client that called
+// nothing does not hold them.
 func TestProxyConfigSecretsJoinTheClientSet(t *testing.T) {
 	const (
 		gotHeader    = "opaque-got-header"

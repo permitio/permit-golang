@@ -546,8 +546,8 @@ func TestPermissionsWithoutAReply(t *testing.T) {
 
 // TestPermissionsRepliesAddNoCredential checks that the replies of the two routes, whose
 // attributes and assignments are the application's values, add nothing to the client's Set of
-// credentials, not even a value under a credential name such as token, while the reply of an
-// operation of the API still does.
+// credentials, not even a value under a credential name such as token, while the reply
+// credentials that an operation of the API names still join it.
 func TestPermissionsRepliesAddNoCredential(t *testing.T) {
 	const returned = "opaque-returned-value"
 	echoed := []string{"opaque-echo-permissions", "opaque-echo-users"}
@@ -561,7 +561,8 @@ func TestPermissionsRepliesAddNoCredential(t *testing.T) {
 			`"tenant":"t","resource":"__tenant:t","role":"admin","password":"` + echoed[1] +
 			`"}]}}`,
 	})
-	api.Handle(route(opGet), mockpermit.Reply{Body: `{"key":"a","token":"` + returned + `"}`})
+	api.Handle(route(opSigning),
+		mockpermit.Reply{Body: `{"key":"a","issued_value":"` + returned + `"}`})
 	c := wireClient(t, api, pdp)
 	if _, err := c.UserPermissions(t.Context(), alice); err != nil {
 		t.Fatalf("UserPermissions returned %v", err)
@@ -574,11 +575,11 @@ func TestPermissionsRepliesAddNoCredential(t *testing.T) {
 			t.Errorf("a reply of the PDP added %s to the client's Set", value)
 		}
 	}
-	if _, err := do[testObject](t.Context(), c, get("a")); err != nil {
+	if _, err := do[testObject](t.Context(), c, issueRequest); err != nil {
 		t.Fatalf("the call of the API returned %v", err)
 	}
 	if !c.secrets.Contains(returned) {
-		t.Error("the reply of an operation of the API did not add its token to the client's Set")
+		t.Error("the reply credentials of an operation of the API did not join the client's Set")
 	}
 }
 

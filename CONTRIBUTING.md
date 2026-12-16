@@ -1993,15 +1993,23 @@ decode, and for a request that got no complete reply.
   add the sentinel to `CHANGELOG.md`.
 - Credentials are replaced when an `Error` is created, never when it is printed. Each client owns
   a `redact.Set` (`internal/redact`) that holds its API key when it has at least 16 bytes, and
-  each credential of at least 8 bytes that its calls send or return; a placeholder credential in
-  a test needs 8 bytes or more to be replaced.
+  each credential of at least 8 bytes that its calls send, or that their replies return under
+  the `ReplyCredentials` of their operation; a placeholder credential in a test needs 8 bytes or
+  more to be replaced.
   The constructors replace its members, and what the stateless patterns of `redact.Scrub` find, in
   the fields they read from the reply, in the body they keep and in the text of the cause. No
   package-level variable holds a credential.
 - The transport adds the credentials that a reply in 200-299 returns to the client's
   `redact.Set` with `Set.AddFields`, so that the client's later errors and log lines replace them
-  too: the strings under a key that is, in lower case and without `-` and `_`, one of the
-  credential names that its doc lists, such as secret, token, apikey or accesstoken.
+  too: only the strings, at any depth, under a field that the operation names in the
+  `ReplyCredentials` of its `rest.Op` in the [operation registry](#operation-registry). No value
+  joins for the name of its key alone, so that the Set does not grow with the data that the
+  client reads, such as an attribute of a user named `password`. When a reply holds a credential
+  of the account, a `models.Secret` of its `ResponseModel`, such as the secret of an API key, name
+  its field there; the credentials of a user, such as those of an Elements login, stay out of the
+  Set. `TestRepositoryReplyCredentials` (`tools/drift`) fails when the `ReplyCredentials` of an
+  operation differ from the fields of its `ResponseModel` that hold a `models.Secret`, other than
+  for an operation that it lists as one that returns the credentials of a user.
 - A model that holds a credential that the API returns, such as the secret of an API key, holds
   it in a `models.Secret`, which wraps a `redact.Secret`: it prints and encodes the marker in
   place of the credential, and its `Value` method returns it. The round trip of the drift tests
@@ -2012,14 +2020,12 @@ decode, and for a request that got no complete reply.
   `proxySecretBody` (`proxy_configs.go`) does, and adds each to the client's `redact.Set` with
   `Set.Add` before it sends the request, so that an error reply whose body echoes the credential,
   in a field or in a message, holds the marker in its place.
-- When a route's body holds a credential in a field whose name is not one of those names, list
-  the field in the `SensitiveBodyFields` of the route's `rest.Op` in the
-  [operation registry](#operation-registry), also when the name contains one of them, such as
-  `webhook_secret`, or when the field holds an object of credentials, such as the `secret` of a
-  proxy config whose values are headers, which `Set.AddFields` searches by its own keys under a
-  credential name: the transport passes them to `redact.Scrub`, which then replaces the field's
-  values in the error bodies of that route, and to `Set.AddFields`, which adds their values, every
-  string inside them, in a reply in 200-299 to the client's `redact.Set`.
+- When a route's body holds a credential in a field whose name holds none of the credential
+  words of `redact.Scrub`, such as the `redirect_url` of an Elements login, list the field in the
+  `SensitiveBodyFields` of the route's `rest.Op`: the transport passes them, with its
+  `ReplyCredentials`, to `redact.Scrub`, which then replaces the field's values in the error
+  bodies of that route. Scrub finds a field such as `token` or `webhook_secret` by itself. The
+  values of `SensitiveBodyFields` never join the client's `redact.Set`.
 - `FuzzScrub` (`internal/redact`) and `FuzzError` (the root package) check that no key reaches an
   error. `go test` runs their seeds, in `testdata/fuzz`; to search for new inputs, run one, for
   example `go test -run '^$' -fuzz '^FuzzError$' -fuzztime 1m .`, and add each input that fails
@@ -2103,15 +2109,16 @@ its own:
 | `DeleteSelf` | A DELETE whose path names the object it deletes, so that a 404 means the object is gone already. Not a removal whose body names what it removes. |
 | `NoRetry` | Never sent twice, not even after a 429, such as rotating an API key. |
 | `RetryConflict` | A 409 means that a concurrent request created the object that it creates or replaces first, and the API changed nothing, so a retry sends it again after a 409, which replaces that object: the `PUT` of a user. Only an `Idempotent` operation can have it. |
-| `SensitiveBodyFields` | Fields of its bodies that hold a credential under a name other than the credential names of `redact.Set.AddFields`, such as `webhook_secret`, or an object of credentials under one of them, such as the `secret` of a proxy config, a set of headers. |
-| `ReplyOutsideSet` | The values of its replies in 200-299 do not join the client's `redact.Set`, which keeps the client's own credentials for the life of the client: the PDP's decisions and the PDP's lists of permissions, of authorized users, of tenants and of role assignments, whose replies hold the application's values and can echo the request, and the login of Permit Elements, whose credentials are the user's, so that the Set does not grow with each login. The values of its `SensitiveBodyFields` are still replaced in the bodies of its error replies. |
+| `SensitiveBodyFields` | Fields of its bodies, other than its `ReplyCredentials`, that hold a credential under a name in which `redact.Scrub` finds no credential word, such as the `redirect_url` of the login of Permit Elements. Their values are replaced in the bodies of its error replies, and never join the client's `redact.Set`. |
+| `ReplyCredentials` | Fields of its replies in 200-299 that hold a credential of the account, a `models.Secret` of its `ResponseModel`: every string inside them joins the client's `redact.Set` for the life of the client, and is replaced in the bodies of its error replies. Only the reads of API keys (`secret`), of proxy configs (`secret`) and of the statistics of an environment (`client_secret`, `opal_server_access_token`) name any. No other value of a reply joins the Set, also one under a key that names a credential: not those of the data that the client reads, such as the attributes of users and resources or the audit logs (`list_audit_logs`, `get_detailed_audit_log`), not those of the PDP's decisions and lists, which can echo the request, and not the credentials of a user that the login of Permit Elements returns, so that the Set does not grow with the data that the client reads or with logins. Only an operation with a `ResponseModel` names them. |
 | `MaxPerPage` | The largest `per_page` of a list operation, or 0. |
 | `RequestModel`, `ResponseModel` | The names of the types of `models` that its request and reply bodies hold, or empty; an operation of the PDP names the type of the root package that its request holds, such as `CheckRequest`, and no `ResponseModel`, as the SDK reads the reply itself: `allow` of a decision, or the entries of the permissions of a user, of the authorized users or of the tenants; a list of the PDP whose items are a type of the root package, such as `LocalRoleAssignment`, names none either, as its reply holds no type of `models`. A request that is a JSON array of the type names it after `[]`, such as `[]CheckRequest`, and so does the reply of an operation that is not a list, one without a `MaxPerPage`, when it is a JSON array of the type, such as the `[]ConditionSetRuleRead` of the create of a condition set rule. An empty one for a body that the spec gives as JSON needs an entry in `tools/drift/allow.yaml` that says why; see [Model drift](#model-drift). |
 
 A `*permit.Client` holds the registry, `rest.Default()`. The registry fails on an operation that
 is not valid, such as one without a key level, `DeleteSelf` on another method than DELETE,
 `WaitsForSync` without `Facts`, `Facts` on a route outside `/v2/facts/{proj_id}/{env_id}/`,
-`NoRetry` with `Idempotent` or `RetryConflict` without `Idempotent`; on two operations with one ID;
+`NoRetry` with `Idempotent` or `RetryConflict` without `Idempotent`, `ReplyCredentials` without a
+`ResponseModel` or with a field that is empty or only `-` and `_`; on two operations with one ID;
 and on a route of `defaultOps` that starts with `/__test/`. `TestRepositoryWaits`, in
 `tools/drift/waits_test.go`, fails unless an operation is `WaitsForSync` exactly when the PDP
 container waits on its route, one of the routes

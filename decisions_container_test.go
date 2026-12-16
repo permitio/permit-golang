@@ -651,8 +651,8 @@ func TestContainerDecisionsWithoutAReply(t *testing.T) {
 
 // TestContainerDecisionRepliesAddNoCredential checks that the replies of the three routes, whose
 // tenants and queries are the application's values, add nothing to the client's Set of
-// credentials, not even a value under a credential name such as token, while the reply of an
-// operation of the API still does.
+// credentials, not even a value under a credential name such as token, while the reply
+// credentials that an operation of the API names still join it.
 func TestContainerDecisionRepliesAddNoCredential(t *testing.T) {
 	const returned = "opaque-returned-value"
 	echoed := []string{"opaque-echo-all-tenants", "opaque-echo-user-tenants", "opaque-echo-url"}
@@ -668,7 +668,8 @@ func TestContainerDecisionRepliesAddNoCredential(t *testing.T) {
 		Body: `{"allow":true,"query":{"user":{"key":"alice","attributes":{"secret":"` +
 			echoed[2] + `"}}}}`,
 	})
-	api.Handle(route(opGet), mockpermit.Reply{Body: `{"key":"a","token":"` + returned + `"}`})
+	api.Handle(route(opSigning),
+		mockpermit.Reply{Body: `{"key":"a","issued_value":"` + returned + `"}`})
 	c := wireClient(t, api, pdp)
 	for _, cc := range containerCalls {
 		if _, err := cc.call(t.Context(), c); err != nil {
@@ -680,11 +681,11 @@ func TestContainerDecisionRepliesAddNoCredential(t *testing.T) {
 			t.Errorf("a reply of the PDP added %s to the client's Set", value)
 		}
 	}
-	if _, err := do[testObject](t.Context(), c, get("a")); err != nil {
+	if _, err := do[testObject](t.Context(), c, issueRequest); err != nil {
 		t.Fatalf("the call of the API returned %v", err)
 	}
 	if !c.secrets.Contains(returned) {
-		t.Error("the reply of an operation of the API did not add its token to the client's Set")
+		t.Error("the reply credentials of an operation of the API did not join the client's Set")
 	}
 }
 

@@ -580,14 +580,17 @@ func main() {
 
 The client keeps credentials out of its log lines and its errors. It replaces each with
 `[REDACTED]`: its API key, when the key has at least 16 bytes; the credentials of at least 8 bytes
-that its calls return, such as the secret of an API key, other than those of an Elements login,
-which are the user's, or send in the secret of a proxy config; every Permit API key; and the
-value of an `Authorization` header. In an error, it also replaces the values of the JSON fields of
-a reply that name a credential, such as `secret`, `token`, `password` or `api_key`, and keeps at
-most 8 KiB of the body and 1 KiB of each other text of the reply. A client and an option print
-`[REDACTED]` in place of the API key, with every verb of `fmt` and with `log/slog`. The attributes
-that your application gives the logger, such as with `logger.With`, are its own, and the client
-leaves them as they are.
+that its calls send in the secret of a proxy config, or return in the secret of an API key, in the
+secret of a proxy config or in the configurations of the PDPs of an environment's statistics;
+every Permit API key; and the value of an `Authorization` header. It keeps no other value that
+its calls return, such as the credentials of an Elements login, which are the user's, or the
+attributes of your users and resources, even one named `password` or `token`, so the credentials
+that it keeps do not grow with the data that it reads. In an error, it also replaces the values
+of the JSON fields of a reply that name a credential, such as `secret`, `token`, `password` or
+`api_key`, and keeps at most 8 KiB of the body and 1 KiB of each other text of the reply. A
+client and an option print `[REDACTED]` in place of the API key, with every verb of `fmt` and
+with `log/slog`. The attributes that your application gives the logger, such as with
+`logger.With`, are its own, and the client leaves them as they are.
 
 ## Support policy
 

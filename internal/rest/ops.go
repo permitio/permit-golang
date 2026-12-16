@@ -8,7 +8,9 @@ import "net/http"
 // route are the spec's, and its models are types of package models. TestRepositoryWaits, in
 // tools/drift, checks that an operation is WaitsForSync exactly when its route, under /facts, is
 // one that the spec of the PDP container lists, as those are the routes that the container
-// waits on.
+// waits on. An operation names ReplyCredentials only when its ResponseModel holds a
+// models.Secret that is a credential of the account; TestRepositoryReplyCredentials, in
+// tools/drift, checks each against the model.
 var defaultOps = []Op{
 	// Any API key may read its own scope, an environment-level key too.
 	{
@@ -23,23 +25,27 @@ var defaultOps = []Op{
 	// or 504 reply or a failed connection, the API may have rotated the secret, and a second
 	// rotation would replace the secret that the first returned; after a 429, which the API did not
 	// act on, the call also returns the error, and leaves the retry to the caller. The secret of a
-	// reply joins the client's redaction set under its credential name, secret.
+	// key is a credential of the organization: each operation that returns one names it in
+	// ReplyCredentials, so that it joins the client's redaction set.
 	{
 		ID: "get_environment_api_key", Method: http.MethodGet,
 		Route: "/v2/api-key/{proj_id}/{env_id}", Idempotent: true, KeyLevel: ProjectLevel,
-		ResponseModel: "APIKeyRead",
+		ResponseModel: "APIKeyRead", ReplyCredentials: []string{"secret"},
 	},
 	{
 		ID: "list_api_keys", Method: http.MethodGet, Route: "/v2/api-key", Idempotent: true,
 		KeyLevel: OrganizationLevel, MaxPerPage: 100, ResponseModel: "APIKeyRead",
+		ReplyCredentials: []string{"secret"},
 	},
 	{
 		ID: "create_api_key", Method: http.MethodPost, Route: "/v2/api-key",
 		KeyLevel: OrganizationLevel, RequestModel: "APIKeyCreate", ResponseModel: "APIKeyRead",
+		ReplyCredentials: []string{"secret"},
 	},
 	{
 		ID: "get_api_key", Method: http.MethodGet, Route: "/v2/api-key/{api_key_id}",
 		Idempotent: true, KeyLevel: OrganizationLevel, ResponseModel: "APIKeyRead",
+		ReplyCredentials: []string{"secret"},
 	},
 	{
 		ID: "delete_api_key", Method: http.MethodDelete, Route: "/v2/api-key/{api_key_id}",
@@ -49,6 +55,7 @@ var defaultOps = []Op{
 		ID: "rotate_api_key", Method: http.MethodPost,
 		Route: "/v2/api-key/{api_key_id}/rotate-secret", NoRetry: true,
 		KeyLevel: OrganizationLevel, ResponseModel: "APIKeyRead",
+		ReplyCredentials: []string{"secret"},
 	},
 
 	// The projects of the organization. Listing and creating them needs an organization-level
@@ -114,15 +121,15 @@ var defaultOps = []Op{
 	// needs a key of the project, or of its organization: an environment-level key may not copy
 	// an environment. The key levels of the statistics, of the copy that runs in the background
 	// and of the result of its task are not measured yet, like those above. The statistics hold
-	// the credentials of the PDPs of the environment: client_secret, which the client finds by
-	// its name, and opal_server_access_token, which is listed here, as its name is not one of
-	// those. A copy creates or changes an environment, so a retry sends it again only after a
-	// 429; reading the result of its task changes nothing.
+	// the credentials of the PDPs of the environment, client_secret and opal_server_access_token,
+	// which are its ReplyCredentials, so that they join the client's redaction set. A copy creates
+	// or changes an environment, so a retry sends it again only after a 429; reading the result
+	// of its task changes nothing.
 	{
 		ID: "stats_environments", Method: http.MethodGet,
 		Route: "/v2/projects/{proj_id}/envs/{env_id}/stats", Idempotent: true,
-		KeyLevel: ProjectLevel, SensitiveBodyFields: []string{"opal_server_access_token"},
-		ResponseModel: "EnvironmentStats",
+		KeyLevel: ProjectLevel, ResponseModel: "EnvironmentStats",
+		ReplyCredentials: []string{"client_secret", "opal_server_access_token"},
 	},
 	{
 		ID: "copy_environment", Method: http.MethodPost,
@@ -889,31 +896,31 @@ var defaultOps = []Op{
 	// 100 configs. A create does not do the same when sent twice, nor does a PATCH, whose
 	// mapping rules the API adds to those that it stores, and removes with should_delete; a
 	// delete leaves the config deleted. The secret of a config is a credential, which each reply
-	// holds as a string or as an object of headers: secret is listed, so that every
-	// string inside it joins the client's redaction set, and not the strings directly under it
-	// alone, as for its credential name.
+	// holds as a string or as an object of headers: it is the ReplyCredentials of each operation
+	// that returns a config, so that every string inside it joins the client's redaction set, the
+	// value of each header too.
 	{
 		ID: "list_proxy_configs", Method: http.MethodGet,
 		Route: "/v2/facts/{proj_id}/{env_id}/proxy_configs", Idempotent: true,
-		KeyLevel: EnvironmentLevel, SensitiveBodyFields: []string{"secret"}, MaxPerPage: 100,
+		KeyLevel: EnvironmentLevel, ReplyCredentials: []string{"secret"}, MaxPerPage: 100,
 		ResponseModel: "ProxyConfigRead",
 	},
 	{
 		ID: "create_proxy_config", Method: http.MethodPost,
 		Route: "/v2/facts/{proj_id}/{env_id}/proxy_configs", KeyLevel: EnvironmentLevel,
-		SensitiveBodyFields: []string{"secret"}, RequestModel: "ProxyConfigCreate",
+		ReplyCredentials: []string{"secret"}, RequestModel: "ProxyConfigCreate",
 		ResponseModel: "ProxyConfigRead",
 	},
 	{
 		ID: "get_proxy_config", Method: http.MethodGet,
 		Route:      "/v2/facts/{proj_id}/{env_id}/proxy_configs/{proxy_config_id}",
-		Idempotent: true, KeyLevel: EnvironmentLevel, SensitiveBodyFields: []string{"secret"},
+		Idempotent: true, KeyLevel: EnvironmentLevel, ReplyCredentials: []string{"secret"},
 		ResponseModel: "ProxyConfigRead",
 	},
 	{
 		ID: "update_proxy_config", Method: http.MethodPatch,
 		Route:    "/v2/facts/{proj_id}/{env_id}/proxy_configs/{proxy_config_id}",
-		KeyLevel: EnvironmentLevel, SensitiveBodyFields: []string{"secret"},
+		KeyLevel: EnvironmentLevel, ReplyCredentials: []string{"secret"},
 		RequestModel: "ProxyConfigUpdate", ResponseModel: "ProxyConfigRead",
 	},
 	{
@@ -1048,14 +1055,12 @@ var defaultOps = []Op{
 	{
 		ID: "list_audit_logs", Method: http.MethodGet,
 		Route: "/v2/pdps/{proj_id}/{env_id}/audit_logs", Idempotent: true,
-		KeyLevel: EnvironmentLevel, ReplyOutsideSet: true, MaxPerPage: 100,
-		ResponseModel: "AuditLogModel",
+		KeyLevel: EnvironmentLevel, MaxPerPage: 100, ResponseModel: "AuditLogModel",
 	},
 	{
 		ID: "get_detailed_audit_log", Method: http.MethodGet,
 		Route: "/v2/pdps/{proj_id}/{env_id}/audit_logs/{log_id}", Idempotent: true,
-		KeyLevel: EnvironmentLevel, ReplyOutsideSet: true,
-		ResponseModel: "DetailedAuditLogModel",
+		KeyLevel: EnvironmentLevel, ResponseModel: "DetailedAuditLogModel",
 	},
 
 	// The user invites of an environment. The list, the get, the create, the delete and the
@@ -1113,14 +1118,13 @@ var defaultOps = []Op{
 	// after a 429, as a create is. The reply holds the token under its credential name, token, and
 	// two credentials under other names, which are listed, so that an error reply of the route has
 	// all three replaced: the bearer token, and the URL that completes the login, which can hold
-	// the token. They are the credentials of the user, not of the client, so the login is
-	// ReplyOutsideSet: the client keeps no login's credentials, and its redaction set does not
+	// the token. They are the credentials of the user, not of the client, so the login names no
+	// ReplyCredentials: the client keeps no login's credentials, and its redaction set does not
 	// grow with logins.
 	{
 		ID: "elements_login_as", Method: http.MethodPost, Route: "/v2/auth/elements_login_as",
 		KeyLevel: EnvironmentLevel, RequestModel: "UserLoginRequestInput",
 		ResponseModel:       "EmbeddedLoginRequestOutput",
-		ReplyOutsideSet:     true,
 		SensitiveBodyFields: []string{"element_bearer_token", "redirect_url"},
 	},
 
@@ -1131,13 +1135,11 @@ var defaultOps = []Op{
 	// reply can echo the check, whose values are the application's, not credentials.
 	{
 		ID: "is_allowed_allowed_post", Method: http.MethodPost, Route: "/allowed",
-		Idempotent: true, KeyLevel: EnvironmentLevel, ReplyOutsideSet: true,
-		RequestModel: "CheckRequest",
+		Idempotent: true, KeyLevel: EnvironmentLevel, RequestModel: "CheckRequest",
 	},
 	{
 		ID: "is_allowed_bulk_allowed_bulk_post", Method: http.MethodPost, Route: "/allowed/bulk",
-		Idempotent: true, KeyLevel: EnvironmentLevel, ReplyOutsideSet: true,
-		RequestModel: "[]CheckRequest",
+		Idempotent: true, KeyLevel: EnvironmentLevel, RequestModel: "[]CheckRequest",
 	},
 
 	// The lists of the PDP of who may do what, which the PDP container and the cloud PDP both
@@ -1150,17 +1152,16 @@ var defaultOps = []Op{
 	{
 		ID: "Get_User_Permissions_user_permissions_post", Method: http.MethodPost,
 		Route: "/user-permissions", Idempotent: true, KeyLevel: EnvironmentLevel,
-		ReplyOutsideSet: true, RequestModel: "UserPermissionsRequest",
+		RequestModel: "UserPermissionsRequest",
 	},
 	{
 		ID: "authorized_users_authorized_users_post", Method: http.MethodPost,
 		Route: "/authorized_users", Idempotent: true, KeyLevel: EnvironmentLevel,
-		ReplyOutsideSet: true, RequestModel: "AuthorizedUsersRequest",
+		RequestModel: "AuthorizedUsersRequest",
 	},
 	{
 		ID: "Get_User_Tenants_user_tenants_post", Method: http.MethodPost, Route: "/user-tenants",
-		Idempotent: true, KeyLevel: EnvironmentLevel, ReplyOutsideSet: true,
-		RequestModel: "UserTenantsRequest",
+		Idempotent: true, KeyLevel: EnvironmentLevel, RequestModel: "UserTenantsRequest",
 	},
 
 	// The decisions of the PDP that only the PDP container serves: the tenants in which a check
@@ -1171,12 +1172,12 @@ var defaultOps = []Op{
 	{
 		ID: "is_allowed_all_tenants_allowed_all_tenants_post", Method: http.MethodPost,
 		Route: "/allowed/all-tenants", Idempotent: true, ContainerOnly: true,
-		KeyLevel: EnvironmentLevel, ReplyOutsideSet: true, RequestModel: "CheckRequest",
+		KeyLevel: EnvironmentLevel, RequestModel: "CheckRequest",
 	},
 	{
 		ID: "is_allowed_url_allowed_url_post", Method: http.MethodPost, Route: "/allowed_url",
 		Idempotent: true, ContainerOnly: true, KeyLevel: EnvironmentLevel,
-		ReplyOutsideSet: true, RequestModel: "CheckURLRequest",
+		RequestModel: "CheckURLRequest",
 	},
 
 	// The role assignments that the PDP container holds, a list that only the container serves:
@@ -1189,6 +1190,6 @@ var defaultOps = []Op{
 	{
 		ID: "list_role_assignments_local_role_assignments_get", Method: http.MethodGet,
 		Route: "/local/role_assignments", Idempotent: true, ContainerOnly: true,
-		KeyLevel: EnvironmentLevel, ReplyOutsideSet: true, MaxPerPage: 100,
+		KeyLevel: EnvironmentLevel, MaxPerPage: 100,
 	},
 }

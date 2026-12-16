@@ -533,14 +533,16 @@ func TestLocalRoleAssignmentsWithoutAReply(t *testing.T) {
 
 // TestLocalRoleAssignmentRepliesAddNoCredential checks that a reply of the route, whose values are
 // the application's keys, adds nothing to the client's Set of credentials, not even a value
-// under a credential name such as token, while the reply of an operation of the API still does.
+// under a credential name such as token, while the reply credentials that an operation of the
+// API names still join it.
 func TestLocalRoleAssignmentRepliesAddNoCredential(t *testing.T) {
 	const echoed, returned = "opaque-echo-local", "opaque-returned-value"
 	api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
 	pdp.Handle(localRoute, mockpermit.Reply{
 		Body: `[{"user":"alice","role":"admin","tenant":"t","token":"` + echoed + `"}]`,
 	})
-	api.Handle(route(opGet), mockpermit.Reply{Body: `{"key":"a","token":"` + returned + `"}`})
+	api.Handle(route(opSigning),
+		mockpermit.Reply{Body: `{"key":"a","issued_value":"` + returned + `"}`})
 	c := wireClient(t, api, pdp)
 	if _, err := c.LocalRoleAssignments(t.Context(), nil); err != nil {
 		t.Fatalf("LocalRoleAssignments returned %v", err)
@@ -548,11 +550,11 @@ func TestLocalRoleAssignmentRepliesAddNoCredential(t *testing.T) {
 	if c.secrets.Contains(echoed) {
 		t.Errorf("a reply of the PDP added %s to the client's Set", echoed)
 	}
-	if _, err := do[testObject](t.Context(), c, get("a")); err != nil {
+	if _, err := do[testObject](t.Context(), c, issueRequest); err != nil {
 		t.Fatalf("the call of the API returned %v", err)
 	}
 	if !c.secrets.Contains(returned) {
-		t.Error("the reply of an operation of the API did not add its token to the client's Set")
+		t.Error("the reply credentials of an operation of the API did not join the client's Set")
 	}
 }
 

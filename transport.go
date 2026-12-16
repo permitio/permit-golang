@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/permitio/permit-golang/v2/internal/logging"
@@ -143,16 +144,17 @@ func doList[T any](ctx context.Context, c *Client, r request, shape listShape) (
 // the call, every attempt and every wait between them, by the client's timeout when ctx has no
 // deadline, and writes one Debug line for each attempt.
 //
-// The reply's credentials, the values that redact.Set.AddFields finds in a body it reads under a
-// credential name or one of the operation's SensitiveBodyFields, join the client's Set, unless
-// the operation is ReplyOutsideSet, as a decision of the PDP and a login of Permit Elements are.
-// exchange returns a *Error for a reply whose status is not in 200-299 and for a request without
-// a complete reply, with these exceptions: an Error that wraps ErrContainerPDPOnly, not
-// ErrNotFound, for a 404 with an empty body to a ContainerOnly operation, which the cloud PDP
-// does not serve, as a Facts operation sent to the PDP is; and otherwise nil for a 404 to a
-// DeleteSelf operation when readBody is not set, as the object is gone already. A call that
-// fails returns the error of its last attempt, or, when ctx ends while it waits to send the
-// request again, a *Error that wraps the error of ctx.
+// The reply's credentials, the values that redact.Set.AddFields finds in a body it reads under
+// one of the operation's ReplyCredentials, join the client's Set. No other value of a reply
+// joins, so that the Set does not grow with the data that the client reads, such as an attribute
+// password of a user, nor with a login of Permit Elements. exchange returns a *Error for a reply
+// whose status is not in 200-299 and for a request without a complete reply, with these
+// exceptions: an Error that wraps ErrContainerPDPOnly, not ErrNotFound, for a 404 with an empty
+// body to a ContainerOnly operation, which the cloud PDP does not serve, as a Facts operation
+// sent to the PDP is; and otherwise nil for a 404 to a DeleteSelf operation when readBody is not
+// set, as the object is gone already. A call that fails returns the error of its last attempt,
+// or, when ctx ends while it waits to send the request again, a *Error that wraps the error of
+// ctx.
 func (c *Client) exchange(ctx context.Context, r request, readBody bool) (rest.Op,
 	transport.Reply, error,
 ) {
@@ -180,8 +182,8 @@ func (c *Client) exchange(ctx context.Context, r request, readBody bool) (rest.O
 	if err != nil {
 		return op, reply, err
 	}
-	if readBody && !op.ReplyOutsideSet {
-		c.secrets.AddFields(reply.Body, op.SensitiveBodyFields...)
+	if readBody {
+		c.secrets.AddFields(reply.Body, op.ReplyCredentials...)
 	}
 	return op, reply, nil
 }
@@ -287,7 +289,8 @@ func (c *Client) attemptError(op rest.Op, r transport.Request, reply transport.R
 	if reply.Status == http.StatusNotFound && op.DeleteSelf && !r.ReadBody && !containerOnly {
 		return nil
 	}
-	e := failed.replyError(reply, c.secrets, op.SensitiveBodyFields)
+	e := failed.replyError(reply, c.secrets,
+		slices.Concat(op.SensitiveBodyFields, op.ReplyCredentials))
 	if containerOnly {
 		e.Err = ErrContainerPDPOnly
 	}

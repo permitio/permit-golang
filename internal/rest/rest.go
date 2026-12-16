@@ -105,22 +105,26 @@ type Op struct {
 	// a user. Only an Idempotent operation can have it.
 	RetryConflict bool
 
-	// SensitiveBodyFields are the fields of the operation's bodies that hold a credential under a
-	// name other than the credential names of redact.Set.AddFields, such as webhook_secret, or an
-	// object of credentials under one of them, such as the secret of a proxy config, a set of
-	// headers; their values are replaced in the bodies of its error replies, and their values,
-	// every string inside them, in a reply in 200-299 join the client's redact.Set unless the
-	// operation is ReplyOutsideSet. The registry keeps its own copy; callers must not change it.
+	// SensitiveBodyFields are the fields of the operation's bodies, other than its
+	// ReplyCredentials, that hold a credential; their values are replaced in the bodies of its
+	// error replies, and never join the client's redact.Set. redact.Scrub replaces the values of a
+	// key that holds a credential word, such as token or webhook_secret, by itself, so a field
+	// needs to be listed only when its name holds none, such as the redirect_url of a login of
+	// Permit Elements. The registry keeps its own copy; callers must not change it.
 	SensitiveBodyFields []string
 
-	// ReplyOutsideSet says that the values of a reply of the operation in 200-299 do not join the
-	// client's redact.Set, which keeps the client's own credentials for the life of the client.
-	// Otherwise a decision of the PDP, whose reply can echo the check, would add each value of the
-	// application under a credential name, such as a context key token, and each login of Permit
-	// Elements would add the credentials of the user that it logs in, so that the Set would grow
-	// with each call. The values of the operation's SensitiveBodyFields are still replaced in the
-	// bodies of its error replies.
-	ReplyOutsideSet bool
+	// ReplyCredentials are the fields of a reply of the operation in 200-299 that hold a
+	// credential of the account that the server issued or keeps, such as the secret of an API
+	// key: a models.Secret of its ResponseModel. Their values, every string inside them at any
+	// depth, join the client's redact.Set, which keeps them out of the client's later errors and
+	// log lines for the life of the client, and are replaced in the bodies of its error replies,
+	// as those of SensitiveBodyFields are. No other value of a reply joins the Set, also one under
+	// a key that names a credential, such as the attribute password of a user, so that the Set
+	// does not grow with the data that the client reads; an operation whose reply holds the
+	// credentials of a user, such as a login of Permit Elements, names none. Only an operation
+	// with a ResponseModel names them. The registry keeps its own copy; callers must not change
+	// it.
+	ReplyCredentials []string
 
 	// MaxPerPage is the largest per_page that a list operation accepts, or 0 for an operation
 	// that is not a list.
@@ -189,7 +193,22 @@ func (op Op) check() error {
 		return errors.New("NoRetry and Idempotent are both set; an operation that is never sent " +
 			"twice is not retried")
 	}
+	if len(op.ReplyCredentials) > 0 && op.ResponseModel == "" {
+		return fmt.Errorf("ReplyCredentials %q are set without a ResponseModel; only a reply "+
+			"that holds a model of the SDK holds a credential that the client keeps",
+			op.ReplyCredentials)
+	}
+	if slices.ContainsFunc(op.ReplyCredentials, isBlankField) {
+		return fmt.Errorf("ReplyCredentials %q hold a field that is empty or only - and _; "+
+			"name each field of the reply that holds a credential", op.ReplyCredentials)
+	}
 	return nil
+}
+
+// isBlankField reports whether field is empty or holds only '-' and '_', which redact.Set.AddFields
+// drops, so that it names no key of a reply.
+func isBlankField(field string) bool {
+	return strings.Trim(field, "-_") == ""
 }
 
 // ViaPDP returns op as the PDP container serves it when op is a Facts operation: its Route under
@@ -281,8 +300,8 @@ func (r *Registry) WithTestOps(ops ...Op) (*Registry, error) {
 	return t, nil
 }
 
-// add adds op to r, with a copy of its SensitiveBodyFields, or returns an error when op is not
-// valid or r holds its ID already.
+// add adds op to r, with a copy of its SensitiveBodyFields and of its ReplyCredentials, or returns
+// an error when op is not valid or r holds its ID already.
 func (r *Registry) add(op Op) error {
 	if err := op.check(); err != nil {
 		return fmt.Errorf("rest: the operation %q: %w", op.ID, err)
@@ -292,6 +311,7 @@ func (r *Registry) add(op Op) error {
 			"its own ID", op.ID)
 	}
 	op.SensitiveBodyFields = slices.Clone(op.SensitiveBodyFields)
+	op.ReplyCredentials = slices.Clone(op.ReplyCredentials)
 	r.ops[op.ID] = op
 	return nil
 }

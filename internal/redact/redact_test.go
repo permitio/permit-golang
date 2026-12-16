@@ -252,7 +252,7 @@ func TestSetOfBothRules(t *testing.T) {
 	key, shortKey := strings.Repeat("k", 16), strings.Repeat("k", 15)
 	s := NewSet(key)
 	s.Add(sent, sentFew)
-	s.AddFields([]byte(`{"token":"` + read + `","secret":"` + readFew + `"}`))
+	s.AddFields([]byte(`{"token":"`+read+`","secret":"`+readFew+`"}`), "token", "secret")
 	other := NewSet(shortKey)
 	if other.Contains(shortKey) {
 		t.Errorf("NewSet(%q) holds the key of 15 bytes", shortKey)
@@ -268,26 +268,23 @@ func TestSetOfBothRules(t *testing.T) {
 	}
 }
 
-// TestSetAddFields checks which strings of a JSON document AddFields adds: those under a key
-// that is one of the fields or a built-in credential name, at any depth and in any case or
-// spelling with '-' and '_', and every string of an object or a list under such a key; never
-// another value, such as that of a key that only contains a name, and nothing from a body that is
-// not JSON.
 // TestMayHoldName checks the pass that lets AddFields skip decoding a reply in which no key can
-// match: it must say yes whenever a key could, written in any case and with '-' or '_'.
+// match: it must say yes whenever a key could, written in any case and with '-' or '_', and no
+// for a key that names a credential that is not listed.
 func TestMayHoldName(t *testing.T) {
 	for _, tc := range []struct {
 		data   string
 		listed []string
 		want   bool
 	}{
-		{`{"allow":true,"query":{"user":{"key":"u"}}}`, nil, false},
-		{`{"Access-Token":"x"}`, nil, true},
-		{`{"api_key":"x"}`, nil, true},
-		{`{"PRIVATE_KEY":"x"}`, nil, true},
+		{`{"allow":true,"query":{"user":{"key":"u"}}}`, []string{"secret"}, false},
+		{`{"Access-Token":"x"}`, []string{"accesstoken"}, true},
+		{`{"Access-Token":"x"}`, nil, false},
+		{`{"api_key":"x"}`, []string{"apikey"}, true},
+		{`{"PRIVATE_KEY":"x"}`, []string{"privatekey"}, true},
 		{`{"signing_value":"x"}`, []string{"signingvalue"}, true},
 		{`{"signing_value":"x"}`, nil, false},
-		{`not json`, nil, false},
+		{`not json`, []string{"secret"}, false},
 	} {
 		if got := mayHoldName([]byte(tc.data), tc.listed); got != tc.want {
 			t.Errorf("mayHoldName(%s, %v) = %v, want %v", tc.data, tc.listed, got, tc.want)
@@ -295,6 +292,11 @@ func TestMayHoldName(t *testing.T) {
 	}
 }
 
+// TestSetAddFields checks which strings of a JSON document AddFields adds: those under a key
+// that is one of the fields, at any depth and in any case or spelling with '-' and '_', and every
+// string of an object or a list under such a key; never another value, such as that of a key
+// that only contains a field, nor that of a key that names a credential but is not one of the
+// fields, such as an attribute password of a user, and nothing from a body that is not JSON.
 func TestSetAddFields(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -336,66 +338,23 @@ func TestSetAddFields(t *testing.T) {
 		{"no fields", `{"pin":"opaque-k"}`, nil, nil},
 		{"empty fields", `{"":"opaque-l","_":"opaque-m"}`, []string{"", "_-"}, nil},
 		{
-			name: "the secret names without fields",
-			data: `{"secret":"opaque-a","Secret-Key":"opaque-b","clientSecret":"opaque-c",` +
-				`"list":[{"SECRET":"opaque-d"}]}`,
-			want: []string{"opaque-a", "opaque-b", "opaque-c", "opaque-d"},
-		},
-		{
-			name: "the token names without fields",
-			data: `{"token":"opaque-a","access_token":"opaque-b","RefreshToken":"opaque-c",` +
-				`"nested":{"Token":"opaque-d"}}`,
-			want: []string{"opaque-a", "opaque-b", "opaque-c", "opaque-d"},
-		},
-		{
-			name: "the key names without fields",
-			data: `{"api_key":"opaque-a","apiKey":"opaque-b","Access-Key":"opaque-c",` +
-				`"private_key":"opaque-d"}`,
-			want: []string{"opaque-a", "opaque-b", "opaque-c", "opaque-d"},
-		},
-		{
-			name: "the password names without fields",
-			data: `{"password":"opaque-a","passwd":"opaque-b","PWD":"opaque-c"}`,
-			want: []string{"opaque-a", "opaque-b", "opaque-c"},
-		},
-		{
-			name: "the credential names without fields",
-			data: `{"credential":"opaque-a",` +
-				`"credentials":{"user":"opaque-b","password":["opaque-c"]}}`,
-			want: []string{"opaque-a", "opaque-c"},
-		},
-		{
-			name: "an object under a credential name is searched by its own keys",
-			data: `{"credentials":{"type":"basic-type","private_key":"opaque-k1"}}`,
-			want: []string{"opaque-k1"},
-		},
-		{
-			name: "a list under a credential name",
-			data: `{"token":["opaque-x","opaque-y",{"z":"opaque-w"}]}`,
-			want: []string{"opaque-x", "opaque-y"},
-		},
-		{
-			name: "cookies",
-			data: `{"cookie":"opaque-a","Set-Cookie":["opaque-b"]}`,
-			want: []string{"opaque-a", "opaque-b"},
-		},
-		{
-			name: "the authorization name without fields",
-			data: `{"headers":{"Authorization":"Bearer a"}}`,
-			want: []string{"Bearer a"},
-		},
-		{
-			name: "keys that only contain a built-in name",
-			data: `{"token_type":"bearer-type","secret_type":"headers-type","tokens":"opaque-a",` +
-				`"api_key_id":"opaque-b","passwords":"opaque-c","has_credentials":"opaque-d",` +
-				`"access_token_expiry":"opaque-e"}`,
+			name: "credential names without fields",
+			data: `{"secret":"opaque-a","token":"opaque-b","api_key":"opaque-c",` +
+				`"password":"opaque-d","credentials":{"private_key":"opaque-e"},` +
+				`"Set-Cookie":["opaque-f"],"headers":{"Authorization":"Bearer opaque-g"}}`,
 			want: nil,
 		},
 		{
-			name:   "a built-in name and a field",
+			name: "the attributes of users",
+			data: `{"data":[{"key":"u1","attributes":{"password":"opaque-a","token":"opaque-b"}},` +
+				`{"key":"u2","attributes":{"api_key":"opaque-c"}}],"total_count":2}`,
+			want: nil,
+		},
+		{
+			name:   "a credential name that is not a field",
 			data:   `{"token":"opaque-a","signing_value":"opaque-b","other":"opaque-c"}`,
 			fields: []string{"signing_value"},
-			want:   []string{"opaque-a", "opaque-b"},
+			want:   []string{"opaque-b"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

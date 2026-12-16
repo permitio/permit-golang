@@ -67,8 +67,10 @@ func TestCheckAcceptsValidOps(t *testing.T) {
 		"a retry after a conflict": func(op *Op) { op.Idempotent, op.RetryConflict = true, true },
 		"container only":           func(op *Op) { op.ContainerOnly = true },
 		"sensitive fields":         func(op *Op) { op.SensitiveBodyFields = []string{"secret"} },
-		"a reply outside the set":  func(op *Op) { op.ReplyOutsideSet = true },
 		"models":                   func(op *Op) { op.RequestModel, op.ResponseModel = "A", "B" },
+		"reply credentials": func(op *Op) {
+			op.ResponseModel, op.ReplyCredentials = "B", []string{"secret", "client_secret"}
+		},
 		"a waiting fact": func(op *Op) {
 			*op = sdkOp("create_user")
 			op.Method, op.Route, op.WaitsForSync = http.MethodPost, apiFactsPrefix+"users", true
@@ -169,6 +171,23 @@ func TestCheckRejectsInvalidOps(t *testing.T) {
 			func(op *Op) { op.Idempotent, op.RetryConflict = false, true },
 			"RetryConflict is set without Idempotent; only a request that does the same when " +
 				"sent twice is sent again after a 409",
+		},
+		{
+			"ReplyCredentials without a ResponseModel",
+			func(op *Op) { op.ResponseModel, op.ReplyCredentials = "", []string{"secret"} },
+			`ReplyCredentials ["secret"] are set without a ResponseModel; only a reply that ` +
+				"holds a model of the SDK holds a credential that the client keeps",
+		},
+		{
+			"an empty reply credential",
+			func(op *Op) { op.ReplyCredentials = []string{"secret", ""} },
+			`ReplyCredentials ["secret" ""] hold a field that is empty or only - and _; name ` +
+				"each field of the reply that holds a credential",
+		},
+		{
+			"a reply credential of separators",
+			func(op *Op) { op.ReplyCredentials = []string{"_-"} },
+			`ReplyCredentials ["_-"] hold a field that is empty or only - and _`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -330,26 +349,31 @@ func TestWithTestOpsRejects(t *testing.T) {
 	}
 }
 
-func TestRegistryKeepsItsOwnSensitiveFields(t *testing.T) {
-	fields := []string{"secret", "client_secret"}
+// TestRegistryKeepsItsOwnFieldLists checks that a registry, the default one and one of test-only
+// operations, keeps its own copy of the SensitiveBodyFields and the ReplyCredentials of each
+// operation, so that a caller that changes its slices later changes no operation.
+func TestRegistryKeepsItsOwnFieldLists(t *testing.T) {
+	sensitive, credentials := []string{"redirect_url"}, []string{"secret", "client_secret"}
 	op := sdkOp("get_proxy_config")
-	op.SensitiveBodyFields = fields
+	op.SensitiveBodyFields, op.ReplyCredentials = sensitive, credentials
 	r, err := newRegistry([]Op{op})
 	if err != nil {
 		t.Fatal(err)
 	}
 	test := testOp("test_proxy")
-	test.SensitiveBodyFields = fields
+	test.ResponseModel = "TestObject"
+	test.SensitiveBodyFields, test.ReplyCredentials = sensitive, credentials
 	tr, err := r.WithTestOps(test)
 	if err != nil {
 		t.Fatal(err)
 	}
-	fields[0] = "changed"
+	sensitive[0], credentials[0] = "changed", "changed"
 	for _, registry := range []*Registry{r, tr} {
 		for _, op := range registry.Ops() {
-			if !slices.Equal(op.SensitiveBodyFields, []string{"secret", "client_secret"}) {
-				t.Errorf("%s holds the fields %q after the caller changed its slice, want its "+
-					"own copy", op.ID, op.SensitiveBodyFields)
+			if !slices.Equal(op.SensitiveBodyFields, []string{"redirect_url"}) ||
+				!slices.Equal(op.ReplyCredentials, []string{"secret", "client_secret"}) {
+				t.Errorf("%s holds the fields %q and %q after the caller changed its slices, "+
+					"want its own copies", op.ID, op.SensitiveBodyFields, op.ReplyCredentials)
 			}
 		}
 	}

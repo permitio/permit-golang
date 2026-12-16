@@ -43,13 +43,18 @@
 // login of Permit Elements files and reviews with its token, as sessionAccessRequest says, the
 // operation approvals that such a user files and reviews, as operationApproval says, the list of
 // the configurations of the PDPs of an environment, the one that pdpConfig gives it, with the
-// PDP's credentials, as a JSON array, and the refreshes of the data of its PDPs, as refreshPDPs
-// and refreshPDP say. A delete of a condition set rule that the fake does not hold gets 404, as a
-// DELETE of a collection with a body does, and as the API answers it, though the API's
-// documentation says that it skips such a delete. A create of an action group whose key is the
-// key of an action of its resource gets 409, as isActionKey says. An update of an environment
-// keeps each claim of the JWKS configuration that it leaves out, and clears each that it sends
-// null for, as keepJWKSClaims says.
+// PDP's credentials, as a JSON array, the audit logs that the checks of POST /allowed of a fake
+// PDP add, whose first get of each answers 404, as auditLog and getAuditLog say, and the
+// refreshes of the data of its PDPs, as refreshPDPs and refreshPDP say. A delete of a condition
+// set rule that the fake does not hold gets 404, as the API answers it, though the API's
+// documentation says that it skips such a delete, and as a DELETE of a collection with a body
+// that names no object does, but for a relationship tuple, which gets 204, as collection says. A
+// body that the API refuses, such as a JWKS configuration with neither a URL nor a key, gets the
+// API's error, as refusedBody says, and a list of the role assignments filtered by a resource or
+// a resource instance that the environment does not have gets 404, as unknownFiltered says. A
+// create of an action group whose key is the key of an action of its resource gets 409, as
+// isActionKey says. An update of an environment keeps each claim of the JWKS configuration that
+// it leaves out, and clears each that it sends null for, as keepJWKSClaims says.
 //
 // A request to a route that the fake was not given fails the test, whatever its API key. Each
 // other request must carry an API key that the fake knows: the project's, or one it issued; but a

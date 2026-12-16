@@ -71,14 +71,15 @@ var (
 // When the SDK creates an Error, it replaces each credential it finds in the fields that come
 // from the reply and in the text of Err with a marker: the client's API key when it has at least
 // 16 bytes; the credentials of at least 8 bytes that the client's calls sent in the secret of a
-// proxy config, or returned in the secret of an API key, in the secret of a proxy config or in
-// the configurations of the PDPs of the statistics of an environment; Permit API keys;
-// Authorization header values; and the values of JSON fields that name a credential, such as
-// secret, token, password or api_key. The client keeps no other value that its calls returned,
-// such as the credentials of a login to Permit Elements or an attribute password of a user: a
-// later Error that holds one outside such a JSON field shows it as it is. Then it cuts each of
-// Code, Title, Detail, RequestID and SupportLink, and each text of Validation, to at most 1 KiB:
-// a longer one is cut where a character starts and ends with "...".
+// proxy config or in the bearer token of the webhook of an Elements config, or returned in the
+// secret of an API key, in the secret of a proxy config or in the configurations of the PDPs of
+// the statistics of an environment; Permit API keys; Authorization header values; and the values
+// of JSON fields that name a credential, such as secret, token, password or api_key. The client
+// keeps no other value that its calls returned, such as the credentials of a login to Permit
+// Elements or an attribute password of a user: a later Error that holds one outside such a JSON
+// field shows it as it is. Then it cuts each of Code, Title, Detail, RequestID and SupportLink,
+// and each text of Validation, to at most 1 KiB: a longer one is cut where a character starts
+// and ends with "...".
 type Error struct {
 	// Op is the ID of the operation that failed, as the Permit API's specification names it,
 	// such as get_user.

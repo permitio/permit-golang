@@ -60,6 +60,13 @@ func TestMain(m *testing.M) {
 		mockpermit.Reply{Body: replyFixture("get_project.200.json")})
 	servers.API.Handle("POST /v2/projects",
 		mockpermit.Reply{Body: replyFixture("create_project.200.json")})
+	servers.API.Handle("POST /v2/policy_guards/scopes",
+		mockpermit.Reply{Body: replyFixture("create_policy_guard_scope.200.json")})
+	servers.API.Handle("POST /v2/policy_guards/scopes/{policy_guard_scope_id}/rules",
+		mockpermit.Reply{Body: replyFixture("create_policy_guard_rule.200.json")})
+	servers.API.Handle("GET /v2/policy_guards/scopes/{policy_guard_scope_id}/rules",
+		mockpermit.Reply{Body: replyFixture("list_policy_guard_rules.200.json")},
+		mockpermit.Reply{Body: `[]`})
 	servers.API.Handle("GET /v2/projects/{proj_id}/envs", mockpermit.Reply{
 		Body: replyFixture("list_environments.200.json"),
 	}, mockpermit.Reply{Body: `[]`})
@@ -267,5 +274,14 @@ func TestMain(m *testing.M) {
 		mockpermit.Reply{Status: http.StatusNoContent})
 	servers.API.Handle("POST /v2/auth/elements_login_as",
 		mockpermit.Reply{Body: replyFixture("elements_login_as.200.json")})
+	const elementsConfigs = "/v2/elements/{proj_id}/{env_id}/config"
+	servers.API.Handle("POST "+elementsConfigs,
+		mockpermit.Reply{Body: replyFixture("create_elements_config.200.json")})
+	servers.API.Handle("GET "+elementsConfigs,
+		mockpermit.Reply{Body: replyFixture("list_elements_configs.200.json")})
+	servers.API.Handle("PATCH "+elementsConfigs+"/{elements_config_id}",
+		mockpermit.Reply{Body: replyFixture("update_elements_config.200.json")})
+	servers.API.Handle("DELETE /v2/elements/{proj_id}/{env_id}/{elements_config_id}",
+		mockpermit.Reply{Status: http.StatusNoContent})
 	os.Exit(mockpermit.RunRecorded(func() int { return servers.Run(m) }))
 }

@@ -109,12 +109,12 @@ control-plane:
   - {op: start_organization_export, route: "POST /v2/data-export", stage: GA, status: excluded, reason: account-admin}
   - {op: get_organization_export, route: "GET /v2/data-export/{task_id}", stage: GA, status: excluded, reason: account-admin}
   # Elements Configs (EAP)
-  - {op: list_elements_configs, route: "GET /v2/elements/{proj_id}/{env_id}/config", stage: EAP, status: excluded, reason: eap}
-  - {op: create_elements_config, route: "POST /v2/elements/{proj_id}/{env_id}/config", stage: EAP, status: excluded, reason: eap}
-  - {op: get_elements_config, route: "GET /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}", stage: EAP, status: excluded, reason: eap}
-  - {op: update_elements_config, route: "PATCH /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}", stage: EAP, status: excluded, reason: eap}
-  - {op: get_elements_config_runtime, route: "GET /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/runtime", stage: EAP, status: excluded, reason: eap}
-  - {op: delete_elements_config, route: "DELETE /v2/elements/{proj_id}/{env_id}/{elements_config_id}", stage: EAP, status: excluded, reason: eap}
+  - {op: list_elements_configs, route: "GET /v2/elements/{proj_id}/{env_id}/config", stage: EAP, status: covered}
+  - {op: create_elements_config, route: "POST /v2/elements/{proj_id}/{env_id}/config", stage: EAP, status: covered}
+  - {op: get_elements_config, route: "GET /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}", stage: EAP, status: covered}
+  - {op: update_elements_config, route: "PATCH /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}", stage: EAP, status: covered}
+  - {op: get_elements_config_runtime, route: "GET /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/runtime", stage: EAP, status: excluded, reason: elements-session}
+  - {op: delete_elements_config, route: "DELETE /v2/elements/{proj_id}/{env_id}/{elements_config_id}", stage: EAP, status: covered}
   # Email Configurations
   - {op: get_email_configuration, route: "GET /v2/facts/{proj_id}/{env_id}/email_configurations", stage: GA, status: excluded, reason: dashboard-only}
   - {op: create_or_update_email_configuration, route: "POST /v2/facts/{proj_id}/{env_id}/email_configurations", stage: GA, status: excluded, reason: dashboard-only}
@@ -239,15 +239,15 @@ control-plane:
   - {op: delete_policy_repo, route: "DELETE /v2/projects/{proj_id}/repos/{repo_id}", stage: GA, status: excluded, reason: project-setup}
   - {op: activate_policy_repo, route: "PUT /v2/projects/{proj_id}/repos/{repo_id}/activate", stage: GA, status: excluded, reason: project-setup}
   # Policy Guards (EAP)
-  - {op: list_policy_guard_scopes, route: "GET /v2/policy_guards/scopes", stage: EAP, status: excluded, reason: eap}
-  - {op: create_policy_guard_scope, route: "POST /v2/policy_guards/scopes", stage: EAP, status: excluded, reason: eap}
-  - {op: get_policy_guard_scope, route: "GET /v2/policy_guards/scopes/{policy_guard_scope_id}", stage: EAP, status: excluded, reason: eap}
-  - {op: delete_policy_guard_scope, route: "DELETE /v2/policy_guards/scopes/{policy_guard_scope_id}", stage: EAP, status: excluded, reason: eap}
-  - {op: associate_policy_guard_scope, route: "POST /v2/policy_guards/scopes/{policy_guard_scope_id}/associate", stage: EAP, status: excluded, reason: eap}
-  - {op: disassociate_policy_guard_scope, route: "DELETE /v2/policy_guards/scopes/{policy_guard_scope_id}/disassociate", stage: EAP, status: excluded, reason: eap}
-  - {op: list_policy_guard_rules, route: "GET /v2/policy_guards/scopes/{policy_guard_scope_id}/rules", stage: EAP, status: excluded, reason: eap}
-  - {op: create_policy_guard_rule, route: "POST /v2/policy_guards/scopes/{policy_guard_scope_id}/rules", stage: EAP, status: excluded, reason: eap}
-  - {op: delete_policy_guard_rule, route: "DELETE /v2/policy_guards/scopes/{policy_guard_scope_id}/rules", stage: EAP, status: excluded, reason: eap}
+  - {op: list_policy_guard_scopes, route: "GET /v2/policy_guards/scopes", stage: EAP, status: covered}
+  - {op: create_policy_guard_scope, route: "POST /v2/policy_guards/scopes", stage: EAP, status: covered}
+  - {op: get_policy_guard_scope, route: "GET /v2/policy_guards/scopes/{policy_guard_scope_id}", stage: EAP, status: covered}
+  - {op: delete_policy_guard_scope, route: "DELETE /v2/policy_guards/scopes/{policy_guard_scope_id}", stage: EAP, status: covered}
+  - {op: associate_policy_guard_scope, route: "POST /v2/policy_guards/scopes/{policy_guard_scope_id}/associate", stage: EAP, status: covered}
+  - {op: disassociate_policy_guard_scope, route: "DELETE /v2/policy_guards/scopes/{policy_guard_scope_id}/disassociate", stage: EAP, status: covered}
+  - {op: list_policy_guard_rules, route: "GET /v2/policy_guards/scopes/{policy_guard_scope_id}/rules", stage: EAP, status: covered}
+  - {op: create_policy_guard_rule, route: "POST /v2/policy_guards/scopes/{policy_guard_scope_id}/rules", stage: EAP, status: covered}
+  - {op: delete_policy_guard_rule, route: "DELETE /v2/policy_guards/scopes/{policy_guard_scope_id}/rules", stage: EAP, status: covered}
   # Projects
   - {op: list_projects, route: "GET /v2/projects", stage: GA, status: covered}
   - {op: create_project, route: "POST /v2/projects", stage: GA, status: covered}

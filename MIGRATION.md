@@ -481,8 +481,9 @@ whatever the method, with the attributes `route`, the route template, `status`, 
 once, such as for an API URL that uses `http://` to a host that is not loopback. Every line has a
 fixed message that starts with `permit: `, and the client replaces its credentials in each line
 before the handler gets it, as it does in its errors: its API key, the credential of a proxy config
-that its calls send or return, the key that a read of an API key returns, and the credentials in
-the configurations of the PDPs of an environment's statistics. The values that its calls return as
+that its calls send or return, the bearer token of the webhook of an Elements config that its calls
+send, the key that a read of an API key returns, and the credentials in the configurations of the
+PDPs of an environment's statistics. The values that its calls return as
 data, such as an attribute of a user named `password`, are not among them.
 
 <a id="M-errors-1"></a>
@@ -4015,6 +4016,32 @@ An audit log has the user, the action, the resource type, the tenant and the dec
 `Input`, the `Result` and the `Context` of the decision as `json.RawMessage`; and the
 `PDPConfigID` of the PDP that made it.
 
+<a id="M-policy-guards-1"></a>
+### M-policy-guards-1: Client.PolicyGuards is new: v1 had no call of the policy guards
+
+- v1: no call of the policy guards, neither in `pkg/api` nor in the generated client of
+  `pkg/openapi`
+- v2: `permit.PolicyGuardsService`
+
+v1.3.0 had no method for the policy guards of an organization, and its generated client had no
+service or model for their routes either. v2's `PolicyGuards` field of the client,
+`client.PolicyGuards`, lists, reads, creates and deletes the policy guard scopes of the
+organization, associates projects with them and removes them, and lists, creates and deletes the
+rules of a scope. The API marks these routes as early access (EAP), and may change them before
+they are generally available. Each method takes a `context.Context` first, then the key or the ID
+of the scope, `policyGuardScopeKey`, where it acts on one, which it sends as it is, as one segment
+of the path, escaped. `CreateScope` takes a `models.PolicyGuardScopeCreate` and returns a
+`*models.PolicyGuardScopeRead`; `GetScope` returns one; `ListScopes` returns a
+`*permit.Page[models.PolicyGuardScopeRead]`, and `AllScopes` reads every page; `DeleteScope`
+returns nil when the API answers 404, as the scope is gone already. `AssociateProject` and
+`DisassociateProject` take a `models.PolicyGuardScopeAssociate`; `CreateRule` takes a
+`models.PolicyGuardRuleCreate`; `AssociateProject` and `CreateRule` return the
+`*models.TaskResultPolicyGuardScopeRead` of the task that applies the rules of the scope, and take
+a `*permit.TaskOptions`, whose `Wait` asks the API to wait for the task. `ListRules` returns a
+`*permit.Page[models.PolicyGuardRuleRead]`, and `AllRules` reads every page; `DeleteRule` takes a
+`models.PolicyGuardRuleItem`. Each call needs an organization-level API key, and no scope of the
+client.
+
 <a id="M-user-invites-1"></a>
 ### M-user-invites-1: Client.UserInvites is new: v1 had no call of the user invites
 
@@ -4082,28 +4109,38 @@ call as plain data, such as the value of an attribute, is not replaced in that c
 log lines.
 
 <a id="M-elements-2"></a>
-### M-elements-2: The Elements configs of the generated client are not in v2
+### M-elements-2: The Elements configs become Client.ElementsConfigs, in early access
 
 - v1: `openapi.ElementsConfigsApiService.CreateElementsConfig`
 - v1: `openapi.ElementsConfigsApiService.DeleteElementsConfig`
 - v1: `openapi.ElementsConfigsApiService.GetElementsConfig`
 - v1: `openapi.ElementsConfigsApiService.ListElementsConfigs`
 - v1: `openapi.ElementsConfigsApiService.UpdateElementsConfig`
-- v1: `models.ElementsConfigCreate`
-- v1: `models.ElementsConfigRead`
-- v1: `models.ElementsConfigUpdate`
-- v1: `models.ElementsType`
 - v1: `models.PaginatedResultElementsConfigRead`
-- v1: `models.PermissionLevelRoleRead`
 - v1: `models.Settings`
-- v1: `models.Webhook*`
-- v2: not exposed in v2: EAP
+- v1: `models.WebhookCreate`
+- v2: `permit.ElementsConfigsService`
 
 These operations of the generated client of `pkg/openapi` create, list, read, change and delete
-the configs of Permit Elements, the components of a user interface that an application embeds,
-under `/v2/elements/{proj_id}/{env_id}/`; no method of v1's `pkg/api` called them. The API's spec
-marks them as early access (EAP), and v2 adds an EAP feature once it is generally available. Set
-up the Elements in the dashboard. `models.Settings` and the webhook models were parts of a config.
+the configs of Permit Elements, the components of a user interface that an application embeds;
+no method of v1's `pkg/api` called them. v2 sends them with `client.ElementsConfigs`. The API's
+spec marks their routes as early access (EAP), so the API may change them before they are
+generally available. `List` returns one page as a `*permit.Page[models.ElementsConfigRead]`, in
+place of `models.PaginatedResultElementsConfigRead`, and `All` reads every page; `Get`, `Update`
+and `Delete` take the key or the ID of a config, and `Delete` returns nil when the API answers
+404. Each call acts on the environment of the client's scope, with an environment-level API key,
+or with a key of a wider level and `permit.WithScope`.
+
+The models of v1 of the same names, such as `models.ElementsConfigCreate`, are in v2's `models`
+too, and hold values in place of pointers. The settings of a config are a `map[string]any` in
+place of `models.Settings`, and the roles of each permission level a map keyed by
+`models.ElementsPermissionLevel`. `models.WebhookCreateWithElements` takes the place of
+`models.WebhookCreate`, and the bearer token of a webhook is a type that prints a marker in its
+place with `fmt`, `log/slog` and `encoding/json`: `Create` and `Update` send its `Value`, and the
+client keeps it out of its errors and log lines. `Create` sends `{}` for nil settings and for nil
+roles, and `Update` always sends the roles, `{}` for nil, as the spec requires them. The runtime
+of a config, which v1 did not call, needs the session of a user who logged in to Elements, and is
+not in v2.
 
 <a id="M-elements-3"></a>
 ### M-elements-3: The Elements permission levels of an environment are not in v2
@@ -4123,7 +4160,6 @@ v1's `pkg/api` called them. Set the permission levels in the dashboard.
 ### M-elements-4: The Elements data routes of the generated client are not in v2
 
 - v1: `openapi.ElementsDataApiService.*`
-- v1: `models.ElementsPermissionLevel`
 - v1: `models.ElementsRoleRead`
 - v1: `models.ElementsUserCreate`
 - v1: `models.ElementsUserRoleCreate`
@@ -4533,14 +4569,14 @@ Each type of v1's `pkg/models` and the v2 type or entry that replaces it.
 | `models.DerivedRoleRuleDelete` | `models.DerivedRoleRuleDelete` |
 | `models.DerivedRoleRuleRead` | `models.DerivedRoleRuleRead` |
 | `models.DevLogin` | not exposed in v2: dashboard or CLI helper ([M-auth-1](#M-auth-1)) |
-| `models.ElementsConfigCreate` | not exposed in v2: EAP ([M-elements-2](#M-elements-2)) |
-| `models.ElementsConfigRead` | not exposed in v2: EAP ([M-elements-2](#M-elements-2)) |
-| `models.ElementsConfigUpdate` | not exposed in v2: EAP ([M-elements-2](#M-elements-2)) |
+| `models.ElementsConfigCreate` | `models.ElementsConfigCreate` |
+| `models.ElementsConfigRead` | `models.ElementsConfigRead` |
+| `models.ElementsConfigUpdate` | `models.ElementsConfigUpdate` |
 | `models.ElementsEnvRead` | not exposed in v2: dashboard or CLI helper ([M-elements-3](#M-elements-3)) |
 | `models.ElementsEnvUpdate` | not exposed in v2: dashboard or CLI helper ([M-elements-3](#M-elements-3)) |
-| `models.ElementsPermissionLevel` | not exposed in v2: Elements back-end ([M-elements-4](#M-elements-4)) |
+| `models.ElementsPermissionLevel` | `models.ElementsPermissionLevel` |
 | `models.ElementsRoleRead` | not exposed in v2: Elements back-end ([M-elements-4](#M-elements-4)) |
-| `models.ElementsType` | not exposed in v2: EAP ([M-elements-2](#M-elements-2)) |
+| `models.ElementsType` | `models.ElementsType` |
 | `models.ElementsUserCreate` | not exposed in v2: Elements back-end ([M-elements-4](#M-elements-4)) |
 | `models.ElementsUserRoleCreate` | not exposed in v2: Elements back-end ([M-elements-4](#M-elements-4)) |
 | `models.ElementsUserRoleRemove` | not exposed in v2: Elements back-end ([M-elements-4](#M-elements-4)) |
@@ -4783,7 +4819,7 @@ Each type of v1's `pkg/models` and the v2 type or entry that replaces it.
 | `models.PDPStateUpdate` | not exposed in v2: operator route ([M-pdps-2](#M-pdps-2)) |
 | `models.PaginatedResultAPIKeyRead` | `permit.Page` ([M-lists-2](#M-lists-2)) |
 | `models.PaginatedResultConditionSetRead` | `permit.Page` ([M-lists-2](#M-lists-2)) |
-| `models.PaginatedResultElementsConfigRead` | not exposed in v2: EAP ([M-elements-2](#M-elements-2)) |
+| `models.PaginatedResultElementsConfigRead` | `permit.ElementsConfigsService` ([M-elements-2](#M-elements-2)) |
 | `models.PaginatedResultOPADecisionLog` | `models.AuditLogModel` ([M-audit-logs-2](#M-audit-logs-2)) |
 | `models.PaginatedResultRelationRead` | `permit.Page` ([M-lists-2](#M-lists-2)) |
 | `models.PaginatedResultResourceRoleRead` | `models.ResourceRoleList` ([M-resource-roles-12](#M-resource-roles-12)) |
@@ -4791,7 +4827,7 @@ Each type of v1's `pkg/models` and the v2 type or entry that replaces it.
 | `models.ParentId` | `models.ConditionSetRead.ResourceID`, `models.ConditionSetRead.ParentID` and the same strings of the other condition set models ([M-condition-sets-9](#M-condition-sets-9)) |
 | `models.Pdp` | not exposed in v2: operator route ([M-pdps-2](#M-pdps-2)) |
 | `models.PdpValues` | not exposed in v2 ([M-models-4](#M-models-4)) |
-| `models.PermissionLevelRoleRead` | not exposed in v2: EAP ([M-elements-2](#M-elements-2)) |
+| `models.PermissionLevelRoleRead` | `models.PermissionLevelRoleRead` |
 | `models.PermitBackendSchemasSchemaDerivedRoleRuleDerivationSettings` | `models.DerivationSettings` ([M-implicit-grants-5](#M-implicit-grants-5)) |
 | `models.PermitBackendSchemasSchemaOpalDataDerivationSettings` | not exposed in v2 ([M-models-4](#M-models-4)) |
 | `models.PolicyRepoCreate` | not exposed in v2: dashboard or CLI helper ([M-policy-repos-1](#M-policy-repos-1)) |
@@ -4857,7 +4893,7 @@ Each type of v1's `pkg/models` and the v2 type or entry that replaces it.
 | `models.Roles` | `models.ResourceRoleList` ([M-resource-roles-12](#M-resource-roles-12)) |
 | `models.SSHAuthData` | not exposed in v2: dashboard or CLI helper ([M-policy-repos-1](#M-policy-repos-1)) |
 | `models.Scope` | `models.EnvironmentCopy` ([M-environments-11](#M-environments-11)) |
-| `models.Settings` | not exposed in v2: EAP ([M-elements-2](#M-elements-2)) |
+| `models.Settings` | `permit.ElementsConfigsService` ([M-elements-2](#M-elements-2)) |
 | `models.Statistics` | `models.EnvironmentStatistics` ([M-environments-12](#M-environments-12)) |
 | `models.StrippedRelationBlockRead` | `models.StrippedRelationBlockRead` |
 | `models.TargetEnv` | `models.EnvironmentCopy` ([M-environments-11](#M-environments-11)) |
@@ -4876,8 +4912,8 @@ Each type of v1's `pkg/models` and the v2 type or entry that replaces it.
 | `models.UserSets` | `models.EnvironmentCopy` ([M-environments-11](#M-environments-11)) |
 | `models.UserUpdate` | `models.UserUpdate` |
 | `models.ValidationError` | `permit.Error.Validation` ([M-errors-8](#M-errors-8)) |
-| `models.WebhookCreate` | not exposed in v2: EAP ([M-elements-2](#M-elements-2)) |
-| `models.WebhookRead` | not exposed in v2: EAP ([M-elements-2](#M-elements-2)) |
-| `models.WebhookUpdate` | not exposed in v2: EAP ([M-elements-2](#M-elements-2)) |
+| `models.WebhookCreate` | `permit.ElementsConfigsService` ([M-elements-2](#M-elements-2)) |
+| `models.WebhookRead` | `models.WebhookRead` |
+| `models.WebhookUpdate` | `models.WebhookUpdate` |
 
 <!-- apisurface:models:end -->

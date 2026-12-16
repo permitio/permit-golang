@@ -144,14 +144,14 @@ func TestCopyAsyncSubmitsOnce(t *testing.T) {
 // and the call sends no request.
 func TestCopyResultWait(t *testing.T) {
 	for _, tc := range []struct {
-		opts  *CopyResultOptions
+		opts  *TaskOptions
 		query string
 	}{
 		{nil, ""},
-		{&CopyResultOptions{}, ""},
-		{&CopyResultOptions{Wait: 250 * time.Millisecond}, "wait=0.25"},
-		{&CopyResultOptions{Wait: time.Minute}, "wait=60"},
-		{&CopyResultOptions{Wait: 90 * time.Second}, "wait=90"},
+		{&TaskOptions{}, ""},
+		{&TaskOptions{Wait: 250 * time.Millisecond}, "wait=0.25"},
+		{&TaskOptions{Wait: time.Minute}, "wait=60"},
+		{&TaskOptions{Wait: 90 * time.Second}, "wait=90"},
 	} {
 		api := mockpermit.NewAPI(t)
 		api.Handle(copyResultRoute, mockpermit.Reply{Body: `{"task_id":"t","status":"success"}`})
@@ -167,8 +167,8 @@ func TestCopyResultWait(t *testing.T) {
 	for _, wait := range []time.Duration{-1, -time.Second} {
 		api := mockpermit.NewAPI(t)
 		_, err := projectClient(t, api).Environments.CopyResult(t.Context(), "p", "e", "t",
-			&CopyResultOptions{Wait: wait})
-		want := "get_copy_environment_async_result: CopyResultOptions: Wait is less than zero"
+			&TaskOptions{Wait: wait})
+		want := "get_copy_environment_async_result: TaskOptions: Wait is less than zero"
 		if !errors.Is(err, ErrInvalidConfig) || !strings.Contains(err.Error(), want) {
 			t.Errorf("CopyResult with a Wait of %s returned %v, want an error that matches "+
 				"ErrInvalidConfig and says %q", wait, err, want)

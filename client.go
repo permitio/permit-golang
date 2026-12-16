@@ -44,6 +44,11 @@ type Client struct {
 	// Projects lists, reads, creates, changes and deletes the projects of the organization.
 	Projects *ProjectsService `json:"-"`
 
+	// PolicyGuards lists, reads, creates and deletes the policy guard scopes of the organization,
+	// associates projects with them, and lists, creates and deletes their rules. Policy guards are
+	// in early access.
+	PolicyGuards *PolicyGuardsService `json:"-"`
+
 	// Environments lists, reads, creates, changes, copies and deletes the environments of a
 	// project, and reads their statistics.
 	Environments *EnvironmentsService `json:"-"`
@@ -137,18 +142,23 @@ type Client struct {
 	// Elements logs a user of the application in to Permit Elements.
 	Elements *ElementsService `json:"-"`
 
+	// ElementsConfigs lists, reads, creates, changes and deletes the configs of Permit Elements
+	// of the environment of the client's scope. Its routes are in early access.
+	ElementsConfigs *ElementsConfigsService `json:"-"`
+
 	apiKey  redact.Secret
 	apiURL  string
 	pdpURL  string
 	timeout time.Duration
 
 	// secrets holds the API key when it has at least 16 bytes, and each credential of at least 8
-	// bytes that the client's calls send in the secret of a proxy config, or return in a field
-	// that their operation names in rest.Op.ReplyCredentials: the secret of an API key, the
-	// secret of a proxy config, and the credentials of the PDPs in the statistics of an
-	// environment. It holds no other value of a reply, such as the credentials of a login to
-	// Permit Elements or an attribute password of a user, so it does not grow with the data that
-	// the client reads. The client's errors never hold its members.
+	// bytes that the client's calls send in the secret of a proxy config or in the bearer token of
+	// the webhook of an Elements config, or return in a field that their operation names in
+	// rest.Op.ReplyCredentials: the secret of an API key, the secret of a proxy config, and the
+	// credentials of the PDPs in the statistics of an environment. It holds no other value of a
+	// reply, such as the credentials of a login to Permit Elements or an attribute password of a
+	// user, so it does not grow with the data that the client reads. The client's errors never
+	// hold its members.
 	secrets *redact.Set
 
 	httpClient *http.Client
@@ -229,6 +239,7 @@ func New(opts ...Option) (*Client, error) {
 	}
 	c.APIKeys = &APIKeysService{client: c}
 	c.Projects = &ProjectsService{client: c}
+	c.PolicyGuards = &PolicyGuardsService{client: c}
 	c.Environments = &EnvironmentsService{client: c}
 	c.Resources = &ResourcesService{client: c}
 	c.Tenants = &TenantsService{facts: facts{client: c}}
@@ -252,6 +263,7 @@ func New(opts ...Option) (*Client, error) {
 	c.AuditLogs = &AuditLogsService{client: c}
 	c.UserInvites = &UserInvitesService{client: c}
 	c.Elements = &ElementsService{client: c}
+	c.ElementsConfigs = &ElementsConfigsService{client: c}
 	c.factsViaPDP = s.factsViaPDP
 	if s.scope != nil {
 		c.scope = scope.Known(*s.scope)

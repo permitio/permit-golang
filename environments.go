@@ -3,10 +3,7 @@ package permit
 import (
 	"context"
 	"iter"
-	"time"
 
-	"github.com/permitio/permit-golang/v2/internal/validate"
-	"github.com/permitio/permit-golang/v2/internal/wire"
 	"github.com/permitio/permit-golang/v2/models"
 )
 
@@ -281,7 +278,7 @@ func (s *EnvironmentsService) Copy(ctx context.Context, projectKey, environmentK
 // and returns its task as the API's reply gives it: the task's ID and its status. It sends one
 // request and does not poll the task, so the copy may still run, and may yet fail, when CopyAsync
 // returns. It does not send the API's optional wait on submission: read the task with
-// [EnvironmentsService.CopyResult], the task's ID and [CopyResultOptions.Wait].
+// [EnvironmentsService.CopyResult], the task's ID and [TaskOptions.Wait].
 //
 // CopyAsync is sent with a project-level API key of the project, or an organization-level key,
 // and needs no scope. It is sent again only after a 429, which the API did not act on: after a
@@ -309,29 +306,14 @@ func (s *EnvironmentsService) CopyAsync(ctx context.Context, projectKey, environ
 	return do[models.TaskResultEnvironmentRead](ctx, s.client, r)
 }
 
-// CopyResultOptions are the options of [EnvironmentsService.CopyResult]. The zero
-// CopyResultOptions sends no wait.
-type CopyResultOptions struct {
-	// Wait is how long the API may wait for the task to end before it answers, which the call
-	// sends as the query parameter wait, in seconds, such as wait=1.5 for 1500 milliseconds; the
-	// API's spec allows at most 60 seconds. 0 sends no wait, so that the API answers with the
-	// task as it stands. A Wait less than zero is an error that matches [ErrInvalidConfig], and
-	// the call sends no request. The client sends a Wait above 60 seconds as it is: the API may
-	// then reject the request.
-	//
-	// The wait counts toward the timeout of the call, [WithTimeout], 30 seconds by default, or
-	// the deadline of its context: give the call more time than the wait.
-	Wait time.Duration
-}
-
 // CopyResult returns the task whose ID is taskID, of a copy of the environment whose key or ID is
 // environmentKey, of the project whose key or ID is projectKey, that
 // [EnvironmentsService.CopyAsync] submitted, with
 // GET /v2/projects/{proj_id}/envs/{env_id}/copy/async/{task_id}/result: its status, and the
 // environment that it copied into, or the error that ended it, when the reply holds them. A nil
-// opts, like the zero [CopyResultOptions], sends no wait, and the Wait of opts sends one, as
-// CopyResultOptions says. It sends one request, and does not poll the task until it ends: call
-// it again to read the task again.
+// opts, like the zero [TaskOptions], sends no wait, and the Wait of opts sends one, as TaskOptions
+// says. It sends one request, and does not poll the task until it ends: call it again to read the
+// task again.
 //
 // CopyResult is sent with a project-level API key of the project, or an organization-level key,
 // and needs no scope. Reading the task changes nothing, so the call sends its request again
@@ -350,24 +332,11 @@ type CopyResultOptions struct {
 //
 // After [Client.Close], it returns an error that matches [ErrClosed] and sends no request.
 func (s *EnvironmentsService) CopyResult(ctx context.Context, projectKey, environmentKey,
-	taskID string, opts *CopyResultOptions,
+	taskID string, opts *TaskOptions,
 ) (*models.TaskResultEnvironmentRead, error) {
-	if err := s.client.checkOpen(); err != nil {
+	query, err := s.client.taskQuery(opGetCopyEnvironmentResult, opts)
+	if err != nil {
 		return nil, err
-	}
-	var options CopyResultOptions
-	if opts != nil {
-		options = *opts
-	}
-	if options.Wait < 0 {
-		return nil, &configError{
-			setting: opGetCopyEnvironmentResult + ": CopyResultOptions",
-			rule:    validate.CopyResultWaitNegative,
-		}
-	}
-	query := &wire.Query{}
-	if options.Wait > 0 {
-		query.AddFloat("wait", new(options.Wait.Seconds()))
 	}
 	r := request{
 		op: opGetCopyEnvironmentResult, target: apiTarget,

@@ -149,7 +149,7 @@ func ExampleEnvironmentsService_CopyAsync() {
 	fmt.Println("submitted:", task.Status)
 
 	task, err = client.Environments.CopyResult(ctx, "my-project", "production", task.TaskID,
-		&permit.CopyResultOptions{Wait: 10 * time.Second})
+		&permit.TaskOptions{Wait: 10 * time.Second})
 	if err != nil {
 		fmt.Println(err)
 		return

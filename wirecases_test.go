@@ -111,6 +111,7 @@ var wireCaseLists = []func() []wireCase{
 	scopeCases, decisionCases, permissionCases, containerCases, localCases, projectCases,
 	environmentCases,
 	apiKeyCases,
+	policyGuardCases,
 	resourceCases,
 	tenantCases,
 	resourceActionCases,
@@ -134,6 +135,7 @@ var wireCaseLists = []func() []wireCase{
 	auditLogCases,
 	groupRoleCases,
 	userInviteCases,
+	elementsConfigCases,
 	elementsCases,
 }
 

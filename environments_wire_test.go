@@ -273,7 +273,7 @@ func environmentCopyCases(forbidden func(op, method, route string) *permit.Error
 		e.Detail = "the task does not exist"
 		return e
 	}
-	result := func(opts *permit.CopyResultOptions, query string) wireCase {
+	result := func(opts *permit.TaskOptions, query string) wireCase {
 		return wireCase{
 			Method: "EnvironmentsService.CopyResult",
 			Op:     "get_copy_environment_async_result",
@@ -361,7 +361,7 @@ func environmentCopyCases(forbidden func(op, method, route string) *permit.Error
 			},
 			WantErr: forbidden("copy_environment_async", http.MethodPost, asyncRoute),
 		},
-		result(&permit.CopyResultOptions{Wait: 1500 * time.Millisecond}, "wait=1.5"),
+		result(&permit.TaskOptions{Wait: 1500 * time.Millisecond}, "wait=1.5"),
 		result(nil, ""),
 	}
 }

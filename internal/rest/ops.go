@@ -86,6 +86,67 @@ var defaultOps = []Op{
 		Idempotent: true, KeyLevel: ProjectLevel, DeleteSelf: true,
 	},
 
+	// The policy guards of the organization, in early access: its scopes, each of which guards
+	// the environments of the projects associated with it, and the rules of a scope, which the
+	// API applies to those environments in a task that runs in the background. The routes name
+	// no project and no environment, and each is sent with an organization-level key, as the
+	// API checks the permissions of the organization on the scopes and their rules. These key
+	// levels are not measured yet: the phase api.policy_guards of the local harness confirms
+	// them. The lists are JSON arrays of at most 100 items. A create of a scope or of a rule
+	// does not do the same when sent twice, nor does an association of a project. A delete of
+	// a scope leaves it deleted, and its path names the scope, so it is DeleteSelf. A
+	// disassociation of a project and a delete of a rule leave them removed, so they do the
+	// same when sent twice; their bodies name what they remove, so neither is DeleteSelf: a 404
+	// can mean a mistyped key.
+	{
+		ID: "list_policy_guard_scopes", Method: http.MethodGet, Route: "/v2/policy_guards/scopes",
+		Idempotent: true, KeyLevel: OrganizationLevel, MaxPerPage: 100,
+		ResponseModel: "PolicyGuardScopeRead",
+	},
+	{
+		ID: "create_policy_guard_scope", Method: http.MethodPost,
+		Route: "/v2/policy_guards/scopes", KeyLevel: OrganizationLevel,
+		RequestModel: "PolicyGuardScopeCreate", ResponseModel: "PolicyGuardScopeRead",
+	},
+	{
+		ID: "get_policy_guard_scope", Method: http.MethodGet,
+		Route: "/v2/policy_guards/scopes/{policy_guard_scope_id}", Idempotent: true,
+		KeyLevel: OrganizationLevel, ResponseModel: "PolicyGuardScopeRead",
+	},
+	{
+		ID: "delete_policy_guard_scope", Method: http.MethodDelete,
+		Route: "/v2/policy_guards/scopes/{policy_guard_scope_id}", Idempotent: true,
+		KeyLevel: OrganizationLevel, DeleteSelf: true,
+	},
+	{
+		ID: "associate_policy_guard_scope", Method: http.MethodPost,
+		Route:    "/v2/policy_guards/scopes/{policy_guard_scope_id}/associate",
+		KeyLevel: OrganizationLevel, RequestModel: "PolicyGuardScopeAssociate",
+		ResponseModel: "TaskResultPolicyGuardScopeRead",
+	},
+	{
+		ID: "disassociate_policy_guard_scope", Method: http.MethodDelete,
+		Route:      "/v2/policy_guards/scopes/{policy_guard_scope_id}/disassociate",
+		Idempotent: true, KeyLevel: OrganizationLevel, RequestModel: "PolicyGuardScopeAssociate",
+	},
+	{
+		ID: "list_policy_guard_rules", Method: http.MethodGet,
+		Route:      "/v2/policy_guards/scopes/{policy_guard_scope_id}/rules",
+		Idempotent: true, KeyLevel: OrganizationLevel, MaxPerPage: 100,
+		ResponseModel: "PolicyGuardRuleRead",
+	},
+	{
+		ID: "create_policy_guard_rule", Method: http.MethodPost,
+		Route:    "/v2/policy_guards/scopes/{policy_guard_scope_id}/rules",
+		KeyLevel: OrganizationLevel, RequestModel: "PolicyGuardRuleCreate",
+		ResponseModel: "TaskResultPolicyGuardScopeRead",
+	},
+	{
+		ID: "delete_policy_guard_rule", Method: http.MethodDelete,
+		Route:      "/v2/policy_guards/scopes/{policy_guard_scope_id}/rules",
+		Idempotent: true, KeyLevel: OrganizationLevel, RequestModel: "PolicyGuardRuleItem",
+	},
+
 	// The environments of a project, each of which is sent with a key of the project, or of its
 	// organization. These key levels are not measured yet: the phase api.environments of the
 	// local harness confirms them.
@@ -1126,6 +1187,42 @@ var defaultOps = []Op{
 		KeyLevel: EnvironmentLevel, RequestModel: "UserLoginRequestInput",
 		ResponseModel:       "EmbeddedLoginRequestOutput",
 		SensitiveBodyFields: []string{"element_bearer_token", "redirect_url"},
+	},
+
+	// The configs of Permit Elements of an environment, which the spec marks as early access.
+	// Each is at the environment level, as the other routes of an environment are: the
+	// end-to-end scenario elements_config_lifecycle, which the cloud lane requires, sends each with
+	// an environment-level API key. The list is a JSON array or a paginated object of at most 100
+	// configs. A path names a config by its key or its ID, and the delete's path has no /config
+	// segment, as the spec says. A PATCH sets the fields that it names to the values that it
+	// gives, so it does the same when sent twice; a create does not. A request can hold the bearer
+	// token of a webhook, which the client adds to its redaction set before it sends it; no reply
+	// holds it.
+	{
+		ID: "list_elements_configs", Method: http.MethodGet,
+		Route: "/v2/elements/{proj_id}/{env_id}/config", Idempotent: true,
+		KeyLevel: EnvironmentLevel, MaxPerPage: 100, ResponseModel: "ElementsConfigRead",
+	},
+	{
+		ID: "create_elements_config", Method: http.MethodPost,
+		Route: "/v2/elements/{proj_id}/{env_id}/config", KeyLevel: EnvironmentLevel,
+		RequestModel: "ElementsConfigCreate", ResponseModel: "ElementsConfigRead",
+	},
+	{
+		ID: "get_elements_config", Method: http.MethodGet,
+		Route:      "/v2/elements/{proj_id}/{env_id}/config/{elements_config_id}",
+		Idempotent: true, KeyLevel: EnvironmentLevel, ResponseModel: "ElementsConfigRead",
+	},
+	{
+		ID: "update_elements_config", Method: http.MethodPatch,
+		Route:      "/v2/elements/{proj_id}/{env_id}/config/{elements_config_id}",
+		Idempotent: true, KeyLevel: EnvironmentLevel, RequestModel: "ElementsConfigUpdate",
+		ResponseModel: "ElementsConfigRead",
+	},
+	{
+		ID: "delete_elements_config", Method: http.MethodDelete,
+		Route:      "/v2/elements/{proj_id}/{env_id}/{elements_config_id}",
+		Idempotent: true, KeyLevel: EnvironmentLevel, DeleteSelf: true,
 	},
 
 	// The decisions of the PDP, which the PDP container and the cloud PDP both serve. A decision

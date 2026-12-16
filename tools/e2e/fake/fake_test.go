@@ -248,6 +248,14 @@ var routes = []Route{
 	{"GET", "/v2/pdps/{proj_id}/{env_id}/audit_logs", "list_audit_logs"},
 	{"GET", "/v2/pdps/{proj_id}/{env_id}/audit_logs/{log_id}", "get_detailed_audit_log"},
 	{"POST", "/v2/auth/elements_login_as", "elements_login_as"},
+	{"GET", "/v2/elements/{proj_id}/{env_id}/config", opListElementsConfigs},
+	{"POST", "/v2/elements/{proj_id}/{env_id}/config", opCreateElementsConfig},
+	{"GET", "/v2/elements/{proj_id}/{env_id}/config/{elements_config_id}", opGetElementsConfig},
+	{
+		"PATCH", "/v2/elements/{proj_id}/{env_id}/config/{elements_config_id}",
+		opUpdateElementsConfig,
+	},
+	{"DELETE", "/v2/elements/{proj_id}/{env_id}/{elements_config_id}", opDeleteElementsConfig},
 }
 
 // recordingTB is a testing.TB that keeps the errors that the fake reports, rather than failing

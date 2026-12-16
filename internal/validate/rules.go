@@ -187,13 +187,6 @@ var (
 			"ResourceID empty, or set Type to ConditionSetTypeResourceSet for a resource set",
 	}
 
-	// CopyResultWaitNegative rejects a CopyResultOptions whose Wait is less than zero.
-	CopyResultWaitNegative = Rule{
-		ID: "copy-result.wait.negative",
-		Message: "Wait is less than zero; give 0 to read the task without a wait, or a wait of " +
-			"up to 60 seconds",
-	}
-
 	// ListAttributeFilterNameEmpty rejects an attribute filter without the name of an attribute,
 	// such as the zero AttributeFilter, which would send the parameter attr_ alone.
 	ListAttributeFilterNameEmpty = Rule{
@@ -307,6 +300,13 @@ var (
 			"the one that it sets is empty or has an empty value; set the one of the proxy " +
 			"config's auth mechanism, with values that are not empty",
 	}
+
+	// TaskWaitNegative rejects a TaskOptions whose Wait is less than zero.
+	TaskWaitNegative = Rule{
+		ID: "task.wait.negative",
+		Message: "Wait is less than zero; give 0 to get the task without a wait, or a wait of " +
+			"up to 60 seconds",
+	}
 )
 
 // The rules of the scope of a call: the project and the environment that its operation acts on,
@@ -385,7 +385,6 @@ var rules = []Rule{
 	URLQuery,
 	URLScheme,
 	URLUserinfo,
-	CopyResultWaitNegative,
 	DecisionFilterEmpty,
 	DecisionOptionNil,
 	DecisionOptionZero,
@@ -407,6 +406,7 @@ var rules = []Rule{
 	ResourceInstanceTenantEmpty,
 	ScopeEnvironmentMissing,
 	ScopeProjectMissing,
+	TaskWaitNegative,
 	WaitForSyncFactsViaAPI,
 	WaitForSyncNotWaiting,
 	WaitForSyncPolicyUnknown,

@@ -21,7 +21,6 @@ config.url.parse the URL does not parse; check that it starts with http:// or ht
 config.url.query the URL has a query (?...); give the URL without it
 config.url.scheme the URL must start with http:// or https://
 config.url.userinfo the URL has a user name or a password; give the API key with WithAPIKey or PERMIT_API_KEY instead
-copy-result.wait.negative Wait is less than zero; give 0 to read the task without a wait, or a wait of up to 60 seconds
 decision.filter.empty the filter has no keys; give at least one, or leave the option out to get the permissions of every tenant, resource or resource type
 decision.option.nil the PermissionsOption is nil; build options with the With functions, such as WithTenants
 decision.option.zero the CheckOption is the zero value; build options with the With functions, such as WithDecisionContext
@@ -43,6 +42,7 @@ proxy-config.secret.none the secret holds no credential: it sets none of Basic, 
 resource-instance.tenant.empty the instance has no Tenant, and an instance belongs to a tenant; set Tenant to the key of its tenant
 scope.environment.missing the operation acts on an environment, and the client's scope has none; pass WithScope(project, environment) to New
 scope.project.missing the operation acts on a project, and the client's scope has none; pass WithScope(project, environment) to New
+task.wait.negative Wait is less than zero; give 0 to get the task without a wait, or a wait of up to 60 seconds
 wait-for-sync.facts-via-api the call waits for sync, which only the PDP container does, and the client sends facts to the API; pass WithFactsViaPDP to New, or make the call without the wait
 wait-for-sync.not-waiting the PDP container does not wait for sync on this route; make the call without the wait
 wait-for-sync.policy.unknown the policy of the wait for sync is neither SyncPolicyFail nor SyncPolicyIgnore; pass one of them to WithSyncPolicy, or leave the option out to leave the policy to the PDP container

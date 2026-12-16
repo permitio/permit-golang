@@ -22,6 +22,17 @@ APIKeysService.Delete org-key api.api_keys
 APIKeysService.Get org-key api.api_keys
 APIKeysService.List org-key api.api_keys
 APIKeysService.RotateSecret org-key api.api_keys
+PolicyGuardsService.AllRules org-key api.policy_guards
+PolicyGuardsService.AllScopes org-key api.policy_guards
+PolicyGuardsService.AssociateProject org-key api.policy_guards
+PolicyGuardsService.CreateRule org-key api.policy_guards
+PolicyGuardsService.CreateScope org-key api.policy_guards
+PolicyGuardsService.DeleteRule org-key api.policy_guards
+PolicyGuardsService.DeleteScope org-key api.policy_guards
+PolicyGuardsService.DisassociateProject org-key api.policy_guards
+PolicyGuardsService.GetScope org-key api.policy_guards
+PolicyGuardsService.ListRules org-key api.policy_guards
+PolicyGuardsService.ListScopes org-key api.policy_guards
 ProjectsService.All org-key api.projects
 ProjectsService.Create org-key api.projects
 ProjectsService.Delete account-level-write api.projects

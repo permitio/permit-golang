@@ -25,6 +25,17 @@ models: const AuthMechanismBearer AuthMechanism = "Bearer"
 models: const AuthMechanismHeaders AuthMechanism = "Headers"
 models: const ConditionSetTypeResourceSet ConditionSetType = "resourceset"
 models: const ConditionSetTypeUserSet ConditionSetType = "userset"
+models: const ElementsPermissionLevel1 ElementsPermissionLevel = "LEVEL_1"
+models: const ElementsPermissionLevel2 ElementsPermissionLevel = "LEVEL_2"
+models: const ElementsPermissionLevel3 ElementsPermissionLevel = "LEVEL_3"
+models: const ElementsPermissionLevel4 ElementsPermissionLevel = "LEVEL_4"
+models: const ElementsPermissionLevelHidden ElementsPermissionLevel = "HIDDEN"
+models: const ElementsPermissionLevelUnconfigured ElementsPermissionLevel = "UNCONFIGURED"
+models: const ElementsTypeApprovalFlow ElementsType = "approval_flow"
+models: const ElementsTypeApprovalManagement ElementsType = "approval_management"
+models: const ElementsTypeAuditLog ElementsType = "audit_log"
+models: const ElementsTypeOperationApproval ElementsType = "operation_approval"
+models: const ElementsTypeUserManagement ElementsType = "user_management"
 models: const EnvironmentCopyConflictStrategyFail EnvironmentCopyConflictStrategy = "fail"
 models: const EnvironmentCopyConflictStrategyOverwrite EnvironmentCopyConflictStrategy = "overwrite"
 models: const ErrorCodeConcurrentOperationDisallowed ErrorCode = "CONCURRENT_OPERATION_DISALLOWED"
@@ -73,6 +84,8 @@ models: const UserInviteStatusApproved UserInviteStatus = "approved"
 models: const UserInviteStatusPending UserInviteStatus = "pending"
 models: const UserStatusActive UserStatus = "active"
 models: const UserStatusPending UserStatus = "pending"
+models: const WebhookTypeElements WebhookType = "elements"
+models: const WebhookTypePDPSyncError WebhookType = "pdp_sync_error"
 models: func NewSecret(credential string) Secret
 models: func Null[T any]() Optional[T]
 models: func OneString(s string) StringOrList
@@ -94,6 +107,8 @@ models: method (AuditLogQueryType) Known() bool
 models: method (AuditLogSortKey) Known() bool
 models: method (AuthMechanism) Known() bool
 models: method (ConditionSetType) Known() bool
+models: method (ElementsPermissionLevel) Known() bool
+models: method (ElementsType) Known() bool
 models: method (EnvironmentCopyConflictStrategy) Known() bool
 models: method (ErrorCode) Known() bool
 models: method (MemberAccessLevel) Known() bool
@@ -124,6 +139,7 @@ models: method (TaskStatus) Known() bool
 models: method (URLType) Known() bool
 models: method (UserInviteStatus) Known() bool
 models: method (UserStatus) Known() bool
+models: method (WebhookType) Known() bool
 models: type APIKeyCreate struct
 models: type APIKeyCreate struct, AccessLevel MemberAccessLevel
 models: type APIKeyCreate struct, EnvironmentID string
@@ -323,6 +339,38 @@ models: type DetailedAuditLogModel struct, Timestamp Time
 models: type DetailedAuditLogModel struct, UserEmail string
 models: type DetailedAuditLogModel struct, UserKey string
 models: type DetailedAuditLogModel struct, UserName string
+models: type ElementsConfigCreate struct
+models: type ElementsConfigCreate struct, ElementsType ElementsType
+models: type ElementsConfigCreate struct, EmailNotifications bool
+models: type ElementsConfigCreate struct, Key string
+models: type ElementsConfigCreate struct, Name string
+models: type ElementsConfigCreate struct, RolesToLevels map[ElementsPermissionLevel][]string
+models: type ElementsConfigCreate struct, Settings map[string]any
+models: type ElementsConfigCreate struct, Webhook *WebhookCreateWithElements
+models: type ElementsConfigRead struct
+models: type ElementsConfigRead struct, CreatedAt Time
+models: type ElementsConfigRead struct, ElementsType ElementsType
+models: type ElementsConfigRead struct, EmailNotifications bool
+models: type ElementsConfigRead struct, EnvironmentID string
+models: type ElementsConfigRead struct, ID string
+models: type ElementsConfigRead struct, IsActive bool
+models: type ElementsConfigRead struct, Key string
+models: type ElementsConfigRead struct, Name string
+models: type ElementsConfigRead struct, OrganizationID string
+models: type ElementsConfigRead struct, ProjectID string
+models: type ElementsConfigRead struct, RolesToLevels map[ElementsPermissionLevel][]PermissionLevelRoleRead
+models: type ElementsConfigRead struct, Settings map[string]any
+models: type ElementsConfigRead struct, UpdatedAt Time
+models: type ElementsConfigRead struct, Webhook *WebhookRead
+models: type ElementsConfigUpdate struct
+models: type ElementsConfigUpdate struct, ElementsType ElementsType
+models: type ElementsConfigUpdate struct, EmailNotifications *bool
+models: type ElementsConfigUpdate struct, Name string
+models: type ElementsConfigUpdate struct, RolesToLevels map[ElementsPermissionLevel][]string
+models: type ElementsConfigUpdate struct, Settings map[string]any
+models: type ElementsConfigUpdate struct, Webhook *WebhookUpdate
+models: type ElementsPermissionLevel string
+models: type ElementsType string
 models: type ElementsUserInviteApprove struct
 models: type ElementsUserInviteApprove struct, Attributes Attributes
 models: type ElementsUserInviteApprove struct, Email string
@@ -515,6 +563,53 @@ models: type PDPDataRefreshRequest struct, ShardID *int
 models: type PDPDataRefreshResponse struct
 models: type PDPDataRefreshResponse struct, PDPIDs []string
 models: type PDPDataRefreshResponse struct, UpdateID string
+models: type PermissionLevelRoleRead struct
+models: type PermissionLevelRoleRead struct, ID string
+models: type PermissionLevelRoleRead struct, Key string
+models: type PermissionLevelRoleRead struct, Name string
+models: type PermissionLevelRoleRead struct, ResourceID string
+models: type PolicyGuardConditionSet struct
+models: type PolicyGuardConditionSet struct, Attribute string
+models: type PolicyGuardConditionSet struct, Key string
+models: type PolicyGuardConditionSet struct, Operator string
+models: type PolicyGuardConditionSet struct, Value string
+models: type PolicyGuardRuleCreate struct
+models: type PolicyGuardRuleCreate struct, ActionKey string
+models: type PolicyGuardRuleCreate struct, IsAllowed bool
+models: type PolicyGuardRuleCreate struct, ResourceKey string
+models: type PolicyGuardRuleCreate struct, ResourceSet *PolicyGuardConditionSet
+models: type PolicyGuardRuleCreate struct, RoleKey string
+models: type PolicyGuardRuleCreate struct, UserSet *PolicyGuardConditionSet
+models: type PolicyGuardRuleItem struct
+models: type PolicyGuardRuleItem struct, ActionKey string
+models: type PolicyGuardRuleItem struct, ResourceKey string
+models: type PolicyGuardRuleItem struct, ResourceSet *PolicyGuardConditionSet
+models: type PolicyGuardRuleItem struct, RoleKey string
+models: type PolicyGuardRuleItem struct, UserSet *PolicyGuardConditionSet
+models: type PolicyGuardRuleRead struct
+models: type PolicyGuardRuleRead struct, ActionKey string
+models: type PolicyGuardRuleRead struct, ID string
+models: type PolicyGuardRuleRead struct, IsAllowed bool
+models: type PolicyGuardRuleRead struct, OrganizationID string
+models: type PolicyGuardRuleRead struct, ResourceKey string
+models: type PolicyGuardRuleRead struct, ResourceSet *PolicyGuardConditionSet
+models: type PolicyGuardRuleRead struct, RoleKey string
+models: type PolicyGuardRuleRead struct, ScopeID string
+models: type PolicyGuardRuleRead struct, UserSet *PolicyGuardConditionSet
+models: type PolicyGuardScopeAssociate struct
+models: type PolicyGuardScopeAssociate struct, ProjectID string
+models: type PolicyGuardScopeCreate struct
+models: type PolicyGuardScopeCreate struct, Details []PolicyGuardScopeDetailCreate
+models: type PolicyGuardScopeCreate struct, Key string
+models: type PolicyGuardScopeDetail struct
+models: type PolicyGuardScopeDetail struct, ProjectID string
+models: type PolicyGuardScopeDetailCreate struct
+models: type PolicyGuardScopeDetailCreate struct, ProjectID string
+models: type PolicyGuardScopeRead struct
+models: type PolicyGuardScopeRead struct, Details []PolicyGuardScopeDetail
+models: type PolicyGuardScopeRead struct, ID string
+models: type PolicyGuardScopeRead struct, Key string
+models: type PolicyGuardScopeRead struct, OrganizationID string
 models: type ProjectCreate struct
 models: type ProjectCreate struct, ActivePolicyRepoID string
 models: type ProjectCreate struct, Description string
@@ -954,6 +1049,11 @@ models: type TaskResultEnvironmentRead struct, Error *ErrorDetails
 models: type TaskResultEnvironmentRead struct, Result *EnvironmentRead
 models: type TaskResultEnvironmentRead struct, Status TaskStatus
 models: type TaskResultEnvironmentRead struct, TaskID string
+models: type TaskResultPolicyGuardScopeRead struct
+models: type TaskResultPolicyGuardScopeRead struct, Error *ErrorDetails
+models: type TaskResultPolicyGuardScopeRead struct, Result *PolicyGuardScopeRead
+models: type TaskResultPolicyGuardScopeRead struct, Status TaskStatus
+models: type TaskResultPolicyGuardScopeRead struct, TaskID string
 models: type TaskStatus string
 models: type TenantBlockRead struct
 models: type TenantBlockRead struct, Attributes Attributes
@@ -1058,6 +1158,22 @@ models: type UserUpdate struct, Attributes Optional[Attributes]
 models: type UserUpdate struct, Email Optional[string]
 models: type UserUpdate struct, FirstName Optional[string]
 models: type UserUpdate struct, LastName Optional[string]
+models: type WebhookCreateWithElements struct
+models: type WebhookCreateWithElements struct, BearerToken Secret
+models: type WebhookCreateWithElements struct, URL string
+models: type WebhookRead struct
+models: type WebhookRead struct, CreatedAt Time
+models: type WebhookRead struct, EnvironmentID string
+models: type WebhookRead struct, ID string
+models: type WebhookRead struct, OrganizationID string
+models: type WebhookRead struct, ProjectID string
+models: type WebhookRead struct, Type WebhookType
+models: type WebhookRead struct, URL string
+models: type WebhookRead struct, UpdatedAt Time
+models: type WebhookType string
+models: type WebhookUpdate struct
+models: type WebhookUpdate struct, BearerToken Secret
+models: type WebhookUpdate struct, URL string
 permit: const SyncPolicyFail SyncPolicy = "fail"
 permit: const SyncPolicyIgnore SyncPolicy = "ignore"
 permit: const Version = "2.0.0"
@@ -1117,11 +1233,17 @@ permit: method (*ConditionSetsService) DescendantsAll(ctx context.Context, condi
 permit: method (*ConditionSetsService) Get(ctx context.Context, conditionSetKey string) (*models.ConditionSetRead, error)
 permit: method (*ConditionSetsService) List(ctx context.Context, opts *ConditionSetsListOptions) (*Page[models.ConditionSetRead], error)
 permit: method (*ConditionSetsService) Update(ctx context.Context, conditionSetKey string, update models.ConditionSetUpdate) (*models.ConditionSetRead, error)
+permit: method (*ElementsConfigsService) All(ctx context.Context, opts *ListOptions) iter.Seq2[models.ElementsConfigRead, error]
+permit: method (*ElementsConfigsService) Create(ctx context.Context, config models.ElementsConfigCreate) (*models.ElementsConfigRead, error)
+permit: method (*ElementsConfigsService) Delete(ctx context.Context, elementsConfigKey string) error
+permit: method (*ElementsConfigsService) Get(ctx context.Context, elementsConfigKey string) (*models.ElementsConfigRead, error)
+permit: method (*ElementsConfigsService) List(ctx context.Context, opts *ListOptions) (*Page[models.ElementsConfigRead], error)
+permit: method (*ElementsConfigsService) Update(ctx context.Context, elementsConfigKey string, update models.ElementsConfigUpdate) (*models.ElementsConfigRead, error)
 permit: method (*ElementsService) LoginAs(ctx context.Context, login models.UserLoginRequestInput) (*models.EmbeddedLoginRequestOutput, error)
 permit: method (*EnvironmentsService) All(ctx context.Context, projectKey string, opts *ListOptions) iter.Seq2[models.EnvironmentReadWithEmailConfig, error]
 permit: method (*EnvironmentsService) Copy(ctx context.Context, projectKey string, environmentKey string, environmentCopy models.EnvironmentCopy) (*models.EnvironmentRead, error)
 permit: method (*EnvironmentsService) CopyAsync(ctx context.Context, projectKey string, environmentKey string, environmentCopy models.EnvironmentCopy) (*models.TaskResultEnvironmentRead, error)
-permit: method (*EnvironmentsService) CopyResult(ctx context.Context, projectKey string, environmentKey string, taskID string, opts *CopyResultOptions) (*models.TaskResultEnvironmentRead, error)
+permit: method (*EnvironmentsService) CopyResult(ctx context.Context, projectKey string, environmentKey string, taskID string, opts *TaskOptions) (*models.TaskResultEnvironmentRead, error)
 permit: method (*EnvironmentsService) Create(ctx context.Context, projectKey string, environment models.EnvironmentCreate) (*models.EnvironmentRead, error)
 permit: method (*EnvironmentsService) Delete(ctx context.Context, projectKey string, environmentKey string) error
 permit: method (*EnvironmentsService) Get(ctx context.Context, projectKey string, environmentKey string) (*models.EnvironmentReadWithEmailConfig, error)
@@ -1155,6 +1277,17 @@ permit: method (*ImplicitGrantsService) Delete(ctx context.Context, resourceKey 
 permit: method (*ImplicitGrantsService) UpdateConditions(ctx context.Context, resourceKey string, roleKey string, settings models.DerivationSettings) (*models.DerivationSettings, error)
 permit: method (*PDPsService) Refresh(ctx context.Context, refresh models.PDPDataRefreshRequest) (*models.PDPDataRefreshResponse, error)
 permit: method (*PDPsService) RefreshPDP(ctx context.Context, pdpID string, refresh models.PDPDataRefreshRequest) (*models.PDPDataRefreshResponse, error)
+permit: method (*PolicyGuardsService) AllRules(ctx context.Context, policyGuardScopeKey string, opts *ListOptions) iter.Seq2[models.PolicyGuardRuleRead, error]
+permit: method (*PolicyGuardsService) AllScopes(ctx context.Context, opts *ListOptions) iter.Seq2[models.PolicyGuardScopeRead, error]
+permit: method (*PolicyGuardsService) AssociateProject(ctx context.Context, policyGuardScopeKey string, association models.PolicyGuardScopeAssociate, opts *TaskOptions) (*models.TaskResultPolicyGuardScopeRead, error)
+permit: method (*PolicyGuardsService) CreateRule(ctx context.Context, policyGuardScopeKey string, rule models.PolicyGuardRuleCreate, opts *TaskOptions) (*models.TaskResultPolicyGuardScopeRead, error)
+permit: method (*PolicyGuardsService) CreateScope(ctx context.Context, scope models.PolicyGuardScopeCreate) (*models.PolicyGuardScopeRead, error)
+permit: method (*PolicyGuardsService) DeleteRule(ctx context.Context, policyGuardScopeKey string, rule models.PolicyGuardRuleItem) error
+permit: method (*PolicyGuardsService) DeleteScope(ctx context.Context, policyGuardScopeKey string) error
+permit: method (*PolicyGuardsService) DisassociateProject(ctx context.Context, policyGuardScopeKey string, association models.PolicyGuardScopeAssociate) error
+permit: method (*PolicyGuardsService) GetScope(ctx context.Context, policyGuardScopeKey string) (*models.PolicyGuardScopeRead, error)
+permit: method (*PolicyGuardsService) ListRules(ctx context.Context, policyGuardScopeKey string, opts *ListOptions) (*Page[models.PolicyGuardRuleRead], error)
+permit: method (*PolicyGuardsService) ListScopes(ctx context.Context, opts *ListOptions) (*Page[models.PolicyGuardScopeRead], error)
 permit: method (*ProjectsService) All(ctx context.Context, opts *ListOptions) iter.Seq2[models.ProjectRead, error]
 permit: method (*ProjectsService) Create(ctx context.Context, project models.ProjectCreate) (*models.ProjectRead, error)
 permit: method (*ProjectsService) Delete(ctx context.Context, projectKey string) error
@@ -1340,10 +1473,12 @@ permit: type Client struct, AuditLogs *AuditLogsService
 permit: type Client struct, ConditionSetRules *ConditionSetRulesService
 permit: type Client struct, ConditionSets *ConditionSetsService
 permit: type Client struct, Elements *ElementsService
+permit: type Client struct, ElementsConfigs *ElementsConfigsService
 permit: type Client struct, Environments *EnvironmentsService
 permit: type Client struct, Groups *GroupsService
 permit: type Client struct, ImplicitGrants *ImplicitGrantsService
 permit: type Client struct, PDPs *PDPsService
+permit: type Client struct, PolicyGuards *PolicyGuardsService
 permit: type Client struct, Projects *ProjectsService
 permit: type Client struct, ProxyConfigs *ProxyConfigsService
 permit: type Client struct, RelationshipTuples *RelationshipTuplesService
@@ -1371,8 +1506,7 @@ permit: type ConditionSetsListOptions struct, Search string
 permit: type ConditionSetsListOptions struct, Type models.ConditionSetType
 permit: type ConditionSetsListOptions struct, embedded ListOptions
 permit: type ConditionSetsService struct
-permit: type CopyResultOptions struct
-permit: type CopyResultOptions struct, Wait time.Duration
+permit: type ElementsConfigsService struct
 permit: type ElementsService struct
 permit: type EnvironmentsService struct
 permit: type Error struct
@@ -1426,6 +1560,7 @@ permit: type Page[T any] struct, PageCount *int
 permit: type Page[T any] struct, PerPage int
 permit: type Page[T any] struct, TotalCount *int
 permit: type PermissionsOption interface
+permit: type PolicyGuardsService struct
 permit: type ProjectsService struct
 permit: type ProxyConfigsService struct
 permit: type RelationshipTuplesListOptions struct
@@ -1486,6 +1621,8 @@ permit: type Scope struct, Environment string
 permit: type Scope struct, Project string
 permit: type SyncOption struct
 permit: type SyncPolicy string
+permit: type TaskOptions struct
+permit: type TaskOptions struct, Wait time.Duration
 permit: type TenantDetails struct
 permit: type TenantDetails struct, Attributes map[string]any
 permit: type TenantDetails struct, Key string

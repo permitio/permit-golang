@@ -105,6 +105,24 @@
     "ConditionSetsService.Update": [
       "update_condition_set"
     ],
+    "ElementsConfigsService.All": [
+      "list_elements_configs"
+    ],
+    "ElementsConfigsService.Create": [
+      "create_elements_config"
+    ],
+    "ElementsConfigsService.Delete": [
+      "delete_elements_config"
+    ],
+    "ElementsConfigsService.Get": [
+      "get_elements_config"
+    ],
+    "ElementsConfigsService.List": [
+      "list_elements_configs"
+    ],
+    "ElementsConfigsService.Update": [
+      "update_elements_config"
+    ],
     "ElementsService.LoginAs": [
       "elements_login_as"
     ],
@@ -209,6 +227,39 @@
     ],
     "PDPsService.RefreshPDP": [
       "refresh_pdp_data"
+    ],
+    "PolicyGuardsService.AllRules": [
+      "list_policy_guard_rules"
+    ],
+    "PolicyGuardsService.AllScopes": [
+      "list_policy_guard_scopes"
+    ],
+    "PolicyGuardsService.AssociateProject": [
+      "associate_policy_guard_scope"
+    ],
+    "PolicyGuardsService.CreateRule": [
+      "create_policy_guard_rule"
+    ],
+    "PolicyGuardsService.CreateScope": [
+      "create_policy_guard_scope"
+    ],
+    "PolicyGuardsService.DeleteRule": [
+      "delete_policy_guard_rule"
+    ],
+    "PolicyGuardsService.DeleteScope": [
+      "delete_policy_guard_scope"
+    ],
+    "PolicyGuardsService.DisassociateProject": [
+      "disassociate_policy_guard_scope"
+    ],
+    "PolicyGuardsService.GetScope": [
+      "get_policy_guard_scope"
+    ],
+    "PolicyGuardsService.ListRules": [
+      "list_policy_guard_rules"
+    ],
+    "PolicyGuardsService.ListScopes": [
+      "list_policy_guard_scopes"
     ],
     "ProjectsService.All": [
       "list_projects"

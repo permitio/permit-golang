@@ -162,10 +162,12 @@ documentation of each method on
 | `client.ConditionSetRules.*` | API URL |
 | `client.ConditionSets.*` | API URL |
 | `client.Elements.*` | API URL |
+| `client.ElementsConfigs.*` | API URL |
 | `client.Environments.*` | API URL |
 | `client.Groups.*` | API URL |
 | `client.ImplicitGrants.*` | API URL |
 | `client.PDPs.*` | API URL |
+| `client.PolicyGuards.*` | API URL |
 | `client.Projects.*` | API URL |
 | `client.ProxyConfigs.*` | API URL |
 | `client.ResourceActionGroups.*` | API URL |
@@ -580,17 +582,31 @@ func main() {
 
 The client keeps credentials out of its log lines and its errors. It replaces each with
 `[REDACTED]`: its API key, when the key has at least 16 bytes; the credentials of at least 8 bytes
-that its calls send in the secret of a proxy config, or return in the secret of an API key, in the
-secret of a proxy config or in the configurations of the PDPs of an environment's statistics;
-every Permit API key; and the value of an `Authorization` header. It keeps no other value that
-its calls return, such as the credentials of an Elements login, which are the user's, or the
-attributes of your users and resources, even one named `password` or `token`, so the credentials
-that it keeps do not grow with the data that it reads. In an error, it also replaces the values
-of the JSON fields of a reply that name a credential, such as `secret`, `token`, `password` or
-`api_key`, and keeps at most 8 KiB of the body and 1 KiB of each other text of the reply. A
-client and an option print `[REDACTED]` in place of the API key, with every verb of `fmt` and
-with `log/slog`. The attributes that your application gives the logger, such as with
-`logger.With`, are its own, and the client leaves them as they are.
+that its calls send in the secret of a proxy config or in the bearer token of the webhook of an
+Elements config, or return in the secret of an API key, in the secret of a proxy config or in the
+configurations of the PDPs of an environment's statistics; every Permit API key; and the value of
+an `Authorization` header. It keeps no other value that its calls return, such as the credentials
+of an Elements login, which are the user's, or the attributes of your users and resources, even
+one named `password` or `token`, so the credentials that it keeps do not grow with the data that
+it reads. In an error, it also replaces the values of the JSON fields of a reply that name a
+credential, such as `secret`, `token`, `password` or `api_key`, and keeps at most 8 KiB of the
+body and 1 KiB of each other text of the reply. A client and an option print `[REDACTED]` in
+place of the API key, with every verb of `fmt` and with `log/slog`. The attributes that your
+application gives the logger, such as with `logger.With`, are its own, and the client leaves them
+as they are.
+
+## Early access
+
+These services call routes that the Permit API marks as early access (EAP). The API may change
+those routes before they are generally available, and a call that the API no longer accepts
+returns the API's error. The documentation of each of these services and of its methods says
+that it is in early access.
+
+- `client.ElementsConfigs`: the configs of the Permit Elements components of an environment,
+  which set up each component, the roles that hold its permission levels, and its webhook.
+- `client.PolicyGuards`: the policy guard scopes of the organization, the projects that each
+  scope guards, and its rules, which set a permission in every environment of those projects and
+  lock it there.
 
 ## Support policy
 

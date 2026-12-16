@@ -37,8 +37,9 @@
 // creates, replaces and deletes of the users, the tenants and the resource instances, as
 // bulkWrite and bulkDelete say, the groups of an environment and the assignments of users, roles
 // and other groups to them, by the instance key of a group, as group says, the list and the
-// approval of the user invites of an environment, as userInvite says, and the refreshes of the
-// data of the PDPs of an environment, as refreshPDPs and refreshPDP say. A delete of a
+// approval of the user invites of an environment, as userInvite says, the configs of Permit
+// Elements of an environment, as elementsConfig says, and the refreshes of the data of the PDPs
+// of an environment, as refreshPDPs and refreshPDP say. A delete of a
 // condition set rule that the fake does not hold gets 404, as a DELETE of a collection with a
 // body does, and as the API answers it, though the API's documentation says that it skips such a
 // delete. A create of an action group whose key is the key of an action of its resource gets 409,

@@ -279,7 +279,7 @@ func copyResult(ctx context.Context, s *suite, c *permit.Client,
 				return true, nil
 			}
 			read, err := c.Environments.CopyResult(ctx, s.cfg.project, s.env.ID, task.TaskID,
-				&permit.CopyResultOptions{Wait: copyWait})
+				&permit.TaskOptions{Wait: copyWait})
 			if err != nil {
 				return false, err
 			}

@@ -248,6 +248,14 @@ var cloudScenarios = []scenario{
 		run: elementsLoginAs,
 	},
 	{
+		name: "elements_config_lifecycle", methods: []string{
+			"ElementsConfigsService.Create", "ElementsConfigsService.Get",
+			"ElementsConfigsService.List", "ElementsConfigsService.All",
+			"ElementsConfigsService.Update", "ElementsConfigsService.Delete",
+		},
+		run: elementsConfigLifecycle,
+	},
+	{
 		name: "group_roles_and_nesting", methods: []string{
 			"GroupsService.AssignRole", "GroupsService.AllRoles", "GroupsService.ListRoles",
 			"GroupsService.RemoveRole", "GroupsService.AssignGroup", "GroupsService.AllChildren",

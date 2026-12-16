@@ -524,3 +524,9 @@ allow:
       the API takes an update of a user invite that sends null for the resource instance, and
       answers without an ID, null, which the published spec types as a string only
     trigger: when the published spec allows null for resource_instance_id of ElementsUserInviteRead
+  - key: model WebhookCreateWithElements field type
+    reason: >-
+      the webhook of a create of a config of Permit Elements has a type, whose only value,
+      elements, is its default, which WebhookCreateWithElements leaves out, as the API sets it for
+      the webhook of a config whatever the request holds
+    trigger: when the type of the webhook of a config of Permit Elements has another value

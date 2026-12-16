@@ -236,9 +236,9 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   and returns the environment that it copied into; v1 copied only through its generated client.
   `CopyAsync` submits the same copy to run in the background and returns its task, a
   `*models.TaskResultEnvironmentRead`, after one request: it does not poll the task. `CopyResult`
-  reads the task by its ID, once, with an optional wait, `CopyResultOptions.Wait`, sent in seconds;
-  a `Wait` less than zero is an error that matches `ErrInvalidConfig`, with the rule
-  `copy-result.wait.negative`. A copy needs a project-level API key, or an organization-level one.
+  reads the task by its ID, once, with an optional wait, `permit.TaskOptions.Wait`, sent in
+  seconds; a `Wait` less than zero is an error that matches `ErrInvalidConfig`, with the rule
+  `task.wait.negative`. A copy needs a project-level API key, or an organization-level one.
 - `models.EnvironmentCopyConflictStrategy` and `models.TaskStatus` are open enums, and the error
   that ended a task is a `models.ErrorDetails`, whose code is the open enum `models.ErrorCode`.
 
@@ -953,6 +953,34 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   segment of the path, escaped; an empty ID, `.` or `..` is an error that matches
   `ErrInvalidConfig`, and no request is sent.
 
+### Policy guards (early access)
+
+- The `PolicyGuards` field of the client, a `*permit.PolicyGuardsService`, calls the policy
+  guards of the organization, which v1 could not: `CreateScope` takes a
+  `models.PolicyGuardScopeCreate` and returns a `*models.PolicyGuardScopeRead`; `GetScope` reads
+  one scope by its key or its ID; `ListScopes` returns a page as a
+  `*permit.Page[models.PolicyGuardScopeRead]`, and `AllScopes` reads every page, 100 scopes at a
+  time unless `PerPage` asks for another number; `DeleteScope` returns nil when the API answers
+  404, as the scope is gone already. `AssociateProject` and `DisassociateProject` take a
+  `models.PolicyGuardScopeAssociate`, which names a project for the scope to guard or to stop
+  guarding. `CreateRule` takes a `models.PolicyGuardRuleCreate`, `DeleteRule` a
+  `models.PolicyGuardRuleItem`, and `ListRules` and `AllRules` read the
+  `models.PolicyGuardRuleRead` of a scope.
+- The API marks these routes as early access (EAP), and may change them before they are
+  generally available; the README's Early access section lists the services that call such
+  routes.
+- `AssociateProject` and `CreateRule` return the `*models.TaskResultPolicyGuardScopeRead` of the
+  task that applies the rules of the scope in the background. `permit.TaskOptions` sends its
+  `Wait`, in seconds, for the API to wait for the task, as for `CopyResult`; a `Wait` less than
+  zero is an error that matches `ErrInvalidConfig`, with the rule `task.wait.negative`, and no
+  request is sent. Both are sent again only after a 429, as is `CreateScope`; the other calls
+  also after a 500, 502, 503 or 504 reply or a failed connection.
+- Each call is sent with an organization-level API key and needs no scope of the client. The key
+  of a scope is sent as one segment of the path, escaped; an empty key, `.` or `..` is an error
+  that matches `ErrInvalidConfig`, and no request is sent. `DisassociateProject` and `DeleteRule`
+  name what they remove in the body, so they return a 404 as an error that matches
+  `ErrNotFound`.
+
 ### User invites
 
 - The `UserInvites` field of the client, a `*permit.UserInvitesService`, lists, reads, creates,
@@ -1009,6 +1037,36 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   grow with logins. An error reply of `LoginAs` has the three replaced in its body. A credential's
   `Value` that the application passes to another call as plain data, such as the value of an
   attribute, is not replaced in that call's errors and log lines.
+
+### Elements configs (early access)
+
+- The `ElementsConfigs` field of the client, a `*permit.ElementsConfigsService`, lists, reads,
+  creates, changes and deletes the configs of Permit Elements of the environment of the client's
+  scope, which v1 sent only through its generated client. The API's spec marks their routes as
+  early access (EAP), so the API may change them before they are generally available. `Create`
+  takes a `models.ElementsConfigCreate` and returns a `*models.ElementsConfigRead`; `Get` reads
+  one config by its key or its ID; `Update` takes a `models.ElementsConfigUpdate`; `List`
+  returns a page as a `*permit.Page[models.ElementsConfigRead]`, with the counts of the reply
+  when it reports them, and `All` reads every page, 100 configs at a time unless `PerPage` asks
+  for another number; `Delete` returns nil when the API answers 404, as the config is gone
+  already. `models.ElementsType`, `models.ElementsPermissionLevel` and `models.WebhookType` are
+  open enums.
+- `Create` sends `{}` for nil `Settings` and for nil `RolesToLevels`, which the spec requires, and
+  leaves out `EmailNotifications` when it is false and `Webhook` when it is nil. `Update` always
+  sends `RolesToLevels`, `{}` for nil, and only the other fields that it sets; a nil
+  `EmailNotifications` leaves it out, and `new(false)` sends false. The API gives each role that
+  `RolesToLevels` lists the level that it lists it under, and keeps the level of the others.
+- The `BearerToken` of `models.WebhookCreateWithElements` and of `models.WebhookUpdate` is a
+  `models.Secret`: `Create` and `Update` send its `Value`, and the client keeps each such token
+  of at least 8 bytes out of its errors and log lines for the life of the client. No reply holds
+  the token.
+- Each call is sent with an environment-level API key, or with a key of a wider level and
+  `WithScope`. `Create` is sent again after a 429 only; the other calls are sent again after a
+  500, 502, 503 or 504 reply or a failed connection too. The key or the ID of a config is sent as
+  one segment of the path, escaped, and `Delete` sends it along the route of the spec, which has
+  no `/config` segment; an empty key, `.` or `..` is an error that matches `ErrInvalidConfig`,
+  and no request is sent. The runtime of a config, which needs the session of a user who logged
+  in to Elements, is not in v2.
 
 ### Errors
 
@@ -1182,9 +1240,8 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   - the login routes of the dashboard and the CLI ([M-auth-1](MIGRATION.md#M-auth-1));
   - the organizations, their members and their invites
     ([M-organizations-1](MIGRATION.md#M-organizations-1));
-  - the configs of Permit Elements, which are in early access, the permission levels of Elements
-    in an environment, and the data routes behind the Elements components
-    ([M-elements-2](MIGRATION.md#M-elements-2), [M-elements-3](MIGRATION.md#M-elements-3),
+  - the permission levels of Elements in an environment, and the data routes behind the
+    Elements components ([M-elements-3](MIGRATION.md#M-elements-3),
     [M-elements-4](MIGRATION.md#M-elements-4));
   - the routes that serve the PDPs: the values that a PDP runs with, the rotation of its API key,
     the data that it reads and the decision logs that it sends

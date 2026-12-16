@@ -624,6 +624,74 @@ models:
       min_pdp_version: {required: false, null_policy: n/a}
       num_shards: {required: false, null_policy: n/a}
       opal_server_access_token: {required: false, null_policy: n/a}
+  # The policy guards of the organization, in early access: a scope, as a create sends it, as an
+  # association of a project sends it and as the API returns it, and a rule of a scope, as a
+  # create sends it, as a delete names it and as the API returns it, with the condition set of
+  # its user set and of its resource set. A request reads null for a field that the schema does
+  # not require and that has no default as the field left out, as every create does, and rejects
+  # null for the required fields and for the projects of a scope, a list with a default. These
+  # null policies are not measured yet: the phase api.policy_guards of the local harness
+  # confirms them.
+  PolicyGuardConditionSet:
+    schema: ConditionSet
+    fields:
+      key: {required: true, null_policy: rejects}
+      attribute: {required: true, null_policy: rejects}
+      operator: {required: true, null_policy: rejects}
+      value: {required: true, null_policy: rejects}
+  PolicyGuardRuleCreate:
+    schema: PolicyGuardRuleCreate
+    fields:
+      is_allowed: {required: true, null_policy: rejects}
+      resource_key: {required: true, null_policy: rejects}
+      role_key: {required: false, null_policy: ignores}
+      action_key: {required: true, null_policy: rejects}
+      resource_set: {required: false, null_policy: ignores}
+      user_set: {required: false, null_policy: ignores}
+  PolicyGuardRuleItem:
+    schema: PolicyGuardRuleItem
+    fields:
+      resource_key: {required: true, null_policy: rejects}
+      role_key: {required: false, null_policy: ignores}
+      action_key: {required: true, null_policy: rejects}
+      resource_set: {required: false, null_policy: ignores}
+      user_set: {required: false, null_policy: ignores}
+  PolicyGuardRuleRead:
+    schema: PolicyGuardRuleRead
+    fields:
+      is_allowed: {required: true, null_policy: n/a}
+      resource_key: {required: true, null_policy: n/a}
+      role_key: {required: false, null_policy: n/a}
+      action_key: {required: true, null_policy: n/a}
+      resource_set: {required: false, null_policy: n/a}
+      user_set: {required: false, null_policy: n/a}
+      scope_id: {required: true, null_policy: n/a}
+      organization_id: {required: true, null_policy: n/a}
+      id: {required: true, null_policy: n/a}
+  PolicyGuardScopeAssociate:
+    schema: PolicyGuardScopeAssociate
+    fields:
+      project_id: {required: true, null_policy: rejects}
+  PolicyGuardScopeCreate:
+    schema: PolicyGuardScopeCreate
+    fields:
+      key: {required: true, null_policy: rejects}
+      policy_guard_scope_details: {required: false, null_policy: rejects}
+  PolicyGuardScopeDetail:
+    schema: PolicyGuardScopeDetail
+    fields:
+      project_id: {required: true, null_policy: n/a}
+  PolicyGuardScopeDetailCreate:
+    schema: PolicyGuardScopeDetailCreate
+    fields:
+      project_id: {required: true, null_policy: rejects}
+  PolicyGuardScopeRead:
+    schema: PolicyGuardScopeRead
+    fields:
+      key: {required: true, null_policy: n/a}
+      id: {required: true, null_policy: n/a}
+      organization_id: {required: true, null_policy: n/a}
+      policy_guard_scope_details: {required: false, null_policy: n/a}
   # A project, as a create sends it, as an update sends it and as the API returns it. A create
   # reads null for a field that the schema does not require as the field left out, as every
   # create does, but for initial_environments, a list with a default, whose null it rejects. An
@@ -1319,6 +1387,13 @@ models:
       status: {required: true, null_policy: n/a}
       result: {required: false, null_policy: n/a}
       error: {required: false, null_policy: n/a}
+  TaskResultPolicyGuardScopeRead:
+    schema: TaskResult_PolicyGuardScopeRead_
+    fields:
+      task_id: {required: true, null_policy: n/a}
+      status: {required: true, null_policy: n/a}
+      result: {required: false, null_policy: n/a}
+      error: {required: false, null_policy: n/a}
   TaskStatus:
     schema: TaskStatus
   # A tenant of an environment, as a create sends it, as an update changes it and as the API
@@ -1716,6 +1791,86 @@ models:
       extra: {required: false, null_policy: n/a}
       redirect_url: {required: true, null_policy: n/a}
       element_bearer_token: {required: false, null_policy: n/a}
+  # A config of Permit Elements of an environment, as a create sends it, as an update changes it
+  # and as the API returns it, with the roles of each permission level and its webhook; the type
+  # of a config, its permission levels and the type of a webhook. A create and an update reject
+  # null for each field that they send, and a webhook rejects null for its URL; each reads null
+  # for the bearer token of a webhook as the token left out. These null policies are not
+  # measured yet. The webhook of a create leaves out its type, which the API sets.
+  ElementsConfigCreate:
+    schema: ElementsConfigCreate
+    fields:
+      key: {required: true, null_policy: rejects}
+      name: {required: true, null_policy: rejects}
+      elements_type: {required: true, null_policy: rejects}
+      settings: {required: true, null_policy: rejects}
+      email_notifications: {required: false, null_policy: rejects}
+      roles_to_levels: {required: true, null_policy: rejects}
+      webhook: {required: false, null_policy: rejects}
+  ElementsConfigUpdate:
+    schema: ElementsConfigUpdate
+    fields:
+      name: {required: false, null_policy: rejects}
+      elements_type: {required: false, null_policy: rejects}
+      settings: {required: false, null_policy: rejects}
+      email_notifications: {required: false, null_policy: rejects}
+      roles_to_levels: {required: true, null_policy: rejects}
+      webhook: {required: false, null_policy: rejects}
+  ElementsConfigRead:
+    schema: ElementsConfigRead
+    fields:
+      key: {required: true, null_policy: n/a}
+      id: {required: true, null_policy: n/a}
+      organization_id: {required: true, null_policy: n/a}
+      project_id: {required: true, null_policy: n/a}
+      environment_id: {required: true, null_policy: n/a}
+      created_at: {required: true, null_policy: n/a}
+      updated_at: {required: true, null_policy: n/a}
+      is_active: {required: true, null_policy: n/a}
+      name: {required: true, null_policy: n/a}
+      elements_type: {required: true, null_policy: n/a}
+      settings: {required: true, null_policy: n/a}
+      email_notifications: {required: false, null_policy: n/a}
+      roles_to_levels: {required: true, null_policy: n/a}
+      webhook: {required: false, null_policy: n/a}
+  ElementsType:
+    schema: ElementsType
+  ElementsPermissionLevel:
+    schema: ElementsPermissionLevel
+  PermissionLevelRoleRead:
+    schema: PermissionLevelRoleRead
+    fields:
+      id: {required: true, null_policy: n/a}
+      key: {required: true, null_policy: n/a}
+      name: {required: true, null_policy: n/a}
+      resource_id: {required: true, null_policy: n/a}
+  WebhookCreateWithElements:
+    schema: WebhookCreateWithElements
+    left_out:
+      type: >-
+        the type of the webhook, whose only value, elements, is its default, and which the API
+        sets for the webhook of a config whatever the request holds
+    fields:
+      url: {required: true, null_policy: rejects}
+      bearer_token: {required: false, null_policy: ignores}
+  WebhookUpdate:
+    schema: WebhookUpdate
+    fields:
+      url: {required: false, null_policy: rejects}
+      bearer_token: {required: false, null_policy: ignores}
+  WebhookRead:
+    schema: WebhookRead
+    fields:
+      type: {required: true, null_policy: n/a}
+      id: {required: true, null_policy: n/a}
+      organization_id: {required: true, null_policy: n/a}
+      project_id: {required: true, null_policy: n/a}
+      environment_id: {required: true, null_policy: n/a}
+      created_at: {required: true, null_policy: n/a}
+      updated_at: {required: true, null_policy: n/a}
+      url: {required: true, null_policy: n/a}
+  WebhookType:
+    schema: WebhookType
 blocks:
   Attributes: a JSON object of any values, the schema of an object that lists no property
   Optional: a field that the API accepts null for, whose null policy is accepts

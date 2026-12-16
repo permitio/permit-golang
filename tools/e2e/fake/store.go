@@ -92,6 +92,9 @@ func (f *Fake) answer(rt route, segments []string, fields object, key scope,
 	if slices.Contains(userInviteOps, rt.Op) {
 		return f.userInvite(rt, segments, fields, query)
 	}
+	if slices.Contains(elementsConfigOps, rt.Op) {
+		return f.elementsConfig(rt, segments, fields, query)
+	}
 	if status, body, refused := refusedBody(rt.Op, fields); refused {
 		return status, body
 	}

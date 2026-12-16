@@ -796,7 +796,7 @@ func TestEnvironmentsAfterClose(t *testing.T) {
 	_, statsErr := c.Environments.Stats(ctx, "p", "e")
 	_, copyErr := c.Environments.Copy(ctx, "p", "e", models.EnvironmentCopy{})
 	_, asyncErr := c.Environments.CopyAsync(ctx, "p", "e", models.EnvironmentCopy{})
-	_, resultErr := c.Environments.CopyResult(ctx, "p", "e", "t", &CopyResultOptions{Wait: -1})
+	_, resultErr := c.Environments.CopyResult(ctx, "p", "e", "t", &TaskOptions{Wait: -1})
 	for i, err := range append([]error{
 		listErr, getErr, createErr, updateErr, deleteErr, statsErr, copyErr, asyncErr, resultErr,
 	}, allErrs...) {

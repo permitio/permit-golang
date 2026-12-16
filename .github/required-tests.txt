@@ -1042,6 +1042,22 @@ github.com/permitio/permit-golang/v2 TestDocRulesOfTheRetries
 github.com/permitio/permit-golang/v2 ExampleProjectsService
 github.com/permitio/permit-golang/v2 ExampleProjectsService_Create
 
+github.com/permitio/permit-golang/v2 TestPolicyGuardsAllReadEveryPage
+github.com/permitio/permit-golang/v2 TestPolicyGuardsAllYieldAnErrorOnce
+github.com/permitio/permit-golang/v2 TestPolicyGuardsListReturnsAPage
+github.com/permitio/permit-golang/v2 TestInvalidPolicyGuardListOptions
+github.com/permitio/permit-golang/v2 TestPolicyGuardsNeedNoScope
+github.com/permitio/permit-golang/v2 TestPolicyGuardScopeKeysInThePath
+github.com/permitio/permit-golang/v2 TestDeletePolicyGuardScopeThatIsGone
+github.com/permitio/permit-golang/v2 TestNotFoundOfOtherPolicyGuardCalls
+github.com/permitio/permit-golang/v2 TestPolicyGuardBodies
+github.com/permitio/permit-golang/v2 TestPolicyGuardTaskWait
+github.com/permitio/permit-golang/v2 TestPolicyGuardTasks
+github.com/permitio/permit-golang/v2 TestPolicyGuardRetries
+github.com/permitio/permit-golang/v2 TestMalformedPolicyGuardReplies
+github.com/permitio/permit-golang/v2 TestPolicyGuardsAfterClose
+github.com/permitio/permit-golang/v2 ExamplePolicyGuardsService
+
 github.com/permitio/permit-golang/v2 TestEnvironmentsAllReadsEveryPage
 github.com/permitio/permit-golang/v2 TestEnvironmentsAllReadsTheOptionsOnce
 github.com/permitio/permit-golang/v2 TestEnvironmentsAllYieldsAnErrorOnce
@@ -1462,6 +1478,24 @@ github.com/permitio/permit-golang/v2 TestElementsLoginAsRetries
 github.com/permitio/permit-golang/v2 TestMalformedElementsLoginReplies
 github.com/permitio/permit-golang/v2 TestElementsLoginAsAfterClose
 github.com/permitio/permit-golang/v2 ExampleElementsService
+github.com/permitio/permit-golang/v2 TestElementsConfigsAllReadsEveryPage
+github.com/permitio/permit-golang/v2 TestElementsConfigsAllReadsTheOptionsOnce
+github.com/permitio/permit-golang/v2 TestElementsConfigsAllYieldsAnErrorOnce
+github.com/permitio/permit-golang/v2 TestElementsConfigsAllGetsTheScopeInEachLoop
+github.com/permitio/permit-golang/v2 TestElementsConfigsListReturnsAPage
+github.com/permitio/permit-golang/v2 TestInvalidElementsConfigListOptions
+github.com/permitio/permit-golang/v2 TestElementsConfigsUseTheScope
+github.com/permitio/permit-golang/v2 TestElementsConfigKeysInThePath
+github.com/permitio/permit-golang/v2 TestDeleteElementsConfigThatIsGone
+github.com/permitio/permit-golang/v2 TestNotFoundOfOtherElementsConfigCalls
+github.com/permitio/permit-golang/v2 TestElementsConfigBodies
+github.com/permitio/permit-golang/v2 TestElementsConfigModelsHideTheToken
+github.com/permitio/permit-golang/v2 TestElementsConfigTokensJoinTheClientSet
+github.com/permitio/permit-golang/v2 TestElementsConfigWebhookSendsOtherTokens
+github.com/permitio/permit-golang/v2 TestElementsConfigRetries
+github.com/permitio/permit-golang/v2 TestMalformedElementsConfigReplies
+github.com/permitio/permit-golang/v2 TestElementsConfigsAfterClose
+github.com/permitio/permit-golang/v2 ExampleElementsConfigsService
 
 github.com/permitio/permit-golang/v2/tools/cmd/benchreport TestRun
 github.com/permitio/permit-golang/v2/tools/cmd/benchreport TestRunDidNotRun
@@ -1539,6 +1573,7 @@ github.com/permitio/permit-golang/v2/tools/e2e/fake TestGroups
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestPDPRefresh
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestGroupRolesAndNesting
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestUserInvites
+github.com/permitio/permit-golang/v2/tools/e2e/fake TestElementsConfigs
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestNewChecksConfig
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestPDPDecisions
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestPDPTenants
@@ -1588,6 +1623,7 @@ github.com/permitio/permit-golang/v2/tools/e2e TestCloud/group_lifecycle
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/pdp_data_refresh
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/audit_log_of_a_check
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/elements_login_as
+github.com/permitio/permit-golang/v2/tools/e2e TestCloud/elements_config_lifecycle
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/group_roles_and_nesting
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/user_invite_lifecycle
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/role_on_one_instance

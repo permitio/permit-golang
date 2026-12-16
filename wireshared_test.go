@@ -15,7 +15,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/permitio/permit-golang/v2"
-	"github.com/permitio/permit-golang/v2/internal/rest"
 	"github.com/permitio/permit-golang/v2/internal/surface"
 	"github.com/permitio/permit-golang/v2/internal/testkit/fixtures"
 	"github.com/permitio/permit-golang/v2/internal/testkit/mockpermit"
@@ -243,6 +242,17 @@ func (m wireMethod) keySlots(t *testing.T) []keySlot {
 		}
 	}
 	return slots
+}
+
+// looksUpScope reports whether the scope of the client fills a placeholder of the route, so that
+// a call to the API without a scope looks it up.
+func (m wireMethod) looksUpScope(t *testing.T) bool {
+	t.Helper()
+	placeholders, err := routePlaceholders(m.Route)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(placeholders) > len(m.keySlots(t))
 }
 
 // keySlot returns the slot of placeholder: the string named after it, else the field of a group of
@@ -499,7 +509,7 @@ func TestEveryMethodAfterClose(t *testing.T) {
 }
 
 // rejectedArgs returns arguments for fn that a call rejects: no key, no token, and options whose
-// Page or Wait is less than zero.
+// Page or Wait is less than zero and whose attribute filter is the zero one.
 func rejectedArgs(t *testing.T, fn reflect.Value) []reflect.Value {
 	t.Helper()
 	args := make([]reflect.Value, fn.Type().NumIn())
@@ -512,6 +522,9 @@ func rejectedArgs(t *testing.T, fn reflect.Value) []reflect.Value {
 			if field := options.FieldByName(name); field.IsValid() {
 				field.SetInt(-1)
 			}
+		}
+		if field := options.FieldByName("Attributes"); field.IsValid() {
+			field.Set(reflect.ValueOf([]permit.AttributeFilter{{}}))
 		}
 	}
 	return args
@@ -977,7 +990,9 @@ func sentTargets(server *mockpermit.Server) []string {
 // order, in each form that the list accepts: JSON arrays up to the empty page, past a page with
 // fewer items than it asked for, and paginated objects up to the one that reaches the total_count,
 // without the empty page. A page that fails ends the iterator with its error, once, after the items
-// of the pages before it. Calling the method sends nothing: the loop does.
+// of the pages before it. A route that ignores the page number, and so gives the same page three
+// times, ends the loop after its items, yielded once. Calling the method sends nothing: the loop
+// does.
 func TestEveryListReadsItsPages(t *testing.T) {
 	for l, mode := range wireListModes(t) {
 		t.Run(l.all.Method+"/"+string(mode), func(t *testing.T) {
@@ -1026,6 +1041,11 @@ func TestEveryListReadsItsPages(t *testing.T) {
 				}
 				if diff := cmp.Diff(want[:2], l.texts(t, o.items)); diff != "" {
 					t.Errorf("the items before a page that fails differ (-want +got):\n%s", diff)
+				}
+				o = read(replies[0], replies[0], replies[0])
+				if diff := cmp.Diff(want[:2], l.texts(t, o.items)); diff != "" || o.errs != nil {
+					t.Errorf("the loop over a page that repeats yielded the errors %v and items "+
+						"that differ (-want +got):\n%s", o.errs, diff)
 				}
 			}
 		})
@@ -1236,18 +1256,13 @@ const scopeRouteOfTheAPI = "GET /v2/api-key/scope"
 // and one whose arguments name the project, sends its own request only, along the same path with
 // the scope of another project.
 func TestEveryMethodUsesItsScope(t *testing.T) {
-	slots := make(map[string][]keySlot)
+	looksUp := make(map[string]bool)
 	for _, m := range wireMethods(t) {
-		slots[m.Method] = m.keySlots(t)
+		looksUp[m.Method] = m.looksUpScope(t)
 	}
 	for c, mode := range wireCaseModes(t) {
 		t.Run(c.Method+"/"+string(mode), func(t *testing.T) {
-			placeholders, err := routePlaceholders(c.Route)
-			if err != nil {
-				t.Fatal(err)
-			}
-			looksUp := mode == apiMode && len(placeholders) > len(slots[c.Method])
-			if !looksUp {
+			if mode != apiMode || !looksUp[c.Method] {
 				checkNoLookup(t, c, mode)
 				return
 			}
@@ -1334,19 +1349,61 @@ func checkMissingScope(t *testing.T, c wireCase, level string) {
 	}
 }
 
+// TestEveryListLooksUpTheScopeInTheLoop checks that an All method of a client without a scope
+// looks the scope up in the loop, not when it is called: a lookup that fails ends that loop with
+// its error, once, and the next loop looks the scope up again and yields the items.
+func TestEveryListLooksUpTheScopeInTheLoop(t *testing.T) {
+	for l, mode := range wireListModes(t) {
+		if mode != apiMode || !l.all.looksUpScope(t) {
+			continue
+		}
+		t.Run(l.all.Method, func(t *testing.T) {
+			paged := l.form == pageForm
+			replies := []mockpermit.Reply{listReply(paged, []string{l.item(t, 1)}, 1)}
+			if !paged {
+				replies = append(replies, listReply(paged, nil, 1))
+			}
+			s := serveCase(t, l.all.wireCase, mode, replies...)
+			s.api.Handle(scopeRouteOfTheAPI,
+				mockpermit.Reply{Status: http.StatusForbidden, Body: noBody},
+				mockpermit.Reply{Body: replyFixture("get_api_key_scope.200.json")})
+			fn, _ := l.all.bind(t, s.client(t, mode))
+			seq := fn.Call(l.all.args(t, fn))[0]
+			if n := len(s.api.Requests()); n != 0 {
+				t.Errorf("the method sent %d requests before a loop, want none", n)
+			}
+			o := drain(t, seq)
+			if len(o.errs) != 1 || !errors.Is(o.errs[0], permit.ErrForbidden) || o.items != nil {
+				t.Errorf("the loop whose lookup fails yielded %v, want only its error", o)
+			}
+			o = drain(t, seq)
+			if got := l.texts(t, o.items); !slices.Equal(got, []string{"item-1"}) || o.errs != nil {
+				t.Errorf("the next loop yielded %v and the errors %v, want item-1", got, o.errs)
+			}
+		})
+	}
+}
+
+// waitingOps are the operations that the PDP container holds its answer to until the change
+// reaches its policy data, and so those whose calls carry a wait for sync. tools/drift checks the
+// registry of the operations against the routes of the container.
+var waitingOps = []string{
+	"assign_role", "assign_role_to_user", "create_relationship_tuple", "create_resource_instance",
+	"create_tenant", "create_user", opReplaceUser, "unassign_role", "unassign_role_from_user",
+	"update_resource_instance", "update_user",
+}
+
 // TestEveryFactWaitsForSync checks the wait for sync of each method of a service that has
-// WaitForSync. Through a copy of WaitForSync, a write that the container waits on, as its
-// operation says, carries the timeout and the policy of the copy; any other method, and every
-// method of a client that sends facts to the API, returns an error that matches ErrInvalidConfig
-// and names the operation and the rule, and sends nothing. With WithWaitForSync, the writes that
-// wait carry the wait of the client, and the others carry none and do not fail. tools/drift checks
-// which operations wait against the routes of the container.
+// WaitForSync. Through a copy of WaitForSync, a call of one of waitingOps carries the timeout and
+// the policy of the copy; any other, and every call of a client that sends facts to the API,
+// returns an error that matches ErrInvalidConfig and names the operation and the rule, and sends
+// nothing. With WithWaitForSync, the calls of waitingOps carry the wait of the client, and the
+// others carry none and do not fail.
 func TestEveryFactWaitsForSync(t *testing.T) {
 	const timeout = 1500 * time.Millisecond
 	fail := permit.WithSyncPolicy(permit.SyncPolicyFail)
 	for c, mode := range wireCaseModes(t) {
-		op, ok := rest.Default().Op(c.Op)
-		if !ok || !op.Facts {
+		if !slices.Contains(c.Modes, factsViaPDPMode) {
 			continue
 		}
 		t.Run(c.Method+"/"+string(mode), func(t *testing.T) {
@@ -1357,7 +1414,7 @@ func TestEveryFactWaitsForSync(t *testing.T) {
 				return
 			}
 			want := []string{"", ""}
-			if op.WaitsForSync {
+			if slices.Contains(waitingOps, c.Op) {
 				want = []string{"1.5", "fail"}
 				checkWait(t, c, want, func(client *permit.Client) {
 					waitForSync(client, timeout, fail)

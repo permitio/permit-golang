@@ -3,8 +3,10 @@ package permit
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
+	"github.com/permitio/permit-golang/v2/internal/rest"
 	"github.com/permitio/permit-golang/v2/internal/testkit/fixtures"
 	"github.com/permitio/permit-golang/v2/internal/testkit/mockpermit"
 	"github.com/permitio/permit-golang/v2/internal/validate"
@@ -116,4 +118,18 @@ func TestRolesRejectAnInvalidFilter(t *testing.T) {
 		}
 	}
 	api.AssertUntouched()
+}
+
+// TestRolesHaveNoParentRoute checks that the registry holds no route of the parents of a role,
+// which v1's AddParentRole and RemoveParentRole, and AddParent and RemoveParent of the roles of a
+// resource, sent and the API's documentation does not list. A role's parents are the roles that it
+// extends, which its update sets. The parents of another object, such as a group, are not a role's.
+func TestRolesHaveNoParentRoute(t *testing.T) {
+	for _, op := range rest.Default().Ops() {
+		_, rolePath, isRole := strings.Cut(op.Route, "/roles/")
+		if isRole && strings.Contains(rolePath, "/parents") {
+			t.Errorf("the registry holds %s %s, a route of the parents of a role", op.Method,
+				op.Route)
+		}
+	}
 }

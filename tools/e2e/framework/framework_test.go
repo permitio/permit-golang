@@ -312,7 +312,7 @@ func hangUp(w http.ResponseWriter) {
 
 // TestAPIDoRetriesNoReplyAnd5xx checks that Do sends a request again, with its body, after no
 // reply and after a 408, 500, 502, 503 or 504, as after a 429, and once only after another
-// status. A POST, which the HTTP transport never resends itself, gets the closed connection.
+// status. A PUT, which the HTTP transport never resends itself, gets the closed connection.
 func TestAPIDoRetriesNoReplyAnd5xx(t *testing.T) {
 	api, s, waits := newScripted(t,
 		hangUp,
@@ -323,7 +323,7 @@ func TestAPIDoRetriesNoReplyAnd5xx(t *testing.T) {
 		answer(504, ""),
 		answer(201, "made"),
 	)
-	r := Request{Method: "POST", Path: "/v2/x", Body: map[string]string{"key": "k"}}
+	r := Request{Method: "PUT", Path: "/v2/x", Body: map[string]string{"key": "k"}}
 	reply, err := api.Do(t.Context(), r)
 	if err != nil || reply.Status != 201 || string(reply.Body) != "made" {
 		t.Fatalf("Do = %+v, %v; want the 201 after the failed attempts", reply, err)
@@ -343,8 +343,8 @@ func TestAPIDoRetriesNoReplyAnd5xx(t *testing.T) {
 		t.Fatalf("the server received %d attempts, want 7", len(s.received))
 	}
 	for _, got := range s.received {
-		if got.method != "POST" || got.body != `{"key":"k"}` {
-			t.Errorf("an attempt sent %+v, want the POST with its body", got)
+		if got.method != "PUT" || got.body != `{"key":"k"}` {
+			t.Errorf("an attempt sent %+v, want the PUT with its body", got)
 		}
 	}
 	for _, status := range []int{400, 404, 409, 501, 505} {
@@ -354,6 +354,49 @@ func TestAPIDoRetriesNoReplyAnd5xx(t *testing.T) {
 			t.Errorf("Do of a %d = %+v, %v after %d attempts; want the %d after one", status,
 				reply, err, len(s.received), status)
 		}
+	}
+}
+
+// TestAPIDoRetriesAPostOnlyAfter408And429 checks that Do sends a POST again after a 408 and a
+// 429, and returns at once after a 500 or no reply, after which the API may have acted on it,
+// while it sends a GET and a DELETE again after a 500.
+func TestAPIDoRetriesAPostOnlyAfter408And429(t *testing.T) {
+	for _, tc := range []struct {
+		name, method string
+		first        func(http.ResponseWriter)
+		status       int
+		err          string
+		attempts     int
+	}{
+		{"a POST answered 500", "POST", answer(500, "broken"), 500, "", 1},
+		{
+			"a POST without a reply", "POST", hangUp, 0,
+			"framework: POST /v2/x: no reply, and a POST is not sent again: ", 1,
+		},
+		{"a POST answered 429", "POST", answer(429, ""), 200, "", 2},
+		{"a POST answered 408", "POST", answer(408, ""), 200, "", 2},
+		{"a DELETE answered 500", "DELETE", answer(500, ""), 200, "", 2},
+		{"a GET answered 500", "GET", answer(500, ""), 200, "", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api, s, waits := newScripted(t, tc.first, answer(200, "done"))
+			reply, err := api.Do(t.Context(), Request{Method: tc.method, Path: "/v2/x"})
+			if tc.err == "" && err != nil ||
+				tc.err != "" && (err == nil || !strings.HasPrefix(err.Error(), tc.err)) {
+				t.Errorf("Do returned the error %v, want %q", err, tc.err)
+			}
+			if reply.Status != tc.status {
+				t.Errorf("Do = %+v, want the status %d", reply, tc.status)
+			}
+			// The client sees a closed connection before the server's handler returns.
+			s.mu.Lock()
+			attempts := len(s.received)
+			s.mu.Unlock()
+			if attempts != tc.attempts || len(*waits) != tc.attempts-1 {
+				t.Errorf("%d attempts and %d waits, want %d and %d", attempts, len(*waits),
+					tc.attempts, tc.attempts-1)
+			}
+		})
 	}
 }
 
@@ -390,9 +433,9 @@ func TestAPIDoGivesUpWithoutAReply(t *testing.T) {
 	}
 	api, _, _ = newScripted(t, hangUp, answer(200, ""))
 	api.sleep = func(context.Context, time.Duration) error { return context.DeadlineExceeded }
-	_, err = api.Do(t.Context(), Request{Method: "POST", Path: "/v2/x"})
+	_, err = api.Do(t.Context(), Request{Method: "PUT", Path: "/v2/x"})
 	if !errors.Is(err, context.DeadlineExceeded) ||
-		!strings.Contains(err.Error(), "POST /v2/x: waiting to retry no reply") {
+		!strings.Contains(err.Error(), "PUT /v2/x: waiting to retry no reply") {
 		t.Errorf("Do whose wait after no reply ends returned %v", err)
 	}
 }

@@ -19,11 +19,20 @@ const maxReplyBytes = 8 << 20
 
 // retried holds the statuses of a reply after which API sends the request again: 429, which the
 // rate limits of the Permit API answer, and 408, 500, 502, 503 and 504, which a busy or restarting
-// server or proxy answers.
+// server or proxy answers. A POST is sent again only after 408 and 429: after another of those
+// statuses, or no reply, Do returns at once, as the API may have acted on it.
 var retried = map[int]bool{
 	http.StatusRequestTimeout: true, http.StatusTooManyRequests: true,
 	http.StatusInternalServerError: true, http.StatusBadGateway: true,
 	http.StatusServiceUnavailable: true, http.StatusGatewayTimeout: true,
+}
+
+// retriedPost holds the statuses of a reply after which API sends a POST again: 408 and 429,
+// which say that the server did not act on the request. After another status of retried, or
+// after no reply, a create may have happened, and a second one would answer 409 in place
+// of the failure, or make a second object.
+var retriedPost = map[int]bool{
+	http.StatusRequestTimeout: true, http.StatusTooManyRequests: true,
 }
 
 // retryPolicy says how API retries a request that gets no reply, or a reply with a status of
@@ -135,9 +144,10 @@ type Response struct {
 // Do sends r and returns the reply. After no reply, or a reply with status 408, 429, 500, 502,
 // 503 or 504, it waits as the reply's Retry-After header says, in seconds or as a date, or else
 // for a backoff with jitter that starts at a second and doubles, each wait at most 30 seconds,
-// and sends r again, up to 10 attempts in all. It returns an error when the body cannot be
-// encoded or the request built, ctx ended, or the last attempt got no reply or one of those
-// statuses.
+// and sends r again, up to 10 attempts in all. A POST is sent again only after 408 and 429: after
+// another of those statuses, or no reply, Do returns at once, as the API may have acted on it. It
+// returns an error when the body cannot be encoded or the request built, ctx ended, or the last
+// attempt got no reply or a status after which it sends r again.
 func (a *API) Do(ctx context.Context, r Request) (Response, error) {
 	var body []byte
 	if r.Body != nil {
@@ -150,6 +160,10 @@ func (a *API) Do(ctx context.Context, r Request) (Response, error) {
 	if err != nil {
 		return Response{}, fmt.Errorf("framework: %s: %w", r, err)
 	}
+	again := retried
+	if r.Method == http.MethodPost {
+		again = retriedPost
+	}
 	backoff := a.retry.Base
 	for attempt := 1; ; attempt++ {
 		reply, header, err := a.send(req, body)
@@ -157,12 +171,15 @@ func (a *API) Do(ctx context.Context, r Request) (Response, error) {
 		switch {
 		case err != nil && ctx.Err() != nil:
 			return Response{}, fmt.Errorf("framework: %s: %w", r, err)
+		case err != nil && r.Method == http.MethodPost:
+			return Response{}, fmt.Errorf("framework: %s: no reply, and a POST is not sent "+
+				"again: %w", r, err)
 		case err != nil && attempt >= a.retry.Attempts:
 			return Response{}, fmt.Errorf("framework: %s: no reply after %d attempts: %w", r,
 				attempt, err)
 		case err != nil:
 			what = "no reply"
-		case !retried[reply.Status]:
+		case !again[reply.Status]:
 			return reply, nil
 		case attempt >= a.retry.Attempts:
 			return reply, fmt.Errorf("framework: %s: still %d after %d attempts", r, reply.Status,

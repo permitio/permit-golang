@@ -1694,10 +1694,11 @@ each object in a ledger before the request that creates it, treats a 404 to a de
 success and checks that the object is gone, polls with a bound on the elapsed time rather than
 sleeping, and retries no reply and a 408, 429, 500, 502, 503 or 504 with the reply's
 `Retry-After` or a backoff with jitter, apart from the SDK's own retries, up to 10 attempts, whose
-waits outlast a minute of 429s. An environment that a scenario creates is deleted by its ID, or
-by its key when no reply gave the ID, and counts as gone only once a get of its ID and a get of
-its key both answer 404, within 3 minutes, as the API may find a deleted environment by its key
-for a while. The legs of a run
+waits outlast a minute of 429s. It sends a POST again only after 408 and 429: after another of
+those statuses, or no reply, it returns at once, as the API may have acted on it. An environment
+that a scenario creates is deleted by its ID, or by its key when no reply gave the ID, and counts
+as gone only once a get of its ID and a get of its key both answer 404, within 3 minutes, as the
+API may find a deleted environment by its key for a while. The legs of a run
 and the runs of CI share the project, and so its rate limits, so the SDK's clients of a run send a
 request again up to 15 times, with waits of up to 30 seconds, within a timeout of 2 minutes,
 rather than the SDK's defaults. The SDK retries a 5xx or a failed connection the same way when it

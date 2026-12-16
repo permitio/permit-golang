@@ -13,8 +13,10 @@ import (
 )
 
 // userPermissions checks the permissions of a user who has a role in two tenants and a resource
-// role on an instance in the first: UserPermissions lists an entry for each, and its filters of
-// tenants and of resource types, with a context, keep the entries they name.
+// role on an instance in the first: UserPermissions lists an entry for each, with the role and
+// its permissions, and its filters of tenants and of resource types, with a context, keep the
+// entries they name. It waits until each entry holds the role and a permission of it, as the
+// cloud PDP can list the roles of the user before it has the permissions of those roles.
 func userPermissions(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		const user = "permissions-user"
@@ -43,10 +45,15 @@ func userPermissions(s *suite) func(t *testing.T) {
 		const tenantA, tenantB, home = "__tenant:permissions-a", "__tenant:permissions-b",
 			"page:home"
 
-		await(t, s, "the entries of UserPermissions", []string{tenantA, tenantB, home},
-			func(ctx context.Context) ([]string, error) {
+		granted := map[string]grant{
+			tenantA: {role: "page-editor", permission: "page:edit"},
+			tenantB: {role: "page-editor", permission: "page:edit"},
+			home:    {role: "page-owner", permission: "page:read"},
+		}
+		await(t, s, "the roles and the permissions of UserPermissions",
+			slices.Sorted(maps.Keys(granted)), func(ctx context.Context) ([]string, error) {
 				permissions, err := c.UserPermissions(ctx, who)
-				return entriesOf(permissions, tenantA, tenantB, home), err
+				return grantedEntries(permissions, granted), err
 			})
 
 		ctx := s.ctx(t)
@@ -81,12 +88,76 @@ func userPermissions(s *suite) func(t *testing.T) {
 	}
 }
 
-// entriesOf returns those of keys that permissions has an entry under, in the order of keys.
-func entriesOf(permissions map[string]permit.ObjectPermissions, keys ...string) []string {
-	return slices.DeleteFunc(slices.Clone(keys), func(key string) bool {
-		_, ok := permissions[key]
-		return !ok
-	})
+// grant is a role of a user on an object, and a permission that the role gives.
+type grant struct {
+	role, permission string
+}
+
+// grantedEntries returns the keys of want whose entry in permissions holds the role and the
+// permission that want gives the key, sorted.
+func grantedEntries(permissions map[string]permit.ObjectPermissions, want map[string]grant,
+) []string {
+	var keys []string
+	for key, g := range want {
+		p := permissions[key]
+		if slices.Contains(p.Roles, g.role) && slices.Contains(p.Permissions, g.permission) {
+			keys = append(keys, key)
+		}
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+// TestGrantedEntries checks the entries that userPermissions waits for: an entry counts once it
+// holds the role and the permission that the seed gives under its key, so neither an entry with
+// the role and no permission, as the cloud PDP answered before the permissions of the role
+// reached it, nor one with the permission and another role does, nor an entry of another key.
+func TestGrantedEntries(t *testing.T) {
+	want := map[string]grant{
+		"__tenant:a": {role: "editor", permission: "page:edit"},
+		"page:home":  {role: "owner", permission: "page:read"},
+	}
+	for _, tc := range []struct {
+		name        string
+		permissions map[string]permit.ObjectPermissions
+		want        []string
+	}{
+		{
+			name: "the roles and the permissions",
+			permissions: map[string]permit.ObjectPermissions{
+				"__tenant:a": {
+					Roles:       []string{"editor", "tenant-association"},
+					Permissions: []string{"page:read", "page:edit"},
+				},
+				"page:home": {Roles: []string{"owner"}, Permissions: []string{"page:read"}},
+			},
+			want: []string{"__tenant:a", "page:home"},
+		},
+		{
+			name: "the roles without the permissions",
+			permissions: map[string]permit.ObjectPermissions{
+				"__tenant:a": {Roles: []string{"editor"}, Permissions: []string{}},
+				"page:home":  {Roles: []string{"owner"}, Permissions: []string{}},
+			},
+		},
+		{
+			name: "the permission with another role",
+			permissions: map[string]permit.ObjectPermissions{
+				"__tenant:a": {Roles: []string{"viewer"}, Permissions: []string{"page:edit"}},
+			},
+		},
+		{
+			name: "an entry of another key",
+			permissions: map[string]permit.ObjectPermissions{
+				"page:other": {Roles: []string{"owner"}, Permissions: []string{"page:read"}},
+			},
+		},
+		{name: "no entry"},
+	} {
+		if got := grantedEntries(tc.permissions, want); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: grantedEntries = %q, want %q", tc.name, got, tc.want)
+		}
+	}
 }
 
 // authorizedUsers checks the users that may view an instance in its tenant: a user with a role

@@ -1697,6 +1697,7 @@ github.com/permitio/permit-golang/v2/tools/e2e TestPlan
 github.com/permitio/permit-golang/v2/tools/e2e TestContainerOnlyScenarios
 github.com/permitio/permit-golang/v2/tools/e2e TestRequiredScenarios
 github.com/permitio/permit-golang/v2/tools/e2e TestAwaitValue
+github.com/permitio/permit-golang/v2/tools/e2e TestGrantedEntries
 github.com/permitio/permit-golang/v2/tools/e2e TestAcceptingNull
 github.com/permitio/permit-golang/v2/tools/e2e TestListsAnyRule
 github.com/permitio/permit-golang/v2/tools/e2e TestUnregisteredCreate

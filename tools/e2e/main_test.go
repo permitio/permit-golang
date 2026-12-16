@@ -388,7 +388,8 @@ func TestVerdict(t *testing.T) {
 // .github/scripts/e2e-env.sh create exports, a run that fails without one of them or the API's
 // URL, and one that skips without the project's key; and, for each leg that ci.yml passes, the kind
 // of PDP that its clients call, and whether its container sends on only the last value of a
-// query parameter that a request under /facts repeats, as that of pinned alone does.
+// query parameter that a request under /facts repeats, as that of pinned alone does. Without
+// -e2e.leg, the leg is pinned.
 func TestConfigure(t *testing.T) {
 	saved := *dryRun
 	*dryRun = false
@@ -457,6 +458,10 @@ func TestConfigure(t *testing.T) {
 				skip, err)
 		}
 	})
+	if f := flag.Lookup("e2e.leg"); f == nil || f.DefValue != pinnedLeg {
+		t.Errorf("-e2e.leg is %+v, want the default %s, the leg that ci.yml's job e2e passes", f,
+			pinnedLeg)
+	}
 }
 
 // TestPlan checks the scenarios that each run runs, in order, and the PDP that their clients

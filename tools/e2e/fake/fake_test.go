@@ -174,6 +174,7 @@ var routes = []Route{
 		"GET", "/v2/schema/{proj_id}/{env_id}/resources/{resource_id}/relations",
 		"list_resource_relations",
 	},
+	{"GET", "/v2/pdps/{proj_id}/{env_id}/configs", opListPDPConfigs},
 	{"POST", "/v2/pdps/{proj_id}/{env_id}/configs/refresh", opRefreshPDPs},
 	{"POST", "/v2/pdps/{proj_id}/{env_id}/configs/{pdp_id}/refresh", opRefreshPDP},
 	{"POST", "/v2/schema/{proj_id}/{env_id}/groups", "create_group"},
@@ -2160,6 +2161,33 @@ func TestPDPRefresh(t *testing.T) {
 	h.expect(404, "POST", "/v2/pdps/proj/dev/configs/00000000-0000-4000-8000-999999999999/refresh",
 		`{}`, devKey)
 	h.expect(404, "POST", "/v2/pdps/proj/staging/configs/refresh", `{}`, projectKey)
+}
+
+// TestPDPConfigs checks the list of the configurations of the PDPs of an environment: a JSON
+// array of the one configuration that the statistics of the environment hold, with the PDP's
+// credentials, the environment's API key as its client secret, for the key of the environment
+// and for the project's, one page of it when the query holds page or per_page, and an empty page
+// after it; and 404 for an environment that does not exist.
+func TestPDPConfigs(t *testing.T) {
+	h := newHarness(t)
+	_, devKey := h.createEnv("dev")
+	configs, _ := h.expect(200, "GET", "/v2/projects/proj/envs/dev/stats", "",
+		projectKey)["pdp_configs"].([]any)
+	const path = "/v2/pdps/proj/dev/configs"
+	for _, tc := range []struct{ query, key string }{
+		{"", devKey}, {"", projectKey}, {"?page=1&per_page=100", devKey},
+	} {
+		got := h.list(path+tc.query, tc.key)
+		config, _ := got[0].(map[string]any)
+		if !reflect.DeepEqual(got, configs) || config["client_secret"] != devKey {
+			t.Errorf("GET %s%s answered %v, want the configurations of the statistics %v, "+
+				"whose client secret is dev's API key", path, tc.query, got, configs)
+		}
+	}
+	if got := h.list(path+"?page=2&per_page=100", devKey); len(got) != 0 {
+		t.Errorf("the second page of the configurations is %v, want empty", got)
+	}
+	h.expect(404, "GET", "/v2/pdps/proj/staging/configs", "", projectKey)
 }
 
 // TestLeftovers checks the objects that Leftovers reports: none for a fake that only holds its

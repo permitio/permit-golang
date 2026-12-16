@@ -5,6 +5,7 @@ package canary
 import (
 	"bytes"
 	"fmt"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -105,4 +106,47 @@ func (s *Scanner) Check(tb testing.TB) {
 	if s.written == 0 {
 		tb.Errorf("canary: nothing was written to the scanner, so it found no secret")
 	}
+}
+
+// Holds reports whether v holds secret at any depth: in a string or a byte slice that contains
+// it, through pointers, interfaces, the fields of structs, the unexported ones too, the items of
+// slices and arrays, and the keys and the values of maps. A test calls it to prove that a value
+// that the SDK returns never read a secret, which printing the value cannot show when its type
+// prints a marker in place of the secret. Holds does not call the value's methods. An empty
+// secret is in no value, so Holds reports false for it.
+func Holds(v any, secret string) bool {
+	return secret != "" && holds(reflect.ValueOf(v), secret)
+}
+
+// holds reports whether v holds secret, as Holds says.
+func holds(v reflect.Value, secret string) bool {
+	switch v.Kind() {
+	case reflect.Pointer, reflect.Interface:
+		return !v.IsNil() && holds(v.Elem(), secret)
+	case reflect.Struct:
+		for _, field := range v.Fields() {
+			if holds(field, secret) {
+				return true
+			}
+		}
+	case reflect.Slice, reflect.Array:
+		if v.Type().Elem().Kind() == reflect.Uint8 && v.Kind() == reflect.Slice {
+			return bytes.Contains(v.Bytes(), []byte(secret))
+		}
+		for i := range v.Len() {
+			if holds(v.Index(i), secret) {
+				return true
+			}
+		}
+	case reflect.Map:
+		for entry := v.MapRange(); entry.Next(); {
+			if holds(entry.Key(), secret) || holds(entry.Value(), secret) {
+				return true
+			}
+		}
+	case reflect.String:
+		return strings.Contains(v.String(), secret)
+	default:
+	}
+	return false
 }

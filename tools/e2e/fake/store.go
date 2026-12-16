@@ -66,8 +66,9 @@ const (
 	opBulkReplaceResourceInstances = "bulk_replace_resource_instances"
 	opBulkDeleteResourceInstances  = "bulk_delete_resource_instances"
 
-	opRefreshPDPs = "refresh_environment_pdp_data"
-	opRefreshPDP  = "refresh_pdp_data"
+	opListPDPConfigs = "list_pdp_configs"
+	opRefreshPDPs    = "refresh_environment_pdp_data"
+	opRefreshPDP     = "refresh_pdp_data"
 
 	opCreateActionGroup  = "create_resource_action_group"
 	opCreateEnvironment  = "create_environment"
@@ -194,6 +195,8 @@ func (f *Fake) answer(rt route, segments []string, fields object, key scope,
 			return f.bulkDelete(rt, segments, fields)
 		}
 		return f.unsupported(rt)
+	case opListPDPConfigs:
+		return http.StatusOK, listed([]object{f.pdpConfig(segments[3], segments[4])}, query)
 	case opRefreshPDPs:
 		return f.refreshPDPs(segments, fields)
 	case opRefreshPDP:
@@ -332,6 +335,20 @@ func (f *Fake) refreshPDP(segments []string) (int, any) {
 		return http.StatusNotFound, errorBody("NOT_FOUND", "no PDP "+pdp+" in the environment")
 	}
 	return http.StatusOK, object{"update_id": f.newID(), "pdp_ids": []string{pdp}}
+}
+
+// pdpConfig returns the configuration of the one PDP of the environment whose ID is env, of the
+// project whose ID is project, as the list of the PDP configs and the statistics of the
+// environment hold it: the PDP that pdpOf gives the environment, whose client secret is the
+// environment's API key, as a PDP authenticates with it, and whose OPAL token is a fake key of the
+// environment that no other reply holds. The caller holds f.mu.
+func (f *Fake) pdpConfig(project, env string) object {
+	key := f.issue(scope{project: project, environment: env})
+	return object{
+		"id": f.pdpOf(env), "organization_id": f.org, "project_id": project,
+		"environment_id": env, "client_secret": key["secret"],
+		"opal_server_access_token": "permit_key_FAKEopal" + strings.ReplaceAll(env, "-", ""),
+	}
 }
 
 // pdpOf returns the ID of the one PDP of the environment whose ID is env, which it gives the
@@ -817,20 +834,13 @@ func environmentsOf(project string) string {
 }
 
 // stats answers GET /v2/projects/{proj_id}/envs/{env_id}/stats, whose path has segments, with
-// IDs in place of keys: the environment, with statistics of zero and one PDP configuration, the
-// one PDP that pdpOf gives the environment, whose client secret is the environment's API key, as
-// a PDP authenticates with it, and whose OPAL token is a fake key of the environment that no other
-// reply holds. The caller holds f.mu.
+// IDs in place of keys: the environment, with statistics of zero and the one PDP configuration
+// that pdpConfig gives the environment. The caller holds f.mu.
 func (f *Fake) stats(segments []string) (int, any) {
 	project, id := segments[3], segments[5]
 	env, _ := find(f.store[environmentsOf(project)], id)
 	o := maps.Clone(env)
-	key := f.issue(scope{project: project, environment: id})
-	o["pdp_configs"] = []object{{
-		"id": f.pdpOf(id), "organization_id": f.org, "project_id": project,
-		"environment_id": id, "client_secret": key["secret"],
-		"opal_server_access_token": "permit_key_FAKEopal" + strings.ReplaceAll(id, "-", ""),
-	}}
+	o["pdp_configs"] = []object{f.pdpConfig(project, id)}
 	o["stats"] = object{
 		"roles": 0, "users": 0, "policies": 0, "resources": 0, "tenants": 0,
 		"has_decision_logs": false, "members": []object{}, "mau": 0,

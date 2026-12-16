@@ -32,6 +32,18 @@ allow:
       EnvironmentStatistics leaves out, as the SDK covers no account administration of the
       members of the organization
     trigger: when the SDK models the members of the organization
+  - key: model PDPConfig field client_secret
+    reason: >-
+      the list of the PDP configs returns the API key of each PDP, which PDPConfig leaves out so
+      that the SDK never reads it; the key joins the client's redaction set, and
+      EnvironmentsService.Stats returns it in a models.Secret
+    trigger: when the API stops returning the PDP's key in the list of the PDP configs
+  - key: model PDPConfig field opal_server_access_token
+    reason: >-
+      the list of the PDP configs can return the token of each PDP for the OPAL server, which
+      PDPConfig leaves out so that the SDK never reads it; the token joins the client's
+      redaction set, and EnvironmentsService.Stats returns it in a models.Secret
+    trigger: when the API stops returning the PDP's token in the list of the PDP configs
   - key: round trip EnvironmentReadWithEmailConfig#/email_configuration
     reason: >-
       the published spec types the email configuration of an environment as a UUID or null, and

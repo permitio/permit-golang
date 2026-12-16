@@ -1375,9 +1375,10 @@ whose schemas are in `tools/specs/elements-login.json`. A type that the schemas 
 describe, as the PDP container and the cloud PDP both describe a check, lists the others under
 `also`, one for each snapshot, and the tests compare it with each. A property of a schema that
 the type has no field for on purpose goes under `left_out`, with the reason, so that the maximal
-values of the round trip leave it out; the comparison still finds it, and `allow.yaml` accepts
-that finding with its trigger. A property of `left_out` that a field holds, or that none of the
-row's schemas has, fails:
+values of the round trip of the type, and of each type that holds it, leave it out; another type
+that maps to the same schema keeps it in its own round trip. The comparison still finds it, and
+`allow.yaml` accepts that finding with its trigger. A property of `left_out` that a field holds,
+or that none of the row's schemas has, fails:
 
 ```yaml
 models:
@@ -1389,6 +1390,13 @@ models:
     left_out:
       sdk: the PDP reads the language of the SDK from the X-Permit-SDK-Language header
 ```
+
+A property of `left_out` that holds a credential of the account, which the type leaves out so
+that the SDK never reads it, as `PDPConfig` leaves out the PDP's `client_secret`, is listed in
+`left_out_credentials` too. `TestRepositoryReplyCredentials` then wants it in the
+`ReplyCredentials` of every operation whose reply holds the type, so that the credential joins
+the client's redaction set though no model keeps it; a property of `left_out_credentials` that is
+not in `left_out`, or that is listed twice, fails.
 
 Each field of a struct has a row of its own, by its JSON name, with:
 
@@ -2017,8 +2025,12 @@ decode, and for a request that got no complete reply.
   of the account, a `models.Secret` of its `ResponseModel`, such as the secret of an API key, name
   its field there; the credentials of a user, such as those of an Elements login, stay out of the
   Set. `TestRepositoryReplyCredentials` (`tools/drift`) fails when the `ReplyCredentials` of an
-  operation differ from the fields of its `ResponseModel` that hold a `models.Secret`, other than
-  for an operation that it lists as one that returns the credentials of a user.
+  operation differ from the fields of its `ResponseModel` that hold a `models.Secret` and the
+  `left_out_credentials` of the rows of `model-map.yaml` of the types that it holds, other than
+  for an operation that it lists as one that returns the credentials of a user. A credential that
+  the SDK has no use for, such as the PDP's key in the list of the PDP configs, is left out of
+  the model rather than read into a `models.Secret`, and listed in `left_out_credentials`, as
+  [Model drift](#model-drift) says.
 - A model that holds a credential that the API returns, such as the secret of an API key, holds
   it in a `models.Secret`, which wraps a `redact.Secret`: it prints and encodes the marker in
   place of the credential, and its `Value` method returns it. The round trip of the drift tests
@@ -2119,7 +2131,7 @@ its own:
 | `NoRetry` | Never sent twice, not even after a 429, such as rotating an API key. |
 | `RetryConflict` | A 409 means that a concurrent request created the object that it creates or replaces first, and the API changed nothing, so a retry sends it again after a 409, which replaces that object: the `PUT` of a user. Only an `Idempotent` operation can have it. |
 | `SensitiveBodyFields` | Fields of its bodies, other than its `ReplyCredentials`, that hold a credential under a name in which `redact.Scrub` finds no credential word, such as the `redirect_url` of the login of Permit Elements. Their values are replaced in the bodies of its error replies, and never join the client's `redact.Set`. |
-| `ReplyCredentials` | Fields of its replies in 200-299 that hold a credential of the account, a `models.Secret` of its `ResponseModel`: every string inside them joins the client's `redact.Set` for the life of the client, and is replaced in the bodies of its error replies. Only the reads of API keys (`secret`), of proxy configs (`secret`) and of the statistics of an environment (`client_secret`, `opal_server_access_token`) name any. No other value of a reply joins the Set, also one under a key that names a credential: not those of the data that the client reads, such as the attributes of users and resources or the audit logs (`list_audit_logs`, `get_detailed_audit_log`), not those of the PDP's decisions and lists, which can echo the request, and not the credentials of a user that the login of Permit Elements returns, so that the Set does not grow with the data that the client reads or with logins. Only an operation with a `ResponseModel` names them. |
+| `ReplyCredentials` | Fields of its replies in 200-299 that hold a credential of the account, a `models.Secret` of its `ResponseModel` or a field that the model leaves out so that the SDK never reads it: every string inside them joins the client's `redact.Set` for the life of the client, and is replaced in the bodies of its error replies. Only the reads of API keys (`secret`), of proxy configs (`secret`), of the statistics of an environment and of the list of its PDP configs (`client_secret`, `opal_server_access_token`) name any. No other value of a reply joins the Set, also one under a key that names a credential: not those of the data that the client reads, such as the attributes of users and resources or the audit logs (`list_audit_logs`, `get_detailed_audit_log`), not those of the PDP's decisions and lists, which can echo the request, and not the credentials of a user that the login of Permit Elements returns, so that the Set does not grow with the data that the client reads or with logins. Only an operation with a `ResponseModel` names them. |
 | `MaxPerPage` | The largest `per_page` of a list operation, or 0. |
 | `RequestModel`, `ResponseModel` | The names of the types of `models` that its request and reply bodies hold, or empty; an operation of the PDP names the type of the root package that its request holds, such as `CheckRequest`, and no `ResponseModel`, as the SDK reads the reply itself: `allow` of a decision, or the entries of the permissions of a user, of the authorized users or of the tenants; a list of the PDP whose items are a type of the root package, such as `LocalRoleAssignment`, names none either, as its reply holds no type of `models`. A request that is a JSON array of the type names it after `[]`, such as `[]CheckRequest`, and so does the reply of an operation that is not a list, one without a `MaxPerPage`, when it is a JSON array of the type, such as the `[]ConditionSetRuleRead` of the create of a condition set rule. An empty one for a body that the spec gives as JSON needs an entry in `tools/drift/allow.yaml` that says why; see [Model drift](#model-drift). |
 

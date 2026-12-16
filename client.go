@@ -169,10 +169,11 @@ type Client struct {
 	// bytes that the client's calls send in the secret of a proxy config or in the bearer token of
 	// the webhook of an Elements config, or return in a field that their operation names in
 	// rest.Op.ReplyCredentials: the secret of an API key, the secret of a proxy config, and the
-	// credentials of the PDPs in the statistics of an environment. It holds no other value of a
-	// reply, such as the credentials of a login to Permit Elements or an attribute password of a
-	// user, so it does not grow with the data that the client reads. The client's errors never
-	// hold its members.
+	// credentials of the PDPs in the statistics of an environment and in the list of its PDP
+	// configs, which the SDK never reads from the list. It holds no other value of a reply, such
+	// as the credentials of a login to Permit Elements or an attribute password of a user, so it
+	// does not grow with the data that the client reads. The client's errors never hold its
+	// members.
 	secrets *redact.Set
 
 	httpClient *http.Client

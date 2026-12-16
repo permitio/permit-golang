@@ -154,7 +154,8 @@ func TestRepositoryModels(t *testing.T) {
 }
 
 // TestRepositoryRoundTrip round-trips the maximal values of each schema that model-map.yaml maps
-// a type to through the type, without the properties that the rows leave out.
+// a type to through the type, without the properties that the rows of the type and of the
+// structs that it holds leave out.
 func TestRepositoryRoundTrip(t *testing.T) {
 	r := readRepository(t)
 	var found []finding
@@ -167,7 +168,7 @@ func TestRepositoryRoundTrip(t *testing.T) {
 				continue
 			}
 			more, err := roundTripFindings(tg.label, typ, s, schemaPrefix+escape(tg.Schema),
-				leftOutOf(r.rows, tg.Spec))
+				leftOutOf(r.rows, r.types, typ, tg.Spec))
 			if err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", tg.label, err))
 			}

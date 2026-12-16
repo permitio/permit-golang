@@ -116,15 +116,16 @@ type Op struct {
 
 	// ReplyCredentials are the fields of a reply of the operation in 200-299 that hold a
 	// credential of the account that the server issued or keeps, such as the secret of an API
-	// key: a models.Secret of its ResponseModel. Their values, every string inside them at any
-	// depth, join the client's redact.Set, which keeps them out of the client's later errors and
-	// log lines for the life of the client, and are replaced in the bodies of its error replies,
-	// as those of SensitiveBodyFields are. No other value of a reply joins the Set, also one under
-	// a key that names a credential, such as the attribute password of a user, so that the Set
-	// does not grow with the data that the client reads; an operation whose reply holds the
-	// credentials of a user, such as a login of Permit Elements, names none. Only an operation
-	// with a ResponseModel names them. The registry keeps its own copy; callers must not change
-	// it.
+	// key: a models.Secret of its ResponseModel, or a field that the ResponseModel leaves out so
+	// that the SDK never reads the credential, such as the client_secret of the list of the PDP
+	// configs. Their values, every string inside them at any depth, join the client's
+	// redact.Set, which keeps them out of the client's later errors and log lines for the life of
+	// the client, and are replaced in the bodies of its error replies, as those of
+	// SensitiveBodyFields are. No other value of a reply joins the Set, also one under a key that
+	// names a credential, such as the attribute password of a user, so that the Set does not grow
+	// with the data that the client reads; an operation whose reply holds the credentials of a
+	// user, such as a login of Permit Elements, names none. Only an operation with a
+	// ResponseModel names them. The registry keeps its own copy; callers must not change it.
 	ReplyCredentials []string
 
 	// MaxPerPage is the largest per_page that a list operation accepts, or 0 for an operation

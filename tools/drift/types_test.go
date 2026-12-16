@@ -102,6 +102,7 @@ var modelTypes = []any{
 	models.Methods(""),
 	models.MissingUserPolicy(""),
 	permit.ObjectPermissions{},
+	models.PDPConfig{},
 	models.PDPConfigRead{},
 	models.PDPDataRefreshRequest{},
 	models.PDPDataRefreshResponse{},

@@ -54,6 +54,12 @@ type modelRow struct {
 	// allow.yaml to accept.
 	LeftOut map[string]string `yaml:"left_out"` //nolint:tagliatelle // The file's key.
 
+	// LeftOutCredentials are the properties of LeftOut that hold a credential, which the type
+	// has no field for so that the SDK never reads it. Each is a ReplyCredentials of every
+	// operation whose reply holds the type, as replyfields_test.go checks, so that its value
+	// joins the client's redaction set although no model keeps it.
+	LeftOutCredentials []string `yaml:"left_out_credentials"` //nolint:tagliatelle // Its key.
+
 	// Fields are the fields of a struct, by their JSON names.
 	Fields map[string]fieldRow `yaml:"fields"`
 }
@@ -109,16 +115,48 @@ func (r modelRow) schemaIn(spec string) (string, bool) {
 	return "", false
 }
 
-// leftOutOf returns the properties that rows leave out of the schemas of the spec named spec, by
-// the name of the schema.
-func leftOutOf(rows map[string]modelRow, spec string) map[string][]string {
+// leftOutOf returns the properties that the rows leave out of the schemas of the spec named spec,
+// by the name of the schema: the rows of t and of the structs that t holds, as heldTypes finds
+// them, each of a type that the map types holds under the row's name. Another type that maps to
+// the same schema, and leaves out less of it, keeps the rest in its own round trip.
+func leftOutOf(rows map[string]modelRow, types map[string]reflect.Type, t reflect.Type,
+	spec string,
+) map[string][]string {
+	held := heldTypes(t)
 	leftOut := map[string][]string{}
-	for _, row := range rows {
-		if schema, ok := row.schemaIn(spec); ok && len(row.LeftOut) > 0 {
+	for _, name := range slices.Sorted(maps.Keys(rows)) {
+		row := rows[name]
+		typ, ok := types[name]
+		if !ok || !held[typ] || len(row.LeftOut) == 0 {
+			continue
+		}
+		if schema, ok := row.schemaIn(spec); ok {
 			leftOut[schema] = append(leftOut[schema], slices.Sorted(maps.Keys(row.LeftOut))...)
 		}
 	}
 	return leftOut
+}
+
+// heldTypes returns t and the structs that it holds at any depth: the types of its fields, also
+// of the structs that it embeds, without the pointers, slices, arrays, maps and models.Optional
+// around them.
+func heldTypes(t reflect.Type) map[reflect.Type]bool {
+	held := map[reflect.Type]bool{t: true}
+	var visit func(reflect.Type)
+	visit = func(t reflect.Type) {
+		for field := range t.Fields() {
+			inner := innerType(field.Type)
+			if inner.Kind() == reflect.Struct && !held[inner] {
+				held[inner] = true
+				visit(inner)
+			}
+		}
+	}
+	if inner := innerType(t); inner.Kind() == reflect.Struct {
+		held[inner] = true
+		visit(inner)
+	}
+	return held
 }
 
 // describe returns the schemas of the row as a finding names them, such as the schema User of
@@ -148,9 +186,9 @@ type fieldRow struct {
 // parseModelMap parses data, a model map, and checks its shape: it maps at least one type; each
 // row names a schema and a spec of specNames, each schema of its also names a schema and a spec of
 // specNames that none of the row's other schemas has, each property of its left_out has a reason,
-// and each of its fields has a required flag and a null policy, and always_sent only when it is
-// not required and its policy is not accepts; each block says what it stands for; and no type is
-// a row and a block.
+// each of its left_out_credentials is a property of its left_out, once, and each of its fields
+// has a required flag and a null policy, and always_sent only when it is not required and its
+// policy is not accepts; each block says what it stands for; and no type is a row and a block.
 func parseModelMap(data []byte) (modelMap, error) {
 	var m modelMap
 	dec := yaml.NewDecoder(bytes.NewReader(data))
@@ -176,6 +214,16 @@ func parseModelMap(data []byte) (modelMap, error) {
 			if strings.TrimSpace(row.LeftOut[property]) == "" {
 				problems = append(problems, fmt.Errorf("models.%s.left_out.%s gives no reason",
 					name, property))
+			}
+		}
+		for i, property := range row.LeftOutCredentials {
+			at := "models." + name + ".left_out_credentials[" + strconv.Itoa(i) + "]"
+			if _, ok := row.LeftOut[property]; !ok {
+				problems = append(problems, fmt.Errorf("%s: %q is not a property of its "+
+					"left_out; leave the property out with a reason first", at, property))
+			}
+			if slices.Index(row.LeftOutCredentials, property) < i {
+				problems = append(problems, fmt.Errorf("%s: %q is listed twice", at, property))
 			}
 		}
 		for _, field := range slices.Sorted(maps.Keys(row.Fields)) {

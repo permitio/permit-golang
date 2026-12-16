@@ -13,8 +13,11 @@
 #     its own, such as the schema of the cloud PDP of a decision type. The type is compared with
 #     each; the keys of the findings name the type and the spec, such as User@pdp-cloud.
 #   left_out.<property>: a property of the schemas that the type has no field for on purpose,
-#     with the reason. The round trip leaves it out of the maximal values; the comparison still
-#     finds it, for allow.yaml to accept.
+#     with the reason. The round trip of the type, and of each type that holds it, leaves it out
+#     of the maximal values; the comparison still finds it, for allow.yaml to accept.
+#   left_out_credentials: the properties of left_out that hold a credential, which the type has
+#     no field for so that the SDK never reads it. Each is a ReplyCredentials of every operation
+#     whose reply holds the type, so that its value joins the client's redaction set.
 #   fields.<JSON name>: each field of a struct.
 #     required: true when the schema lists the field as required.
 #     null_policy: what the API does with null for the field in a request: accepts (the field
@@ -632,6 +635,27 @@ models:
       resource: {required: false, null_policy: n/a}
       permissions: {required: true, null_policy: n/a}
       roles: {required: false, null_policy: n/a}
+  # The configuration of a PDP of an environment, as the list of the PDP configs returns it,
+  # without the PDP's credentials, which the SDK never reads from this list.
+  PDPConfig:
+    schema: PDPConfigRead
+    left_out:
+      client_secret: >-
+        the API key of the PDP, which the list returns for each PDP of the environment, and the
+        SDK never reads from it; EnvironmentsService.Stats returns it in a models.Secret
+      opal_server_access_token: >-
+        the token of the PDP for the OPAL server, which the SDK never reads from the list;
+        EnvironmentsService.Stats returns it in a models.Secret
+    left_out_credentials: [client_secret, opal_server_access_token]
+    fields:
+      id: {required: true, null_policy: n/a}
+      name: {required: false, null_policy: n/a}
+      organization_id: {required: true, null_policy: n/a}
+      project_id: {required: true, null_policy: n/a}
+      environment_id: {required: true, null_policy: n/a}
+      debug_audit_logs: {required: false, null_policy: n/a}
+      min_pdp_version: {required: false, null_policy: n/a}
+      num_shards: {required: false, null_policy: n/a}
   # The configuration of a PDP of an environment, as the statistics of the environment hold it.
   PDPConfigRead:
     schema: PDPConfigRead

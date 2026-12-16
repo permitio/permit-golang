@@ -16,6 +16,8 @@ const (
 		`"message":"No PDP configurations found in this environment","id":"req-40"}`
 	pdpInvalidIDBody = `{"detail":[{"loc":["path","pdp_id"],` +
 		`"msg":"value is not a valid uuid","type":"type_error.uuid"}]}`
+	pdpListForbiddenBody = `{"error_code":"FORBIDDEN","title":"Forbidden",` +
+		`"message":"the API key may not read the PDPs of the environment","id":"req-41"}`
 )
 
 // The IDs of the PDPs of the reply fixtures of the refreshes.
@@ -24,16 +26,44 @@ const (
 	pdpStagingID    = "00000000-0000-4000-8000-000000000602"
 )
 
-// pdpCases returns the wire cases of the refreshes of the data of the PDPs of an environment.
-// Each sends one request to the API, along a route of /v2/pdps/ that the runner's scope fills, p
-// and e, as WithScope gives it. Refresh sends a reason that holds characters that an encoder may
-// escape, <, > and &, and RefreshPDP the shard 0, which a pointer to 0 sends, to a PDP whose ID
-// holds a slash, which the path escapes.
+// listedPDPConfigs returns the configurations of the PDPs of the reply fixture of the list of the
+// PDP configs, which holds the PDP's key and OPAL token of each, as they decode: without either.
+// The second has a null name, minimum version and number of shards.
+func listedPDPConfigs() []models.PDPConfig {
+	return []models.PDPConfig{
+		{
+			ID: pdpProductionID, Name: "Production PDP", OrganizationID: exampleOrganizationID,
+			ProjectID: exampleProjectID, EnvironmentID: exampleEnvironmentID,
+			DebugAuditLogs: new(false), MinPDPVersion: "0.5.0", NumShards: 2,
+		},
+		{
+			ID: pdpStagingID, OrganizationID: exampleOrganizationID, ProjectID: exampleProjectID,
+			EnvironmentID: exampleEnvironmentID, DebugAuditLogs: new(true),
+		},
+	}
+}
+
+// pdpCases returns the wire cases of the PDPs of an environment: the list of their
+// configurations and the refreshes of their data. Each sends one request to the API, along a
+// route of /v2/pdps/ that the runner's scope fills, p and e, as WithScope gives it. The reply of
+// the list holds the PDP's key and OPAL token of each configuration, which the result does not.
+// Refresh sends a reason that holds characters that an encoder may escape, <, > and &, and
+// RefreshPDP the shard 0, which a pointer to 0 sends, to a PDP whose ID holds a slash, which the
+// path escapes.
 func pdpCases() []wireCase {
 	const (
-		refreshRoute    = "/v2/pdps/{proj_id}/{env_id}/configs/refresh"
-		refreshPDPRoute = "/v2/pdps/{proj_id}/{env_id}/configs/{pdp_id}/refresh"
+		configsRoute    = "/v2/pdps/{proj_id}/{env_id}/configs"
+		configs         = "/v2/pdps/p/e/configs"
+		refreshRoute    = configsRoute + "/refresh"
+		refreshPDPRoute = configsRoute + "/{pdp_id}/refresh"
 	)
+	listErr := projectError("list_pdp_configs", http.MethodGet, configsRoute,
+		http.StatusUnprocessableEntity, perPageBody)
+	listErr.Detail = "query.per_page: ensure this value is less than or equal to 100"
+	allErr := projectError("list_pdp_configs", http.MethodGet, configsRoute,
+		http.StatusForbidden, pdpListForbiddenBody)
+	allErr.Code, allErr.Title, allErr.RequestID = "FORBIDDEN", "Forbidden", "req-41"
+	allErr.Detail = "the API key may not read the PDPs of the environment"
 	refreshErr := projectError("refresh_environment_pdp_data", http.MethodPost, refreshRoute,
 		http.StatusNotFound, pdpNoConfigBody)
 	refreshErr.Code, refreshErr.Title, refreshErr.RequestID = "NOT_FOUND", "Not Found", "req-40"
@@ -42,6 +72,36 @@ func pdpCases() []wireCase {
 		http.StatusUnprocessableEntity, pdpInvalidIDBody)
 	refreshPDPErr.Detail = "path.pdp_id: value is not a valid uuid"
 	return []wireCase{
+		{
+			Method: "PDPsService.List",
+			Op:     "list_pdp_configs",
+			Route:  "GET " + configsRoute,
+			Modes:  []wireMode{apiMode},
+			Call: func(ctx context.Context, c *permit.Client) (any, error) {
+				return c.PDPs.List(ctx, &permit.ListOptions{Page: 2, PerPage: 10})
+			},
+			Request: wireRequest{RawPath: configs, RawQuery: "page=2&per_page=10"},
+			Reply:   mockpermit.Reply{Body: replyFixture("list_pdp_configs.200.json")},
+			WantResult: &permit.Page[models.PDPConfig]{
+				Data: listedPDPConfigs(), Page: 2, PerPage: 10,
+			},
+			ErrorReply: mockpermit.Reply{Status: http.StatusUnprocessableEntity, Body: perPageBody},
+			WantErr:    listErr,
+		},
+		{
+			Method: "PDPsService.All",
+			Op:     "list_pdp_configs",
+			Route:  "GET " + configsRoute,
+			Modes:  []wireMode{apiMode},
+			Call: func(ctx context.Context, c *permit.Client) (any, error) {
+				return firstOf(c.PDPs.All(ctx, nil), 2)
+			},
+			Request:    wireRequest{RawPath: configs, RawQuery: "page=1&per_page=100"},
+			Reply:      mockpermit.Reply{Body: replyFixture("list_pdp_configs.200.json")},
+			WantResult: listedPDPConfigs(),
+			ErrorReply: mockpermit.Reply{Status: http.StatusForbidden, Body: pdpListForbiddenBody},
+			WantErr:    allErr,
+		},
 		{
 			Method: "PDPsService.Refresh",
 			Op:     "refresh_environment_pdp_data",

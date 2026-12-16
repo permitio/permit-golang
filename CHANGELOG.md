@@ -994,6 +994,16 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   503 or 504 reply or a failed connection, as after a 429, as a second refresh asks the PDPs to
   read the same data again. The ID of a PDP is sent as one segment of the path, escaped; an empty
   ID, `.` or `..` is an error that matches `ErrInvalidConfig`, and no request is sent.
+- `List` returns a page of the configurations of the PDPs of the environment of the client's scope,
+  with `GET /v2/pdps/{proj_id}/{env_id}/configs`, as a `*permit.Page[models.PDPConfig]`, and `All`
+  reads every page, 100 configurations at a time; v1 read the list only through its generated
+  client. Each is sent with an environment-level API key, or higher, and again after a 500, 502, 503
+  or 504 reply or a failed connection, as after a 429. The reply holds the PDP's API key and its
+  token for the OPAL server, which `models.PDPConfig` has no field for, so the SDK never reads them
+  from the list: no page or configuration holds them, and printing, logging or encoding one cannot
+  show them. They join the client's set of credentials all the same, so that a later error or log
+  line of the client that echoes them holds the marker. `EnvironmentsService.Stats` returns them,
+  each in a `models.Secret`.
 
 ### Audit logs
 
@@ -1194,10 +1204,10 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
 - An error has its credentials replaced with a marker when the SDK creates it: the client's API
   key and the credentials that its calls send in the secret of a proxy config, or return in the
   secret of an API key, in the secret of a proxy config or in the configurations of the PDPs of
-  an environment's statistics, which each client keeps to itself, Permit API keys, Authorization
-  header values, and the values of JSON fields that name a credential, such as `token` or
-  `password`. A reply in 200-299 that the SDK cannot decode gives an error that names the model
-  and keeps nothing of the body.
+  an environment's statistics or of the list of its PDP configs, which each client keeps to
+  itself, Permit API keys, Authorization header values, and the values of JSON fields that name a
+  credential, such as `token` or `password`. A reply in 200-299 that the SDK cannot decode gives
+  an error that names the model and keeps nothing of the body.
 - The client keeps no other value that its calls return: not the credentials of an Elements
   login, and not the data that it reads, such as the attributes of users and resources, even
   one named `password` or `token`, so the credentials that it keeps do not grow with the data
@@ -1351,8 +1361,6 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   - the routes that serve the PDPs: the values that a PDP runs with, the rotation of its API key,
     the data that it reads and the decision logs that it sends
     ([M-pdps-2](MIGRATION.md#M-pdps-2), [M-pdps-3](MIGRATION.md#M-pdps-3));
-  - the list of the PDP configs of an environment, as the API is due to change what the route
-    returns ([M-pdps-1](MIGRATION.md#M-pdps-1));
   - the policy repositories of a project ([M-policy-repos-1](MIGRATION.md#M-policy-repos-1)), the
     setup instructions of the dashboard ([M-instructions-1](MIGRATION.md#M-instructions-1)), the
     routes under `/v2/stress/` ([M-stress-1](MIGRATION.md#M-stress-1)) and the possible parents

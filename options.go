@@ -365,15 +365,15 @@ func isDotSegment(s string) bool {
 // its API key when it has at least 16 bytes, the credentials of at least 8 bytes that its calls
 // send in the secret of a proxy config or in the bearer token of the webhook of an Elements
 // config, or return in the secret of an API key, in the secret of a proxy config or in the
-// configurations of the PDPs of the statistics of an environment, every Permit API key and the
-// value of an Authorization header. It replaces them in the message, in the keys and string
-// values of attributes, in groups at any depth and in what a [slog.LogValuer] returns. It keeps
-// no other value that its calls return, such as the credentials of a login to Permit Elements,
-// which are the user's. An error reaches the handler as an error that holds its text, with the
-// credentials replaced, and nothing else: no cause to unwrap. A value of another type, such as a
-// struct, reaches it as its text, as fmt prints it with %+v. The attributes that the application
-// gave the logger itself, such as with [slog.Logger.With], are its own, and the client leaves
-// them as they are.
+// configurations of the PDPs of the statistics of an environment or of the list of its PDP
+// configs, every Permit API key and the value of an Authorization header. It replaces them in
+// the message, in the keys and string values of attributes, in groups at any depth and in what a
+// [slog.LogValuer] returns. It keeps no other value that its calls return, such as the
+// credentials of a login to Permit Elements, which are the user's. An error reaches the handler
+// as an error that holds its text, with the credentials replaced, and nothing else: no cause to
+// unwrap. A value of another type, such as a struct, reaches it as its text, as fmt prints it
+// with %+v. The attributes that the application gave the logger itself, such as with
+// [slog.Logger.With], are its own, and the client leaves them as they are.
 //
 // To tell the client's lines apart from the application's, give it a logger with an attribute
 // of its own:

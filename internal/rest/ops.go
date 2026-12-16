@@ -1090,6 +1090,20 @@ var defaultOps = []Op{
 		ResponseModel: "GroupReadSchema",
 	},
 
+	// The list of the configurations of the PDPs of an environment, sent with an
+	// environment-level key, as the route acts on the PDPs of one environment. This key level is
+	// not measured yet: the phase api.pdps of the local harness confirms it. The list is a JSON
+	// array of at most 100 configurations, and reading it changes nothing. Each configuration
+	// holds the credentials of its PDP, client_secret and opal_server_access_token, which the
+	// model PDPConfig has no field for, so that the SDK never reads them; they are the
+	// operation's ReplyCredentials, so that they join the client's redaction set all the same.
+	{
+		ID: "list_pdp_configs", Method: http.MethodGet,
+		Route: "/v2/pdps/{proj_id}/{env_id}/configs", Idempotent: true,
+		KeyLevel: EnvironmentLevel, MaxPerPage: 100, ResponseModel: "PDPConfig",
+		ReplyCredentials: []string{"client_secret", "opal_server_access_token"},
+	},
+
 	// The refreshes of the data of the PDPs of an environment: of every PDP of the environment,
 	// or of one by its ID. Each is sent with an environment-level key, as the routes act on the
 	// PDPs of one environment. These key levels are not measured yet: the phase api.pdps of the

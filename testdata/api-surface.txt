@@ -617,6 +617,15 @@ models: type MemberAccessObj string
 models: type Methods string
 models: type MissingUserPolicy string
 models: type Optional[T any] struct
+models: type PDPConfig struct
+models: type PDPConfig struct, DebugAuditLogs *bool
+models: type PDPConfig struct, EnvironmentID string
+models: type PDPConfig struct, ID string
+models: type PDPConfig struct, MinPDPVersion string
+models: type PDPConfig struct, Name string
+models: type PDPConfig struct, NumShards int
+models: type PDPConfig struct, OrganizationID string
+models: type PDPConfig struct, ProjectID string
 models: type PDPConfigRead struct
 models: type PDPConfigRead struct, ClientSecret Secret
 models: type PDPConfigRead struct, DebugAuditLogs *bool
@@ -1364,6 +1373,8 @@ permit: method (*GroupsService) RemoveUser(ctx context.Context, groupInstanceKey
 permit: method (*ImplicitGrantsService) Create(ctx context.Context, resourceKey string, roleKey string, rule models.DerivedRoleRuleCreate) (*models.DerivedRoleRuleRead, error)
 permit: method (*ImplicitGrantsService) Delete(ctx context.Context, resourceKey string, roleKey string, rule models.DerivedRoleRuleDelete) error
 permit: method (*ImplicitGrantsService) UpdateConditions(ctx context.Context, resourceKey string, roleKey string, settings models.DerivationSettings) (*models.DerivationSettings, error)
+permit: method (*PDPsService) All(ctx context.Context, opts *ListOptions) iter.Seq2[models.PDPConfig, error]
+permit: method (*PDPsService) List(ctx context.Context, opts *ListOptions) (*Page[models.PDPConfig], error)
 permit: method (*PDPsService) Refresh(ctx context.Context, refresh models.PDPDataRefreshRequest) (*models.PDPDataRefreshResponse, error)
 permit: method (*PDPsService) RefreshPDP(ctx context.Context, pdpID string, refresh models.PDPDataRefreshRequest) (*models.PDPDataRefreshResponse, error)
 permit: method (*PolicyGuardsService) AllRules(ctx context.Context, policyGuardScopeKey string, opts *ListOptions) iter.Seq2[models.PolicyGuardRuleRead, error]

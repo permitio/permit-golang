@@ -234,6 +234,10 @@ var cloudScenarios = []scenario{
 		run: pdpDataRefresh,
 	},
 	{
+		name: "pdp_config_list", methods: []string{"PDPsService.List", "PDPsService.All"},
+		run: pdpConfigList,
+	},
+	{
 		name: "audit_log_of_a_check", methods: []string{
 			"AuditLogsService.List", "AuditLogsService.All", "AuditLogsService.Get",
 		},

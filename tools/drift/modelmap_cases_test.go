@@ -22,7 +22,8 @@ func TestParseModelMap(t *testing.T) {
 		"    also:\n" +
 		"      - {spec: control-plane, schema: User}\n" +
 		"      - {spec: pdp-container, schema: Person}\n" +
-		"    left_out: {sdk: the PDP reads a header}\n" +
+		"    left_out: {sdk: the PDP reads a header, token: a credential}\n" +
+		"    left_out_credentials: [token]\n" +
 		"    fields:\n" +
 		"      key: {required: true, null_policy: rejects}\n" +
 		"      email: {required: false, null_policy: accepts}\n" +
@@ -41,7 +42,10 @@ func TestParseModelMap(t *testing.T) {
 				Also: []schemaRef{
 					{Spec: defaultSpec, Schema: "User"}, {Spec: "pdp-container", Schema: "Person"},
 				},
-				LeftOut: map[string]string{"sdk": "the PDP reads a header"},
+				LeftOut: map[string]string{
+					"sdk": "the PDP reads a header", "token": "a credential",
+				},
+				LeftOutCredentials: []string{"token"},
 				Fields: map[string]fieldRow{
 					"key":   {Required: &yes, Null: "rejects"},
 					"email": {Required: &no, Null: "accepts"},
@@ -149,6 +153,16 @@ func TestParseModelMap(t *testing.T) {
 		{
 			"left_out without a reason", "models: {A: {schema: A, left_out: {sdk: ' '}}}\n",
 			"models.A.left_out.sdk gives no reason",
+		},
+		{
+			"a left-out credential that is not left out", "models: {A: {schema: A, left_out: " +
+				"{sdk: r}, left_out_credentials: [token]}}\n",
+			`models.A.left_out_credentials[0]: "token" is not a property of its left_out`,
+		},
+		{
+			"a left-out credential twice", "models: {A: {schema: A, left_out: {token: r}, " +
+				"left_out_credentials: [token, token]}}\n",
+			`models.A.left_out_credentials[1]: "token" is listed twice`,
 		},
 		{
 			"a block without a reason", "models: {A: {schema: A}}\nblocks: {B: ' '}\n",
@@ -339,8 +353,25 @@ func TestRepositoryReadersOfPackageModels(t *testing.T) {
 	}
 }
 
+// The types of TestLeftOutOf: a check that holds a user, through a pointer, a list and a
+// models.Optional, and a summary of a user, which maps to the user's schema and leaves out more
+// of it.
+type (
+	leftOutUser    struct{ Key string }
+	leftOutSummary struct{ Key string }
+	leftOutPart    struct {
+		Users models.Optional[[]*leftOutUser]
+	}
+	leftOutCheck struct {
+		leftOutPart
+	}
+)
+
 // TestLeftOutOf checks that leftOutOf gives the properties that the rows leave out of each schema
-// of a spec, by the schema's name, through the row's own schema and those of its also.
+// of a spec, by the schema's name, through the row's own schema and those of its also: those of
+// the rows of the type and of the structs that it holds, at any depth, also through a struct
+// that it embeds, and not those of another type that maps to the same schema, nor of a row whose
+// type the types do not hold.
 func TestLeftOutOf(t *testing.T) {
 	rows := map[string]modelRow{
 		"Check": {
@@ -348,16 +379,41 @@ func TestLeftOutOf(t *testing.T) {
 			Also:    []schemaRef{{Spec: "pdp-cloud", Schema: "AllowedQuery"}},
 			LeftOut: map[string]string{"sdk": "r", "debug": "r"},
 		},
-		"User":  {Spec: "pdp-container", Schema: "User", LeftOut: map[string]string{"name": "r"}},
-		"Plain": {Spec: "pdp-cloud", Schema: "Plain"},
+		"User":    {Spec: "pdp-container", Schema: "User", LeftOut: map[string]string{"name": "r"}},
+		"Summary": {Spec: "pdp-container", Schema: "User", LeftOut: map[string]string{"key": "r"}},
+		"Plain":   {Spec: "pdp-cloud", Schema: "Plain"},
+		"Gone":    {Spec: "pdp-container", Schema: "Gone", LeftOut: map[string]string{"x": "r"}},
 	}
-	for spec, want := range map[string]map[string][]string{
-		"pdp-container": {"Query": {"debug", "sdk"}, "User": {"name"}},
-		"pdp-cloud":     {"AllowedQuery": {"debug", "sdk"}},
-		defaultSpec:     {},
+	types := map[string]reflect.Type{
+		"Check": reflect.TypeFor[leftOutCheck](), "User": reflect.TypeFor[leftOutUser](),
+		"Summary": reflect.TypeFor[leftOutSummary](), "Plain": reflect.TypeFor[string](),
+	}
+	for _, tc := range []struct {
+		typ  reflect.Type
+		spec string
+		want map[string][]string
+	}{
+		{
+			reflect.TypeFor[leftOutCheck](), "pdp-container",
+			map[string][]string{"Query": {"debug", "sdk"}, "User": {"name"}},
+		},
+		{
+			reflect.TypeFor[leftOutCheck](), "pdp-cloud",
+			map[string][]string{"AllowedQuery": {"debug", "sdk"}},
+		},
+		{reflect.TypeFor[leftOutCheck](), defaultSpec, map[string][]string{}},
+		{
+			reflect.TypeFor[[]leftOutUser](), "pdp-container",
+			map[string][]string{"User": {"name"}},
+		},
+		{
+			reflect.TypeFor[leftOutSummary](), "pdp-container",
+			map[string][]string{"User": {"key"}},
+		},
+		{reflect.TypeFor[string](), "pdp-cloud", map[string][]string{}},
 	} {
-		if got := leftOutOf(rows, spec); !reflect.DeepEqual(got, want) {
-			t.Errorf("leftOutOf(%s) = %v, want %v", spec, got, want)
+		if got := leftOutOf(rows, types, tc.typ, tc.spec); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("leftOutOf(%s, %s) = %v, want %v", tc.typ, tc.spec, got, tc.want)
 		}
 	}
 }

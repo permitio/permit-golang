@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -25,24 +26,49 @@ var userCredentials = map[string]string{
 }
 
 // TestRepositoryReplyCredentials checks that the ReplyCredentials of each operation of the
-// registry are the fields of its ResponseModel that hold a models.Secret, so that each credential
-// of the account that a reply returns joins the client's redaction set, and no value of the
-// application's data does; and that an operation of userCredentials names none.
+// registry are the fields of its ResponseModel that hold a models.Secret, and the credentials
+// that the rows of model-map.yaml of the types that it holds leave out, so that each credential
+// of the account that a reply returns joins the client's redaction set, whether the SDK reads it
+// or not, and no value of the application's data does; and that an operation of userCredentials
+// names none.
 func TestRepositoryReplyCredentials(t *testing.T) {
+	data, err := os.ReadFile(modelMapFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := parseModelMap(data)
+	if err != nil {
+		t.Fatalf("%s: %v", modelMapFile, err)
+	}
 	ops := rest.Default().Ops()
-	for _, problem := range replyCredentialProblems(ops, typesByName(modelTypes),
-		userCredentials) {
+	types := typesByName(modelTypes)
+	for _, problem := range replyCredentialProblems(ops, types,
+		omittedCredentials(m.Models, types), userCredentials) {
 		t.Error(problem)
 	}
 	t.Logf("checked the reply credentials of the %d operations of the registry", len(ops))
 }
 
+// omittedCredentials returns the left_out_credentials of each row of rows whose type types holds
+// by name, by the type.
+func omittedCredentials(rows map[string]modelRow, types map[string]reflect.Type,
+) map[reflect.Type][]string {
+	omitted := map[reflect.Type][]string{}
+	for name, row := range rows {
+		if t, ok := types[name]; ok && len(row.LeftOutCredentials) > 0 {
+			omitted[t] = row.LeftOutCredentials
+		}
+	}
+	return omitted
+}
+
 // replyCredentialProblems returns a problem for each operation of ops whose ReplyCredentials, in
-// any order, are not the credentialFields of its ResponseModel, which types holds by name, or are
-// not empty for an operation of users; and for each operation of users that ops does not hold or
-// whose model holds no credential.
+// any order, are not the credentialFields of its ResponseModel, which types holds by name, with
+// the credentials that omitted gives for the types that it holds, or are not empty for an
+// operation of users; and for each operation of users that ops does not hold or whose model
+// holds no credential.
 func replyCredentialProblems(ops []rest.Op, types map[string]reflect.Type,
-	users map[string]string,
+	omitted map[reflect.Type][]string, users map[string]string,
 ) []string {
 	var problems []string
 	held := map[string]bool{}
@@ -50,7 +76,7 @@ func replyCredentialProblems(ops []rest.Op, types map[string]reflect.Type,
 		name, _ := responseModel(op)
 		var want []string
 		if t, ok := types[name]; ok {
-			want = credentialFields(t)
+			want = credentialFields(t, omitted)
 		}
 		if _, ok := users[op.ID]; ok {
 			held[op.ID] = true
@@ -64,8 +90,9 @@ func replyCredentialProblems(ops []rest.Op, types map[string]reflect.Type,
 		if !slices.Equal(got, want) {
 			problems = append(problems, fmt.Sprintf("the operation %s names the "+
 				"ReplyCredentials %q, want %q, the fields of its ResponseModel %q that hold a "+
-				"models.Secret; list it in userCredentials when they hold the credentials of a "+
-				"user", op.ID, got, want, name))
+				"models.Secret or that its rows of model-map.yaml list in left_out_credentials; "+
+				"list it in userCredentials when they hold the credentials of a user", op.ID,
+				got, want, name))
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(users)) {
@@ -83,26 +110,34 @@ var unmarshalerType = reflect.TypeFor[json.Unmarshaler]()
 // credentialFields returns the JSON names, sorted and each once, of the fields of the struct t, at
 // any depth, that hold a credential: those whose type is a models.Secret, or a type that reads
 // its own JSON and holds one, such as models.ProxySecret, whose own fields are not the reply's,
-// after the pointers, slices, arrays, maps and models.Optional around it.
-func credentialFields(t reflect.Type) []string {
+// after the pointers, slices, arrays, maps and models.Optional around it; and the properties that
+// omitted gives for t or for a struct that it holds, the credentials of the reply that a type
+// has no field for, so that the SDK never reads them.
+func credentialFields(t reflect.Type, omitted map[reflect.Type][]string) []string {
 	found := map[string]bool{}
-	visitCredentials(t, found, map[reflect.Type]bool{})
+	visitCredentials(t, omitted, found, map[reflect.Type]bool{})
 	return slices.Sorted(maps.Keys(found))
 }
 
-// visitCredentials adds to found the JSON names of the fields of t that credentialFields returns;
-// seen holds the structs visited already, so that a struct that holds itself ends.
-func visitCredentials(t reflect.Type, found map[string]bool, seen map[reflect.Type]bool) {
+// visitCredentials adds to found the JSON names of the fields of t that credentialFields returns,
+// and the properties that omitted gives for t; seen holds the structs visited already, so that a
+// struct that holds itself ends.
+func visitCredentials(t reflect.Type, omitted map[reflect.Type][]string, found map[string]bool,
+	seen map[reflect.Type]bool,
+) {
 	t = innerType(t)
 	if t.Kind() != reflect.Struct || seen[t] {
 		return
 	}
 	seen[t] = true
+	for _, property := range omitted[t] {
+		found[property] = true
+	}
 	fields, _ := jsonFields(t)
 	for name, field := range fields {
 		inner := innerType(field.typ)
 		if !reflect.PointerTo(inner).Implements(unmarshalerType) {
-			visitCredentials(inner, found, seen)
+			visitCredentials(inner, omitted, found, seen)
 			continue
 		}
 		if holdsSecret(inner, map[reflect.Type]bool{}) {
@@ -175,6 +210,18 @@ type (
 		Next *credentialLoop `json:"next"`
 	}
 
+	// omittingItem is a struct of a list that has no field for the credentials of its object,
+	// which omitted gives for it.
+	omittingItem struct {
+		Name string `json:"name"`
+	}
+
+	// omittingModel holds omittingItem in a list, and a credential of its own.
+	omittingModel struct {
+		Items []omittingItem `json:"items"`
+		Plain models.Secret  `json:"plain"`
+	}
+
 	// credentialModel holds credentials in each shape that credentialFields finds, and values
 	// that are not credentials.
 	credentialModel struct {
@@ -208,19 +255,55 @@ func (*ownPlain) UnmarshalJSON([]byte) error { return errOwnJSON }
 // the key of a nested struct at its own depth, and a type that reads its own JSON and holds one,
 // under its own key; not a type that reads its own JSON and holds none, other values, nor a
 // field that JSON skips. A struct that holds itself ends the walk, and a model without a
-// credential has none.
+// credential has none. The credentials that omitted gives for a type join those of each model
+// that holds it, at any depth, or that is it, and of no other.
 func TestCredentialFields(t *testing.T) {
 	want := []string{"by_name", "embedded_secret", "optional", "own", "plain", "pointer", "token"}
-	if got := credentialFields(reflect.TypeFor[credentialModel]()); !slices.Equal(got, want) {
+	got := credentialFields(reflect.TypeFor[credentialModel](), nil)
+	if !slices.Equal(got, want) {
 		t.Errorf("credentialFields = %q, want %q", got, want)
 	}
 	for _, typ := range []reflect.Type{
 		reflect.TypeFor[models.UserRead](), reflect.TypeFor[credentialLoop](),
 		reflect.TypeFor[string](),
 	} {
-		if got := credentialFields(typ); len(got) != 0 {
+		if got := credentialFields(typ, nil); len(got) != 0 {
 			t.Errorf("credentialFields(%s) = %q, want none", typ, got)
 		}
+	}
+	omitted := map[reflect.Type][]string{
+		reflect.TypeFor[omittingItem](): {"client_secret", "access_token"},
+	}
+	for _, tc := range []struct {
+		typ  reflect.Type
+		want []string
+	}{
+		{reflect.TypeFor[omittingModel](), []string{"access_token", "client_secret", "plain"}},
+		{reflect.TypeFor[[]omittingItem](), []string{"access_token", "client_secret"}},
+		{reflect.TypeFor[credentialItem](), []string{"token"}},
+	} {
+		if got := credentialFields(tc.typ, omitted); !slices.Equal(got, tc.want) {
+			t.Errorf("credentialFields(%s) with omitted credentials = %q, want %q", tc.typ, got,
+				tc.want)
+		}
+	}
+}
+
+// TestOmittedCredentials checks that omittedCredentials gives the left_out_credentials of each
+// row whose type types holds, by the type, and nothing for a row without any or of a type that
+// types does not hold.
+func TestOmittedCredentials(t *testing.T) {
+	rows := map[string]modelRow{
+		"Item":  {Schema: "Item", LeftOutCredentials: []string{"client_secret"}},
+		"Model": {Schema: "Model"},
+		"Gone":  {Schema: "Gone", LeftOutCredentials: []string{"token"}},
+	}
+	types := map[string]reflect.Type{
+		"Item": reflect.TypeFor[omittingItem](), "Model": reflect.TypeFor[omittingModel](),
+	}
+	want := map[reflect.Type][]string{reflect.TypeFor[omittingItem](): {"client_secret"}}
+	if got := omittedCredentials(rows, types); !reflect.DeepEqual(got, want) {
+		t.Errorf("omittedCredentials = %v, want %v", got, want)
 	}
 }
 
@@ -233,8 +316,10 @@ func TestCredentialFields(t *testing.T) {
 func TestReplyCredentialProblems(t *testing.T) {
 	types := map[string]reflect.Type{
 		"Model": reflect.TypeFor[credentialModel](), "User": reflect.TypeFor[models.UserRead](),
-		"Login": reflect.TypeFor[credentialItem](),
+		"Login": reflect.TypeFor[credentialItem](), "Omitting": reflect.TypeFor[omittingModel](),
+		"Item": reflect.TypeFor[omittingItem](),
 	}
+	omitted := map[reflect.Type][]string{reflect.TypeFor[omittingItem](): {"client_secret"}}
 	fields := []string{"token", "plain", "by_name", "own", "optional", "pointer", "embedded_secret"}
 	valid := []rest.Op{
 		{ID: "read_model", ResponseModel: "Model", ReplyCredentials: fields},
@@ -242,9 +327,14 @@ func TestReplyCredentialProblems(t *testing.T) {
 		{ID: "get_user", ResponseModel: "User"},
 		{ID: "is_allowed"},
 		{ID: "login", ResponseModel: "Login"},
+		{
+			ID: "read_omitting", ResponseModel: "Omitting",
+			ReplyCredentials: []string{"plain", "client_secret"},
+		},
+		{ID: "list_items", ResponseModel: "Item", ReplyCredentials: []string{"client_secret"}},
 	}
 	users := map[string]string{"login": "the credentials of a user"}
-	if problems := replyCredentialProblems(valid, types, users); problems != nil {
+	if problems := replyCredentialProblems(valid, types, omitted, users); problems != nil {
 		t.Errorf("replyCredentialProblems of valid operations = %q, want none", problems)
 	}
 	for _, tc := range []struct {
@@ -263,8 +353,9 @@ func TestReplyCredentialProblems(t *testing.T) {
 			want: []string{`the operation read_model names the ReplyCredentials ["by_name" ` +
 				`"embedded_secret" "name" "optional" "own" "plain" "pointer" "token"], want ` +
 				`["by_name" "embedded_secret" "optional" "own" "plain" "pointer" "token"], the ` +
-				`fields of its ResponseModel "Model" that hold a models.Secret; list it in ` +
-				`userCredentials when they hold the credentials of a user`},
+				`fields of its ResponseModel "Model" that hold a models.Secret or that its rows ` +
+				`of model-map.yaml list in left_out_credentials; list it in userCredentials ` +
+				`when they hold the credentials of a user`},
 		},
 		{
 			name:  "a credential that is missing",
@@ -282,6 +373,16 @@ func TestReplyCredentialProblems(t *testing.T) {
 			users: map[string]string{},
 			want: []string{`the operation get_user names the ReplyCredentials ["password"], ` +
 				`want [], the fields of its ResponseModel "User"`},
+		},
+		{
+			name: "a credential that a model leaves out, which the operation does not name",
+			op: rest.Op{
+				ID: "list_items", ResponseModel: "Item", ReplyCredentials: []string{},
+			},
+			users: map[string]string{},
+			want: []string{`the operation list_items names the ReplyCredentials [], want ` +
+				`["client_secret"], the fields of its ResponseModel "Item" that hold a ` +
+				`models.Secret or that its rows of model-map.yaml list in left_out_credentials`},
 		},
 		{
 			name:  "a model that types does not hold",
@@ -315,7 +416,7 @@ func TestReplyCredentialProblems(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := replyCredentialProblems([]rest.Op{tc.op}, types, tc.users)
+			got := replyCredentialProblems([]rest.Op{tc.op}, types, omitted, tc.users)
 			if len(got) != len(tc.want) {
 				t.Fatalf("replyCredentialProblems = %q, want %d problems", got, len(tc.want))
 			}

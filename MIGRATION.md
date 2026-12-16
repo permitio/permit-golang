@@ -507,8 +507,8 @@ fixed message that starts with `permit: `, and the client replaces its credentia
 before the handler gets it, as it does in its errors: its API key, the credential of a proxy config
 that its calls send or return, the bearer token of the webhook of an Elements config that its calls
 send, the key that a read of an API key returns, and the credentials in the configurations of the
-PDPs of an environment's statistics. The values that its calls return as
-data, such as an attribute of a user named `password`, are not among them.
+PDPs of an environment's statistics or of the list of its PDP configs. The values that its calls
+return as data, such as an attribute of a user named `password`, are not among them.
 
 <a id="M-errors-1"></a>
 ### M-errors-1: PermitError becomes *permit.Error
@@ -3997,15 +3997,22 @@ and `AllChildren` and `AllParents` read every page. `RemoveRole` and `RemoveGrou
 name what they remove, return an error that matches `permit.ErrNotFound` for a 404.
 
 <a id="M-pdps-1"></a>
-### M-pdps-1: ListPdpConfigs of the generated client is not in v2
+### M-pdps-1: ListPdpConfigs of the generated client becomes PDPs.List
 
 - v1: `openapi.PolicyDecisionPointsApiService.ListPdpConfigs`
-- v2: not exposed in v2
+- v2: `permit.PDPsService.List`
 
 v1 listed the configurations of the PDPs of an environment only through the generated client of
-`pkg/openapi`. v2 does not list them yet, as the API is due to change what the route returns.
-`permit.EnvironmentsService.Stats` returns the configurations of the PDPs of an environment, each
-with its ID, in `PDPConfigs`, as [M-environments-9](#M-environments-9) says.
+`pkg/openapi`. Call `client.PDPs.List(ctx, opts)` instead, which lists those of the environment
+of the client's scope, as [M-scope-1](#M-scope-1) says, with an environment-level API key, or
+`client.PDPs.All(ctx, opts)`, which reads every page. `List` returns a
+`*permit.Page[models.PDPConfig]` in place of v1's list of `models.PDPConfigRead`: a
+`models.PDPConfig` has `ID`, `OrganizationID`, `ProjectID` and `EnvironmentID` in place of `Id`,
+`OrganizationId`, `ProjectId` and `EnvironmentId`, and the fields of the reply that v1 dropped,
+but no field for the PDP's key, which v1 returned, nor for its token for the OPAL server: v2
+never reads them from the list, and the client replaces them in its later errors and log lines.
+`permit.EnvironmentsService.Stats` returns them, in the `PDPConfigs` of the statistics of the
+environment, as [M-environments-9](#M-environments-9) says.
 
 <a id="M-pdps-2"></a>
 ### M-pdps-2: The routes of whoever runs a PDP are not in v2

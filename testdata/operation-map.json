@@ -246,6 +246,12 @@
     "ImplicitGrantsService.UpdateConditions": [
       "update_implicit_grants_conditions"
     ],
+    "PDPsService.All": [
+      "list_pdp_configs"
+    ],
+    "PDPsService.List": [
+      "list_pdp_configs"
+    ],
     "PDPsService.Refresh": [
       "refresh_environment_pdp_data"
     ],

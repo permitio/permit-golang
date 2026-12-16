@@ -39,13 +39,15 @@
 // and other groups to them, by the instance key of a group, as group says, the list and the
 // approval of the user invites of an environment, as userInvite says, the configs of Permit
 // Elements of an environment, as elementsConfig says, the access requests that a user of a tenant
-// files and reviews through such a config, as accessRequest says, and the refreshes of the data
-// of the PDPs of an environment, as refreshPDPs and refreshPDP say. A delete of a
-// condition set rule that the fake does not hold gets 404, as a DELETE of a collection with a
-// body does, and as the API answers it, though the API's documentation says that it skips such a
-// delete. A create of an action group whose key is the key of an action of its resource gets 409,
-// as isActionKey says. An update of an environment keeps each claim of the JWKS configuration
-// that it leaves out, and clears each that it sends null for, as keepJWKSClaims says.
+// files and reviews through such a config, as accessRequest says, the list of the configurations
+// of the PDPs of an environment, the one that pdpConfig gives it, with the PDP's credentials, as
+// a JSON array, and the refreshes of the data of its PDPs, as refreshPDPs and refreshPDP say. A
+// delete of a condition set rule that the fake does not hold gets 404, as a DELETE of a
+// collection with a body does, and as the API answers it, though the API's documentation says
+// that it skips such a delete. A create of an action group whose key is the key of an action of
+// its resource gets 409, as isActionKey says. An update of an environment keeps each claim of the
+// JWKS configuration that it leaves out, and clears each that it sends null for, as
+// keepJWKSClaims says.
 //
 // A request to a route that the fake was not given fails the test, whatever its API key. Each
 // other request must carry an API key that the fake knows: the project's, or one it issued. An

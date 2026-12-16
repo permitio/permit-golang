@@ -250,3 +250,68 @@ func TestCheckPassesCleanOutput(t *testing.T) {
 		t.Errorf("Check reported %q for output without a secret, want nothing", got)
 	}
 }
+
+// The types of TestHolds: a value with a secret in each place that Holds looks, unexported too,
+// and a type whose String hides its secret, as a models.Secret prints a marker.
+type (
+	hidden struct{ value string }
+
+	holder struct {
+		Name    string
+		pointer *string
+		list    []any
+		array   [2]string
+		byName  map[string]string
+		byKey   map[string]int
+		raw     []byte
+		hidden  hidden
+		loop    *holder
+	}
+)
+
+// String hides the secret of h, which Holds still finds.
+func (hidden) String() string { return "[redacted]" }
+
+// TestHolds checks that Holds finds a secret in a string that contains it, directly and through
+// a pointer, an interface, an exported and an unexported field, a slice, an array, the key and
+// the value of a map, a byte slice and a type whose String hides it; that it finds none in a
+// value without it, a nil pointer, a nil interface or a value whose strings hold a part of it;
+// and that it reports false for an empty secret.
+func TestHolds(t *testing.T) {
+	secret := Key("holds")
+	text := "before " + secret + " after"
+	for name, v := range map[string]any{
+		"a string":                text,
+		"a pointer to a string":   &text,
+		"an exported field":       holder{Name: text},
+		"an unexported pointer":   holder{pointer: &text},
+		"an item of a list":       holder{list: []any{1, text}},
+		"an item of an array":     holder{array: [2]string{"", text}},
+		"the value of a map":      holder{byName: map[string]string{"k": text}},
+		"the key of a map":        holder{byKey: map[string]int{text: 1}},
+		"a byte slice":            holder{raw: []byte(text)},
+		"a hidden field":          holder{hidden: hidden{value: secret}},
+		"a field of a nested one": &holder{loop: &holder{Name: secret}},
+		"a list of values":        []holder{{}, {Name: secret}},
+	} {
+		if !Holds(v, secret) {
+			t.Errorf("Holds of %s = false, want true", name)
+		}
+	}
+	for name, v := range map[string]any{
+		"another string":   "no key here",
+		"a part of it":     holder{Name: secret[:len(secret)-1], raw: []byte(secret[1:])},
+		"a nil pointer":    (*holder)(nil),
+		"a nil interface":  nil,
+		"the zero value":   holder{},
+		"a number":         42,
+		"a nil byte slice": holder{raw: nil},
+	} {
+		if Holds(v, secret) {
+			t.Errorf("Holds of %s = true, want false", name)
+		}
+	}
+	if Holds(text, "") {
+		t.Error("Holds of an empty secret = true, want false")
+	}
+}

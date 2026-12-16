@@ -16,6 +16,7 @@ import (
 	"github.com/permitio/permit-golang/v2/internal/scope"
 	"github.com/permitio/permit-golang/v2/internal/transport"
 	"github.com/permitio/permit-golang/v2/internal/validate"
+	"github.com/permitio/permit-golang/v2/internal/wire"
 )
 
 // The environment variables that [New] reads for a setting that no option gives. A variable
@@ -304,7 +305,8 @@ func WithRetry(policy RetryPolicy) Option {
 // without WithScope, the client may first look up the scope of its API key. Give an empty
 // environment to a client that acts on a project only. New returns an error that matches
 // ErrInvalidConfig for an environment without a project, an empty project, and a project or an
-// environment that is . or .., which would change the route of every call.
+// environment that is . or .., or that holds a /, a ?, a #, a %, a backslash or a control
+// character, which would change the route of every call.
 func WithScope(project, environment string) Option {
 	shown := strconv.Quote(redact.ScrubString(nil, project)) + ", " +
 		strconv.Quote(redact.ScrubString(nil, environment))
@@ -319,7 +321,9 @@ func WithScope(project, environment string) Option {
 
 // checkScope returns the error of a scope that setting, WithScope or Client.WithScope, gives and
 // rejects: an environment without a project, an empty project, and a project or an environment
-// that is . or .., which would change the route of every call that fills it in.
+// that is . or .., or that holds a character that no escaping keeps in one segment, as
+// wire.Unsendable reports, either of which would change the route of every call that fills it
+// in. It checks the project first.
 func checkScope(setting, project, environment string) error {
 	if project == "" && environment != "" {
 		return &configError{setting: setting, rule: validate.ScopeEnvironmentWithoutProject}
@@ -330,8 +334,16 @@ func checkScope(setting, project, environment string) error {
 	if isDotSegment(project) {
 		return &configError{setting: setting + ": project", rule: validate.PathSegmentDot}
 	}
+	if wire.Unsendable(project) {
+		return &configError{setting: setting + ": project", rule: validate.PathSegmentUnsendable}
+	}
 	if isDotSegment(environment) {
 		return &configError{setting: setting + ": environment", rule: validate.PathSegmentDot}
+	}
+	if wire.Unsendable(environment) {
+		return &configError{
+			setting: setting + ": environment", rule: validate.PathSegmentUnsendable,
+		}
 	}
 	return nil
 }

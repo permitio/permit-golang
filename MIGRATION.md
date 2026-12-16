@@ -320,9 +320,10 @@ client, err := permit.New(
 
 `permit.New` checks the scope and returns an error that matches `permit.ErrInvalidConfig` for an
 environment without a project, an empty project, and a project or an environment that is `.` or
-`..`; v1's `SetContext` returned no error. An empty environment gives a client that acts on a
-project only. Without `permit.WithScope`, the client acts on the scope of its API key, as
-[M-scope-2](#M-scope-2) says.
+`..`, or that holds a `/`, a `?`, a `#`, a `%`, a backslash or a control character
+([M-wire-6](#M-wire-6)); v1's `SetContext` returned no error. An empty environment gives a client
+that acts on a project only. Without `permit.WithScope`, the client acts on the scope of its API
+key, as [M-scope-2](#M-scope-2) says.
 
 The scope of a client is fixed for its life. Where v1's `SetContext` changed the scope of the
 client for every goroutine that used it, call `Client.WithScope(project, environment)`: it returns
@@ -3155,10 +3156,11 @@ not wait for sync, and returns only an error.
 - v2: `permit.UsersService.Get`
 
 `UsersService.Get(ctx, userKey)` takes the key or the ID of the user, as all three v1 methods
-sent the same request: pass `id.String()` for a `uuid.UUID`. A key that holds a `/`, a `%` or a
-`|` is sent escaped, as one segment of the path, and an empty key, `.` or `..` is an error that
-matches `permit.ErrInvalidConfig`, with no request for the user. A user that the environment
-does not have is a `*permit.Error` that matches `permit.ErrNotFound`.
+sent the same request: pass `id.String()` for a `uuid.UUID`. A key is sent escaped, as one segment
+of the path, such as `idp%7Calice` for `idp|alice`, and an empty key, `.` or `..`, or a key that
+holds a `/` or a `%` ([M-wire-6](#M-wire-6)), is an error that matches `permit.ErrInvalidConfig`,
+with no request for the user. A user that the environment does not have is a `*permit.Error` that
+matches `permit.ErrNotFound`.
 
 <a id="M-users-3"></a>
 ### M-users-3: List takes UsersListOptions, and All reads every page
@@ -4694,7 +4696,8 @@ v2 makes these choices on purpose, although a new major version could have made 
 - Identifiers as they are given: v2 sends a key or an ID as one segment of the path, escaped, and
   does not check its form, such as whether it is a UUID, so a method that takes the key of an
   object takes its ID too. An empty one, `.` and `..` fail before any request, as
-  [M-wire-3](#M-wire-3) says.
+  [M-wire-3](#M-wire-3) says, and so does one with a character that no escaping keeps in one
+  segment, as [M-wire-6](#M-wire-6) says.
 - The attribute filters of the tenants, the roles and the actions of a resource:
   `permit.TenantsListOptions`, `permit.RolesListOptions` and `permit.ResourceActionsListOptions`
   send each as the query parameter `attr_<name>`, as v1's `ListByAttributes` did, although the

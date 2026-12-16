@@ -92,7 +92,7 @@ type Request struct {
 	Method string
 
 	// RawPath is the path exactly as the client sent it, with its escapes, such as
-	// /v2/facts/proj/env/users/a%2Fb.
+	// /v2/facts/proj/env/users/a%20b.
 	RawPath string
 
 	// RawQuery is the query exactly as the client sent it, without the "?".

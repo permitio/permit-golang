@@ -299,12 +299,12 @@ func TestUserKeysInThePath(t *testing.T) {
 		},
 	}
 	for key, want := range map[string]string{
-		"a b|c;d":             "/v2/facts/p/e/users/a%20b%7Cc%3Bd",
-		"idp|a+b@example.com": "/v2/facts/p/e/users/idp%7Ca+b@example.com",
-		fixtures.UUIDKey:      "/v2/facts/p/e/users/" + fixtures.UUIDKey,
-		".hidden":             "/v2/facts/p/e/users/.hidden",
-		fixtures.TypedKey:     "/v2/facts/p/e/users/" + fixtures.TypedKey,
-		"é" + " " + "x":       "/v2/facts/p/e/users/%C3%A9%E2%80%A8x",
+		"a b|c;d":                          "/v2/facts/p/e/users/a%20b%7Cc%3Bd",
+		"idp|a+b@example.com":              "/v2/facts/p/e/users/idp%7Ca+b@example.com",
+		fixtures.UUIDKey:                   "/v2/facts/p/e/users/" + fixtures.UUIDKey,
+		".hidden":                          "/v2/facts/p/e/users/.hidden",
+		fixtures.TypedKey:                  "/v2/facts/p/e/users/" + fixtures.TypedKey,
+		"é" + fixtures.LineSeparator + "x": "/v2/facts/p/e/users/%C3%A9%E2%80%A8x",
 	} {
 		for _, m := range methods {
 			api := mockpermit.NewAPI(t)

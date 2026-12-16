@@ -106,6 +106,10 @@ func TestWithScopeRejectsWhatTheOptionRejects(t *testing.T) {
 		{"..", "", "Client.WithScope: project", validate.PathSegmentDot},
 		{"my-project", "..", "Client.WithScope: environment", validate.PathSegmentDot},
 		{"my-project", ".", "Client.WithScope: environment", validate.PathSegmentDot},
+		{"a/b", "production", "Client.WithScope: project", validate.PathSegmentUnsendable},
+		{"my-project", "50%", "Client.WithScope: environment", validate.PathSegmentUnsendable},
+		{"my-project", "a\nb", "Client.WithScope: environment", validate.PathSegmentUnsendable},
+		{"a?b", "..", "Client.WithScope: project", validate.PathSegmentUnsendable},
 	} {
 		t.Run(tc.project+"/"+tc.environment, func(t *testing.T) {
 			d, err := parent.WithScope(tc.project, tc.environment)

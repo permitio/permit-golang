@@ -599,6 +599,7 @@ github.com/permitio/permit-golang/v2 TestURLPrecedence
 github.com/permitio/permit-golang/v2 TestTimeouts
 github.com/permitio/permit-golang/v2 TestURLNormalization
 github.com/permitio/permit-golang/v2 TestInvalidConfiguration
+github.com/permitio/permit-golang/v2 TestWithScopeAcceptsWhatEscapingKeepsInOneSegment
 github.com/permitio/permit-golang/v2 TestOptionsPrintNoKey
 github.com/permitio/permit-golang/v2 TestPrintingNeverShowsTheKey
 github.com/permitio/permit-golang/v2 TestOwnHTTPClient

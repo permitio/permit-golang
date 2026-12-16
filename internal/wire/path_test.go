@@ -79,6 +79,7 @@ func TestPath(t *testing.T) {
 		{userRoute, []string{"p", "e", "..."}, "/v2/facts/p/e/users/..."},
 		{userRoute, []string{"p", "e", "a+b@c=d"}, "/v2/facts/p/e/users/a+b@c=d"},
 		{userRoute, []string{"p", "e", "\xff"}, "/v2/facts/p/e/users/%FF"},
+		{userRoute, []string{"p", "e", "a\u0085b"}, "/v2/facts/p/e/users/a%C2%85b"},
 		{"/v2/api-key/scope", nil, "/v2/api-key/scope"},
 		{"/v2/x/{a}/y/{b}", []string{"1", "2"}, "/v2/x/1/y/2"},
 	} {
@@ -171,6 +172,9 @@ func TestPathRejectsUnsendableCharacters(t *testing.T) {
 		if rejected != want || rejected && pathErr.Rule != unsendable {
 			t.Errorf("Path(%q) returned %v; want a *PathError with the rule %s: %t", value, err,
 				unsendable.ID, want)
+		}
+		if got := Unsendable(value); got != want {
+			t.Errorf("Unsendable(%q) = %t, want %t", value, got, want)
 		}
 	}
 }

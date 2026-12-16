@@ -8,7 +8,7 @@
 //
 //	{"type": "request", "mode": "wire", "target": "api", "method": "GET",
 //	 "template": "/v2/facts/{proj_id}/{env_id}/users/{user_id}",
-//	 "path": "/v2/facts/p/e/users/a%2Fb", "status": 200, "test": "TestUsers/get"}
+//	 "path": "/v2/facts/p/e/users/a%20b", "status": 200, "test": "TestUsers/get"}
 //
 // written on one line, with the route's path, its parameters escaped, after any path of the base
 // URL, and without the query, the headers or the body. The template is the route the request was

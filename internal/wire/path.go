@@ -100,7 +100,7 @@ func Path(route string, values ...string) (string, error) {
 				Rule: validate.PathSegmentDot,
 			}
 		}
-		if strings.ContainsFunc(value, unsendable) {
+		if Unsendable(value) {
 			return "", &PathError{
 				Route: route, Placeholder: names[next],
 				Rule: validate.PathSegmentUnsendable,
@@ -110,6 +110,13 @@ func Path(route string, values ...string) (string, error) {
 		next++
 	}
 	return strings.Join(segments, "/"), nil
+}
+
+// Unsendable reports whether value holds a character that no escaping keeps in one segment of
+// a path on the way to the API, as [Path] says: a /, a ?, a #, a %, a backslash, a byte under
+// 0x20 or 0x7F.
+func Unsendable(value string) bool {
+	return strings.ContainsFunc(value, unsendable)
 }
 
 // unsendable reports whether c is a character that no escaping keeps in one segment of a path on

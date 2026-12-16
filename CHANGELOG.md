@@ -70,7 +70,8 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
 - `WithScope(project, environment)` sets the project and the environment that the client's calls
   act on, by key or by ID, and the client then sends no request for the scope of its API key.
   `New` returns an error that matches `ErrInvalidConfig` for an environment without a project, an
-  empty project, and a project or an environment that is `.` or `..`.
+  empty project, and a project or an environment that is `.` or `..`, or that holds a `/`, a `?`, a
+  `#`, a `%`, a backslash or a control character.
 - `Client.Scope(ctx)` returns the `permit.Scope`, the project and the environment, that the
   client's calls act on: those that `WithScope` gave, or else those of the API key, which the
   client looks up once with `GET /v2/api-key/scope`. The calls that need the scope while the
@@ -271,9 +272,9 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   stores null for the settings, and switches the project from its policy repository back to
   Permit's policy. `Name` is left out when it is empty, and the project keeps it.
 - A key of a project is sent as one segment of the path, escaped; an empty key, `.` or `..` is
-  an error that matches `ErrInvalidConfig`, and no request is sent. `Delete` returns nil when the API answers 404, as the project is gone
-  already. `Create` is sent again after a 429 only; the other calls are sent again after a 500,
-  502, 503 or 504 reply or a failed connection too.
+  an error that matches `ErrInvalidConfig`, and no request is sent. `Delete` returns nil when the
+  API answers 404, as the project is gone already. `Create` is sent again after a 429 only; the
+  other calls are sent again after a 500, 502, 503 or 504 reply or a failed connection too.
 
 ### Environments
 

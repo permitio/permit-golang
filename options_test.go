@@ -812,6 +812,24 @@ func TestInvalidConfiguration(t *testing.T) {
 			setting: "WithScope: environment", rule: validate.PathSegmentDot,
 		},
 		{
+			name: "a project that holds a /", opts: []Option{WithScope("a/b", "production")},
+			setting: "WithScope: project", rule: validate.PathSegmentUnsendable,
+		},
+		{
+			name: "an environment that holds a %", opts: []Option{WithScope("my-project", "50%")},
+			setting: "WithScope: environment", rule: validate.PathSegmentUnsendable,
+		},
+		{
+			name:    "an environment that holds a control character",
+			opts:    []Option{WithScope("my-project", "a\nb")},
+			setting: "WithScope: environment", rule: validate.PathSegmentUnsendable,
+		},
+		{
+			name:    "a project that holds a ? and an environment that is ..",
+			opts:    []Option{WithScope("a?b", "..")},
+			setting: "WithScope: project", rule: validate.PathSegmentUnsendable,
+		},
+		{
 			name: "an empty default tenant", opts: []Option{WithDefaultTenant("")},
 			setting: "WithDefaultTenant", rule: validate.DefaultTenantEmpty,
 		},
@@ -852,6 +870,24 @@ func TestInvalidConfiguration(t *testing.T) {
 	scanner.Check(t)
 	api.AssertUntouched()
 	pdp.AssertUntouched()
+}
+
+// TestWithScopeAcceptsWhatEscapingKeepsInOneSegment checks that a scope whose project holds a
+// space and whose environment holds a | and an é, which a path sends escaped in one segment,
+// builds a client with New and with Client.WithScope, each with the scope given.
+func TestWithScopeAcceptsWhatEscapingKeepsInOneSegment(t *testing.T) {
+	clearEnv(t)
+	want := Scope{Project: "my project", Environment: "prod|é"}
+	c := mustNew(t, append(localOptions(), WithScope(want.Project, want.Environment))...)
+	t.Cleanup(func() { _ = c.Close() })
+	if got := knownScope(c); got != want {
+		t.Errorf("the client of New has the scope %v, want %v", got, want)
+	}
+	parent := mustNew(t, localOptions()...)
+	t.Cleanup(func() { _ = parent.Close() })
+	if got := knownScope(mustWithScope(t, parent, want.Project, want.Environment)); got != want {
+		t.Errorf("the client of Client.WithScope has the scope %v, want %v", got, want)
+	}
 }
 
 // printVerbs are the fmt verbs, with flags and widths, that the printing tests use.

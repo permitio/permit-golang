@@ -321,6 +321,18 @@ func TestCheckModules(t *testing.T) {
 			},
 		},
 		{
+			name: "a zip marker with no module line",
+			changes: []change{
+				{file: ".github/go.mod", to: "// It only keeps .github out of the module zip.\n"},
+			},
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: .github/go.mod: .github/go.mod has no module line; a zip marker must " +
+					"name its module, and nothing else, so add the module line\n",
+				"cicheck: rules that do not hold: 1\n",
+			},
+		},
+		{
 			name:     "a Go file under a zip marker",
 			changes:  []change{marker, {file: ".github/scripts/x.go", to: "package x\n"}},
 			wantExit: exitFailed,

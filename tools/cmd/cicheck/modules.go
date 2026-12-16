@@ -189,7 +189,10 @@ func (c *checker) checkModules(setup moduleSetup) int {
 func (c *checker) checkZipMarker(marker zipMarker) {
 	goMod := path.Join(marker.dir, "go.mod")
 	var moduleLine modfile.Expr
-	if marker.goMod.Module != nil {
+	if marker.goMod.Module == nil {
+		c.add(goMod, 0, "%s has no module line; a zip marker must name its module, and nothing "+
+			"else, so add the module line", goMod)
+	} else {
 		moduleLine = marker.goMod.Module.Syntax
 	}
 	for _, stmt := range marker.goMod.Syntax.Stmt {

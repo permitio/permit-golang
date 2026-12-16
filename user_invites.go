@@ -189,8 +189,9 @@ func (s *UserInvitesService) Get(ctx context.Context, userInviteID string,
 // Create creates an invite in the environment with
 // POST /v2/facts/{proj_id}/{env_id}/user_invites, and returns it as the API returns it, with its
 // ID. The request holds each field of invite, also when it is empty, as the spec requires each,
-// but a ResourceInstanceID that is unset, as [models.ElementsUserInviteCreate] says; [models.Null]
-// sends null for an invite without a resource instance.
+// but a Key, a FirstName, a LastName or a ResourceInstanceID that is unset, as
+// [models.ElementsUserInviteCreate] says; [models.Null] sends null for an invite without a key,
+// without a name or without a resource instance.
 //
 // Create is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [UserInvitesService] says. It is sent again only after a 429, which the API did
@@ -217,8 +218,9 @@ func (s *UserInvitesService) Create(ctx context.Context, invite models.ElementsU
 // Update changes the invite whose ID is userInviteID with
 // PATCH /v2/facts/{proj_id}/{env_id}/user_invites/{user_invite_id}, and returns it as the API
 // returns it. The request holds each field of update, also when it is empty, as the spec requires
-// each, but a ResourceInstanceID that is unset, as [models.ElementsUserInviteUpdate] says;
-// [models.Null] sends null for an invite without a resource instance.
+// each, but a Key, a FirstName, a LastName or a ResourceInstanceID that is unset, as
+// [models.ElementsUserInviteUpdate] says; [models.Null] sends null for an invite without a key,
+// without a name or without a resource instance.
 //
 // Update is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [UserInvitesService] says. Sending the same update twice leaves the invite as

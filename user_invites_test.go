@@ -41,10 +41,10 @@ const (
 
 // inviteFields are the fields of the invite of the tests, as a create and an update send them.
 var inviteFields = models.ElementsUserInviteCreate{
-	Key: "alice@example.com", Status: models.UserInviteStatusPending,
-	Email: "alice@example.com", FirstName: "Alice", LastName: "Liddell",
-	RoleID: fixtures.UUIDKey, TenantID: fixtures.UUIDKey,
-	ResourceInstanceID: models.Some(fixtures.UUIDKey),
+	Key: models.Some("alice@example.com"), Status: models.UserInviteStatusPending,
+	Email: "alice@example.com", FirstName: models.Some("Alice"),
+	LastName: models.Some("Liddell"), RoleID: fixtures.UUIDKey,
+	TenantID: fixtures.UUIDKey, ResourceInstanceID: models.Some(fixtures.UUIDKey),
 }
 
 // inviteApproval is the approval of the tests, with an attribute.
@@ -586,15 +586,18 @@ func TestNotFoundOfOtherUserInviteCalls(t *testing.T) {
 // TestUserInviteBodies checks the bodies of Create, Update and Approve byte for byte against the
 // golden files in testdata/golden: a create and an update with every field, whose values keep
 // <, > and & as they are; a create and an update with every field but a resource instance of
-// Null, which send null for it; and the zero create and update, which still send each field,
-// empty, as the spec requires each, but the resource instance, which an unset Optional leaves
-// out; an approval with attributes, and approvals with nil and with empty attributes, which both
-// send {}, and the zero approval, which still sends the email address and the key, empty.
+// Null, which send null for it; a create and an update with every field but a key and names of
+// Null, which send null for each; and the zero create and update, which still send each field
+// that is no Optional, empty, as the spec requires each, but leave out the key, the names and
+// the resource instance, which an unset Optional leaves out; an approval with attributes, and
+// approvals with nil and with empty attributes, which both send {}, and the zero approval, which
+// still sends the email address and the key, empty.
 func TestUserInviteBodies(t *testing.T) {
 	every := models.ElementsUserInviteCreate{
-		Key: "alice@example.com", Status: models.UserInviteStatusApproved,
-		Email: "alice+invites@example.com", FirstName: "A" + fixtures.LineSeparator + "lice",
-		LastName: "<Liddell> & co", RoleID: fixtures.UUIDKey, TenantID: "tenant-a",
+		Key: models.Some("alice@example.com"), Status: models.UserInviteStatusApproved,
+		Email: "alice+invites@example.com", RoleID: fixtures.UUIDKey, TenantID: "tenant-a",
+		FirstName:          models.Some("A" + fixtures.LineSeparator + "lice"),
+		LastName:           models.Some("<Liddell> & co"),
 		ResourceInstanceID: models.Some("00000000-0000-4000-8000-000000000413"),
 	}
 	create := func(invite models.ElementsUserInviteCreate) func(context.Context, *Client) error {
@@ -617,6 +620,9 @@ func TestUserInviteBodies(t *testing.T) {
 	}
 	nullInstance := every
 	nullInstance.ResourceInstanceID = models.Null[string]()
+	nullNames := every
+	nullNames.Key, nullNames.FirstName = models.Null[string](), models.Null[string]()
+	nullNames.LastName = models.Null[string]()
 	noAttributes := models.ElementsUserInviteApprove{Email: "alice@example.com", Key: "alice"}
 	emptyAttributes := noAttributes
 	emptyAttributes.Attributes = models.Attributes{}
@@ -632,6 +638,10 @@ func TestUserInviteBodies(t *testing.T) {
 			create(nullInstance),
 		},
 		{
+			"create_user_invite.null-key-and-names.golden", createInviteRoute, inviteReadBody,
+			create(nullNames),
+		},
+		{
 			"create_user_invite.zero.golden", createInviteRoute, inviteReadBody,
 			create(models.ElementsUserInviteCreate{}),
 		},
@@ -642,6 +652,10 @@ func TestUserInviteBodies(t *testing.T) {
 		{
 			"update_user_invite.null-instance.golden", updateInviteRoute, inviteReadBody,
 			update(models.ElementsUserInviteUpdate(nullInstance)),
+		},
+		{
+			"update_user_invite.null-key-and-names.golden", updateInviteRoute, inviteReadBody,
+			update(models.ElementsUserInviteUpdate(nullNames)),
 		},
 		{
 			"update_user_invite.zero.golden", updateInviteRoute, inviteReadBody,

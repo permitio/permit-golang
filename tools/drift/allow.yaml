@@ -488,54 +488,6 @@ allow:
       the API's documentation hides the roles of the user of an audit log, the relationship
       tuples of its roles, whose keys assigned_roles holds, so UserObj leaves them out
     trigger: when the API's documentation describes the roles of UserObj
-  - key: round trip ElementsUserInviteCreate#/key
-    reason: >-
-      the published spec types the key of the user of a create of a user invite as a string or
-      null; ElementsUserInviteCreate holds it in no Optional, as whether the API takes null for
-      it is not measured, so the SDK sends a string, and reads null as the empty string
-    trigger: >-
-      when the phase api.user_invites of the local harness measures whether the API takes null
-      for key of ElementsUserInviteCreate
-  - key: round trip ElementsUserInviteCreate#/first_name
-    reason: >-
-      the published spec types the first name of the user of a create of a user invite as a
-      string or null; ElementsUserInviteCreate holds it in no Optional, as whether the API takes
-      null for it is not measured, so the SDK sends a string, and reads null as the empty string
-    trigger: >-
-      when the phase api.user_invites of the local harness measures whether the API takes null
-      for first_name of ElementsUserInviteCreate
-  - key: round trip ElementsUserInviteCreate#/last_name
-    reason: >-
-      the published spec types the last name of the user of a create of a user invite as a
-      string or null; ElementsUserInviteCreate holds it in no Optional, as whether the API takes
-      null for it is not measured, so the SDK sends a string, and reads null as the empty string
-    trigger: >-
-      when the phase api.user_invites of the local harness measures whether the API takes null
-      for last_name of ElementsUserInviteCreate
-  - key: round trip ElementsUserInviteUpdate#/key
-    reason: >-
-      the published spec types the key of the user of an update of a user invite as a string or
-      null; ElementsUserInviteUpdate holds it in no Optional, as whether the API takes null for
-      it is not measured, so the SDK sends a string, and reads null as the empty string
-    trigger: >-
-      when the phase api.user_invites of the local harness measures whether the API takes null
-      for key of ElementsUserInviteUpdate
-  - key: round trip ElementsUserInviteUpdate#/first_name
-    reason: >-
-      the published spec types the first name of the user of an update of a user invite as a
-      string or null; ElementsUserInviteUpdate holds it in no Optional, as whether the API takes
-      null for it is not measured, so the SDK sends a string, and reads null as the empty string
-    trigger: >-
-      when the phase api.user_invites of the local harness measures whether the API takes null
-      for first_name of ElementsUserInviteUpdate
-  - key: round trip ElementsUserInviteUpdate#/last_name
-    reason: >-
-      the published spec types the last name of the user of an update of a user invite as a
-      string or null; ElementsUserInviteUpdate holds it in no Optional, as whether the API takes
-      null for it is not measured, so the SDK sends a string, and reads null as the empty string
-    trigger: >-
-      when the phase api.user_invites of the local harness measures whether the API takes null
-      for last_name of ElementsUserInviteUpdate
   - key: round trip ElementsUserInviteRead#/key
     reason: >-
       the published spec types the key of the user of a user invite as a string or null, and

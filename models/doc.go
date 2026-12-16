@@ -5,12 +5,12 @@
 //
 // A field of an update model that the API accepts null for is an [Optional], which has three
 // states: unset, its zero value, leaves the field out of the body, so the API keeps what it
-// stores; [Null] sends null; and [Some] sends a value. The ResourceInstanceID of
-// [ElementsUserInviteCreate] and of [ElementsUserInviteUpdate] is an Optional because the API
-// takes null there, but the spec requires the field and what the API does when it is left out
-// is not confirmed yet, so set it with Some or Null. A nested map that the API does not accept
-// null for is a plain map whose field is tagged omitzero instead: nil leaves the field out, and
-// an empty map that is not nil sends {}.
+// stores; [Null] sends null; and [Some] sends a value. The Key, the FirstName, the LastName and
+// the ResourceInstanceID of [ElementsUserInviteCreate] and of [ElementsUserInviteUpdate] are each
+// an Optional because the API takes null there, but the spec requires each field and what the API
+// does when one is left out is not confirmed yet, so set each with Some or Null. A nested map that
+// the API does not accept null for is a plain map whose field is tagged omitzero instead: nil
+// leaves the field out, and an empty map that is not nil sends {}.
 //
 // # Enums
 //

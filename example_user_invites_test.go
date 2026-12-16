@@ -29,11 +29,11 @@ func ExampleUserInvitesService() {
 
 	ctx := context.Background()
 	invite, err := client.UserInvites.Create(ctx, models.ElementsUserInviteCreate{
-		Key:                "alice@example.com",
+		Key:                models.Some("alice@example.com"),
 		Status:             models.UserInviteStatusPending,
 		Email:              "alice@example.com",
-		FirstName:          "Alice",
-		LastName:           "Liddell",
+		FirstName:          models.Some("Alice"),
+		LastName:           models.Some("Liddell"),
 		RoleID:             "00000000-0000-4000-8000-000000000411",
 		TenantID:           "00000000-0000-4000-8000-000000000412",
 		ResourceInstanceID: models.Some("00000000-0000-4000-8000-000000000413"),

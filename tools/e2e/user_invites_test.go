@@ -18,15 +18,15 @@ import (
 )
 
 // invitesPage is the part of a page of the user invites that the teardown of an invite reads:
-// the ID and the key of each invite.
+// the ID and the email address of each invite.
 type invitesPage struct {
 	Data []invitesPageItem `json:"data"`
 }
 
 // invitesPageItem is an invite of an invitesPage.
 type invitesPageItem struct {
-	ID  string `json:"id"`
-	Key string `json:"key"`
+	ID    string `json:"id"`
+	Email string `json:"email"`
 }
 
 // inviteTarget is the seed that the invites of userInviteLifecycle name, by the keys of a
@@ -36,11 +36,12 @@ type inviteTarget struct {
 	resource, role, tenant string
 }
 
-// registerUserInvite registers the teardown of the user invite whose key is key with the suite's
-// ledger, before the request that creates it, as the ID of the invite is not known before then:
-// a deletion of each invite of the key on the first page of 100 invites of the scratch
-// environment, by its ID, and the check that the page holds none of the key.
-func (s *suite) registerUserInvite(key string) {
+// registerUserInvite registers the teardown of the user invite whose email address is email with
+// the suite's ledger, before the request that creates it, as the ID of the invite is not known
+// before then: a deletion of each invite of the email address on the first page of 100 invites of
+// the scratch environment, by its ID, and the check that the page holds none of it. It finds an
+// invite by its email address, which every invite has, as an invite may have no key.
+func (s *suite) registerUserInvite(email string) {
 	invites := "/v2/facts/" + url.PathEscape(s.env.ProjectID) + "/" + url.PathEscape(s.env.ID) +
 		"/user_invites"
 	list := framework.Request{Method: http.MethodGet, Path: invites + "?per_page=100"}
@@ -50,7 +51,7 @@ func (s *suite) registerUserInvite(key string) {
 			return err
 		}
 		for _, invite := range page.Data {
-			if invite.Key != key {
+			if invite.Email != email {
 				continue
 			}
 			if err := s.api.Remover(invites + "/" + url.PathEscape(invite.ID))(ctx); err != nil {
@@ -65,10 +66,10 @@ func (s *suite) registerUserInvite(key string) {
 			return false, err
 		}
 		return slices.ContainsFunc(page.Data, func(i invitesPageItem) bool {
-			return i.Key == key
+			return i.Email == email
 		}), nil
 	}
-	s.ledger.Register("user invite "+key, remove,
+	s.ledger.Register("user invite "+email, remove,
 		s.api.Unlisted(list.Path, framework.AbsenceTimeout, listed))
 }
 
@@ -81,8 +82,9 @@ func (s *suite) registerUserInvite(key string) {
 // page of List of one invite, and both invites with All, one invite to a page; changes the last
 // name of the first with Update; approves the first with an attribute of the user, whose user it
 // registers with the ledger before, and checks the user of the reply; deletes the first invite,
-// waits until a get of it matches ErrNotFound, and deletes it again, which returns nil. The
-// ledger deletes the second invite and the user.
+// waits until a get of it matches ErrNotFound, and deletes it again, which returns nil. Then it
+// checks a third invite without a key and names, as checkInviteWithoutKey says. The ledger
+// deletes the second and the third invite and the user.
 func userInviteLifecycle(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		key := s.cfg.prefix.Key
@@ -110,7 +112,7 @@ func userInviteLifecycle(s *suite) func(t *testing.T) {
 		for _, email := range emails {
 			s.registerUserInvite(email)
 			invite := fields
-			invite.Key, invite.Email = email, email
+			invite.Key, invite.Email = models.Some(email), email
 			got, err := c.UserInvites.Create(ctx, invite)
 			if err != nil {
 				t.Fatalf("Create of the invite of %s: %v", email, err)
@@ -130,7 +132,8 @@ func userInviteLifecycle(s *suite) func(t *testing.T) {
 		}
 		checkListedInvites(ctx, t, c, []string{created[0].ID, created[1].ID})
 		update := models.ElementsUserInviteUpdate(fields)
-		update.Key, update.Email, update.LastName = first.Key, first.Email, "Hargreaves"
+		update.Key, update.Email = models.Some(first.Key), first.Email
+		update.LastName = models.Some("Hargreaves")
 		if got, err := c.UserInvites.Update(ctx, first.ID, update); err != nil ||
 			got.LastName != "Hargreaves" || got.ID != first.ID {
 			t.Errorf("Update of the invite %s returned %+v, %v; want it with the last name "+
@@ -148,11 +151,47 @@ func userInviteLifecycle(s *suite) func(t *testing.T) {
 				first.Key)
 		}
 		deleteUserInviteTwice(ctx, t, s, c, first.ID)
+		checkInviteWithoutKey(ctx, t, s, c, fields)
+	}
+}
+
+// checkInviteWithoutKey creates an invite of fields with a key, a first name and a last name of
+// Null, and an email address that starts with the run's prefix, which it registers with the
+// ledger before; checks that the reply holds each of the three empty, as the API answers null for
+// them; and updates the invite with Null kept for each, which the reply holds empty too. The
+// ledger deletes the invite.
+func checkInviteWithoutKey(ctx context.Context, t *testing.T, s *suite, c *permit.Client,
+	fields models.ElementsUserInviteCreate,
+) {
+	t.Helper()
+	invite := fields
+	invite.Email = s.cfg.prefix.Key("sdk-invite-c") + "@example.com"
+	invite.Key, invite.FirstName = models.Null[string](), models.Null[string]()
+	invite.LastName = models.Null[string]()
+	s.registerUserInvite(invite.Email)
+	created, err := c.UserInvites.Create(ctx, invite)
+	if err != nil {
+		t.Fatalf("Create of the invite of %s without a key and names: %v", invite.Email, err)
+	}
+	if created.ID == "" || created.Email != invite.Email || created.Key != "" ||
+		created.FirstName != "" || created.LastName != "" {
+		t.Fatalf("Create returned %+v, want the invite of %s with an ID and without a key and "+
+			"names", created, invite.Email)
+	}
+	updated, err := c.UserInvites.Update(ctx, created.ID, models.ElementsUserInviteUpdate(invite))
+	if err != nil {
+		t.Fatalf("Update of the invite %s with a key and names of Null: %v", created.ID, err)
+	}
+	if updated.ID != created.ID || updated.Key != "" || updated.FirstName != "" ||
+		updated.LastName != "" {
+		t.Errorf("Update returned %+v, want the invite %s without a key and names", updated,
+			created.ID)
 	}
 }
 
 // inviteFields returns the fields of a pending invite of the role, the tenant and the instance
-// of target, by the IDs of each that c gets, without a key and an email address.
+// of target, by the IDs of each that c gets, with a first and a last name, and without a key and
+// an email address.
 func inviteFields(ctx context.Context, t *testing.T, c *permit.Client,
 	target inviteTarget,
 ) models.ElementsUserInviteCreate {
@@ -170,8 +209,9 @@ func inviteFields(ctx context.Context, t *testing.T, c *permit.Client,
 		t.Fatalf("Get of the instance %s:doc-1: %v", target.resource, err)
 	}
 	return models.ElementsUserInviteCreate{
-		Status: models.UserInviteStatusPending, FirstName: "Alice", LastName: "Liddell",
-		RoleID: role.ID, TenantID: tenant.ID, ResourceInstanceID: models.Some(instance.ID),
+		Status: models.UserInviteStatusPending, RoleID: role.ID, TenantID: tenant.ID,
+		FirstName: models.Some("Alice"), LastName: models.Some("Liddell"),
+		ResourceInstanceID: models.Some(instance.ID),
 	}
 }
 

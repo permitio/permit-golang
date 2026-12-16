@@ -73,6 +73,8 @@ const (
 	opCreateEnvironment  = "create_environment"
 	opUpdateEnvironment  = "update_environment"
 	opCreateConditionSet = "create_condition_set"
+	opCreateUserInvite   = "create_user_invite"
+	opUpdateUserInvite   = "update_user_invite"
 	opElementsLoginAs    = "elements_login_as"
 	opGetAuditLog        = "get_detailed_audit_log"
 )
@@ -205,9 +207,14 @@ func (f *Fake) answer(rt route, segments []string, fields object, key scope,
 // refusedBody returns the status and the body with which the API refuses fields, the body of a
 // request of the operation op, and true; or false when it takes it. It refuses a create or an
 // update of an environment whose JWKS configuration has neither a URL nor a key, as it verifies
-// no token, with 422, and a create of a condition set without conditions with 400.
+// no token, with 422, a create or an update of a user invite whose key is the empty string, which
+// fails the pattern of a key, with 422, though it takes null for the key, and a create of a
+// condition set without conditions with 400.
 func refusedBody(op string, fields object) (int, any, bool) {
 	switch jwks, isObject := fields["jwks"].(object); {
+	case (op == opCreateUserInvite || op == opUpdateUserInvite) && fields["key"] == "":
+		return http.StatusUnprocessableEntity, errorBody("VALIDATION_ERROR",
+			"body.key: the key does not match the pattern of a user key"), true
 	case (op == opCreateEnvironment || op == opUpdateEnvironment) && isObject:
 		keySet, _ := jwks["jwks"].(object)
 		keys, _ := keySet["keys"].([]any)

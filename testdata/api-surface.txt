@@ -446,9 +446,9 @@ models: type ElementsUserInviteApprove struct, Email string
 models: type ElementsUserInviteApprove struct, Key string
 models: type ElementsUserInviteCreate struct
 models: type ElementsUserInviteCreate struct, Email string
-models: type ElementsUserInviteCreate struct, FirstName string
-models: type ElementsUserInviteCreate struct, Key string
-models: type ElementsUserInviteCreate struct, LastName string
+models: type ElementsUserInviteCreate struct, FirstName Optional[string]
+models: type ElementsUserInviteCreate struct, Key Optional[string]
+models: type ElementsUserInviteCreate struct, LastName Optional[string]
 models: type ElementsUserInviteCreate struct, ResourceInstanceID Optional[string]
 models: type ElementsUserInviteCreate struct, RoleID string
 models: type ElementsUserInviteCreate struct, Status UserInviteStatus
@@ -470,9 +470,9 @@ models: type ElementsUserInviteRead struct, TenantID string
 models: type ElementsUserInviteRead struct, UpdatedAt Time
 models: type ElementsUserInviteUpdate struct
 models: type ElementsUserInviteUpdate struct, Email string
-models: type ElementsUserInviteUpdate struct, FirstName string
-models: type ElementsUserInviteUpdate struct, Key string
-models: type ElementsUserInviteUpdate struct, LastName string
+models: type ElementsUserInviteUpdate struct, FirstName Optional[string]
+models: type ElementsUserInviteUpdate struct, Key Optional[string]
+models: type ElementsUserInviteUpdate struct, LastName Optional[string]
 models: type ElementsUserInviteUpdate struct, ResourceInstanceID Optional[string]
 models: type ElementsUserInviteUpdate struct, RoleID string
 models: type ElementsUserInviteUpdate struct, Status UserInviteStatus

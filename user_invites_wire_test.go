@@ -202,10 +202,10 @@ func userInviteCases() []wireCase {
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
 				return c.UserInvites.Create(ctx, models.ElementsUserInviteCreate{
-					Key: "alice@example.com", Status: models.UserInviteStatusPending,
-					Email: "alice@example.com", FirstName: "Alice", LastName: "Liddell",
-					RoleID: inviteRoleID, TenantID: inviteTenantID,
-					ResourceInstanceID: models.Some(inviteInstanceID),
+					Key: models.Some("alice@example.com"), Status: models.UserInviteStatusPending,
+					Email: "alice@example.com", FirstName: models.Some("Alice"),
+					LastName: models.Some("Liddell"), RoleID: inviteRoleID,
+					TenantID: inviteTenantID, ResourceInstanceID: models.Some(inviteInstanceID),
 				})
 			},
 			Request: wireRequest{
@@ -223,10 +223,10 @@ func userInviteCases() []wireCase {
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
 				return c.UserInvites.Create(ctx, models.ElementsUserInviteCreate{
-					Key: "alice@example.com", Status: models.UserInviteStatusPending,
-					Email: "alice@example.com", FirstName: "Alice", LastName: "Liddell",
-					RoleID: inviteRoleID, TenantID: inviteTenantID,
-					ResourceInstanceID: models.Null[string](),
+					Key: models.Some("alice@example.com"), Status: models.UserInviteStatusPending,
+					Email: "alice@example.com", FirstName: models.Some("Alice"),
+					LastName: models.Some("Liddell"), RoleID: inviteRoleID,
+					TenantID: inviteTenantID, ResourceInstanceID: models.Null[string](),
 				})
 			},
 			Request: wireRequest{RawPath: invites, Body: inviteBody("Liddell", "null")},
@@ -244,10 +244,10 @@ func userInviteCases() []wireCase {
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
 				return c.UserInvites.Update(ctx, ".hidden", models.ElementsUserInviteUpdate{
-					Key: "alice@example.com", Status: models.UserInviteStatusPending,
-					Email: "alice@example.com", FirstName: "Alice", LastName: "Hargreaves",
-					RoleID: inviteRoleID, TenantID: inviteTenantID,
-					ResourceInstanceID: models.Some(inviteInstanceID),
+					Key: models.Some("alice@example.com"), Status: models.UserInviteStatusPending,
+					Email: "alice@example.com", FirstName: models.Some("Alice"),
+					LastName: models.Some("Hargreaves"), RoleID: inviteRoleID,
+					TenantID: inviteTenantID, ResourceInstanceID: models.Some(inviteInstanceID),
 				})
 			},
 			Request: wireRequest{
@@ -267,10 +267,10 @@ func userInviteCases() []wireCase {
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
 				return c.UserInvites.Update(ctx, fixtures.UUIDKey, models.ElementsUserInviteUpdate{
-					Key: "alice@example.com", Status: models.UserInviteStatusPending,
-					Email: "alice@example.com", FirstName: "Alice", LastName: "Hargreaves",
-					RoleID: inviteRoleID, TenantID: inviteTenantID,
-					ResourceInstanceID: models.Null[string](),
+					Key: models.Some("alice@example.com"), Status: models.UserInviteStatusPending,
+					Email: "alice@example.com", FirstName: models.Some("Alice"),
+					LastName: models.Some("Hargreaves"), RoleID: inviteRoleID,
+					TenantID: inviteTenantID, ResourceInstanceID: models.Null[string](),
 				})
 			},
 			Request: wireRequest{

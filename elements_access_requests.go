@@ -350,12 +350,13 @@ func (s *ElementsService) CancelAccessRequest(ctx context.Context, session Eleme
 // {config}/access_requests/{access_request_id}/reviewer, and returns it as the API stores it,
 // still pending: the role that it asks for becomes the role of review when Role is set, and its
 // reviewer's comment becomes that of review. The request holds the fields of review that are set,
-// and {} for the zero [models.AccessRequestReview]. The user must be able to review the request for
-// its role and for the role of review. At the time of this release, a change of the role leaves the
-// request without the config that it was filed through: the ElementConfigID of the reply is empty,
-// and [AccessRequestsService.List], which lists the requests filed through a config, no longer
-// lists the request, while [ElementsService.ListAccessRequests] still does. The route is in early
-// access, as [ElementsService] says.
+// and {} for the zero [models.AccessRequestReview]. The user must be able to review a request for
+// the role of review, or, when Role is not set, for the role that the request asks for. At the time
+// of this release, a change of the role leaves the request without the config that it was filed
+// through: the ElementConfigID of the reply is empty, and [AccessRequestsService.List], which lists
+// the requests filed through a config, no longer lists the request, while
+// [ElementsService.ListAccessRequests] still does. The route is in early access, as
+// [ElementsService] says.
 //
 // UpdateAccessRequestReviewer is sent with the token of session, in place of the API key; its
 // client has an environment-level API key of the environment of the login, or a key of a wider

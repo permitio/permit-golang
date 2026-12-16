@@ -1647,22 +1647,21 @@ bin/apicoverage bin/api-coverage.jsonl
 ```
 
 apicoverage prints the rows of each section by stage and status, each covered row with the
-methods that send it, and every problem, then its verdict. Each covered row also gets an
-end-to-end state: `cloud` when a live request reached it, `local` when the record that `-local`
-names did, `local-only` when one of its methods is on the list that `-local-only` names,
+methods that send it, and every problem, then its verdict. Each covered row also gets an end-to-end
+state: `cloud` when a live request reached it, `local` when the record that `-local` names did,
+`local-only` when one of its methods is on the list that `-local-only` names,
 `tools/e2e/local-only.txt`, `advisory` when one is on the list that `-advisory` names, `dry run`
-when only a scenario run offline did, and `none`. `-local` takes the record of a run against a
-full local stack in the same JSONL format, with every request in the mode `local`, as that run
-will write it *(added in a later commit on this branch)*. A dry-run request is no end-to-end
-evidence, and a report of records without a live request says so. apicoverage exits 0 when
-every rule holds; 1 on an undecided GA operation, a stale or untested row, a stage change, an
-SDK-only request that no row explains, an unused `sdk_only` entry, a row whose route the specs
-no longer list, a route of another shape than the one v1 sent (the names of parameters do not
-count) without an entry in `v1-route-fixes.yaml`, a template that does not fit its path or is
-the route of another row, a request to a test-only route, or a reason outside the vocabulary;
-and 2 when it could not check, such as on a record without its trailer, from tests that failed,
-with a path that holds a query, or with fewer requests than covered rows.
-`go -C tools doc ./cmd/apicoverage` describes every rule.
+when only a scenario run offline did, and `none`. `-local` takes the record of a run of the local
+full-stack suite (see [Test tiers](#test-tiers)), in the same JSONL format, with every request in
+the mode `local`. A dry-run request is no end-to-end evidence, and a report of records without a
+live request says so. apicoverage exits 0 when every rule holds; 1 on an undecided GA operation, a
+stale or untested row, a stage change, an SDK-only request that no row explains, an unused
+`sdk_only` entry, a row whose route the specs no longer list, a route of another shape than the one
+v1 sent (the names of parameters do not count) without an entry in `v1-route-fixes.yaml`, a template
+that does not fit its path or is the route of another row, a request to a test-only route, or a
+reason outside the vocabulary; and 2 when it could not check, such as on a record without its
+trailer, from tests that failed, with a path that holds a query, or with fewer requests than covered
+rows. `go -C tools doc ./cmd/apicoverage` describes every rule.
 
 The `api-coverage` job of `ci.yml` runs these steps offline on every pull request and push to
 `master`, adds the record of `TestCloud`'s [dry run](#end-to-end-tests) and
@@ -2141,7 +2140,6 @@ committed, until `go -C tools/upgrade mod tidy` is run and its change pushed.
 | Local full stack | Before a release | A maintainer-run local full-stack suite | For a [release](#releases) | The release's harness evidence, which the release workflow checks |
 | Production scratch | A push to `master`, a manual run with the mode `e2e`, a release, and a pull request from a branch of this repository | The `e2e` job above, in a scratch environment of Permit's production API | Yes on `master`, in a release and in a manual run; on a pull request into `master`, through the deployment rule | On `master`, `notify-gate-failure`; in a release, the `notify` job of `release.yml`; on a pull request, the lane's `CI` check and its `integration` deployment |
 | Production scratch, advisory | Whenever the `e2e` job runs | The [advisory legs](#the-advisory-legs): the scenarios with the candidate release of the container PDP, `e2e-latest`, and against the cloud PDP, `e2e-cloudpdp`, each in a scratch environment of its own | No: they never fail `CI`, and make no deployment | A warning of `CI`, and the failed job in the run |
-| Post-release smoke | After a release *(added in a later commit on this branch)* | The scenarios against the released module | No | *(Added in a later commit on this branch.)* |
 
 The code owners, whom `.github/CODEOWNERS` names, own the tiers.
 

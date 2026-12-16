@@ -565,8 +565,10 @@ func tearDownRun(t *testing.T, ledger *framework.Ledger, f *fake.Fake, scratch s
 }
 
 // TestUnregisteredCreate checks the end of a dry run that created a tenant in its scratch
-// environment and left it out of its ledger: the ledger reconciles, and tearDownRun makes the
-// verdict DID NOT RUN, with a reason that names the tenant and the request that created it.
+// environment, and one in an environment of a scenario, and left both out of its ledger: the
+// ledger reconciles, and tearDownRun makes the verdict DID NOT RUN, with a reason that names the
+// tenant of the scratch environment and the request that created it. The other tenant goes with
+// its environment.
 func TestUnregisteredCreate(t *testing.T) {
 	const tenant = "gosdk-ci-0-1-leftover-tenant"
 	f := startFake(t)
@@ -575,21 +577,25 @@ func TestUnregisteredCreate(t *testing.T) {
 		t.Fatal(err)
 	}
 	ledger := &framework.Ledger{}
-	env, err := framework.CreateEnvironment(t.Context(), api, ledger, dryRunProject,
-		"gosdk-ci-0-1-leftover")
-	if err != nil {
-		t.Fatal(err)
+	var envs []framework.Environment
+	for _, key := range []string{"gosdk-ci-0-1-leftover", "gosdk-ci-0-1-leftover-own"} {
+		env, err := framework.CreateEnvironment(t.Context(), api, ledger, dryRunProject, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := seed.New(api, &framework.Ledger{}, env).Tenant(t.Context(), tenant); err != nil {
+			t.Fatal(err)
+		}
+		envs = append(envs, env)
 	}
-	if err := seed.New(api, &framework.Ledger{}, env).Tenant(t.Context(), tenant); err != nil {
-		t.Fatal(err)
-	}
+	scratch := envs[0]
 	var reasons []string
-	tearDownRun(t, ledger, f, env.ID, func(reason string) { reasons = append(reasons, reason) })
+	tearDownRun(t, ledger, f, scratch.ID, func(reason string) { reasons = append(reasons, reason) })
 	var out bytes.Buffer
 	code := verdict(&out, 0, reasons, map[string]*framework.Ledger{"run": ledger})
 	want := "e2e: the fake still holds tenants " + tenant + ", created by POST /v2/facts/" +
-		env.ProjectID + "/" + env.ID + "/tenants after the teardown; register each object in a " +
-		"ledger before the request that creates it\ne2e: DID NOT RUN\n"
+		scratch.ProjectID + "/" + scratch.ID + "/tenants after the teardown; register " +
+		"each object in a ledger before the request that creates it\ne2e: DID NOT RUN\n"
 	if code != 2 || out.String() != want {
 		t.Errorf("the verdict of the run is %d, printing %q; want 2, printing %q", code,
 			out.String(), want)

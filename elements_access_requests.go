@@ -47,9 +47,8 @@ type ElementsAccessRequestsListOptions struct {
 	Status models.RequestStatus
 
 	// Tenant keeps the requests for a role in the tenant with this key or ID, sent in the query
-	// parameter tenant. Give the tenant of the login: the API does not limit the list to it, so
-	// an empty Tenant, which sends no tenant filter, keeps the requests of every tenant of the
-	// environment.
+	// parameter tenant. Give the tenant of the login in every call: an ElementsSession holds no
+	// tenant, so the call adds no tenant filter of its own, and an empty Tenant sends none.
 	Tenant string
 
 	// Role keeps the requests for the role with this key or ID, sent in the query parameter
@@ -101,14 +100,13 @@ func accessRequestParam(id string) param {
 // {config}/access_requests. The permission level of the user's roles in the config of session
 // decides which requests the user sees: a user at LEVEL_1 or LEVEL_2, who may review requests, sees
 // the requests that any user filed, and a user at LEVEL_3 sees the requests that the user filed.
-// The list is not limited to the tenant of the login, nor, unlike [AccessRequestsService.List], to
-// the requests filed through the config of session: without the Tenant of opts, a reviewer sees
-// the requests of every tenant of the environment, each with the email address and the names of
-// the user who filed it. So pass the filters of opts to narrow it, the Tenant of the login first.
-// A nil opts, like the zero ElementsAccessRequestsListOptions, asks for the first page of the
-// requests of every tenant, with the API's default of 30 requests on it; the API gives at most 100
-// on a page. The page holds the counts that the reply reports. [ElementsService.AllAccessRequests]
-// reads every page. The route is in early access, as [ElementsService] says.
+// Unlike [AccessRequestsService.List], the list is not limited to the requests filed through the
+// config of session, and the call adds no filter of its own, as an ElementsSession holds no
+// tenant: so pass the filters of opts to narrow it, the Tenant of the login first, in every call.
+// A nil opts, like the zero ElementsAccessRequestsListOptions, sends no filter and asks for the
+// first page, with the API's default of 30 requests on it; the API gives at most 100 on a page.
+// The page holds the counts that the reply reports. [ElementsService.AllAccessRequests] reads
+// every page. The route is in early access, as [ElementsService] says.
 //
 // ListAccessRequests is sent with the token of session, in place of the API key; its client has
 // an environment-level API key of the environment of the login, or a key of a wider level and

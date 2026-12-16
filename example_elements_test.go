@@ -51,11 +51,11 @@ func ExampleElementsService() {
 
 // Log in to Permit Elements as carol, a user of the tenant acme whose role lets her review access
 // requests, and act as her with the ElementsSession built from the reply: list the access
-// requests through the config access-requests, of the type approval_flow. The API does not limit
-// the list to the tenant of the login, so the call keeps the requests of acme with the Tenant
-// filter. The calls of an ElementsSession act on the environment of the client's scope: WithScope
-// gives it here, and without it, the client looks up the scope of its environment-level API key.
-// Their routes are in early access.
+// requests through the config access-requests, of the type approval_flow. The call gives the
+// tenant of the login as the Tenant filter, as every list of a session should: an ElementsSession
+// holds no tenant, and the call adds no filter of its own. The calls of an ElementsSession act on
+// the environment of the client's scope: WithScope gives it here, and without it, the client looks
+// up the scope of its environment-level API key. Their routes are in early access.
 func ExampleElementsService_session() {
 	client, err := permit.New(
 		permit.WithAPIKey(exampleAPIKey),

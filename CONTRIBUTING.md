@@ -693,7 +693,6 @@ requires: it fails unless every job it needs succeeded, or was not selected for 
 | `security-scan` | Twice a week: the scheduled security scan; see [Scheduled scans and alerts](#scheduled-scans-and-alerts). |
 | `tag-watchdog` | Twice a week: calls `.github/workflows/tag-watchdog.yml`, which checks that the release rules published every version tag; see [Tags created by hand](#tags-created-by-hand). |
 | `security-notify` | After `security-scan` and `tag-watchdog`, whatever their result: posts their results to Slack with `.github/scripts/security-slack.ts`; see [Scheduled scans and alerts](#scheduled-scans-and-alerts). |
-| `digest` | Weekly: the security digest, posted to Slack; see [Scheduled scans and alerts](#scheduled-scans-and-alerts). |
 | `spec-drift` | Weekly: compares the published specs and the container PDP's latest image with the snapshots in `tools/specs`, checks the models against the published specs, and uploads what both checks printed as the artifact `spec-drift-report`; it also reports the API coverage against the published specs. See [Spec snapshots](#spec-snapshots) and [Model drift](#model-drift). |
 | `spec-drift-notify` | After `spec-drift`, whatever its result: posts its result to Slack with `.github/scripts/spec-drift-slack.ts`; see [Spec snapshots](#spec-snapshots). |
 | `bench` | On a push to `master` and weekly: runs the benchmarks of the decision calls, compares them with the previous result on `master`, writes the report to the job summary and uploads it as the artifact `bench-report`. Advisory: it never fails CI. See [Benchmarks](#benchmarks). |
@@ -1088,20 +1087,14 @@ post names the owner and the day, 7 days on, by which a pull request must fix it
 | `security-notify` | Mondays and Thursdays (`SECURITY_CRON`), and in a manual run with the mode `security`, after `security-scan` and `tag-watchdog`, unless every part ran and found nothing | `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` |
 | `security-scan` | When it fails: where each verified secret and new finding in the history is, from inside the job | `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` |
 | `tag-watchdog-notify` of `tag-watchdog.yml` | A push of a tag `v*`, after its `tag-watchdog` job, when a tag was not published by the release rules or the check did not complete, the run cancelled included; in `ci.yml`, `security-notify` posts the watchdog's result | `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` |
-| `digest` | Mondays (`WEEKLY_CRON`), and in the mode `weekly` | `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` |
 | `mutation-weekly-notify` | After `mutation (weekly)`: Mondays, and in the mode `weekly` | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 | `spec-drift-notify` | After `spec-drift`: Mondays, and in the mode `weekly` | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 | `bench-notify` | After `bench`: a push to `master`, Mondays and the mode `weekly`, when the benchmarks regressed or their report did not complete | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 | `notify-gate-failure` | After `CI`, when it did not pass on a push to `master`, such as when `e2e` failed or the run was cancelled; in a release, the `notify` job of `release.yml` posts the release's result instead | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 
-`notify-gate-failure`, `mutation-weekly-notify`, `spec-drift-notify`, `bench-notify`,
-`security-notify`, `security-scan` and `tag-watchdog-notify` post with a Slack script, as
-[Slack messages](#slack-messages) says. Each other post starts with one line,
-`<repo> <check>: <result>. <details>. <run URL>`, which `tools/cmd/notify` writes and posts; the
-digest puts its report under it. notify escapes the line for Slack, and does not follow a redirect or print the webhook.
-Without the webhook secret it prints a warning and exits 0; when Slack does not accept the post,
-it exits 1 and the job fails. Only the step that posts gets the webhook, and only the step that
-reads the alerts gets their token; no pull request job reads a secret.
+Each of them posts with a Slack script, as [Slack messages](#slack-messages) says. Only the
+step that posts gets the webhook, and only the step that reads the alerts gets their token; no
+pull request job reads a secret.
 
 ### Security scan
 
@@ -1142,11 +1135,13 @@ the run of this public repository:
 govulncheck finding that vulnscan fails on, a HIGH or CRITICAL Trivy finding, an accept entry past
 its last day or that no tree reports, a verified secret, a tag that the release rules did not
 publish, or a part that did not complete; a notice for the other findings, an accept entry that
-ends within 30 days, new findings in the history and open Dependabot alerts; and nothing when every
+ends within 30 days, new findings in the history, open Dependabot alerts, and
+[newer releases](#newer-releases) to adopt or pins not checked for them; and nothing when every
 part ran and found nothing. Its parts are each tree's scans, the history scan, TruffleHog in a
 manual run, the post of where the secrets are, the open Dependabot pull requests, which
-`.github/scripts/dependabot-queue.sh` counts with the job's token, the tag watchdog and the open
-Dependabot alerts. A missing summary is an alert that says why, never a clean result.
+`.github/scripts/dependabot-queue.sh` counts with the job's token, the tag watchdog, the open
+Dependabot alerts and the newer releases. A missing summary is an alert that says why, never a
+clean result.
 
 The history scan prints counts only: `history: N findings, M accepted, K new`; without
 `GITLEAKS_HISTORY_ACCEPT_SHA256` its state says that every finding is new. Where a new finding is
@@ -1207,21 +1202,25 @@ secret `PERMITIO_SDK_CI_PROJECT_API_KEY` of the end-to-end jobs (see
 [Against Permit](#against-permit)), and the `release` environment of a release (see
 [Releases](#releases)).
 
-### Digest
+### Newer releases
 
-`.github/scripts/digest.sh` posts the digest every Monday, even when nothing needs attention. It
-lists the open pull requests of Dependabot, and flags the ones open 14 days or more; the entries of
-`.github/vulnscan-accept.txt` whose last day is within 30 days or past; the result of the last
-security scan, the newest of the 30 newest scheduled runs and the 30 newest manual runs; a newer
-patch of the Go release in `go.mod`'s `toolchain` line and of each Go release that a test leg of
-`ci.yml` pins (`GO_126`, `GO_127`), from go.dev; and every entry of `tools/binaries.lock` whose
-GitHub project has a newer release. A new Go patch or release can be adopted once it is at least
-7 days old, and the digest says from which day. A section that cannot be read says so, and the
-job fails after posting the digest. Run it from the repository root; without
-`SECURITY_SLACK_WEBHOOK_URL` it only prints the digest:
+`security-notify` runs `.github/scripts/newer-releases.sh` before it posts. For each pin it finds
+the newest release that is at least 7 days (168 hours) old and newer than the pin:
+
+| Pin | Releases |
+| --- | --- |
+| The `toolchain` line of `go.mod`, and each Go release that a test leg of `ci.yml` pins (`GO_126`, `GO_127`) | The stable patches of its Go release, from go.dev/dl, with their dates from go.dev/doc/devel/release. `GO_FLOOR`, the minimum, stays. |
+| Each entry of `tools/binaries.lock` | The stable releases of its GitHub project. Behind the IP allow list of the project's organization, the public releases are read again without the token. |
+| `.nvmrc` | The releases of its Node major, from nodejs.org/dist/index.json. |
+
+Each newer release, and each pin that could not be checked, is a notice in the security message;
+the job's log says why a pin was not checked. A pin whose own Go release has no date on go.dev is
+not checked, as the page may have changed. Run it from the repository root:
 
 ```sh
-GITHUB_REPOSITORY=permitio/permit-golang GH_TOKEN="$(gh auth token)" .github/scripts/digest.sh
+report=$(mktemp)
+NEWER_RELEASES=$report GH_TOKEN="$(gh auth token)" .github/scripts/newer-releases.sh
+jq . "$report"
 ```
 
 ### Posting a notice
@@ -2152,8 +2151,8 @@ into `master`:
 - The `go` line of a `go.mod` is the minimum Go version and changes only on purpose. Dependabot
   does not move it or the `toolchain` line to new Go releases, and does not read
   `tools/binaries.lock`. Move the `toolchain` line and `tools/binaries.lock` by hand to the
-  newest release that is at least 7 days old; the weekly [digest](#scheduled-scans-and-alerts)
-  reports newer releases. Move `.nvmrc` and `@types/node` in `.github/scripts/package.json` the
+  newest release that is at least 7 days old; the security message reports
+  [newer releases](#newer-releases) of each, `.nvmrc` included. Move `.nvmrc` and `@types/node` in `.github/scripts/package.json` the
   same way, together, and run `pnpm install` in `.github/scripts` to update its lock. A dependency update whose new version needs a newer Go raises
   the `go` line: the Go 1.26.0 test leg then fails, and the pull request is not merged as it is.
 - `consumer/go.sum` records the sums of the SDK's requirements too, and Dependabot does not update

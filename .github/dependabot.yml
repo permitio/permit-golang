@@ -8,10 +8,11 @@
 #   days for a major release, and when a cooldown has an include or exclude list.
 # - The go line of a go.mod is the minimum Go version and changes only on purpose. Dependabot
 #   does not move it or the toolchain line to new Go releases, and does not read
-#   tools/binaries.lock. The toolchain line and tools/binaries.lock move by hand to the newest
-#   release that is at least 7 days old; a weekly digest reports newer releases. A dependency
-#   update whose new version needs a newer Go does raise the go line; in the root module the Go
-#   1.26.0 test leg then fails, and such a pull request is not merged as it is.
+#   tools/binaries.lock. The toolchain line, tools/binaries.lock and .nvmrc move by hand to the
+#   newest release that is at least 7 days old; the security message of ci.yml's security-notify
+#   job reports newer releases (.github/scripts/newer-releases.sh). A dependency update whose new
+#   version needs a newer Go does raise the go line; in the root module the Go 1.26.0 test leg
+#   then fails, and such a pull request is not merged as it is.
 # - No versioning-strategy: a go.mod requirement is a minimum, which a gomod update always raises,
 #   and npm's default keeps the exact versions of .github/scripts/package.json exact.
 # - No labels: Dependabot applies its default labels, dependencies and one for the ecosystem, and

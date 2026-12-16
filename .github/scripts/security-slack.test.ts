@@ -14,7 +14,10 @@ import {
   checkEntries,
   listFindings,
   main,
+  type NewerRelease,
+  type NewerReport,
   parseSummary,
+  readNewerReleases,
   readSummary,
   type ScanRun,
   SECRET_NAME,
@@ -52,8 +55,21 @@ function cleanRun(summary: SecuritySummary = clean): ScanRun {
     dependabotQueue: { open: 0, oldestDays: null },
     tagWatchdog: { result: "success", exit: 0, tags: [] },
     dependabotAlerts: null,
+    newerReleases: { state: "read", newer: [], unchecked: [] },
   };
 }
+
+/** A clean run in which newer-releases.sh reported `report`. */
+function withNewer(report: NewerReport): ScanRun {
+  return { ...cleanRun(), newerReleases: report };
+}
+
+const GO_127_NEWER: NewerRelease = {
+  pin: "GO_127 in .github/workflows/ci.yml",
+  current: "1.27.2",
+  version: "1.27.3",
+  released: "2026-12-09",
+};
 
 function withTrees(summary: SecuritySummary, change: Partial<SecuritySummary>): SecuritySummary {
   return { ...summary, ...change };
@@ -123,6 +139,47 @@ describe("readSummary", () => {
     assert.deepEqual(await summaryAt(path), {
       state: "unreadable",
       reason: "trees[0] has no exit code exit.",
+    });
+  });
+});
+
+describe("readNewerReleases", () => {
+  const reportAt = (path: string) => readNewerReleases({ NEWER_RELEASES: path });
+  const written = async (content: string) => {
+    const path = join(dir, "newer-releases.json");
+    await writeFile(path, content);
+    return reportAt(path);
+  };
+
+  it("reads the report newer-releases.sh writes", async () => {
+    assert.deepEqual(
+      await written(JSON.stringify({ newer: [GO_127_NEWER], unchecked: [".nvmrc"] })),
+      { state: "read", newer: [GO_127_NEWER], unchecked: [".nvmrc"] },
+    );
+  });
+
+  it("calls a file that is not there missing", async () => {
+    assert.deepEqual(await reportAt(join(dir, "none.json")), { state: "missing" });
+  });
+
+  it("calls a report that is not JSON, or does not fit, unreadable", async () => {
+    assert.deepEqual(await written("{"), { state: "unreadable", reason: "it is not JSON" });
+    assert.deepEqual(await written(JSON.stringify({ unchecked: [] })), {
+      state: "unreadable",
+      reason: "The report of newer releases has no list newer.",
+    });
+    assert.deepEqual(
+      await written(
+        JSON.stringify({ newer: [{ ...GO_127_NEWER, released: "9 Dec" }], unchecked: [] }),
+      ),
+      {
+        state: "unreadable",
+        reason: "Newer release 1 has a released that is not a day as YYYY-MM-DD.",
+      },
+    );
+    assert.deepEqual(await written(JSON.stringify({ newer: [], unchecked: [7] })), {
+      state: "unreadable",
+      reason: "Unchecked pin 1 is not text.",
     });
   });
 });
@@ -463,6 +520,72 @@ describe("buildScanMessage", () => {
     );
   });
 
+  it("posts a notice for newer releases to adopt, and lists them", () => {
+    const nvmrc = { pin: ".nvmrc", current: "24.23.0", version: "24.24.0", released: "2026-12-09" };
+    const { level, text } = message(
+      withNewer({ state: "read", newer: [GO_127_NEWER, nvmrc], unchecked: [] }),
+    );
+
+    assert.equal(level, "notice");
+    includes(text, "security scan of permitio/permit-golang (master)*: 2 newer releases to adopt.");
+    includes(
+      text,
+      "*Newer releases*\n:arrow_up: At least 7 days old, to adopt:\n" +
+        "• GO\uff3f127 in .github/workflows/ci.yml: 1.27.2 → 1.27.3, released 2026-12-09\n" +
+        "• .nvmrc: 24.23.0 → 24.24.0, released 2026-12-09",
+    );
+  });
+
+  it("posts a notice for pins that were not checked, or a report that is missing", () => {
+    const unchecked = message(
+      withNewer({
+        state: "read",
+        newer: [],
+        unchecked: [".nvmrc", "gitleaks in tools/binaries.lock"],
+      }),
+    );
+    assert.equal(unchecked.level, "notice");
+    includes(unchecked.text, ": 2 pins not checked for newer releases.");
+    includes(
+      unchecked.text,
+      "*Newer releases*\n:warning: Not checked: .nvmrc, gitleaks in tools/binaries.lock. " +
+        "The run's log says why.",
+    );
+
+    const missing = message(withNewer({ state: "missing" }));
+    assert.equal(missing.level, "notice");
+    includes(missing.text, ": newer releases that were not checked.");
+    includes(missing.text, ":warning: Not checked: newer-releases.sh wrote no report.");
+
+    const unreadable = message(withNewer({ state: "unreadable", reason: "it is not JSON" }));
+    includes(unreadable.text, ":warning: The report could not be read: it is not JSON");
+  });
+
+  it("says every pin is on its newest release in a message for another part", () => {
+    const { text } = message({ ...cleanRun(), gitleaks: { exit: 0, findings: 1, new: 1 } });
+    includes(
+      text,
+      "*Newer releases*\n:white_check_mark: Go, the release binaries and Node are on their " +
+        "newest releases.",
+    );
+  });
+
+  it("names the newer releases and unchecked pins that fit, and counts the rest", () => {
+    const pins = Array.from({ length: 40 }, (_, index) => `${"p".repeat(57)}${index + 10}`);
+    const { text } = message(
+      withNewer({
+        state: "read",
+        newer: pins.map((pin) => ({ ...GO_127_NEWER, pin })),
+        unchecked: pins,
+      }),
+    );
+    // A release's line is 99 characters, so 12 fit in 1200; a pin is 59, so 8 fit in 500.
+    includes(text, `• ${pins[11]}: 1.27.2 → 1.27.3, released 2026-12-09\n…and 28 more.`);
+    assert.ok(!text.includes(`• ${pins[12]}`), text);
+    includes(text, `${pins[7]} and 32 more. The run's log says why.`);
+    assert.ok(!text.includes(`${pins[8]},`), text);
+  });
+
   it("escapes what the summary and the tags hold", () => {
     const planted = "<!channel> @here *bold* <https://evil.example|click>";
     const trees = clean.trees.map((tree, index) =>
@@ -556,6 +679,7 @@ describe("main", () => {
     TAG_WATCHDOG_RESULT: "success",
     TAG_WATCHDOG_EXIT: "0",
     TAG_WATCHDOG_TAGS: "",
+    NEWER_RELEASES: join(TESTDATA, "newer-releases.json"),
   };
 
   it("posts the alert to the security channel", async () => {
@@ -623,6 +747,17 @@ describe("main", () => {
         "The scan wrote no location of a secret, so nothing is posted.",
       ]);
     }
+  });
+
+  it("fails without NEWER_RELEASES for the scan", async () => {
+    const { io, recorded } = recordingIo({
+      ...scanEnv,
+      SECURITY_SUMMARY: join(TESTDATA, "clean.json"),
+      NEWER_RELEASES: "",
+    });
+    assert.equal(await main(io), 2);
+    assert.match(recorded.lines[0] ?? "", /NEWER_RELEASES is not set/);
+    assert.equal(recorded.calls.length, 0);
   });
 
   it("fails on another SLACK_NOTICE", async () => {

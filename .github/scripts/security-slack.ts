@@ -14,7 +14,9 @@
 //     says the scan failed.
 //   - A notice for anything else found: govulncheck findings in the standard library or
 //     accepted, Trivy findings below HIGH, accept entries that end within 30 days, new
-//     findings in the history, and open Dependabot alerts.
+//     findings in the history, open Dependabot alerts, and newer releases of the pinned Go,
+//     release binaries and Node that are at least 7 days old, or pins that were not checked
+//     for them.
 //   - Nothing when every part ran and found nothing. Open Dependabot pull requests alone,
 //     even an overdue one, post nothing.
 //   The message has a field for each part, then the findings of govulncheck and Trivy, the
@@ -42,7 +44,8 @@
 //   ended; DEPENDABOT_OPEN and DEPENDABOT_OLDEST_DAYS, the open Dependabot pull requests and
 //   the oldest one's age in days (dependabot-queue.sh); TAG_WATCHDOG_RESULT, TAG_WATCHDOG_EXIT
 //   and TAG_WATCHDOG_TAGS, the tag watchdog's result, exit code and the tags it reported,
-//   separated by spaces. A count or an exit code is empty when its job or step stopped before
+//   separated by spaces; NEWER_RELEASES, the report that newer-releases.sh writes (missing
+//   when it wrote none). A count or an exit code is empty when its job or step stopped before
 //   it set it.
 // - where-secrets: LOCATIONS_FILE, which security-scan.sh writes.
 //
@@ -80,6 +83,10 @@ import {
 export const SECRET_NAME = "PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL";
 const MAX_LIST_LINES = 10;
 const MAX_LOCATION_LINES = 20;
+// The characters of the newer releases, and of the pins not checked, that the message names,
+// within Slack's 2000 for a field; the log has the rest.
+const NEWER_LINES_CHARS = 1200;
+const UNCHECKED_CHARS = 500;
 // A Dependabot pull request open longer than this many days is overdue.
 const DEPENDABOT_OVERDUE_DAYS = 7;
 // An accept entry whose last day is this many days away or fewer is flagged.
@@ -165,7 +172,28 @@ export interface ScanRun {
   };
   /** The open Dependabot alerts; null when the scan did not read them. */
   readonly dependabotAlerts: { readonly exit: number | null; readonly open: number | null } | null;
+  readonly newerReleases: NewerReport;
 }
+
+/** A pinned version and its newest release that is at least 7 days old. */
+export interface NewerRelease {
+  readonly pin: string;
+  readonly current: string;
+  readonly version: string;
+  /** The day of the release, YYYY-MM-DD. */
+  readonly released: string;
+}
+
+/** The report of newer-releases.sh. */
+export type NewerReport =
+  | { readonly state: "missing" }
+  | { readonly state: "unreadable"; readonly reason: string }
+  | {
+      readonly state: "read";
+      readonly newer: readonly NewerRelease[];
+      /** The pins that were not checked. */
+      readonly unchecked: readonly string[];
+    };
 
 // ---------------------------------------------------------------------------
 // The summary
@@ -285,6 +313,47 @@ export async function readSummary(env: Env): Promise<SummaryReport> {
   }
   try {
     return { state: "read", summary: parseSummary(JSON.parse(raw)) };
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      return { state: "unreadable", reason: "it is not JSON" };
+    }
+    if (error instanceof InputError) {
+      return { state: "unreadable", reason: error.message };
+    }
+    throw error;
+  }
+}
+
+function parseNewerReleases(value: unknown): NewerReport {
+  const what = "The report of newer releases";
+  const report = object(value, what);
+  const newer = list(report, "newer", what).map((item, index) => {
+    const where = `Newer release ${index + 1}`;
+    const entry = object(item, where);
+    return {
+      pin: string(entry, "pin", where),
+      current: string(entry, "current", where),
+      version: string(entry, "version", where),
+      released: date(entry, "released", where),
+    };
+  });
+  const unchecked = list(report, "unchecked", what).map((item, index) => {
+    if (typeof item !== "string") {
+      throw new InputError(`Unchecked pin ${index + 1} is not text.`);
+    }
+    return item;
+  });
+  return { state: "read", newer, unchecked };
+}
+
+/** The report that NEWER_RELEASES names: missing when newer-releases.sh wrote none. */
+export async function readNewerReleases(env: Env): Promise<NewerReport> {
+  const raw = await readReport(env, "NEWER_RELEASES");
+  if (raw === null) {
+    return { state: "missing" };
+  }
+  try {
+    return parseNewerReleases(JSON.parse(raw));
   } catch (error) {
     if (error instanceof SyntaxError) {
       return { state: "unreadable", reason: "it is not JSON" };
@@ -598,6 +667,26 @@ export function assess(run: ScanRun): { alerts: string[]; notices: string[] } {
       );
     }
   }
+
+  const releases = run.newerReleases;
+  if (releases.state !== "read") {
+    notices.push("newer releases that were not checked");
+  } else {
+    if (releases.newer.length > 0) {
+      notices.push(
+        plural(releases.newer.length, "newer release to adopt", "newer releases to adopt"),
+      );
+    }
+    if (releases.unchecked.length > 0) {
+      notices.push(
+        plural(
+          releases.unchecked.length,
+          "pin not checked for newer releases",
+          "pins not checked for newer releases",
+        ),
+      );
+    }
+  }
   return { alerts, notices };
 }
 
@@ -814,6 +903,54 @@ function dependabotAlertsField(alerts: NonNullable<ScanRun["dependabotAlerts"]>)
         "repository's Security tab lists them.";
 }
 
+/** How many of `texts`, joined by `separator`, fit in `maxChars`; always at least one. */
+function fitting(texts: readonly string[], maxChars: number, separator: string): number {
+  let length = 0;
+  let count = 0;
+  for (const text of texts) {
+    length += text.length + (count === 0 ? 0 : separator.length);
+    if (count > 0 && length > maxChars) {
+      break;
+    }
+    count += 1;
+  }
+  return count;
+}
+
+function newerReleasesField(report: NewerReport): string {
+  if (report.state === "missing") {
+    return `:warning: Not checked: newer-releases.sh wrote no report. ${LOG}`;
+  }
+  if (report.state === "unreadable") {
+    return `:warning: The report could not be read: ${escapeMrkdwn(report.reason, 200)}`;
+  }
+  const lines: string[] = [];
+  if (report.newer.length > 0) {
+    const releases = report.newer.map(
+      (release) =>
+        `• ${escapeMrkdwn(release.pin, 60)}: ${escapeMrkdwn(release.current, 40)} → ` +
+        `${escapeMrkdwn(release.version, 40)}, released ${release.released}`,
+    );
+    const kept = releases.slice(0, fitting(releases, NEWER_LINES_CHARS, "\n"));
+    lines.push(":arrow_up: At least 7 days old, to adopt:", ...kept);
+    if (kept.length < releases.length) {
+      lines.push(`…and ${releases.length - kept.length} more. ${LOG}`);
+    }
+  }
+  if (report.unchecked.length > 0) {
+    const pins = report.unchecked.map((pin) => escapeMrkdwn(pin, 60));
+    const kept = pins.slice(0, fitting(pins, UNCHECKED_CHARS, ", "));
+    const more = pins.length - kept.length;
+    lines.push(
+      `:warning: Not checked: ${kept.join(", ")}${more > 0 ? ` and ${more} more` : ""}. ${LOG}`,
+    );
+  }
+  if (lines.length === 0) {
+    return ":white_check_mark: Go, the release binaries and Node are on their newest releases.";
+  }
+  return lines.join("\n");
+}
+
 /** One finding: its severity, advisory, package and versions, fix and trees. */
 function findingLine(finding: Listed): string {
   const id = escapeMrkdwn(finding.id);
@@ -954,6 +1091,7 @@ export function buildScanMessage(
   if (run.dependabotAlerts !== null) {
     fields.push(`*Dependabot alerts*\n${dependabotAlertsField(run.dependabotAlerts)}`);
   }
+  fields.push(`*Newer releases*\n${newerReleasesField(run.newerReleases)}`);
   const { report } = run.scan;
   const blocks: Block[] = [
     ...opening,
@@ -1055,6 +1193,7 @@ async function scanRun(env: Env, context: RunContext): Promise<ScanRun> {
       (env["ALERTS_EXIT"] ?? "") === ""
         ? null
         : { exit: optionalCount(env, "ALERTS_EXIT"), open: optionalCount(env, "ALERTS") },
+    newerReleases: await readNewerReleases(env),
   };
 }
 

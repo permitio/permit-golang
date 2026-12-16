@@ -1013,8 +1013,10 @@ jobs:
   # and found nothing. Its parts are govulncheck and Trivy per tree, from security-summary.json;
   # the history's counts, TruffleHog's in a manual run, and the open Dependabot alerts once the
   # scan reads them, from security-scan's outputs; how the post of where the secrets are ended;
-  # the open Dependabot pull requests, which dependabot-queue.sh counts with the job's token; and
-  # the tag watchdog's result. The job runs whatever the jobs it needs did, the run cancelled
+  # the open Dependabot pull requests, which dependabot-queue.sh counts with the job's token; the
+  # tag watchdog's result; and the newer releases, at least 7 days old, of go.mod's toolchain, the
+  # test legs' Go releases, the release binaries and .nvmrc, which newer-releases.sh finds with
+  # the job's token. The job runs whatever the jobs it needs did, the run cancelled
   # included, so each step's if: starts with always(); the steps before the post that can fail
   # without stopping it set continue-on-error, and the post reports their outcome. When the post
   # does not succeed, the last step says the run failed.
@@ -1025,7 +1027,7 @@ jobs:
       always() && ((!inputs.mode && github.event.schedule == '23 4 * * 1,4') ||
       inputs.mode == 'security')
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: read  # the open Dependabot pull requests
@@ -1059,6 +1061,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/dependabot-queue.sh
+      # A failure leaves no report, or one that lists the pins not checked; the message says so.
+      - name: Find newer releases
+        if: ${{ always() }}
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEWER_RELEASES: ${{ runner.temp }}/newer-releases.json
+        run: .github/scripts/newer-releases.sh
       # The script prints workflow commands of its own, its notices and errors, so the run
       # resumes them before it starts the script, which prints no tool output.
       - name: Post the result to Slack
@@ -1083,6 +1094,7 @@ jobs:
           TAG_WATCHDOG_RESULT: ${{ needs.tag-watchdog.result }}
           TAG_WATCHDOG_EXIT: ${{ needs.tag-watchdog.outputs.code }}
           TAG_WATCHDOG_TAGS: ${{ needs.tag-watchdog.outputs.tags }}
+          NEWER_RELEASES: ${{ runner.temp }}/newer-releases.json
           PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL: >-
             ${{ secrets.PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL }}
         run: |
@@ -1171,34 +1183,6 @@ jobs:
             exit 1
           fi
           echo "Posted that the run failed to Slack."
-
-  # Weekly: .github/scripts/digest.sh posts the security digest to SECURITY_SLACK_WEBHOOK_URL,
-  # even when nothing needs attention: the open Dependabot pull requests, the accepted
-  # vulnerabilities whose last day is near, the last security scan, and newer Go and release
-  # binary versions that are at least 7 days old. The job's token reads the pull requests and the
-  # runs.
-  digest:
-    name: digest
-    if: (!inputs.mode && github.event.schedule == '41 6 * * 1') || inputs.mode == 'weekly'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      pull-requests: read  # the open Dependabot pull requests
-      actions: read  # the runs of CI, for the last security scan
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7.0.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: Write and post the digest
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SECURITY_SLACK_WEBHOOK_URL: ${{ secrets.PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL }}
-        run: .github/scripts/digest.sh
 
   # Weekly: tools/cmd/specsnap -check-live fetches the control plane's and the cloud PDP's
   # published specs, pre-fixes and canonicalizes them, and compares them with the snapshots in
@@ -2007,7 +1991,6 @@ jobs:
       - security-scan
       - tag-watchdog
       - security-notify
-      - digest
       - spec-drift
       - spec-drift-notify
       - bench
@@ -2029,11 +2012,11 @@ jobs:
           EVENT: ${{ github.event_name }}
           INPUT_MODE: ${{ inputs.mode }}
           SCHEDULE: ${{ github.event.schedule }}
-          EXPECTED_JOBS: 28
+          EXPECTED_JOBS: 27
           PULL_REQUEST_JOBS: mutation dependency-review api-surface release-dryrun
           SCHEDULED_JOBS: >-
             prek-upstream:weekly mutation-weekly:weekly mutation-weekly-notify:weekly
-            security-scan:security tag-watchdog:security security-notify:security digest:weekly
+            security-scan:security tag-watchdog:security security-notify:security
             spec-drift:weekly spec-drift-notify:weekly bench:weekly bench-notify:weekly
           E2E_JOBS: e2e e2e-latest e2e-cloudpdp
           ADVISORY_JOBS: bench bench-notify e2e-latest e2e-cloudpdp

@@ -43,6 +43,10 @@
           {
             "type": "mrkdwn",
             "text": "*Tag watchdog*\n:white_check_mark: Every tag was published by the release rules."
+          },
+          {
+            "type": "mrkdwn",
+            "text": "*Newer releases*\n:white_check_mark: Go, the release binaries and Node are on their newest releases."
           }
         ]
       },

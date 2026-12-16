@@ -230,6 +230,35 @@ const WORST_CASE = cleanWith((summary) => ({
   accepted: [{ id: SPECIAL, module: SPECIAL, reason: SPECIAL.repeat(20), last: "2027-01-31" }],
 }));
 
+// newer-releases.sh's reports: newer releases of two pins, and .nvmrc not checked; and for the
+// limits, more pins than the field names, with special characters.
+const NEWER_RELEASES = JSON.stringify({
+  newer: [
+    {
+      pin: "the toolchain line of go.mod",
+      current: "go1.27.2",
+      version: "go1.27.3",
+      released: "2026-12-09",
+    },
+    {
+      pin: "gitleaks in tools/binaries.lock",
+      current: "8.30.1",
+      version: "8.31.0",
+      released: "2026-12-02",
+    },
+  ],
+  unchecked: [".nvmrc"],
+});
+const NEWER_RELEASES_WORST = JSON.stringify({
+  newer: Array.from({ length: 12 }, (_, index) => ({
+    pin: `${SPECIAL} ${index}`.repeat(3),
+    current: SPECIAL,
+    version: SPECIAL.repeat(2),
+    released: "2026-12-09",
+  })),
+  unchecked: Array.from({ length: 12 }, (_, index) => `${SPECIAL} ${index}`.repeat(3)),
+});
+
 // The step's environment for a scan in which every part ran and found nothing.
 const SCAN_ENV: CaseEnv = {
   GITHUB_EVENT_NAME: "schedule",
@@ -246,6 +275,7 @@ const SCAN_ENV: CaseEnv = {
   TAG_WATCHDOG_RESULT: "success",
   TAG_WATCHDOG_EXIT: "0",
   TAG_WATCHDOG_TAGS: "",
+  NEWER_RELEASES: join(SECURITY_TESTDATA, "newer-releases.json"),
 };
 
 // The step's environment for a release whose every job passed.
@@ -611,12 +641,21 @@ export const MESSAGES: readonly PreviewMessage[] = [
         files: { SECURITY_SUMMARY: ACCEPT_ENTRIES },
       },
       {
+        case: "newer-releases",
+        when:
+          "Two pins have a newer release that is at least 7 days old, and nodejs.org could not " +
+          "be read, so .nvmrc was not checked.",
+        files: { SECURITY_SUMMARY: CLEAN, NEWER_RELEASES },
+      },
+      {
         case: "parts-failed",
         when:
           "Parts did not complete: a tree's scan, the history scan, the Dependabot queue, " +
-          "the post of where the secrets are, and the tag watchdog, which was cancelled.",
+          "the post of where the secrets are, the tag watchdog, which was cancelled, and the " +
+          "check for newer releases.",
         files: { SECURITY_SUMMARY: PARTS_FAILED },
         env: {
+          NEWER_RELEASES: NO_FILE,
           SCAN_RESULT: "failure",
           HISTORY_EXIT: "2",
           HISTORY_FINDINGS: "",
@@ -655,8 +694,9 @@ export const MESSAGES: readonly PreviewMessage[] = [
         case: "worst-case",
         when:
           "A test of the limits, not a real run: special characters in every field of a " +
-          "finding, an entry and a tag, more findings than a list shows, and a long branch.",
-        files: { SECURITY_SUMMARY: WORST_CASE },
+          "finding, an entry, a tag and a newer release, more findings and newer releases than " +
+          "a list shows, and a long branch.",
+        files: { SECURITY_SUMMARY: WORST_CASE, NEWER_RELEASES: NEWER_RELEASES_WORST },
         env: {
           GITHUB_REF_NAME: LONG_BRANCH,
           TAG_WATCHDOG_RESULT: "failure",

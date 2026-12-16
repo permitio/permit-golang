@@ -51,6 +51,10 @@
           {
             "type": "mrkdwn",
             "text": "*Tag watchdog*\n:rotating_light: Tags that the release rules did not publish: `v2.1.0`. The run's log says why."
+          },
+          {
+            "type": "mrkdwn",
+            "text": "*Newer releases*\n:white_check_mark: Go, the release binaries and Node are on their newest releases."
           }
         ]
       },

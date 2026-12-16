@@ -43,6 +43,10 @@
           {
             "type": "mrkdwn",
             "text": "*Tag watchdog*\n:x: The tag watchdog was cancelled, so the tags were not checked. The run's log says why."
+          },
+          {
+            "type": "mrkdwn",
+            "text": "*Newer releases*\n:white_check_mark: Go, the release binaries and Node are on their newest releases."
           }
         ]
       },

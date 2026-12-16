@@ -2,9 +2,9 @@
   "message": "security",
   "case": "parts-failed",
   "channel": "security",
-  "when": "Parts did not complete: a tree's scan, the history scan, the Dependabot queue, the post of where the secrets are, and the tag watchdog, which was cancelled.",
+  "when": "Parts did not complete: a tree's scan, the history scan, the Dependabot queue, the post of where the secrets are, the tag watchdog, which was cancelled, and the check for newer releases.",
   "payload": {
-    "text": ":rotating_light: Security alert: security scan of permitio/permit-golang (master): 1 tree not fully scanned; a govulncheck scan that failed with no finding to fix; a history scan that did not complete; a post of where the secrets are that did not succeed; a Dependabot queue that was not counted; a tag watchdog that was cancelled.",
+    "text": ":rotating_light: Security alert: security scan of permitio/permit-golang (master): 1 tree not fully scanned; a govulncheck scan that failed with no finding to fix; a history scan that did not complete; a post of where the secrets are that did not succeed; a Dependabot queue that was not counted; a tag watchdog that was cancelled; newer releases that were not checked.",
     "blocks": [
       {
         "type": "header",
@@ -18,7 +18,7 @@
         "type": "section",
         "text": {
           "type": "mrkdwn",
-          "text": "*Security scan*: 1 tree not fully scanned; a govulncheck scan that failed with no finding to fix; a history scan that did not complete; a post of where the secrets are that did not succeed; a Dependabot queue that was not counted; a tag watchdog that was cancelled."
+          "text": "*Security scan*: 1 tree not fully scanned; a govulncheck scan that failed with no finding to fix; a history scan that did not complete; a post of where the secrets are that did not succeed; a Dependabot queue that was not counted; a tag watchdog that was cancelled; newer releases that were not checked."
         }
       },
       {
@@ -47,6 +47,10 @@
           {
             "type": "mrkdwn",
             "text": "*Tag watchdog*\n:x: The tag watchdog was cancelled, so the tags were not checked. The run's log says why."
+          },
+          {
+            "type": "mrkdwn",
+            "text": "*Newer releases*\n:warning: Not checked: newer-releases.sh wrote no report. The run's log says why."
           }
         ]
       },

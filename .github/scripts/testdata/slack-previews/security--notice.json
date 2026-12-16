@@ -39,6 +39,10 @@
           {
             "type": "mrkdwn",
             "text": "*Dependabot alerts*\n:large_orange_diamond: 2 open alerts; the repository's Security tab lists them."
+          },
+          {
+            "type": "mrkdwn",
+            "text": "*Newer releases*\n:white_check_mark: Go, the release binaries and Node are on their newest releases."
           }
         ]
       },

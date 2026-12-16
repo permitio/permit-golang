@@ -2,9 +2,9 @@
   "message": "security",
   "case": "worst-case",
   "channel": "security",
-  "when": "A test of the limits, not a real run: special characters in every field of a finding, an entry and a tag, more findings than a list shows, and a long branch.",
+  "when": "A test of the limits, not a real run: special characters in every field of a finding, an entry, a tag and a newer release, more findings and newer releases than a list shows, and a long branch.",
   "payload": {
-    "text": ":rotating_light: Security alert: security scan of permitio/permit-golang (feature/a-very-long-branch-name-a-very-long-branch-name-a-very-long-branch-name-a-very-long-branch-n…): 15 govulncheck findings to fix; 1 accept entry expired or stale; 1 HIGH/CRITICAL Trivy finding; 13 tags that the release rules did not publish.",
+    "text": ":rotating_light: Security alert: security scan of permitio/permit-golang (feature/a-very-long-branch-name-a-very-long-branch-name-a-very-long-branch-name-a-very-long-branch-n…): 15 govulncheck findings to fix; 1 accept entry expired or stale; 1 HIGH/CRITICAL Trivy finding; 13 tags that the release rules did not publish; 12 newer releases to adopt; 12 pins not checked for newer releases.",
     "blocks": [
       {
         "type": "header",
@@ -18,7 +18,7 @@
         "type": "section",
         "text": {
           "type": "mrkdwn",
-          "text": "*Security scan*: 15 govulncheck findings to fix; 1 accept entry expired or stale; 1 HIGH/CRITICAL Trivy finding; 13 tags that the release rules did not publish."
+          "text": "*Security scan*: 15 govulncheck findings to fix; 1 accept entry expired or stale; 1 HIGH/CRITICAL Trivy finding; 13 tags that the release rules did not publish; 12 newer releases to adopt; 12 pins not checked for newer releases."
         }
       },
       {
@@ -43,6 +43,10 @@
           {
             "type": "mrkdwn",
             "text": "*Tag watchdog*\n:rotating_light: Tags that the release rules did not publish: `&lt;!channel&gt;`, `@​here`, `&amp;`, `*bold*`, `_it_`, `~s~`, `’code’`, `|pipe|`, `&lt;https://evil.example|click&gt;`, `rtl` and 3 more. The run's log says why."
+          },
+          {
+            "type": "mrkdwn",
+            "text": "*Newer releases*\n:arrow_up: At least 7 days old, to adopt:\n• &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://ev…: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code… → &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code…, released 2026-12-09\n• &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://ev…: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code… → &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code…, released 2026-12-09\n• &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://ev…: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code… → &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code…, released 2026-12-09\n• &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://ev…: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code… → &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code…, released 2026-12-09\n• &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://ev…: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code… → &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code…, released 2026-12-09\n…and 7 more. The run's log says why.\n:warning: Not checked: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://ev…, &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://ev…, &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://ev…, &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://ev…, &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://ev…, &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://ev… and 6 more. The run's log says why."
           }
         ]
       },

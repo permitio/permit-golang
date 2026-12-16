@@ -96,8 +96,8 @@ type AccessRequestReview struct {
 	// ReviewerComment is the reviewer's comment, which the requester sees. Empty leaves it out.
 	ReviewerComment string `json:"reviewer_comment,omitzero"`
 
-	// Role is the key or the ID of a role for the request to ask for in place of its role.
-	// Empty leaves it out.
+	// Role is the key or the ID of a role for the request to ask for in place of its role, which
+	// UpdateReviewer sends. Empty leaves it out. Approve refuses a review that sets it.
 	Role string `json:"role,omitzero"`
 }
 

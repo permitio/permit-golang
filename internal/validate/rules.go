@@ -273,6 +273,15 @@ var (
 // The rules of the arguments of a call, which the SDK checks before it sends the request. The
 // error of such a rule names the argument before the message.
 var (
+	// AccessRequestApproveRole rejects an approval of an access request whose review names a
+	// role: the API assigns the role that the request asks for and does not read the role of the
+	// review, so the user who filed the request would get another role than the review names.
+	AccessRequestApproveRole = Rule{
+		ID: "access-request.approve.role",
+		Message: "the review names a role, and an approval assigns the role that the request " +
+			"asks for, whatever the review names; leave Role empty",
+	}
+
 	// ConditionSetUserSetResource rejects a create of a user set with a resource: a user set
 	// takes no resource, only a resource set has one.
 	ConditionSetUserSetResource = Rule{
@@ -346,8 +355,8 @@ var (
 	PathSegmentCharacters = Rule{
 		ID: "path.segment.characters",
 		Message: "the key or ID holds a character other than a letter, a digit or one of " +
-			"| @ + - . _, which could make the request name another object; pass the key or ID " +
-			"of the object as Permit stores it",
+			"| @ + - . _, which could make the request name another object; pass the key of the " +
+			"object, or its ID when its key holds another character",
 	}
 
 	// PathSegmentDot rejects a path parameter that is . or .., which a server or a proxy on the
@@ -470,6 +479,7 @@ var (
 
 // rules lists every rule, sorted by ID.
 var rules = []Rule{
+	AccessRequestApproveRole,
 	AuthZENActionNameEmpty,
 	AuthZENEvaluationsEmpty,
 	AuthZENSubjectIDEmpty,

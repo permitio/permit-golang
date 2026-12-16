@@ -718,8 +718,8 @@ any wrapping, or an error that is or wraps a `*permit.Error`:
 | --- | --- |
 | `permit.ErrNotFound` | The object does not exist: status 404. |
 | `permit.ErrConflict` | The object exists already, or the request conflicts with another: status 409. |
-| `permit.ErrUnauthorized` | The API or the PDP did not accept the API key: status 401. |
-| `permit.ErrForbidden` | The API key may not do what the request asks: status 403. |
+| `permit.ErrUnauthorized` | The API or the PDP did not accept the API key, or, in a call that acts as a user, such as those of `client.AccessRequests`, the API did not accept that user: status 401. |
+| `permit.ErrForbidden` | The API key, or the user that a call acts as, may not do what the request asks: status 403. |
 | `permit.ErrRateLimited` | Too many requests: status 429, after the retries. |
 | `permit.ErrValidation` | A field of the request is not valid: status 422. The error lists the fields in `Validation`. |
 | `permit.ErrContainerPDPOnly` | Only the PDP container serves the route, and the PDP that the client calls, such as the cloud PDP, answered 404 with an empty body. |

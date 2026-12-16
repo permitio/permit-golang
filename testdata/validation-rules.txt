@@ -4,6 +4,7 @@
 # After an intended change, rewrite this file with
 # go test -run TestValidationRules -update . and review the diff. apisurface's diff mode
 # counts an ID that is new here as a breaking change.
+access-request.approve.role the review names a role, and an approval assigns the role that the request asks for, whatever the review names; leave Role empty
 authzen.action-name.empty the action name is empty; give the key of the action, such as read, as the PDP decides on the action of that key
 authzen.evaluations.empty the list of evaluations is empty; give at least one, as the PDP rejects a request without one
 authzen.subject-id.empty the subject ID is empty; give the key of the user, such as alice, as the PDP decides for the user whose key is the ID
@@ -45,7 +46,7 @@ list.page.negative Page is less than zero; give 0 or 1 for the first page, or th
 list.per-page.negative PerPage is less than zero; give 0 to leave the number of items on a page to the method, or a number from 1
 path.api-key-id.scope the API key ID is scope, which names the route of the scope of the API key, not a key; pass the ID of an API key
 path.instance-id.detailed the instance is detailed, which names the route of the detailed list of the instances, not an instance; pass the instance as <resource>:<key>, such as document:detailed, or its ID
-path.segment.characters the key or ID holds a character other than a letter, a digit or one of | @ + - . _, which could make the request name another object; pass the key or ID of the object as Permit stores it
+path.segment.characters the key or ID holds a character other than a letter, a digit or one of | @ + - . _, which could make the request name another object; pass the key of the object, or its ID when its key holds another character
 path.segment.dot the path parameter is . or .., which would change the route; pass the key or ID of the object
 path.segment.empty the path parameter is empty; pass the key or ID of the object
 proxy-config.auth-mechanism.mismatch the auth mechanism names another branch of the secret than the one that it sets; leave AuthMechanism empty to send the mechanism of that branch, or set the branch that it names

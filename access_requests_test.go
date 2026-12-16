@@ -13,6 +13,7 @@ import (
 
 	"github.com/permitio/permit-golang/v2/internal/testkit/fixtures"
 	"github.com/permitio/permit-golang/v2/internal/testkit/mockpermit"
+	"github.com/permitio/permit-golang/v2/internal/validate"
 	"github.com/permitio/permit-golang/v2/models"
 )
 
@@ -637,11 +638,37 @@ func TestAccessRequestErrorStatuses(t *testing.T) {
 	}
 }
 
+// TestAccessRequestApproveRole checks that Approve with a review that names a role is an error
+// that matches ErrInvalidConfig with the message of its rule, which names the operation, and sends
+// no request, not even the lookup of the scope, as the API assigns the role of the request
+// whatever the review names; and that after Close, it returns ErrClosed and sends no request.
+func TestAccessRequestApproveRole(t *testing.T) {
+	api := mockpermit.NewAPI(t)
+	c := projectClient(t, api)
+	review := models.AccessRequestReview{ReviewerComment: "Welcome", Role: "viewer"}
+	_, err := c.AccessRequests.Approve(t.Context(), accessRequestUser, accessRequestTestID, review)
+	want := (&configError{
+		setting: opApproveAccessRequest + ": AccessRequestReview",
+		rule:    validate.AccessRequestApproveRole,
+	}).Error()
+	if !errors.Is(err, ErrInvalidConfig) || err.Error() != want {
+		t.Errorf("Approve with the role %s returned %v, want %s", review.Role, err, want)
+	}
+	if closeErr := c.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	_, err = c.AccessRequests.Approve(t.Context(), accessRequestUser, accessRequestTestID, review)
+	if !errors.Is(err, ErrClosed) {
+		t.Errorf("Approve with a role after Close returned %v, want ErrClosed", err)
+	}
+	api.AssertUntouched()
+}
+
 // TestAccessRequestBodies checks the bodies of Create, Approve, Deny and UpdateReviewer byte for
 // byte against the golden files in testdata/golden: a create with every field, whose values keep
 // <, > and & as they are, and one with the required fields only, which leaves out the reason, the
-// resource and the resource instance; a review with every field, and the zero review, which sends
-// {}. Cancel sends no body.
+// resource and the resource instance; a review with every field, which Approve sends without its
+// role, as it refuses a role, and the zero review, which sends {}. Cancel sends no body.
 func TestAccessRequestBodies(t *testing.T) {
 	every := models.AccessRequestUserCreate{
 		Details: models.AccessRequestCreateDetails{
@@ -686,7 +713,10 @@ func TestAccessRequestBodies(t *testing.T) {
 	}{
 		{"create_access_request.every-field.golden", createAccessRequestRoute, create(every)},
 		{"create_access_request.required.golden", createAccessRequestRoute, create(required)},
-		{"approve_access_request.every-field.golden", approveAccessRequestRoute, approve(review)},
+		{
+			"approve_access_request.every-field.golden", approveAccessRequestRoute,
+			approve(models.AccessRequestReview{ReviewerComment: review.ReviewerComment}),
+		},
 		{
 			"approve_access_request.zero.golden", approveAccessRequestRoute,
 			approve(models.AccessRequestReview{}),

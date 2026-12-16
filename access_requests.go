@@ -31,7 +31,8 @@ const (
 // Each field is a UUID, or a key made only of ASCII letters, digits and the characters | @ + - .
 // and _, other than . and ..; the call sends it as one segment of the path. A value with any other
 // character, such as a / or a space, could make the request name another user, tenant or config,
-// so the call returns an error that matches [ErrInvalidConfig] and sends no request.
+// so the call returns an error that matches [ErrInvalidConfig] and sends no request. Name an
+// object whose key holds another character by its ID.
 type ElementsUser struct {
 	// ElementsConfigKey is the key or the ID of the config of Permit Elements that the requests
 	// are filed through, such as one of the type [models.ElementsTypeApprovalFlow].
@@ -86,12 +87,13 @@ type AccessRequestsListOptions struct {
 // accepts returns the API's error.
 //
 // Each method takes the [ElementsUser] that it acts as, and the API answers as the component of
-// the config would for that user: 401 when the user has no role in the tenant, 403 when the
-// permission level of the user's roles in the config does not let the user do what the call asks,
-// and 404 when the environment has no such config. Each value of the ElementsUser, and the ID of
-// an access request, is a key or an ID that the method checks, as ElementsUser says, before it
-// sends anything. The calls that a user who logged in to Elements makes with the session of
-// Elements are not in this service.
+// the config would for that user: 401 when the environment has no such user or tenant, or the
+// user has no role in the tenant; that 401 is about the user of the path, not the API key; 403
+// when the permission level of the user's roles in the config does not let the user do what the
+// call asks; and 404 when the environment has no such config. Each value of the ElementsUser, and
+// the ID of an access request, is a key or an ID that the method checks, as ElementsUser says,
+// before it sends anything. The calls that a user who logged in to Elements makes with the session
+// of Elements are not in this service.
 //
 // Each route is under the route of the access requests of an ElementsUser, which the methods
 // write as {requests}:
@@ -99,8 +101,9 @@ type AccessRequestsListOptions struct {
 //	{requests} = /v2/facts/{proj_id}/{env_id}/access_requests/
 //	             {elements_config_id}/user/{user_id}/tenant/{tenant_id}
 //
-// The client sends them to the API, with or without [WithFactsViaPDP], as the PDP container
-// does not serve them.
+// The client sends them to the API in both modes: a client with [WithFactsViaPDP] sends them to
+// the API too, with the project and the environment of its scope, and never to the PDP, and no
+// call waits for sync.
 //
 // Its calls act on the environment of the client's scope, whose project and environment fill the
 // route: those that [WithScope] gives, or else those of the client's API key, which the first call
@@ -211,9 +214,10 @@ func accessRequestsListRequest(user ElementsUser, opts *AccessRequestsListOption
 //   - a scope without an environment, a value of user that is empty, . or .., or a Page or a
 //     PerPage less than zero: an error that matches ErrInvalidConfig, and no request for the
 //     list; without WithScope, the lookup of the scope comes first;
-//   - a reply with an error status, such as 401 when the user has no role in the tenant, 404 for
-//     a config, a role or a resource that the environment does not have, or 422 for a PerPage
-//     above 100: an [Error] with the status and the body of the reply;
+//   - a reply with an error status, such as 404 for a config, a role or a resource that the
+//     environment does not have, 422 for a PerPage above 100, or 401 when the environment has no
+//     such user or tenant, or the user has no role in the tenant, a 401 that is about the user of
+//     the path, not the API key: an [Error] with the status and the body of the reply;
 //   - a reply in 200-299 that is not the paginated JSON object of access requests: an Error that
 //     says so;
 //   - a request that got no reply: an Error whose Err wraps the cause.
@@ -267,9 +271,9 @@ func (s *AccessRequestsService) All(ctx context.Context, user ElementsUser,
 	return allInScope[models.AccessRequestList](ctx, s.client, r, pageShape, page)
 }
 
-// Get returns the access request whose ID is accessRequestID, one that user may see, as
-// [AccessRequestsService.List] says, with GET {requests}/{access_request_id}. The route is in early
-// access, as [AccessRequestsService] says.
+// Get returns the access request whose ID is accessRequestID to a user who may review it, with
+// GET {requests}/{access_request_id}: the API answers 403 to any other user, the user who filed
+// the request too. The route is in early access, as [AccessRequestsService] says.
 //
 // Get is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [AccessRequestsService] says. The call changes nothing, so it sends its request
@@ -283,9 +287,10 @@ func (s *AccessRequestsService) All(ctx context.Context, user ElementsUser,
 //     empty, . or ..: an error that matches ErrInvalidConfig, and no request for the access
 //     request; without WithScope, the lookup of the scope comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     such as one that matches [ErrUnauthorized] when the user has no role in the tenant,
-//     [ErrForbidden] when the permission level of the user does not let the user see the request,
-//     or [ErrNotFound] when the environment has no such config or request;
+//     such as one that matches [ErrForbidden] when the user may not review the request,
+//     [ErrNotFound] when the environment has no such config or request, or [ErrUnauthorized]
+//     when the environment has no such user or tenant, or the user has no role in the tenant, a
+//     401 that is about the user of the path, not the API key;
 //   - for a reply in 200-299 that is not a JSON object of an access request: an Error that says
 //     so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
@@ -334,27 +339,31 @@ func (s *AccessRequestsService) Create(ctx context.Context, user ElementsUser,
 
 // Approve approves the pending access request whose ID is accessRequestID, as user, a reviewer of
 // the config of user, with PUT {requests}/{access_request_id}/approve, and returns it as the API
-// stores it, approved. The API assigns the role of the request, or the role of review when it is
-// set, to the user who filed it. The request holds the fields of review that are set, and {} for
-// the zero [models.AccessRequestReview]. A user may not approve a request that the user filed. The
-// route is in early access, as [AccessRequestsService] says.
+// stores it, approved. The API assigns the role of the request to the user who filed it. An
+// approval reads only the comment of review: the request holds ReviewerComment when it is set,
+// and {} without it, and a review that sets Role is an error that matches [ErrInvalidConfig],
+// with no request sent. A user may not approve a request that the user filed. The route is in
+// early access, as [AccessRequestsService] says.
 //
 // Approve is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [AccessRequestsService] says. Approving a request twice leaves it approved, so
 // the call sends its request again after a 500, 502, 503 or 504 reply or a failed connection, as
-// after a 429; when the first attempt approved the request and its reply was lost, the API may
-// answer the second with an error status, as the request is no longer pending.
+// after a 429; when the first attempt approved the request and its reply was lost, the API
+// answers the second with 403, as the request is no longer pending, so after an error that
+// matches [ErrForbidden], [AccessRequestsService.Get] tells whether the request is approved.
 //
 // Approve returns an error, and no access request:
 //
 //   - for a value of user, or an accessRequestID, with a character that [ElementsUser] does not
-//     allow: an error that matches [ErrInvalidConfig], and no request at all;
+//     allow, or for a review that sets Role: an error that matches [ErrInvalidConfig], and no
+//     request at all;
 //   - for a scope without an environment, or a value of user or an accessRequestID that is
 //     empty, . or ..: an error that matches ErrInvalidConfig, and no request for the access
 //     request; without WithScope, the lookup of the scope comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     such as one that matches [ErrForbidden] when the user may not review the request or filed
-//     it, or [ErrNotFound] when the environment has no such request;
+//     such as one that matches [ErrForbidden] when the user may not review the request, filed
+//     it, or the request is no longer pending, or [ErrNotFound] when the environment has no such
+//     request;
 //   - for a reply in 200-299 that is not a JSON object of an access request: an Error that says
 //     so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
@@ -363,6 +372,15 @@ func (s *AccessRequestsService) Create(ctx context.Context, user ElementsUser,
 func (s *AccessRequestsService) Approve(ctx context.Context, user ElementsUser,
 	accessRequestID string, review models.AccessRequestReview,
 ) (*models.AccessRequestApproved, error) {
+	if err := s.client.checkOpen(); err != nil {
+		return nil, err
+	}
+	if review.Role != "" {
+		return nil, &configError{
+			setting: opApproveAccessRequest + ": AccessRequestReview",
+			rule:    validate.AccessRequestApproveRole,
+		}
+	}
 	return accessRequestCall[models.AccessRequestApproved](ctx, s, opApproveAccessRequest, user,
 		review, accessRequestID)
 }
@@ -376,10 +394,12 @@ func (s *AccessRequestsService) Approve(ctx context.Context, user ElementsUser,
 // Deny is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [AccessRequestsService] says. Denying a request twice leaves it denied, so the
 // call sends its request again after a 500, 502, 503 or 504 reply or a failed connection, as
-// after a 429; when the first attempt denied the request and its reply was lost, the API may
-// answer the second with an error status, as the request is no longer pending.
+// after a 429; when the first attempt denied the request and its reply was lost, the API answers
+// the second with 403, as the request is no longer pending, so after an error that matches
+// [ErrForbidden], [AccessRequestsService.Get] tells whether the request is denied.
 //
-// Deny returns an error, and no access request, as [AccessRequestsService.Approve] does.
+// Deny returns an error, and no access request, as [AccessRequestsService.Approve] does for a
+// review without Role.
 //
 // After [Client.Close], it returns an error that matches [ErrClosed] and sends no request.
 func (s *AccessRequestsService) Deny(ctx context.Context, user ElementsUser,
@@ -396,11 +416,14 @@ func (s *AccessRequestsService) Deny(ctx context.Context, user ElementsUser,
 // Cancel is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [AccessRequestsService] says. Canceling a request twice leaves it canceled, so
 // the call sends its request again after a 500, 502, 503 or 504 reply or a failed connection, as
-// after a 429; when the first attempt canceled the request and its reply was lost, the API may
-// answer the second with an error status, as the request is no longer pending.
+// after a 429; when the first attempt canceled the request and its reply was lost, the API
+// answers the second with 403, as the request is no longer pending, so after an error that
+// matches [ErrForbidden], [AccessRequestsService.List] tells whether the request is canceled, as
+// the user who filed it may not be able to get it.
 //
-// Cancel returns an error, and no access request, as [AccessRequestsService.Approve] does, such
-// as one that matches [ErrForbidden] when user did not file the request.
+// Cancel returns an error, and no access request, as [AccessRequestsService.Deny] does, such as
+// one that matches [ErrForbidden] when user did not file the request or the request is no longer
+// pending.
 //
 // After [Client.Close], it returns an error that matches [ErrClosed] and sends no request.
 func (s *AccessRequestsService) Cancel(ctx context.Context, user ElementsUser,
@@ -416,13 +439,17 @@ func (s *AccessRequestsService) Cancel(ctx context.Context, user ElementsUser,
 // of review that are set, and {} for the zero [models.AccessRequestReview]. The route is in early
 // access, as [AccessRequestsService] says.
 //
+// At the time of this release, the API refuses the call with an API key: it answers 403 to every
+// user, whatever the permission level of the user's roles in the config, and changes nothing, so
+// UpdateReviewer returns an error that matches [ErrForbidden]. A call that the API accepts returns
+// the request as the API stores it, still pending.
+//
 // UpdateReviewer is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [AccessRequestsService] says. Sending the same change twice leaves the request
 // as sending it once does, so the call sends its request again after a 500, 502, 503 or 504 reply
 // or a failed connection, as after a 429.
 //
-// UpdateReviewer returns an error, and no access request, as [AccessRequestsService.Approve]
-// does.
+// UpdateReviewer returns an error, and no access request, as [AccessRequestsService.Deny] does.
 //
 // After [Client.Close], it returns an error that matches [ErrClosed] and sends no request.
 func (s *AccessRequestsService) UpdateReviewer(ctx context.Context, user ElementsUser,

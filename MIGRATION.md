@@ -4126,12 +4126,13 @@ client.
 v1.3.0 had no method for the access requests of an environment, and its generated client had no
 service or model for their routes either. v2's `AccessRequests` field of the client,
 `client.AccessRequests`, files, lists, reads, approves, denies and cancels the access requests of
-the environment of the client's scope, and changes the role of a pending one as its reviewer. The
-API marks these routes as early access (EAP), and may change them before they are generally
-available. Each method takes a `context.Context` first, then a `permit.ElementsUser`, which names
-the config of Permit Elements that the requests are filed through, the user that the call acts
-as, and the user's tenant, each by its key or its ID, and then the ID of the request, where it
-acts on one. `Create` takes a `models.AccessRequestUserCreate` and returns a
+the environment of the client's scope, and asks to change the role of a pending one as its
+reviewer, which the API refuses with 403 at the time of this release. The API marks these routes
+as early access (EAP), and may change them before they are generally available. Each method
+takes a `context.Context` first, then a `permit.ElementsUser`, which names the config of Permit
+Elements that the requests are filed through, the user that the call acts as, and the user's
+tenant, each by its key or its ID, and then the ID of the request, where it acts on one.
+`Create` takes a `models.AccessRequestUserCreate` and returns a
 `*models.AccessRequestRead`; `Get` returns one; `List` returns a
 `*permit.Page[models.AccessRequestList]`, and `All` reads every page; `Approve` and
 `UpdateReviewer` take a `models.AccessRequestReview`, and `Deny` a `models.AccessRequestReviewDeny`.

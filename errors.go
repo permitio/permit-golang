@@ -28,12 +28,13 @@ var (
 	// another object. An Error with status 409 matches it.
 	ErrConflict = errors.New("permit: conflict")
 
-	// ErrUnauthorized means that the API or the PDP did not accept the API key. An Error with
-	// status 401 matches it.
+	// ErrUnauthorized means that the API or the PDP did not accept the API key, or, in a call
+	// that acts as a user, such as those of [AccessRequestsService], that the API did not accept
+	// that user. An Error with status 401 matches it.
 	ErrUnauthorized = errors.New("permit: unauthorized")
 
-	// ErrForbidden means that the API key may not do what the request asks. An Error with status
-	// 403 matches it.
+	// ErrForbidden means that the API key, or the user that a call acts as, may not do what the
+	// request asks. An Error with status 403 matches it.
 	ErrForbidden = errors.New("permit: forbidden")
 
 	// ErrRateLimited means that the API or the PDP got too many requests and refused this one. An

@@ -1184,14 +1184,19 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   request by its ID; `List` returns a page as a `*permit.Page[models.AccessRequestList]`, with
   the counts of the reply, and `All` reads every page, 100 requests at a time unless `PerPage`
   asks for another number; `Approve`, `Deny` and `Cancel` return the request with its new
-  status, and `UpdateReviewer` the request with the role and the comment of the reviewer.
-  `models.RequestStatus` and `models.RequestType` are open enums.
+  status, and `UpdateReviewer` the request with the role and the comment of the reviewer. At the
+  time of this release the API refuses `UpdateReviewer` with 403. `models.RequestStatus` and
+  `models.RequestType` are open enums.
 - The `Status`, `Role`, `Resource` and `ResourceInstance` of `permit.AccessRequestsListOptions`
   are sent in the query only when they are set, the last as `resource_instance_id`.
-- The API answers as the Elements component of the config would for the user: 401 when the user
-  has no role in the tenant, 403 when the permission level of the user's roles does not allow the
-  call, such as a review of the user's own request, and 404 when the environment has no such
-  config. An approval assigns the role of the request to the user who filed it.
+- The API answers as the Elements component of the config would for the user: 401 when the
+  environment has no such user or tenant, or the user has no role in the tenant, a 401 that is
+  about the user of the path, not the API key; 403 when the permission level of the user's roles
+  does not allow the call, such as a review of the user's own request; and 404 when the
+  environment has no such config. An approval assigns the role of the request to the user who
+  filed it, and reads only the comment of the review: a `models.AccessRequestReview` that sets
+  `Role` is an error that matches `ErrInvalidConfig`, with the rule
+  `access-request.approve.role`, and no request is sent.
 - The routes start with `/v2/facts/`, but a client with `WithFactsViaPDP` sends them to the API
   too, and no call waits for sync. Each call is sent with an environment-level API key, or with a
   key of a wider level and `WithScope`. `Create` is sent again after a 429 only; the other calls

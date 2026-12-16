@@ -24,19 +24,19 @@ type accessRequestKeys struct {
 // accessRequestLifecycle checks the calls of the access requests, which are in early access, with
 // the environment-level API key of the scratch environment, and no WithScope. Its seed is a tenant,
 // a role of reviewers, two roles to ask for, auditor and billing, and two users, the requester
-// and the reviewer, who each have the role of reviewers in the tenant, as a user files a request
-// at LEVEL_1 or LEVEL_2. It creates a config of Permit Elements of approval_flow, which it
-// registers with the ledger before it creates it, that gives the reviewers LEVEL_1 and the other
-// roles LEVEL_3. As the requester, it files a request for auditor; as the reviewer, it lists the
-// pending requests, which hold that one alone, and gets it. The requester may not approve the
-// request, which matches ErrForbidden; the reviewer approves it with a comment, which assigns
-// auditor to the requester in the tenant, a role assignment that the scenario registers with the
-// ledger before the approval. It files two requests for billing, which the reviewer denies and the
-// requester cancels; neither assigns billing, and List with the role billing lists those two. All
-// lists the three requests with their statuses. Last, it files a request for billing, which the
-// reviewer moves to auditor with UpdateReviewer, and which the requester cancels: the API refuses
-// UpdateReviewer with 403 for now, so the scenario takes ErrForbidden, logs it, and checks that
-// the request did not change.
+// and the reviewer, who each have the role of reviewers in the tenant, so that the reviewer may
+// review and the requester may cancel. It creates a config of Permit Elements of approval_flow,
+// which it registers with the ledger before it creates it, that gives the reviewers LEVEL_1 and
+// the other roles LEVEL_3. As the requester, it files a request for auditor; as the reviewer, it
+// lists the pending requests, which hold that one alone, and gets it. The requester may not
+// approve the request, which matches ErrForbidden; the reviewer approves it with a comment, which
+// assigns auditor to the requester in the tenant, a role assignment that the scenario registers
+// with the ledger before the approval. It files two requests for billing, which the reviewer
+// denies and the requester cancels; neither assigns billing, and List with the role billing lists
+// those two. All lists the three requests with their statuses. Last, it files a request for
+// billing, which the reviewer moves to auditor with UpdateReviewer, and which the requester
+// cancels: the API refuses UpdateReviewer with 403 for now, so the scenario takes ErrForbidden,
+// logs it, and checks that the request did not change.
 func accessRequestLifecycle(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		k := accessRequestKeys{

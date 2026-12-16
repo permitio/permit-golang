@@ -72,8 +72,9 @@ func TestEditorconfig(t *testing.T) {
 	root := filepath.Join(parent, "repo")
 	writeFiles(t, root, contents)
 
-	result := runScript(t, root, nil, checker,
-		append([]string{"-no-color"}, slices.Sorted(maps.Keys(files))...)...)
+	// Without -format, the checker prints annotations in a job of GitHub Actions.
+	result := runScript(t, root, nil, checker, append([]string{"-no-color", "-format", "default"},
+		slices.Sorted(maps.Keys(files))...)...)
 
 	result.check(t, 1)
 	// The report has a line "<file>:" for each file that breaks a rule, and an indented line for

@@ -284,7 +284,8 @@ func (f *Fake) isActionKey(segments []string, fields object) bool {
 // elementsLogin answers a login of Permit Elements, sent with an API key of the scope key, as the
 // user of fields in the tenant of fields, each by its key or its ID, as the API answers it: with a
 // token, a bearer token and a redirect URL that holds the token, for a user with a role in the
-// tenant and a key of their environment, and the fake keeps the login of the bearer token, with
+// tenant, by a role assignment that names each by its key or its ID, as isNamed says, and a key
+// of their environment, and the fake keeps the login of the bearer token, with
 // the scope of key, the user and the tenant, so that a request of the login sends the token; and
 // else with 200 and the error of the login, its code
 // and a redirect URL to an error page, without a token: Forbidden access, 403, for a key of a
@@ -309,7 +310,7 @@ func (f *Fake) elementsLogin(key scope, fields object) (int, any) {
 	case !hasTenant:
 		return failed("Tenant not found", http.StatusNotFound)
 	case !slices.ContainsFunc(f.assignments(key), func(a assignment) bool {
-		return a.user == text(user, "key") && a.tenant == text(tenant, "key")
+		return isNamed(user, a.user) && isNamed(tenant, a.tenant)
 	}):
 		return failed("User not found", http.StatusNotFound)
 	}

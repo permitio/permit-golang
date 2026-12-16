@@ -603,24 +603,31 @@ func TestActionGroupKeys(t *testing.T) {
 
 // TestElementsLogin checks the login of Permit Elements as a user in a tenant, by their keys or
 // their IDs, which the fake answers as the API does: with a token, a bearer token and a redirect
-// URL that holds the token, for a user with a role in the tenant and an environment-level key;
-// and else with a reply of 200 that holds the error, its code and a redirect URL, and no token,
-// for a user or a tenant that the environment does not have, a user without a role in the tenant
-// and a key of a wider level than the environment.
+// URL that holds the token, for a user with a role in the tenant, by a role assignment that names
+// the user and the tenant by their keys or by their IDs, and an environment-level key; and else
+// with a reply of 200 that holds the error, its code and a redirect URL, and no token, for a user
+// or a tenant that the environment does not have, a user without a role in the tenant and a key
+// of a wider level than the environment.
 func TestElementsLogin(t *testing.T) {
 	h := newHarness(t)
 	_, envKey := h.createEnv("dev")
 	const facts = "/v2/facts/proj/dev"
 	alice := h.expect(200, "POST", facts+"/users", `{"key": "alice"}`, projectKey)
 	h.expect(200, "POST", facts+"/users", `{"key": "bob"}`, projectKey)
+	carol := h.expect(200, "POST", facts+"/users", `{"key": "carol"}`, projectKey)
 	t1 := h.expect(200, "POST", facts+"/tenants", `{"key": "t1", "name": "T1"}`, projectKey)
+	t2 := h.expect(200, "POST", facts+"/tenants", `{"key": "t2", "name": "T2"}`, projectKey)
 	h.expect(200, "POST", "/v2/schema/proj/dev/roles", `{"key": "member"}`, projectKey)
 	h.expect(200, "POST", facts+"/role_assignments",
 		`{"user": "alice", "role": "member", "tenant": "t1"}`, projectKey)
+	h.expect(200, "POST", facts+"/role_assignments", `{"user": "`+text(carol, "id")+
+		`", "role": "member", "tenant": "`+text(t2, "id")+`"}`, projectKey)
 	const login = "/v2/auth/elements_login_as"
 	for _, body := range []string{
 		`{"user_id": "alice", "tenant_id": "t1"}`,
 		`{"user_id": "` + text(alice, "id") + `", "tenant_id": "` + text(t1, "id") + `"}`,
+		`{"user_id": "carol", "tenant_id": "t2"}`,
+		`{"user_id": "` + text(carol, "id") + `", "tenant_id": "` + text(t2, "id") + `"}`,
 	} {
 		got := h.expect(200, "POST", login, body, envKey)
 		token := text(got, "token")
@@ -633,6 +640,7 @@ func TestElementsLogin(t *testing.T) {
 		{`{"user_id": "nobody", "tenant_id": "t1"}`, envKey, "User not found 404"},
 		{`{"user_id": "alice", "tenant_id": "t9"}`, envKey, "Tenant not found 404"},
 		{`{"user_id": "bob", "tenant_id": "t1"}`, envKey, "User not found 404"},
+		{`{"user_id": "carol", "tenant_id": "t1"}`, envKey, "User not found 404"},
 		{`{"user_id": "alice", "tenant_id": "t1"}`, projectKey, "Forbidden access 403"},
 	} {
 		got := h.expect(200, "POST", login, tc.body, tc.key)

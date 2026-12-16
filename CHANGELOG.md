@@ -1127,6 +1127,36 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   and no request is sent. The runtime of a config, which needs the session of a user who logged
   in to Elements, is not in v2.
 
+### Access requests (early access)
+
+- The `AccessRequests` field of the client, a `*permit.AccessRequestsService`, files, lists,
+  reads, reviews and cancels the access requests of the environment of the client's scope, as a
+  user of a tenant through a config of Permit Elements, which v1 could not do. The API's spec
+  marks their routes as early access (EAP), so the API may change them before they are generally
+  available. Each method takes a `permit.ElementsUser`, the keys or the IDs of the config, of the
+  user that the call acts as and of the user's tenant. `Create` takes a
+  `models.AccessRequestUserCreate` and returns a `*models.AccessRequestRead`; `Get` reads one
+  request by its ID; `List` returns a page as a `*permit.Page[models.AccessRequestList]`, with
+  the counts of the reply, and `All` reads every page, 100 requests at a time unless `PerPage`
+  asks for another number; `Approve`, `Deny` and `Cancel` return the request with its new
+  status, and `UpdateReviewer` the request with the role and the comment of the reviewer.
+  `models.RequestStatus` and `models.RequestType` are open enums.
+- The `Status`, `Role`, `Resource` and `ResourceInstance` of `permit.AccessRequestsListOptions`
+  are sent in the query only when they are set, the last as `resource_instance_id`.
+- The API answers as the Elements component of the config would for the user: 401 when the user
+  has no role in the tenant, 403 when the permission level of the user's roles does not allow the
+  call, such as a review of the user's own request, and 404 when the environment has no such
+  config. An approval assigns the role of the request to the user who filed it.
+- The routes start with `/v2/facts/`, but a client with `WithFactsViaPDP` sends them to the API
+  too, and no call waits for sync. Each call is sent with an environment-level API key, or with a
+  key of a wider level and `WithScope`. `Create` is sent again after a 429 only; the other calls
+  are sent again after a 500, 502, 503 or 504 reply or a failed connection too. Each key and ID is
+  sent as one segment of the path, escaped. A key or an ID with a character other than an ASCII
+  letter, a digit or one of `| @ + - . _`, which could make the request name another object, is
+  an error that matches `ErrInvalidConfig`, with the rule `path.segment.characters`; an empty
+  value, `.` or `..` is one too, and no request is sent. The calls of the access requests that a
+  user who logged in to Elements makes with the session of Elements are not in this service.
+
 ### Errors
 
 - A call whose request fails returns a `*permit.Error`, or an error that wraps one. It names the

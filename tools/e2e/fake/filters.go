@@ -76,11 +76,12 @@ var (
 // withRole says, and the users of a tenant that have it in that tenant, as withTenantRole says;
 // user, role and tenant of the role assignments and resources of the audit logs keep those with one
 // of the values that the query lists; resource of the role assignments keeps those on an instance
-// of the resource, by its key or its ID, as onResource says, and none in a tenant alone;
-// permission keeps the condition set rules of an action, as actionOf says; and timestamp_from and
-// timestamp_to keep the audit logs of their window, as inWindow says. Each other parameter of a
-// list, and every parameter of a list that is not here, is one that the fake does not know, but
-// those of unmodelled.
+// of the resource, by its key or its ID, as onResource says, and none in a tenant alone; permission
+// keeps the condition set rules of an action, as actionOf says; timestamp_from and timestamp_to
+// keep the audit logs of their window, as inWindow says; and role of the access requests keeps
+// those for a role by its key or its ID, as requestedRole says. Each other parameter of a list, and
+// every parameter of a list that is not here, is one that the fake does not know, but those of
+// unmodelled.
 var listFilters = map[string]map[string]filter{
 	"list_users": {
 		"search": contains("email", "key", "first_name"), "role": withRole,
@@ -109,6 +110,7 @@ var listFilters = map[string]map[string]filter{
 		"tenant": equal("tenant"), "action": equal("action"), "timestamp_from": inWindow,
 		"timestamp_to": inWindow,
 	},
+	opListAccessRequests: {"status": equal("status"), "role": requestedRole},
 }
 
 // repeatable are the filters, by the operation of the list, that take more than one value: those
@@ -126,10 +128,12 @@ var repeatable = map[string][]string{
 // does not model: resource and search of the groups, whose meaning the spec does not say; and of
 // the audit logs, sort_by, an order that the fake does not keep, as it lists the audit logs in the
 // order of its store, and query, a kind of query of the PDP, which the fake's audit logs do not
-// say, and whose default, the checks alone, the fake cannot apply.
+// say, and whose default, the checks alone, the fake cannot apply; and of the access requests,
+// resource and resource_instance_id, as the fake files no access request for a role on a resource.
 var unmodelled = map[string][]string{
-	opListGroups:    {"resource", "search"},
-	opListAuditLogs: {"sort_by", "query"},
+	opListGroups:         {"resource", "search"},
+	opListAuditLogs:      {"sort_by", "query"},
+	opListAccessRequests: {"resource", "resource_instance_id"},
 }
 
 // refusal returns the message of the 400 with which the fake refuses a request of the operation

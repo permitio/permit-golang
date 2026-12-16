@@ -256,7 +256,22 @@ var routes = []Route{
 		opUpdateElementsConfig,
 	},
 	{"DELETE", "/v2/elements/{proj_id}/{env_id}/{elements_config_id}", opDeleteElementsConfig},
+	{"GET", accessRequestsRoute, opListAccessRequests},
+	{"POST", accessRequestsRoute, opCreateAccessRequest},
+	{"GET", accessRequestsRoute + "/{access_request_id}", opGetAccessRequest},
+	{"PUT", accessRequestsRoute + "/{access_request_id}/approve", opApproveAccessRequest},
+	{"PUT", accessRequestsRoute + "/{access_request_id}/deny", opDenyAccessRequest},
+	{"PUT", accessRequestsRoute + "/{access_request_id}/cancel", opCancelAccessRequest},
+	{
+		"PATCH", accessRequestsRoute + "/{access_request_id}/reviewer",
+		opUpdateAccessRequestReviewer,
+	},
 }
+
+// accessRequestsRoute is the route of the access requests of a user of a tenant, through a config
+// of Permit Elements, which the routes of one access request extend.
+const accessRequestsRoute = "/v2/facts/{proj_id}/{env_id}/access_requests/{elements_config_id}" +
+	"/user/{user_id}/tenant/{tenant_id}"
 
 // recordingTB is a testing.TB that keeps the errors that the fake reports, rather than failing
 // the test.

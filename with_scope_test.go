@@ -198,7 +198,7 @@ func serviceClients(t *testing.T, c *Client) map[string]*Client {
 		"ProxyConfigs":       c.ProxyConfigs.client, "Groups": c.Groups.client,
 		"PDPs": c.PDPs.client, "AuditLogs": c.AuditLogs.client,
 		"UserInvites": c.UserInvites.client, "Elements": c.Elements.client,
-		"ElementsConfigs": c.ElementsConfigs.client,
+		"ElementsConfigs": c.ElementsConfigs.client, "AccessRequests": c.AccessRequests.client,
 	}
 	if got, want := len(out), serviceFields(); got != want {
 		t.Errorf("count sentinel: serviceClients names %d services, and the Client has %d "+

@@ -26,6 +26,8 @@ the URL it uses, the level of API key it needs, how it retries and the errors it
 These services call routes that the Permit API marks as early access (EAP), which may change
 before they are generally available, as the Early access section of the README says:
 
+- [access requests](https://pkg.go.dev/github.com/permitio/permit-golang/v2#AccessRequestsService):
+  `client.AccessRequests`, the access requests that a user of a tenant files and reviews
 - [Elements](https://pkg.go.dev/github.com/permitio/permit-golang/v2#ElementsConfigsService):
   `client.ElementsConfigs`, the configs of the Permit Elements components of an environment
 - [policy guards](https://pkg.go.dev/github.com/permitio/permit-golang/v2#PolicyGuardsService):

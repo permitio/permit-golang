@@ -256,6 +256,15 @@ var cloudScenarios = []scenario{
 		run: elementsConfigLifecycle,
 	},
 	{
+		name: "access_request_lifecycle", methods: []string{
+			"AccessRequestsService.Create", "AccessRequestsService.List",
+			"AccessRequestsService.Get", "AccessRequestsService.Approve",
+			"AccessRequestsService.Deny", "AccessRequestsService.Cancel",
+			"AccessRequestsService.All", "AccessRequestsService.UpdateReviewer",
+		},
+		run: accessRequestLifecycle,
+	},
+	{
 		name: "group_roles_and_nesting", methods: []string{
 			"GroupsService.AssignRole", "GroupsService.AllRoles", "GroupsService.ListRoles",
 			"GroupsService.RemoveRole", "GroupsService.AssignGroup", "GroupsService.AllChildren",

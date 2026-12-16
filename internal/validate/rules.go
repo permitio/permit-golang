@@ -310,6 +310,18 @@ var (
 			"document:detailed, or its ID",
 	}
 
+	// PathSegmentCharacters rejects a key or an ID that names whom a call acts as, such as the
+	// user of an access request, with a character other than an ASCII letter, a digit or one of
+	// | @ + - . and _. The API takes the call's authority from the user and the tenant that the
+	// path names, and a server or a proxy on the way may decode an escaped character, such as a
+	// %2F, before it routes the request, so that the path names another user, tenant or route.
+	PathSegmentCharacters = Rule{
+		ID: "path.segment.characters",
+		Message: "the key or ID holds a character other than a letter, a digit or one of " +
+			"| @ + - . _, which could make the request name another object; pass the key or ID " +
+			"of the object as Permit stores it",
+	}
+
 	// PathSegmentDot rejects a path parameter that is . or .., which a server or a proxy on the
 	// way may resolve as a step in the path, so that the request reaches another route.
 	PathSegmentDot = Rule{
@@ -468,6 +480,7 @@ var rules = []Rule{
 	ListPerPageNegative,
 	PathAPIKeyIDScope,
 	PathInstanceIDDetailed,
+	PathSegmentCharacters,
 	PathSegmentDot,
 	PathSegmentEmpty,
 	ProxyConfigAuthMechanismMismatch,

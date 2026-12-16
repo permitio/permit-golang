@@ -148,6 +148,10 @@ type Client struct {
 	// of the environment of the client's scope. Its routes are in early access.
 	ElementsConfigs *ElementsConfigsService `json:"-"`
 
+	// AccessRequests files, lists, reads and reviews the access requests of the environment of
+	// the client's scope, as a user of a tenant. Its routes are in early access.
+	AccessRequests *AccessRequestsService `json:"-"`
+
 	apiKey redact.Secret
 	apiURL string
 	pdpURL string
@@ -358,6 +362,7 @@ func (c *Client) attachServices() {
 	c.UserInvites = &UserInvitesService{client: c}
 	c.Elements = &ElementsService{client: c}
 	c.ElementsConfigs = &ElementsConfigsService{client: c}
+	c.AccessRequests = &AccessRequestsService{client: c}
 }
 
 // Close closes the idle connections of the client's own *http.Client, and leaves those of an

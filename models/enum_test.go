@@ -118,6 +118,9 @@ func TestOpenEnums(t *testing.T) {
 			models.ElementsPermissionLevel3, models.ElementsPermissionLevel4,
 			models.ElementsPermissionLevelHidden, models.ElementsPermissionLevelUnconfigured),
 		checkOpenEnum(t, models.WebhookTypeElements, models.WebhookTypePDPSyncError),
+		checkOpenEnum(t, models.RequestStatusPending, models.RequestStatusApproved,
+			models.RequestStatusDenied, models.RequestStatusCanceled),
+		checkOpenEnum(t, models.RequestTypeAccessRequest, models.RequestTypeOperationApproval),
 	}
 
 	p, err := surface.Read(".")

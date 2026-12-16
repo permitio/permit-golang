@@ -283,5 +283,13 @@ func TestMain(m *testing.M) {
 		mockpermit.Reply{Body: replyFixture("update_elements_config.200.json")})
 	servers.API.Handle("DELETE /v2/elements/{proj_id}/{env_id}/{elements_config_id}",
 		mockpermit.Reply{Status: http.StatusNoContent})
+	const accessRequests = "/v2/facts/{proj_id}/{env_id}/access_requests/" +
+		"{elements_config_id}/user/{user_id}/tenant/{tenant_id}"
+	servers.API.Handle("POST "+accessRequests,
+		mockpermit.Reply{Body: replyFixture("create_access_request.200.json")})
+	servers.API.Handle("GET "+accessRequests,
+		mockpermit.Reply{Body: replyFixture("list_access_requests.200.json")})
+	servers.API.Handle("PUT "+accessRequests+"/{access_request_id}/approve",
+		mockpermit.Reply{Body: replyFixture("approve_access_request.200.json")})
 	os.Exit(mockpermit.RunRecorded(func() int { return servers.Run(m) }))
 }

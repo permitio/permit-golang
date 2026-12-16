@@ -1891,6 +1891,133 @@ models:
       url: {required: true, null_policy: n/a}
   WebhookType:
     schema: WebhookType
+  # An access request of an environment, as a create files it, as a review approves, denies or
+  # changes it, and as the API returns it, with what it asks for; its status and its type. A
+  # create and a review reject null for each required field and read null for a field that the
+  # schema does not require as the field left out. These null policies are not measured yet. The
+  # replies of an approval, a denial and a cancel are schemas of their own, with the fields of a
+  # read, and the reply of a list adds the email address and the names of the requester.
+  AccessRequestCreateDetails:
+    schema: AccessRequestCreateDetails
+    fields:
+      tenant: {required: true, null_policy: rejects}
+      role: {required: true, null_policy: rejects}
+      resource: {required: false, null_policy: ignores}
+      resource_instance: {required: false, null_policy: ignores}
+  AccessRequestUserCreate:
+    schema: AccessRequestUserCreate
+    fields:
+      access_request_details: {required: true, null_policy: rejects}
+      reason: {required: false, null_policy: ignores}
+  AccessRequestReview:
+    schema: AccessRequestReview
+    fields:
+      reviewer_comment: {required: false, null_policy: ignores}
+      role: {required: false, null_policy: ignores}
+  AccessRequestReviewDeny:
+    schema: AccessRequestReviewDeny
+    fields:
+      reviewer_comment: {required: false, null_policy: ignores}
+  AccessRequestDetails:
+    schema: AccessRequestDetails
+    fields:
+      tenant: {required: true, null_policy: n/a}
+      resource: {required: true, null_policy: n/a}
+      resource_instance: {required: false, null_policy: n/a}
+      role: {required: true, null_policy: n/a}
+      element_config_id: {required: false, null_policy: n/a}
+  AccessRequestRead:
+    schema: AccessRequestRead
+    fields:
+      access_request_details: {required: true, null_policy: n/a}
+      id: {required: true, null_policy: n/a}
+      organization_id: {required: true, null_policy: n/a}
+      project_id: {required: true, null_policy: n/a}
+      environment_id: {required: true, null_policy: n/a}
+      created_at: {required: true, null_policy: n/a}
+      updated_at: {required: true, null_policy: n/a}
+      reason: {required: false, null_policy: n/a}
+      status: {required: true, null_policy: n/a}
+      type: {required: false, null_policy: n/a}
+      requesting_user_id: {required: false, null_policy: n/a}
+      reviewer_user_id: {required: false, null_policy: n/a}
+      reviewed_at: {required: false, null_policy: n/a}
+      reviewer_comment: {required: false, null_policy: n/a}
+  AccessRequestList:
+    schema: AccessRequestList
+    fields:
+      access_request_details: {required: true, null_policy: n/a}
+      id: {required: true, null_policy: n/a}
+      organization_id: {required: true, null_policy: n/a}
+      project_id: {required: true, null_policy: n/a}
+      environment_id: {required: true, null_policy: n/a}
+      created_at: {required: true, null_policy: n/a}
+      updated_at: {required: true, null_policy: n/a}
+      reason: {required: false, null_policy: n/a}
+      status: {required: true, null_policy: n/a}
+      type: {required: false, null_policy: n/a}
+      requesting_user_id: {required: false, null_policy: n/a}
+      reviewer_user_id: {required: false, null_policy: n/a}
+      reviewed_at: {required: false, null_policy: n/a}
+      reviewer_comment: {required: false, null_policy: n/a}
+      requesting_user_email: {required: false, null_policy: n/a}
+      requesting_user_first_name: {required: false, null_policy: n/a}
+      requesting_user_last_name: {required: false, null_policy: n/a}
+  AccessRequestApproved:
+    schema: AccessRequestApproved
+    fields:
+      access_request_details: {required: true, null_policy: n/a}
+      id: {required: true, null_policy: n/a}
+      organization_id: {required: true, null_policy: n/a}
+      project_id: {required: true, null_policy: n/a}
+      environment_id: {required: true, null_policy: n/a}
+      created_at: {required: true, null_policy: n/a}
+      updated_at: {required: true, null_policy: n/a}
+      reason: {required: false, null_policy: n/a}
+      status: {required: true, null_policy: n/a}
+      type: {required: false, null_policy: n/a}
+      requesting_user_id: {required: false, null_policy: n/a}
+      reviewer_user_id: {required: false, null_policy: n/a}
+      reviewed_at: {required: false, null_policy: n/a}
+      reviewer_comment: {required: false, null_policy: n/a}
+  AccessRequestDenied:
+    schema: AccessRequestDenied
+    fields:
+      access_request_details: {required: true, null_policy: n/a}
+      id: {required: true, null_policy: n/a}
+      organization_id: {required: true, null_policy: n/a}
+      project_id: {required: true, null_policy: n/a}
+      environment_id: {required: true, null_policy: n/a}
+      created_at: {required: true, null_policy: n/a}
+      updated_at: {required: true, null_policy: n/a}
+      reason: {required: false, null_policy: n/a}
+      status: {required: true, null_policy: n/a}
+      type: {required: false, null_policy: n/a}
+      requesting_user_id: {required: false, null_policy: n/a}
+      reviewer_user_id: {required: false, null_policy: n/a}
+      reviewed_at: {required: false, null_policy: n/a}
+      reviewer_comment: {required: false, null_policy: n/a}
+  AccessRequestCanceled:
+    schema: AccessRequestCanceled
+    fields:
+      access_request_details: {required: true, null_policy: n/a}
+      id: {required: true, null_policy: n/a}
+      organization_id: {required: true, null_policy: n/a}
+      project_id: {required: true, null_policy: n/a}
+      environment_id: {required: true, null_policy: n/a}
+      created_at: {required: true, null_policy: n/a}
+      updated_at: {required: true, null_policy: n/a}
+      reason: {required: false, null_policy: n/a}
+      status: {required: true, null_policy: n/a}
+      type: {required: false, null_policy: n/a}
+      requesting_user_id: {required: false, null_policy: n/a}
+      reviewer_user_id: {required: false, null_policy: n/a}
+      reviewed_at: {required: false, null_policy: n/a}
+      reviewer_comment: {required: false, null_policy: n/a}
+  RequestStatus:
+    schema: RequestStatus
+  RequestType:
+    schema: RequestType
 blocks:
   Attributes: a JSON object of any values, the schema of an object that lists no property
   Optional: a field that the API accepts null for, whose null policy is accepts

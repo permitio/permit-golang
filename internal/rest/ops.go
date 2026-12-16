@@ -1225,6 +1225,63 @@ var defaultOps = []Op{
 		Idempotent: true, KeyLevel: EnvironmentLevel, DeleteSelf: true,
 	},
 
+	// The access requests that a call files, lists, reads and reviews with the API key, as a user
+	// of a tenant, through a config of Permit Elements, which the spec marks as early access. Each
+	// is at the environment level, as the Python SDK sends them. Their routes start with
+	// /v2/facts/, but the client sends them to the API with or without WithFactsViaPDP, and the
+	// spec of the PDP container lists none of them, so they are not Facts, and none waits for
+	// sync. The list is the paginated object of at most 100 requests. An approval, a denial and a
+	// cancel leave the request approved, denied or canceled when sent twice, and a PATCH sets the
+	// fields that it names, so each is Idempotent, as the gets are; a create files another request
+	// when sent twice. No request or reply holds a credential.
+	{
+		ID: "list_access_requests", Method: http.MethodGet,
+		Route: "/v2/facts/{proj_id}/{env_id}/access_requests/{elements_config_id}/user/" +
+			"{user_id}/tenant/{tenant_id}",
+		Idempotent: true, KeyLevel: EnvironmentLevel, MaxPerPage: 100,
+		ResponseModel: "AccessRequestList",
+	},
+	{
+		ID: "create_access_request", Method: http.MethodPost,
+		Route: "/v2/facts/{proj_id}/{env_id}/access_requests/{elements_config_id}/user/" +
+			"{user_id}/tenant/{tenant_id}",
+		KeyLevel: EnvironmentLevel, RequestModel: "AccessRequestUserCreate",
+		ResponseModel: "AccessRequestRead",
+	},
+	{
+		ID: "get_access_request", Method: http.MethodGet,
+		Route: "/v2/facts/{proj_id}/{env_id}/access_requests/{elements_config_id}/user/" +
+			"{user_id}/tenant/{tenant_id}/{access_request_id}",
+		Idempotent: true, KeyLevel: EnvironmentLevel, ResponseModel: "AccessRequestRead",
+	},
+	{
+		ID: "approve_access_request", Method: http.MethodPut,
+		Route: "/v2/facts/{proj_id}/{env_id}/access_requests/{elements_config_id}/user/" +
+			"{user_id}/tenant/{tenant_id}/{access_request_id}/approve",
+		Idempotent: true, KeyLevel: EnvironmentLevel, RequestModel: "AccessRequestReview",
+		ResponseModel: "AccessRequestApproved",
+	},
+	{
+		ID: "deny_access_request", Method: http.MethodPut,
+		Route: "/v2/facts/{proj_id}/{env_id}/access_requests/{elements_config_id}/user/" +
+			"{user_id}/tenant/{tenant_id}/{access_request_id}/deny",
+		Idempotent: true, KeyLevel: EnvironmentLevel, RequestModel: "AccessRequestReviewDeny",
+		ResponseModel: "AccessRequestDenied",
+	},
+	{
+		ID: "cancel_access_request", Method: http.MethodPut,
+		Route: "/v2/facts/{proj_id}/{env_id}/access_requests/{elements_config_id}/user/" +
+			"{user_id}/tenant/{tenant_id}/{access_request_id}/cancel",
+		Idempotent: true, KeyLevel: EnvironmentLevel, ResponseModel: "AccessRequestCanceled",
+	},
+	{
+		ID: "update_access_request_reviewer", Method: http.MethodPatch,
+		Route: "/v2/facts/{proj_id}/{env_id}/access_requests/{elements_config_id}/user/" +
+			"{user_id}/tenant/{tenant_id}/{access_request_id}/reviewer",
+		Idempotent: true, KeyLevel: EnvironmentLevel, RequestModel: "AccessRequestReview",
+		ResponseModel: "AccessRequestRead",
+	},
+
 	// The decisions of the PDP, which the PDP container and the cloud PDP both serve. A decision
 	// changes nothing, so a retry may send it again. The bulk route takes a JSON array of the
 	// checks. The SDK reads the allow of a reply itself, as a strict boolean, so the replies name

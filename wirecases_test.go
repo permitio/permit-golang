@@ -147,6 +147,7 @@ var wireCaseLists = []func() []wireCase{
 	userInviteCases,
 	elementsConfigCases,
 	elementsCases,
+	accessRequestCases,
 }
 
 // routeMethods are the request methods a route can have.
@@ -1062,6 +1063,32 @@ func TestEveryPublicMethodHasAWireCase(t *testing.T) {
 // fills in from its scope when the method takes no parameter for them.
 var scopePlaceholders = []string{"proj_id", "env_id"}
 
+// groupPlaceholders maps the type of a parameter that fills several placeholders of a route, one
+// with each of its fields, to those placeholders in the order of the route: a permit.ElementsUser
+// fills the config, the user and the tenant of the access requests.
+var groupPlaceholders = map[string][]string{
+	"ElementsUser": {"elements_config_id", "user_id", "tenant_id"},
+}
+
+// expandGroups returns params with each parameter of a type of groupPlaceholders replaced by one
+// parameter for each placeholder that it fills, in the same place, named after the placeholder,
+// such as elementsconfigID for {elements_config_id}.
+func expandGroups(params []surface.Param) []surface.Param {
+	var out []surface.Param
+	for _, p := range params {
+		group, ok := groupPlaceholders[p.Type]
+		if !ok {
+			out = append(out, p)
+			continue
+		}
+		for _, placeholder := range group {
+			name := placeholderStem(placeholder) + "ID"
+			out = append(out, surface.Param{Name: name, Type: p.Type})
+		}
+	}
+	return out
+}
+
 // stemAliases maps the short stems of placeholders to the words that parameter names use.
 var stemAliases = map[string]string{"proj": "project", "env": "environment"}
 
@@ -1098,12 +1125,14 @@ func aliasStem(s string) string {
 // routeParamOrder returns an error unless the placeholders of route name parameters of params in
 // the route's order. A placeholder names the parameter with its stem, so {resource_id} names
 // resourceKey or resourceID and {proj_id} names projectKey; the placeholders in scopePlaceholders
-// need a parameter only when the method takes one.
+// need a parameter only when the method takes one, and a parameter of a type of
+// groupPlaceholders names each of its placeholders.
 func routeParamOrder(route string, params []surface.Param) error {
 	placeholders, err := routePlaceholders(route)
 	if err != nil {
 		return err
 	}
+	params = expandGroups(params)
 	taken := make([]bool, len(params))
 	last, previous := -1, ""
 	for _, placeholder := range placeholders {
@@ -1459,6 +1488,8 @@ func TestRouteOrderProblemsFindsACaseWithoutAMethod(t *testing.T) {
 }
 
 func TestRouteParamOrderRules(t *testing.T) {
+	const groupRoute = "/v2/facts/{proj_id}/{env_id}/access_requests/{elements_config_id}/user/" +
+		"{user_id}/tenant/{tenant_id}/{access_request_id}"
 	ctx := surface.Param{Name: "ctx", Type: "context.Context"}
 	str := func(name string) surface.Param { return surface.Param{Name: name, Type: "string"} }
 	for _, tc := range []struct {
@@ -1544,6 +1575,25 @@ func TestRouteParamOrderRules(t *testing.T) {
 			route:  "GET /v2/facts/{proj_id}/{env_id}/users/{user_id}",
 			params: []surface.Param{{Type: "context.Context"}, {Type: "string"}},
 			want:   "no parameter is named after the placeholder {user_id}",
+		},
+		{
+			name:  "a parameter that fills a group of placeholders",
+			route: "PUT " + groupRoute,
+			params: []surface.Param{
+				ctx, {Name: "user", Type: "ElementsUser"}, str("accessRequestID"), str("note"),
+			},
+		},
+		{
+			name:   "a group of placeholders after the ID",
+			route:  "PUT " + groupRoute,
+			params: []surface.Param{ctx, str("accessRequestID"), {Name: "u", Type: "ElementsUser"}},
+			want:   "the parameter accessRequestID comes before tenantID",
+		},
+		{
+			name:   "a group of placeholders as strings",
+			route:  "PUT " + groupRoute,
+			params: []surface.Param{ctx, str("user"), str("accessRequestID")},
+			want:   "no parameter is named after the placeholder {elements_config_id}",
 		},
 		{
 			name:   "a malformed route",

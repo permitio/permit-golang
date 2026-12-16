@@ -21,6 +21,30 @@
     "APIKeysService.RotateSecret": [
       "rotate_api_key"
     ],
+    "AccessRequestsService.All": [
+      "list_access_requests"
+    ],
+    "AccessRequestsService.Approve": [
+      "approve_access_request"
+    ],
+    "AccessRequestsService.Cancel": [
+      "cancel_access_request"
+    ],
+    "AccessRequestsService.Create": [
+      "create_access_request"
+    ],
+    "AccessRequestsService.Deny": [
+      "deny_access_request"
+    ],
+    "AccessRequestsService.Get": [
+      "get_access_request"
+    ],
+    "AccessRequestsService.List": [
+      "list_access_requests"
+    ],
+    "AccessRequestsService.UpdateReviewer": [
+      "update_access_request_reviewer"
+    ],
     "AuditLogsService.All": [
       "list_audit_logs"
     ],

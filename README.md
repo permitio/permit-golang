@@ -166,6 +166,7 @@ documentation of each method on
 | `client.UserTenants` | PDP URL |
 | `permit.FilterObjects` | PDP URL |
 | `client.APIKeys.*` | API URL |
+| `client.AccessRequests.*` | API URL |
 | `client.AuditLogs.*` | API URL |
 | `client.ConditionSetRules.*` | API URL |
 | `client.ConditionSets.*` | API URL |
@@ -793,6 +794,8 @@ those routes before they are generally available, and a call that the API no lon
 returns the API's error. The documentation of each of these services and of its methods says
 that it is in early access.
 
+- `client.AccessRequests`: the access requests of an environment, which a user of a tenant
+  files, lists, reviews and cancels through an Elements config, with the client's API key.
 - `client.ElementsConfigs`: the configs of the Permit Elements components of an environment,
   which set up each component, the roles that hold its permission levels, and its webhook.
 - `client.PolicyGuards`: the policy guard scopes of the organization, the projects that each

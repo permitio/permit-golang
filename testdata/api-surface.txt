@@ -84,6 +84,12 @@ models: const RenderIssueCodeOPACheck RenderIssueCode = "opa_check"
 models: const RenderIssueCodePortability RenderIssueCode = "portability"
 models: const RenderIssueCodeTooLarge RenderIssueCode = "too_large"
 models: const RenderIssueCodeUnreadable RenderIssueCode = "unreadable"
+models: const RequestStatusApproved RequestStatus = "approved"
+models: const RequestStatusCanceled RequestStatus = "canceled"
+models: const RequestStatusDenied RequestStatus = "denied"
+models: const RequestStatusPending RequestStatus = "pending"
+models: const RequestTypeAccessRequest RequestType = "access_request"
+models: const RequestTypeOperationApproval RequestType = "operation_approval"
 models: const TaskStatusCancelled TaskStatus = "cancelled"
 models: const TaskStatusFailure TaskStatus = "failure"
 models: const TaskStatusProcessing TaskStatus = "processing"
@@ -133,6 +139,8 @@ models: method (ProxySecret) GoString() string
 models: method (ProxySecret) MarshalJSON() ([]byte, error)
 models: method (ProxySecret) String() string
 models: method (RenderIssueCode) Known() bool
+models: method (RequestStatus) Known() bool
+models: method (RequestType) Known() bool
 models: method (Secret) Equal(other Secret) bool
 models: method (Secret) Format(f fmt.State, verb rune)
 models: method (Secret) GoString() string
@@ -177,6 +185,51 @@ models: type APIKeyScopeRead struct
 models: type APIKeyScopeRead struct, EnvironmentID string
 models: type APIKeyScopeRead struct, OrganizationID string
 models: type APIKeyScopeRead struct, ProjectID string
+models: type AccessRequestApproved struct
+models: type AccessRequestApproved struct, embedded AccessRequestRead
+models: type AccessRequestCanceled struct
+models: type AccessRequestCanceled struct, embedded AccessRequestRead
+models: type AccessRequestCreateDetails struct
+models: type AccessRequestCreateDetails struct, Resource string
+models: type AccessRequestCreateDetails struct, ResourceInstance string
+models: type AccessRequestCreateDetails struct, Role string
+models: type AccessRequestCreateDetails struct, Tenant string
+models: type AccessRequestDenied struct
+models: type AccessRequestDenied struct, embedded AccessRequestRead
+models: type AccessRequestDetails struct
+models: type AccessRequestDetails struct, ElementConfigID string
+models: type AccessRequestDetails struct, Resource string
+models: type AccessRequestDetails struct, ResourceInstance string
+models: type AccessRequestDetails struct, Role string
+models: type AccessRequestDetails struct, Tenant string
+models: type AccessRequestList struct
+models: type AccessRequestList struct, RequestingUserEmail string
+models: type AccessRequestList struct, RequestingUserFirstName string
+models: type AccessRequestList struct, RequestingUserLastName string
+models: type AccessRequestList struct, embedded AccessRequestRead
+models: type AccessRequestRead struct
+models: type AccessRequestRead struct, CreatedAt Time
+models: type AccessRequestRead struct, Details AccessRequestDetails
+models: type AccessRequestRead struct, EnvironmentID string
+models: type AccessRequestRead struct, ID string
+models: type AccessRequestRead struct, OrganizationID string
+models: type AccessRequestRead struct, ProjectID string
+models: type AccessRequestRead struct, Reason string
+models: type AccessRequestRead struct, RequestingUserID string
+models: type AccessRequestRead struct, ReviewedAt Time
+models: type AccessRequestRead struct, ReviewerComment string
+models: type AccessRequestRead struct, ReviewerUserID string
+models: type AccessRequestRead struct, Status RequestStatus
+models: type AccessRequestRead struct, Type RequestType
+models: type AccessRequestRead struct, UpdatedAt Time
+models: type AccessRequestReview struct
+models: type AccessRequestReview struct, ReviewerComment string
+models: type AccessRequestReview struct, Role string
+models: type AccessRequestReviewDeny struct
+models: type AccessRequestReviewDeny struct, ReviewerComment string
+models: type AccessRequestUserCreate struct
+models: type AccessRequestUserCreate struct, Details AccessRequestCreateDetails
+models: type AccessRequestUserCreate struct, Reason string
 models: type ActionBlockEditable struct
 models: type ActionBlockEditable struct, Attributes Attributes
 models: type ActionBlockEditable struct, Description string
@@ -742,6 +795,8 @@ models: type RelationshipTupleRead struct, UpdatedAt Time
 models: type RemoveRolePermissions struct
 models: type RemoveRolePermissions struct, Permissions []string
 models: type RenderIssueCode string
+models: type RequestStatus string
+models: type RequestType string
 models: type ResourceActionCreate struct
 models: type ResourceActionCreate struct, Attributes Attributes
 models: type ResourceActionCreate struct, Description string
@@ -1225,6 +1280,14 @@ permit: method (*APIKeysService) Get(ctx context.Context, apiKeyID string) (*mod
 permit: method (*APIKeysService) GetEnvironmentKey(ctx context.Context, projectKey string, environmentKey string) (*models.APIKeyRead, error)
 permit: method (*APIKeysService) List(ctx context.Context, opts *APIKeysListOptions) (*Page[models.APIKeyRead], error)
 permit: method (*APIKeysService) RotateSecret(ctx context.Context, apiKeyID string) (*models.APIKeyRead, error)
+permit: method (*AccessRequestsService) All(ctx context.Context, user ElementsUser, opts *AccessRequestsListOptions) iter.Seq2[models.AccessRequestList, error]
+permit: method (*AccessRequestsService) Approve(ctx context.Context, user ElementsUser, accessRequestID string, review models.AccessRequestReview) (*models.AccessRequestApproved, error)
+permit: method (*AccessRequestsService) Cancel(ctx context.Context, user ElementsUser, accessRequestID string) (*models.AccessRequestCanceled, error)
+permit: method (*AccessRequestsService) Create(ctx context.Context, user ElementsUser, create models.AccessRequestUserCreate) (*models.AccessRequestRead, error)
+permit: method (*AccessRequestsService) Deny(ctx context.Context, user ElementsUser, accessRequestID string, review models.AccessRequestReviewDeny) (*models.AccessRequestDenied, error)
+permit: method (*AccessRequestsService) Get(ctx context.Context, user ElementsUser, accessRequestID string) (*models.AccessRequestRead, error)
+permit: method (*AccessRequestsService) List(ctx context.Context, user ElementsUser, opts *AccessRequestsListOptions) (*Page[models.AccessRequestList], error)
+permit: method (*AccessRequestsService) UpdateReviewer(ctx context.Context, user ElementsUser, accessRequestID string, review models.AccessRequestReview) (*models.AccessRequestRead, error)
 permit: method (*AuditLogsService) All(ctx context.Context, opts *AuditLogsListOptions) iter.Seq2[models.AuditLogModel, error]
 permit: method (*AuditLogsService) Get(ctx context.Context, logID string) (*models.DetailedAuditLogModel, error)
 permit: method (*AuditLogsService) List(ctx context.Context, opts *AuditLogsListOptions) (*Page[models.AuditLogModel], error)
@@ -1453,6 +1516,13 @@ permit: type APIKeysListOptions struct, ObjectType models.MemberAccessObj
 permit: type APIKeysListOptions struct, Project string
 permit: type APIKeysListOptions struct, embedded ListOptions
 permit: type APIKeysService struct
+permit: type AccessRequestsListOptions struct
+permit: type AccessRequestsListOptions struct, Resource string
+permit: type AccessRequestsListOptions struct, ResourceInstance string
+permit: type AccessRequestsListOptions struct, Role string
+permit: type AccessRequestsListOptions struct, Status models.RequestStatus
+permit: type AccessRequestsListOptions struct, embedded ListOptions
+permit: type AccessRequestsService struct
 permit: type AttributeFilter struct
 permit: type AuditLogsListOptions struct
 permit: type AuditLogsListOptions struct, Action string
@@ -1494,6 +1564,7 @@ permit: type CheckURLRequest struct, URL string
 permit: type CheckURLRequest struct, User User
 permit: type Client struct
 permit: type Client struct, APIKeys *APIKeysService
+permit: type Client struct, AccessRequests *AccessRequestsService
 permit: type Client struct, AuditLogs *AuditLogsService
 permit: type Client struct, ConditionSetRules *ConditionSetRulesService
 permit: type Client struct, ConditionSets *ConditionSetsService
@@ -1533,6 +1604,10 @@ permit: type ConditionSetsListOptions struct, embedded ListOptions
 permit: type ConditionSetsService struct
 permit: type ElementsConfigsService struct
 permit: type ElementsService struct
+permit: type ElementsUser struct
+permit: type ElementsUser struct, ElementsConfigKey string
+permit: type ElementsUser struct, TenantKey string
+permit: type ElementsUser struct, UserKey string
 permit: type EnvironmentsService struct
 permit: type Error struct
 permit: type Error struct, AdditionalInfo any

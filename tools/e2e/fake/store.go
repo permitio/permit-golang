@@ -96,6 +96,9 @@ func (f *Fake) answer(rt route, segments []string, fields object, key scope,
 	if slices.Contains(elementsConfigOps, rt.Op) {
 		return f.elementsConfig(rt, segments, fields, query)
 	}
+	if slices.Contains(accessRequestOps, rt.Op) {
+		return f.accessRequest(rt, segments, fields, query)
+	}
 	if status, body, refused := refusedBody(rt.Op, fields); refused {
 		return status, body
 	}

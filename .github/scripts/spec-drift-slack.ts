@@ -13,8 +13,9 @@
 // Every message ends with the branch, the commit and a link to the run.
 //
 // specsnap's last line is its verdict: "PASS: ...", "FAIL: ..." or "DID NOT RUN: ...". A drift
-// test that cannot run prints "DID NOT RUN: <why>", and a test that finds drift fails, so
-// go test prints "--- FAIL: <test>".
+// test prints each finding as "DRIFT: <finding>" and each check it could not run as
+// "DID NOT RUN: <why>", and fails, so go test prints "--- FAIL: <test>". A test can print both:
+// that is drift, with the check that did not run on its line.
 //
 // Input, through the environment:
 // - PERMITIO_RND_SLACK_WEBHOOK_URL: the R&D channel's incoming webhook,
@@ -65,6 +66,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 const SPECS_VERDICT = /^(PASS|FAIL|DID NOT RUN): (.*)$/;
 const MODELS_DID_NOT_RUN = /DID NOT RUN: (.*)/;
+// A finding as go test prints it: indented, the file and line, then "DRIFT: ".
+const MODELS_DRIFT = /^\s+\S+\.go:\d+: DRIFT: /m;
 const MODELS_FAILED = /^--- FAIL: /m;
 
 /** What a check found: passed, drift, or no result. */
@@ -110,17 +113,24 @@ export function specsCheck(outcome: JobResult | null, report: string | null): Ch
   return { state: "no-result", detail: noResult("specsnap", outcome, report) };
 }
 
-/** The drift tests' result, from their step's outcome and what go test printed. */
+/**
+ * The drift tests' result, from their step's outcome and what go test printed: drift when a test
+ * printed a finding, or failed with no check that did not run; then no result when a check did
+ * not run. The detail of either says why a test did not run.
+ */
 export function modelsCheck(outcome: JobResult | null, report: string | null): Check {
   if (outcome === "success") {
     return { state: "passed", detail: null };
   }
-  const didNotRun = MODELS_DID_NOT_RUN.exec(report ?? "");
-  if (outcome === "failure" && didNotRun !== null) {
-    return { state: "no-result", detail: `a test did not run: ${didNotRun[1] ?? ""}` };
+  const text = report ?? "";
+  const didNotRun = MODELS_DID_NOT_RUN.exec(text);
+  const notRun = didNotRun === null ? null : `a test did not run: ${didNotRun[1] ?? ""}`;
+  const drift = MODELS_DRIFT.test(text) || (notRun === null && MODELS_FAILED.test(text));
+  if (outcome === "failure" && drift) {
+    return { state: "drift", detail: notRun };
   }
-  if (outcome === "failure" && MODELS_FAILED.test(report ?? "")) {
-    return { state: "drift", detail: null };
+  if (outcome === "failure" && notRun !== null) {
+    return { state: "no-result", detail: notRun };
   }
   return { state: "no-result", detail: noResult("the drift tests", outcome, report) };
 }
@@ -152,7 +162,8 @@ function modelsLine(models: Check, specs: Check): string {
     case "drift":
       return (
         ":x: *Models*: they do not match the live specs; the tests of " +
-        `${codeSpan("tools/drift")} in the run say where.`
+        `${codeSpan("tools/drift")} in the run say where.` +
+        (models.detail === null ? "" : ` Also, ${detailText(models)}`)
       );
     case "no-result":
       return `:x: *Models*: no result: ${detailText(models)}`;

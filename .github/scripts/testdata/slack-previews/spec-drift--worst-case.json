@@ -18,14 +18,14 @@
         "type": "section",
         "text": {
           "type": "mrkdwn",
-          "text": ":x: *Specs*: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp;…\n:x: *Models*: no result: a test did not run: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀."
+          "text": ":x: *Specs*: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp;…\n:x: *Models*: they do not match the live specs; the tests of `tools/drift` in the run say where. Also, a test did not run: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀."
         }
       },
       {
         "type": "section",
         "text": {
           "type": "mrkdwn",
-          "text": "The owner, @permitio/r-d, must refresh `tools/specs` in a pull request by *2026-12-21*."
+          "text": "The owner, @permitio/r-d, must refresh `tools/specs` and fix the models or the allowlist in a pull request by *2026-12-21*."
         }
       },
       {

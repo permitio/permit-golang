@@ -460,8 +460,8 @@ func TestReport(t *testing.T) {
 	r.report(tb, "model ", []finding{{"model A", "accepted"}, {"model C", "open"}},
 		[]error{errors.New("Odd: a keyword")})
 	want := []string{
-		"model C: open",
-		`allow.yaml: the entry "model B" accepts no finding: remove it`,
+		"DRIFT: model C: open",
+		`DRIFT: allow.yaml: the entry "model B" accepts no finding: remove it`,
 		"DID NOT RUN: Odd: a keyword",
 	}
 	if got := tb.Take(); !slices.Equal(got, want) {

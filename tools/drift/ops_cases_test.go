@@ -458,10 +458,11 @@ func TestOperationsWithoutModels(t *testing.T) {
 		rest.Op{ID: "delete_env"},
 		rest.Op{ID: "get_env", ResponseModel: "EnvReadWithEmailConfig"},
 	)
-	request := "operation create_env request without model: the spec gives the operation a JSON " +
-		"request body, which it does not require, and the operation has no RequestModel"
-	reply := "operation update_env response without model: its 200 reply: the spec gives it a " +
-		"JSON body, and the operation has no ResponseModel"
+	request := "DRIFT: operation create_env request without model: the spec gives the " +
+		"operation a JSON request body, which it does not require, and the operation has no " +
+		"RequestModel"
+	reply := "DRIFT: operation update_env response without model: its 200 reply: the spec gives " +
+		"it a JSON body, and the operation has no ResponseModel"
 	both := []string{
 		"operation create_env request without model", "operation update_env response without model",
 	}
@@ -478,8 +479,8 @@ func TestOperationsWithoutModels(t *testing.T) {
 		{
 			"with an entry for an operation that names its models",
 			append(slices.Clone(both), "operation get_env response without model"),
-			[]string{`allow.yaml: the entry "operation get_env response without model" accepts ` +
-				"no finding: remove it"},
+			[]string{`DRIFT: allow.yaml: the entry "operation get_env response without model" ` +
+				"accepts no finding: remove it"},
 		},
 	} {
 		r.allow = nil
@@ -501,14 +502,14 @@ func TestOperationsWithoutModels(t *testing.T) {
 		rest.Op{ID: "update_env", RequestModel: "ThingUpdate", ResponseModel: "Scope"},
 	), nil)
 	want := []string{
-		"operation create_env request: the model ThingUpdate maps to the schema ThingUpdate of " +
-			"control-plane, and the body holds Scope of control-plane",
-		"operation update_env response: its 200 reply: the model Scope maps to the schema Scope " +
-			"of control-plane, and the body holds EnvRead of control-plane",
-		`allow.yaml: the entry "operation create_env request without model" accepts no finding: ` +
-			"remove it",
-		`allow.yaml: the entry "operation update_env response without model" accepts no ` +
+		"DRIFT: operation create_env request: the model ThingUpdate maps to the schema " +
+			"ThingUpdate of control-plane, and the body holds Scope of control-plane",
+		"DRIFT: operation update_env response: its 200 reply: the model Scope maps to the " +
+			"schema Scope of control-plane, and the body holds EnvRead of control-plane",
+		`DRIFT: allow.yaml: the entry "operation create_env request without model" accepts no ` +
 			"finding: remove it",
+		`DRIFT: allow.yaml: the entry "operation update_env response without model" accepts ` +
+			"no finding: remove it",
 	}
 	if got := tb.Take(); !slices.Equal(got, want) {
 		t.Errorf("with the entries for the models left out, against models of other schemas: "+

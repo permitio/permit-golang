@@ -31,12 +31,25 @@ const SPECS_PASSED = specsnap("PASS: the 3 live specs and images match lock.json
 const SPECS_DRIFT = specsnap("FAIL: drift in control-plane");
 const SPECS_DID_NOT_RUN = specsnap("DID NOT RUN: did not complete for pdp-cloud");
 const MODELS_PASSED = "ok  \texample.com/tools/drift\t1.234s\n";
+// What go test prints for the drift tests: a finding as "DRIFT: ", a check that could not run
+// as "DID NOT RUN: ", and, as a test failed, what it logged.
 const MODELS_DRIFT =
-  "--- FAIL: TestModelsMatchSpecs (0.01s)\n    drift_test.go:90: User: field email is gone\n" +
+  "--- FAIL: TestRepositoryModels (0.01s)\n" +
+  "    drift_test.go:143: the spec control-plane.json from the live snapshots\n" +
+  "    drift_test.go:153: DRIFT: model User field email: the spec has no such property\n" +
   "FAIL\nFAIL\texample.com/tools/drift\t0.567s\n";
 const MODELS_DID_NOT_RUN =
-  "--- FAIL: TestModelsMatchSpecs (0.00s)\n" +
-  "    drift_test.go:65: DID NOT RUN: open specs/pdp-cloud.json: no such file\nFAIL\n";
+  "--- FAIL: TestRepositoryModels (0.00s)\n" +
+  "    drift_test.go:143: the spec control-plane.json from the live snapshots\n" +
+  "    drift_test.go:153: DID NOT RUN: User: the keyword dependentSchemas\n" +
+  "--- FAIL: TestRepositoryOperations (0.00s)\n" +
+  "    drift_test.go:195: DID NOT RUN: User: the keyword dependentSchemas\n" +
+  "    drift_test.go:196: checked the 412 operations of the registry\nFAIL\n";
+const MODELS_DRIFT_AND_DID_NOT_RUN =
+  "--- FAIL: TestRepositoryModels (0.01s)\n" +
+  "    drift_test.go:143: the spec control-plane.json from the live snapshots\n" +
+  "    drift_test.go:153: DRIFT: model User field email: the spec has no such property\n" +
+  "    drift_test.go:153: DID NOT RUN: Tenant: the keyword dependentSchemas\nFAIL\n";
 
 const CONTEXT = runContext(RUNNER_ENV);
 // A Monday, as the weekly cron runs.
@@ -101,12 +114,24 @@ describe("modelsCheck", () => {
     assert.deepEqual(modelsCheck("success", null), PASSED);
   });
 
-  it("finds drift in a failed test, and a test that did not run first", () => {
+  it("finds drift in a failed test, and no result when the tests only did not run", () => {
     assert.deepEqual(modelsCheck("failure", MODELS_DRIFT), { state: "drift", detail: null });
     assert.deepEqual(modelsCheck("failure", MODELS_DID_NOT_RUN), {
       state: "no-result",
-      detail: "a test did not run: open specs/pdp-cloud.json: no such file",
+      detail: "a test did not run: User: the keyword dependentSchemas",
     });
+  });
+
+  it("finds drift that a test printed beside a check that did not run, and says why", () => {
+    assert.deepEqual(modelsCheck("failure", MODELS_DRIFT_AND_DID_NOT_RUN), {
+      state: "drift",
+      detail: "a test did not run: Tenant: the keyword dependentSchemas",
+    });
+  });
+
+  it("finds drift in a failed test that marked no finding and no check that did not run", () => {
+    const report = "--- FAIL: TestRepositoryModelMap (0.00s)\n    drift_test.go:128: odd\nFAIL\n";
+    assert.deepEqual(modelsCheck("failure", report), { state: "drift", detail: null });
   });
 
   it("has no result when the step failed without a test result, or did not run", () => {
@@ -205,7 +230,22 @@ describe("buildSpecDriftMessage", () => {
 
     assert.equal(texts(payload)[0], ":rotating_light: Spec drift check did not complete: " +
       "permitio/permit-golang");
-    assert.match(texts(payload)[1] ?? "", /\n:x: \*Models\*: no result: a test did not run: open /);
+    assert.match(texts(payload)[1] ?? "", /\n:x: \*Models\*: no result: a test did not run: User/);
+  });
+
+  it("gives the owner 7 days for drift beside a test that did not run, and says why", () => {
+    const { payload } = build(specsCheck("success", SPECS_PASSED), modelsCheck("failure",
+      MODELS_DRIFT_AND_DID_NOT_RUN));
+
+    assert.deepEqual(texts(payload), [
+      ":rotating_light: Spec drift found: permitio/permit-golang",
+      ":white_check_mark: *Specs*: the 3 live specs and images match lock.json.\n" +
+        ":x: *Models*: they do not match the live specs; the tests of `tools/drift` in the run " +
+        "say where. Also, a test did not run: Tenant: the keyword dependentSchemas.",
+      "The owner, @permitio/r-d, must fix the models or the allowlist in a pull request by " +
+        "*2026-12-21*.",
+    ]);
+    assert.deepEqual(validatePayload(payload), payload);
   });
 
   for (const job of JOB_RESULTS.filter((result) => result !== "success")) {

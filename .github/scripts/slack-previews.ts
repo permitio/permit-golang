@@ -129,7 +129,7 @@ const MODELS_PASSED = "ok  \tgithub.com/permitio/permit-golang/v2/tools/drift\t2
 const MODELS_DRIFT =
   "--- FAIL: TestModelsMatchSpecs (0.04s)\n" +
   "    --- FAIL: TestModelsMatchSpecs/UserRead (0.00s)\n" +
-  "        drift_test.go:131: UserRead.email: the spec has no such property\n" +
+  "        drift_test.go:131: DRIFT: model UserRead field email: the spec has no such property\n" +
   "FAIL\nFAIL\tgithub.com/permitio/permit-golang/v2/tools/drift\t2.517s\n";
 // The Monday of a weekly run, from which the day to fix drift by is counted.
 const SPEC_DRIFT_NOW = new Date("2026-12-14T06:41:00Z");
@@ -472,6 +472,19 @@ export const MESSAGES: readonly PreviewMessage[] = [
         },
       },
       {
+        case: "models-drift-and-did-not-run",
+        when: "A model no longer matches the live specs, and a drift test could not run another.",
+        env: { SPEC_DRIFT_RESULT: "failure", MODELS_OUTCOME: "failure" },
+        files: {
+          SPECS_REPORT: SPECS_PASSED,
+          MODELS_REPORT:
+            "--- FAIL: TestModelsMatchSpecs (0.01s)\n" +
+            "    drift_test.go:118: DRIFT: model UserRead field email: the spec has no such " +
+            "property\n" +
+            "    drift_test.go:118: DID NOT RUN: TenantRead: the keyword patternProperties\nFAIL\n",
+        },
+      },
+      {
         case: "cancelled",
         when: "The run was cancelled before the checks ran, so the job left no report.",
         env: {
@@ -495,7 +508,9 @@ export const MESSAGES: readonly PreviewMessage[] = [
         },
         files: {
           SPECS_REPORT: `FAIL: ${`${SPECIAL.replaceAll("\n", " ")} `.repeat(20)}\n`,
-          MODELS_REPORT: `    x_test.go:1: DID NOT RUN: ${SPECIAL.replaceAll("\n", " ")}\n`,
+          MODELS_REPORT:
+            "--- FAIL: TestX (0.00s)\n    x_test.go:1: DRIFT: a finding\n" +
+            `    x_test.go:1: DID NOT RUN: ${SPECIAL.replaceAll("\n", " ")}\n`,
         },
       },
       {

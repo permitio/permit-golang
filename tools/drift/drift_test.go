@@ -103,16 +103,18 @@ func readRepository(t *testing.T) *repository {
 	}
 }
 
-// report fails tb with each finding that the allowlist does not accept, each entry whose key
-// starts with area that accepts none, and each error, which says that a check did not run.
+// report fails tb with each finding that the allowlist does not accept and each entry whose key
+// starts with area that accepts none, as "DRIFT: ", and each error, which says that a check did
+// not run, as "DID NOT RUN: ". The weekly post of the spec drift check tells them apart by these,
+// as a failed test prints what it logged in the same form.
 func (r *repository) report(tb testing.TB, area string, findings []finding, errs []error) {
 	tb.Helper()
 	open, stale := accept(findings, r.allow, area)
 	for _, f := range open {
-		tb.Errorf("%s", f)
+		tb.Errorf("DRIFT: %s", f)
 	}
 	for _, entry := range stale {
-		tb.Errorf("%s: the entry %q accepts no finding: remove it", allowFile, entry.Key)
+		tb.Errorf("DRIFT: %s: the entry %q accepts no finding: remove it", allowFile, entry.Key)
 	}
 	for _, err := range errs {
 		tb.Errorf("DID NOT RUN: %v", err)

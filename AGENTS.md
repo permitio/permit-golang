@@ -63,6 +63,9 @@ over the branch's new commits:
   and time, as CONTRIBUTING.md shows; never run a mutation tool directly.
 - Run at most one Docker stack at a time.
 - Push the next ticket's commit only after CI is green on the previous one.
+- An approval must cover a pull request's latest push (see "Repository settings" in
+  CONTRIBUTING.md): after you push review fixes to an approved pull request, ask for a new
+  approval.
 
 ## Public text
 

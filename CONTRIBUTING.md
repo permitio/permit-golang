@@ -1969,9 +1969,9 @@ into `master`:
   major version of a Go module once it is 14 days old. A group takes the minor and patch updates
   of its entry; a major update gets a pull request of its own. Each entry keeps at most 5 version
   update pull requests open.
-- Security updates are a repository setting. Each entry's `security` group puts its security
-  updates in one pull request, which waits for no cooldown. Dependabot has no security updates
-  for pre-commit hooks.
+- Security updates are a repository setting; see [Repository settings](#repository-settings).
+  Each entry's `security` group puts its security updates in one pull request, which waits for
+  no cooldown. Dependabot has no security updates for pre-commit hooks.
 - The `go` line of a `go.mod` is the minimum Go version and changes only on purpose. Dependabot
   does not move it or the `toolchain` line to new Go releases, and does not read
   `tools/binaries.lock`. Move the `toolchain` line and `tools/binaries.lock` by hand to the
@@ -2585,13 +2585,89 @@ version the release retracts, and why.
   diff that `git commit --verbose` adds, as git removes both. CI runs it with `--committed` on
   the message of every commit of a pull request, as `git log --format=%B` prints it, and checks
   every line: `git commit -m` and `-F` keep lines that start with `#`.
-- What lands on `master` is the merge of a pull request whose commits CI checked. A rebase merge
-  keeps those commits. A maintainer who squashes writes the squash commit's message to the same
-  rules, and deletes the `(#N)` that GitHub appends to its title.
+- A pull request lands on `master` as one squash commit, whose message the maintainer who merges
+  writes to the same rules; see [Merging](#merging). Give a pull request of more than one commit
+  the title its squash commit should have, as GitHub takes the commit's subject from it.
 - Maintainers merge pull requests, and close the issue when the release that contains the change
   ships.
 - CI runs on a pull request from a fork only after a maintainer approves the run, and the
   end-to-end tests against Permit do not run on forks; see [Against Permit](#against-permit).
+
+## Repository settings
+
+These rules live in the repository's settings and rulesets on GitHub, not in its files: only an
+admin can change them, and a pull request cannot. This section lists the settings that the
+project expects. Where a setting on GitHub differs from this list, an admin changes it to match;
+until then, GitHub applies the setting it has.
+
+### Merging
+
+- Pull requests merge with a squash merge only: merge commits and rebase merges are off. GitHub
+  fills in the squash commit's subject from the pull request's title, or from the subject of its
+  commit when it has one, followed by ` (#N)`, and its message from the messages of its commits.
+- CI checks the message of each commit of a pull request, not the squash commit's. Whoever merges
+  writes that message to the rules of [Commits and pull requests](#commits-and-pull-requests): the
+  subject without the `(#N)`, and a short summary of the change in place of the list of commit
+  messages, keeping the `Co-authored-by` lines that GitHub adds for the other authors.
+  `.github/scripts/check-commit-msg.sh --committed <file>` checks the message in a file.
+- The branch of a merged pull request is deleted, and auto-merge is off. A pull request must be up
+  to date with its base before it merges (below), and its page offers to update a branch that is
+  behind.
+
+### Branch rules
+
+One active ruleset protects the default branch, `master`, and every branch under `release/`, such
+as `release/v1`. It names the default branch as `~DEFAULT_BRANCH`, so that a renamed default
+branch stays protected. On those branches:
+
+- A change lands only through a pull request. No one can delete the branch or force-push to it,
+  and its history stays linear.
+- A pull request needs an approving review from a code owner (see [Code owners](#code-owners)),
+  and every review thread resolved. The approval must cover the latest push, so after a push that
+  follows an approval, someone other than the one who pushed approves again. A pull request that
+  Copilot opens on its own, not for a person, needs one approval more.
+- The `CI` check, from GitHub Actions, passes on the pull request's head, which must be up to date
+  with its base; see [CI](#ci).
+- A pull request into `master` has a successful deployment to the `integration` environment,
+  which the end-to-end lane makes; see [Against Permit](#against-permit).
+- CodeQL reports no new alert of high or critical security severity, or of the severity error,
+  and GitHub's code quality analysis no new finding of the severity error.
+- No commit of the pull request introduced a secret scanning alert for a provider's pattern that
+  is still open, and secret scanning has scanned its head.
+- Copilot reviews each pull request when it opens, or when a draft is marked ready for review,
+  and not again on later pushes. Its review is a comment, and is not an approval.
+
+Version tags have a ruleset of their own; see [Tags created by hand](#tags-created-by-hand).
+
+### Code owners
+
+`.github/CODEOWNERS` makes one team the owner of every file, so GitHub asks it to review every
+pull request, and the code owner's approval above comes from a member of it. The team needs write
+access to the repository: GitHub skips the line of a team without it, and reports it as an
+unknown owner. People get write access through organization teams, and no outside collaborator
+has write access or more.
+
+### Security features
+
+- Secret scanning, with push protection, validity checks, which check whether a secret it finds
+  still works, and non-provider patterns, such as private keys, connection strings and HTTP
+  authentication headers. They add to the gitleaks scans of CI; see
+  [Secret scan and dependency review](#secret-scan-and-dependency-review).
+- Dependabot alerts and Dependabot security updates; see [Dependency updates](#dependency-updates).
+- CodeQL's default setup, for Go and for the workflows.
+- Private vulnerability reporting, where [SECURITY.md](SECURITY.md) sends reporters.
+
+### Actions
+
+- A workflow's default `GITHUB_TOKEN` can only read, and GitHub Actions cannot approve a pull
+  request. Every workflow sets `permissions: {}` at the top and gives each job the permissions it
+  needs, so that none depends on the default.
+- Only actions that GitHub owns, such as `actions/checkout`, may run, each pinned to a full commit
+  SHA. A workflow that uses another action does not start. Install another tool from its release,
+  pinned in `tools/binaries.lock`, as `.github/scripts/fetch-tool.sh` does, or have an admin allow
+  the action before a pull request uses it.
+- A pull request from a fork runs workflows only after a maintainer approves the run, for every
+  outside contributor, not only for one who contributes for the first time.
 
 ## Public repository rules
 

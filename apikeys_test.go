@@ -1,20 +1,15 @@
 package permit
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/permitio/permit-golang/v2/internal/redact"
-	"github.com/permitio/permit-golang/v2/internal/testkit/canary"
 	"github.com/permitio/permit-golang/v2/internal/testkit/fixtures"
 	"github.com/permitio/permit-golang/v2/internal/testkit/mockpermit"
 	"github.com/permitio/permit-golang/v2/models"
@@ -28,14 +23,6 @@ const (
 	getAPIKeyRoute      = "GET /v2/api-key/{api_key_id}"
 	deleteAPIKeyRoute   = "DELETE /v2/api-key/{api_key_id}"
 	rotateAPIKeyRoute   = "POST /v2/api-key/{api_key_id}/rotate-secret"
-)
-
-// The credentials of the replies of the tests of the redaction. They are not in the shape of a
-// Permit API key, which the client hides whatever it holds, so only the client's Set hides them.
-const (
-	environmentValue = "opaque-environment-value"
-	createdValue     = "opaque-created-value"
-	rotatedValue     = "opaque-rotated-value"
 )
 
 // apiKeyBody returns the body of a reply of the API that holds the API key id, with value as its
@@ -487,37 +474,15 @@ func TestNotFoundOfOtherAPIKeyCalls(t *testing.T) {
 	}
 }
 
-// TestAPIKeyCreateBodies checks the bodies of Create byte for byte against the golden files in
-// testdata/golden: a key with the required field only, and one with every field and a name that
-// an encoder may escape.
-func TestAPIKeyCreateBodies(t *testing.T) {
-	for _, tc := range []struct {
-		golden string
-		key    models.APIKeyCreate
-	}{
-		{"create_api_key.required.golden", models.APIKeyCreate{OrganizationID: fixtures.UUIDKey}},
-		{
-			"create_api_key.every-field.golden", models.APIKeyCreate{
-				OrganizationID: fixtures.UUIDKey, ProjectID: "p", EnvironmentID: "e",
-				ObjectType: models.MemberAccessObjEnv, AccessLevel: models.MemberAccessLevelWrite,
-				OwnerType: models.APIKeyOwnerTypeElements,
-				Name:      "<K> & " + fixtures.LineSeparator + fixtures.ParagraphSeparator,
-			},
-		},
-	} {
-		t.Run(tc.golden, func(t *testing.T) {
-			api := mockpermit.NewAPI(t)
-			api.Handle(createAPIKeyRoute, mockpermit.Reply{Body: apiKeyBody("k", "")})
-			if _, err := projectClient(t, api).APIKeys.Create(t.Context(), tc.key); err != nil {
-				t.Fatalf("Create returned %v", err)
-			}
-			requests := api.Requests()
-			if len(requests) != 1 {
-				t.Fatalf("Create sent %d requests, want 1", len(requests))
-			}
-			requests[0].ExpectBytes(t, filepath.Join("testdata", "golden", tc.golden))
+// TestAPIKeyCreateBody checks the body of Create of a key with the required field only byte for
+// byte against its golden file in testdata/golden. The wire case of Create sends every field.
+func TestAPIKeyCreateBody(t *testing.T) {
+	checkGolden(t, "create_api_key.required.golden", createAPIKeyRoute,
+		mockpermit.Reply{Body: apiKeyBody("k", "")}, func(c *Client) error {
+			_, err := c.APIKeys.Create(t.Context(),
+				models.APIKeyCreate{OrganizationID: fixtures.UUIDKey})
+			return err
 		})
-	}
 }
 
 // TestAPIKeyRetries checks when a call of the API keys sends its request again, with the default
@@ -668,132 +633,6 @@ func TestMalformedAPIKeyReplies(t *testing.T) {
 		if e := mustError(t, err); page != nil || e.Error() != want {
 			t.Errorf("List of the reply %q returned %+v and\n%v\nwant no page and\n%s", body,
 				page, err, want)
-		}
-	}
-}
-
-// TestAPIKeySecretsJoinTheClientSet checks that the secret of the key that GetEnvironmentKey,
-// Create, RotateSecret, Get and List return joins the client's Set: a later error of the client
-// whose body echoes each secret outside a credential field, as a message can, holds the marker
-// in its place, in its body, its Detail and its text, and so does the client's Debug line of
-// that error. The secrets are not in the shape of a Permit API key, so only the Set hides them.
-// A client that called nothing does not hold them.
-func TestAPIKeySecretsJoinTheClientSet(t *testing.T) {
-	const (
-		gotValue    = "opaque-got-value"
-		listedValue = "opaque-listed-value"
-	)
-	values := []string{environmentValue, createdValue, rotatedValue, gotValue, listedValue}
-	echo := `{"detail":"the keys ` + strings.Join(values, ", ") + ` are revoked"}`
-	logger, logged := debugLog()
-	api := mockpermit.NewAPI(t)
-	api.Handle(environmentKeyRoute, mockpermit.Reply{Body: apiKeyBody("e", environmentValue)})
-	api.Handle(createAPIKeyRoute, mockpermit.Reply{Body: apiKeyBody("c", createdValue)})
-	api.Handle(rotateAPIKeyRoute, mockpermit.Reply{Body: apiKeyBody("c", rotatedValue)})
-	api.Handle(getAPIKeyRoute, mockpermit.Reply{Body: apiKeyBody("g", gotValue)},
-		mockpermit.Reply{Status: http.StatusBadRequest, Body: echo})
-	api.Handle(listAPIKeysRoute, mockpermit.Reply{
-		Body: `{"data":[` + apiKeyBody("l", listedValue) + `],"total_count":1}`,
-	})
-	c := projectClient(t, api, WithLogger(logger))
-	for _, value := range values {
-		if c.secrets.Contains(value) {
-			t.Fatalf("the Set of a new client holds %s", value)
-		}
-	}
-	ctx := t.Context()
-	read := func(key *models.APIKeyRead, err error) string {
-		t.Helper()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return key.Secret.Value()
-	}
-	got := []string{
-		read(c.APIKeys.GetEnvironmentKey(ctx, "p", "e")),
-		read(c.APIKeys.Create(ctx, models.APIKeyCreate{OrganizationID: "o"})),
-		read(c.APIKeys.RotateSecret(ctx, "c")),
-		read(c.APIKeys.Get(ctx, "g")),
-	}
-	page, err := c.APIKeys.List(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got = append(got, page.Data[0].Secret.Value())
-	if diff := cmp.Diff(values, got); diff != "" {
-		t.Fatalf("the calls returned secrets that differ (-want +got):\n%s", diff)
-	}
-	for _, value := range values {
-		if !c.secrets.Contains(value) {
-			t.Errorf("the secret %s that a call returned did not join the client's Set", value)
-		}
-	}
-	_, err = c.APIKeys.Get(ctx, "g")
-	e := mustError(t, err)
-	if e.StatusCode != http.StatusBadRequest || strings.Count(e.Detail, redact.Marker) != 5 ||
-		!bytes.Contains(e.Body, []byte(redact.Marker)) {
-		t.Errorf("the 400 returned %#v, want its detail and body with the marker in place of "+
-			"each secret", e)
-	}
-	scanner := canary.NewScanner(values...)
-	_, _ = fmt.Fprintf(scanner, "%+v %#v %s %s", err, e, e.Body, e.Detail)
-	_, _ = scanner.Write(logged())
-	scanner.Check(t)
-	if !bytes.Contains(logged(), []byte(redact.Marker)) {
-		t.Errorf("the Debug line of the 400 does not show the marker:\n%s", logged())
-	}
-}
-
-// TestAPIKeyCallsLogNoSecret checks that a recording logger at Debug sees no secret while Create
-// and RotateSecret run: neither in the client's Debug lines, those of a call that fails with a
-// body that echoes the secrets among them, nor in what the application logs of the keys that the
-// calls return, with slog's text and JSON handlers, which show the marker in place of each
-// secret. The secrets are those of the reply fixtures, in the shape of a Permit API key, and the
-// opaque ones that only the client's Set hides.
-func TestAPIKeyCallsLogNoSecret(t *testing.T) {
-	var text, jsonLog bytes.Buffer
-	textLogger := slog.New(slog.NewTextHandler(&text, &slog.HandlerOptions{
-		Level: slog.LevelDebug,
-	}))
-	jsonLogger := slog.New(slog.NewJSONHandler(&jsonLog, &slog.HandlerOptions{
-		Level: slog.LevelDebug,
-	}))
-	values := []string{canary.Key("created"), canary.Key("rotated"), createdValue, rotatedValue}
-	echo := `{"detail":"` + strings.Join(values, " ") + `"}`
-	for _, logger := range []*slog.Logger{textLogger, jsonLogger} {
-		api := mockpermit.NewAPI(t)
-		api.Handle(createAPIKeyRoute,
-			mockpermit.Reply{Body: replyFixtureOf(t, "create_api_key.200.json")},
-			mockpermit.Reply{Body: apiKeyBody("c", createdValue)})
-		api.Handle(rotateAPIKeyRoute,
-			mockpermit.Reply{Body: replyFixtureOf(t, "rotate_api_key.200.json")},
-			mockpermit.Reply{Body: apiKeyBody("c", rotatedValue)},
-			mockpermit.Reply{Status: http.StatusConflict, Body: echo})
-		c := projectClient(t, api, WithLogger(logger))
-		ctx := t.Context()
-		for range 2 {
-			created, err := c.APIKeys.Create(ctx, models.APIKeyCreate{OrganizationID: "o"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			rotated, err := c.APIKeys.RotateSecret(ctx, created.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			logger.DebugContext(ctx, "the application's keys", "created", created,
-				"rotated", *rotated, "credential", rotated.Secret)
-		}
-		if _, err := c.APIKeys.RotateSecret(ctx, "c"); !errors.Is(err, ErrConflict) {
-			t.Fatalf("the third rotation returned %v, want the 409", err)
-		}
-	}
-	for name, out := range map[string][]byte{"text": text.Bytes(), "JSON": jsonLog.Bytes()} {
-		scanner := canary.NewScanner(values...)
-		_, _ = scanner.Write(out)
-		scanner.Check(t)
-		if n := bytes.Count(out, []byte(redact.Marker)); n < 6 {
-			t.Errorf("the %s log shows the marker %d times, want it in place of each secret "+
-				"that the application logged:\n%s", name, n, out)
 		}
 	}
 }

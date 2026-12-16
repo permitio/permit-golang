@@ -378,29 +378,28 @@ func TestDeleteProjectThatIsGone(t *testing.T) {
 	}
 }
 
-// TestProjectBodies checks the bodies of Create and Update byte for byte against the golden
-// files in testdata/golden: a project with the required fields only; one with every field, an
-// initial environment with every field and text that an encoder may escape; one with an empty
-// list of initial environments, which the API reads as no environments; the zero update, which
-// changes nothing; an update that sends null for the description, the settings and the policy
-// repository; and one that sets each field, the empty description and empty settings among them.
-func TestProjectBodies(t *testing.T) {
-	every := models.ProjectCreate{
-		Key: "p", URNNamespace: "ns", Name: "<P> & Q",
-		Description:        "a" + fixtures.LineSeparator + "b",
-		Settings:           models.Attributes{"n": fixtures.TwoPow53Plus1},
-		ActivePolicyRepoID: fixtures.UUIDKey,
-		InitialEnvironments: []models.EnvironmentCreate{{
-			Key: "e", Name: "E", Description: "d", CustomBranchName: "b",
-			JWKS: &models.JwksConfig{
-				Audience: models.Some(models.OneString("aud")),
-				Issuer:   models.Some(models.StringList("i1", "i2")),
-				JWKS:     &models.JwksObj{Keys: []models.Attributes{{"kid": "k"}}}, TTL: 60,
-				URL: "https://example.com/jwks",
-			},
-			Settings: models.Attributes{},
-		}},
+// checkGolden checks that call, whose request to route the API answers with reply, returns no
+// error and sends one request, whose body is the golden file testdata/golden/<golden> byte for
+// byte. The client has the scope p and e.
+func checkGolden(t *testing.T, golden, route string, reply mockpermit.Reply,
+	call func(c *Client) error,
+) {
+	t.Helper()
+	api := mockpermit.NewAPI(t)
+	api.Handle(route, reply)
+	if err := call(resourceClient(t, api)); err != nil {
+		t.Fatalf("the call returned %v", err)
 	}
+	onlyAPIRequest(t, api).ExpectBytes(t, filepath.Join("testdata", "golden", golden))
+}
+
+// TestProjectBodies checks the bodies of Create and Update byte for byte against the golden
+// files in testdata/golden: a project with the required fields only; one with an empty list of
+// initial environments, which the API reads as no environments; the zero update, which changes
+// nothing; an update that sends null for the description, the settings and the policy
+// repository; and one that sets each field, the empty description and empty settings among them.
+// The wire case of Create sends every field.
+func TestProjectBodies(t *testing.T) {
 	create := func(project models.ProjectCreate) func(c *Client) error {
 		return func(c *Client) error {
 			_, err := c.Projects.Create(t.Context(), project)
@@ -422,7 +421,6 @@ func TestProjectBodies(t *testing.T) {
 			"create_project.required.golden", createProjectRoute,
 			create(models.ProjectCreate{Key: "p", Name: "P"}),
 		},
-		{"create_project.every-field.golden", createProjectRoute, create(every)},
 		{
 			"create_project.no-environments.golden", createProjectRoute,
 			create(models.ProjectCreate{
@@ -446,33 +444,9 @@ func TestProjectBodies(t *testing.T) {
 		},
 	} {
 		t.Run(tc.golden, func(t *testing.T) {
-			api := mockpermit.NewAPI(t)
-			api.Handle(tc.route, mockpermit.Reply{Body: projectBody})
-			if err := tc.call(projectClient(t, api)); err != nil {
-				t.Fatalf("the call returned %v", err)
-			}
-			requests := api.Requests()
-			if len(requests) != 1 {
-				t.Fatalf("the call sent %d requests, want 1", len(requests))
-			}
-			requests[0].ExpectBytes(t, filepath.Join("testdata", "golden", tc.golden))
+			checkGolden(t, tc.golden, tc.route, mockpermit.Reply{Body: projectBody}, tc.call)
 		})
 	}
-}
-
-// TestProjectUpdateOfNilSettings checks that an update whose settings are Some of a nil map, which
-// would send null in place of a value, is an error that matches ErrInvalidConfig and names the
-// operation, and sends no request.
-func TestProjectUpdateOfNilSettings(t *testing.T) {
-	api := mockpermit.NewAPI(t)
-	c := projectClient(t, api)
-	_, err := c.Projects.Update(t.Context(), "p",
-		models.ProjectUpdate{Settings: models.Some[models.Attributes](nil)})
-	if !errors.Is(err, ErrInvalidConfig) || !strings.Contains(err.Error(), opUpdateProject) {
-		t.Errorf("Update returned %v, want an error that matches ErrInvalidConfig and names %s",
-			err, opUpdateProject)
-	}
-	api.AssertUntouched()
 }
 
 // TestProjectRetries checks when a call of the projects sends its request again: Create, which

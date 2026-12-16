@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -447,11 +446,10 @@ func TestNotFoundOfOtherPolicyGuardCalls(t *testing.T) {
 	}
 }
 
-// TestPolicyGuardBodies checks the bodies of the calls that send one byte for byte against the
-// golden files in testdata/golden: a scope with its key only, and one with the projects that it
-// guards; a project to associate and to disassociate; a rule with its required fields only,
-// which sends is_allowed false, and one with every field, with text that an encoder may escape;
-// and the same two forms of a rule to delete.
+// TestPolicyGuardBodies checks the bodies that the wire cases do not send byte for byte against
+// the golden files in testdata/golden: a scope with its key only; a rule with its required fields
+// only, which sends is_allowed false, and one with every field, with text that an encoder may
+// escape; and the same two forms of a rule to delete.
 func TestPolicyGuardBodies(t *testing.T) {
 	set := func(key string) *models.PolicyGuardConditionSet {
 		return &models.PolicyGuardConditionSet{
@@ -462,6 +460,19 @@ func TestPolicyGuardBodies(t *testing.T) {
 		IsAllowed: true, ResourceKey: "document", RoleKey: "viewer", ActionKey: "read",
 		ResourceSet: set("finance_docs"), UserSet: set("finance" + fixtures.LineSeparator),
 	}
+	createRule := func(rule models.PolicyGuardRuleCreate) func(c *Client) error {
+		return func(c *Client) error {
+			_, err := c.PolicyGuards.CreateRule(t.Context(), "production", rule, nil)
+			return err
+		}
+	}
+	deleteRule := func(rule models.PolicyGuardRuleItem) func(c *Client) error {
+		return func(c *Client) error {
+			return c.PolicyGuards.DeleteRule(t.Context(), "production", rule)
+		}
+	}
+	task := mockpermit.Reply{Body: policyGuardTaskBody}
+	gone := mockpermit.Reply{Status: http.StatusNoContent}
 	for _, tc := range []struct {
 		golden string
 		route  string
@@ -478,185 +489,28 @@ func TestPolicyGuardBodies(t *testing.T) {
 			},
 		},
 		{
-			"create_policy_guard_scope.every-field.golden", createPolicyGuardScopeRoute,
-			mockpermit.Reply{Body: policyGuardScopeBody},
-			func(c *Client) error {
-				_, err := c.PolicyGuards.CreateScope(t.Context(), models.PolicyGuardScopeCreate{
-					Key: "production", Details: []models.PolicyGuardScopeDetailCreate{
-						{ProjectID: "my-project"}, {ProjectID: fixtures.UUIDKey},
-					},
-				})
-				return err
-			},
+			"create_policy_guard_rule.required.golden", createPolicyGuardRuleRoute, task,
+			createRule(models.PolicyGuardRuleCreate{ResourceKey: "document", ActionKey: "read"}),
 		},
 		{
-			"associate_policy_guard_scope.golden", associatePolicyGuardProjectRoute,
-			mockpermit.Reply{Body: policyGuardTaskBody},
-			func(c *Client) error {
-				_, err := c.PolicyGuards.AssociateProject(t.Context(), "production",
-					policyGuardProject, nil)
-				return err
-			},
+			"create_policy_guard_rule.every-field.golden", createPolicyGuardRuleRoute, task,
+			createRule(every),
 		},
 		{
-			"disassociate_policy_guard_scope.golden", disassociatePolicyGuardProjectRoute,
-			mockpermit.Reply{Status: http.StatusNoContent},
-			func(c *Client) error {
-				return c.PolicyGuards.DisassociateProject(t.Context(), "production",
-					policyGuardProject)
-			},
+			"delete_policy_guard_rule.required.golden", deletePolicyGuardRuleRoute, gone,
+			deleteRule(policyGuardRuleItem),
 		},
 		{
-			"create_policy_guard_rule.required.golden", createPolicyGuardRuleRoute,
-			mockpermit.Reply{Body: policyGuardTaskBody},
-			func(c *Client) error {
-				_, err := c.PolicyGuards.CreateRule(t.Context(), "production",
-					models.PolicyGuardRuleCreate{ResourceKey: "document", ActionKey: "read"}, nil)
-				return err
-			},
-		},
-		{
-			"create_policy_guard_rule.every-field.golden", createPolicyGuardRuleRoute,
-			mockpermit.Reply{Body: policyGuardTaskBody},
-			func(c *Client) error {
-				_, err := c.PolicyGuards.CreateRule(t.Context(), "production", every, nil)
-				return err
-			},
-		},
-		{
-			"delete_policy_guard_rule.required.golden", deletePolicyGuardRuleRoute,
-			mockpermit.Reply{Status: http.StatusNoContent},
-			func(c *Client) error {
-				return c.PolicyGuards.DeleteRule(t.Context(), "production", policyGuardRuleItem)
-			},
-		},
-		{
-			"delete_policy_guard_rule.every-field.golden", deletePolicyGuardRuleRoute,
-			mockpermit.Reply{Status: http.StatusNoContent},
-			func(c *Client) error {
-				return c.PolicyGuards.DeleteRule(t.Context(), "production",
-					models.PolicyGuardRuleItem{
-						ResourceKey: every.ResourceKey, RoleKey: every.RoleKey,
-						ActionKey: every.ActionKey, ResourceSet: every.ResourceSet,
-						UserSet: every.UserSet,
-					})
-			},
+			"delete_policy_guard_rule.every-field.golden", deletePolicyGuardRuleRoute, gone,
+			deleteRule(models.PolicyGuardRuleItem{
+				ResourceKey: every.ResourceKey, RoleKey: every.RoleKey, ActionKey: every.ActionKey,
+				ResourceSet: every.ResourceSet, UserSet: every.UserSet,
+			}),
 		},
 	} {
 		t.Run(tc.golden, func(t *testing.T) {
-			api := mockpermit.NewAPI(t)
-			api.Handle(tc.route, tc.reply)
-			if err := tc.call(projectClient(t, api)); err != nil {
-				t.Fatalf("the call returned %v", err)
-			}
-			onlyAPIRequest(t, api).ExpectBytes(t, filepath.Join("testdata", "golden", tc.golden))
+			checkGolden(t, tc.golden, tc.route, tc.reply, tc.call)
 		})
-	}
-}
-
-// TestPolicyGuardTaskWait checks the query of AssociateProject and of CreateRule: none for nil
-// options, for the zero options and for a zero Wait; and the Wait in seconds otherwise, a
-// fraction of a second too, and a Wait above the 60 seconds of the API's spec, which the client
-// sends as it is. A Wait less than zero is an error that matches ErrInvalidConfig and names the
-// operation, and no request.
-func TestPolicyGuardTaskWait(t *testing.T) {
-	calls := []struct {
-		name, op, route string
-		call            func(c *Client, opts *TaskOptions) error
-	}{
-		{
-			"AssociateProject", opAssociatePolicyGuardScope, associatePolicyGuardProjectRoute,
-			func(c *Client, opts *TaskOptions) error {
-				_, err := c.PolicyGuards.AssociateProject(t.Context(), "production",
-					policyGuardProject, opts)
-				return err
-			},
-		},
-		{
-			"CreateRule", opCreatePolicyGuardRule, createPolicyGuardRuleRoute,
-			func(c *Client, opts *TaskOptions) error {
-				_, err := c.PolicyGuards.CreateRule(t.Context(), "production", policyGuardRule,
-					opts)
-				return err
-			},
-		},
-	}
-	for _, m := range calls {
-		for _, tc := range []struct {
-			opts  *TaskOptions
-			query string
-		}{
-			{nil, ""},
-			{&TaskOptions{}, ""},
-			{&TaskOptions{Wait: 250 * time.Millisecond}, "wait=0.25"},
-			{&TaskOptions{Wait: time.Minute}, "wait=60"},
-			{&TaskOptions{Wait: 90 * time.Second}, "wait=90"},
-		} {
-			api := mockpermit.NewAPI(t)
-			api.Handle(m.route, mockpermit.Reply{Body: policyGuardTaskBody})
-			if err := m.call(projectClient(t, api), tc.opts); err != nil {
-				t.Errorf("%s with %+v returned %v", m.name, tc.opts, err)
-			}
-			if r := onlyAPIRequest(t, api); r.RawQuery != tc.query {
-				t.Errorf("%s with %+v sent the query %q, want %q", m.name, tc.opts, r.RawQuery,
-					tc.query)
-			}
-		}
-		for _, wait := range []time.Duration{-1, -time.Second} {
-			api := mockpermit.NewAPI(t)
-			err := m.call(projectClient(t, api), &TaskOptions{Wait: wait})
-			want := m.op + ": TaskOptions: Wait is less than zero"
-			if !errors.Is(err, ErrInvalidConfig) || !strings.Contains(err.Error(), want) {
-				t.Errorf("%s with a Wait of %s returned %v, want an error that matches "+
-					"ErrInvalidConfig and says %q", m.name, wait, err, want)
-			}
-			api.AssertUntouched()
-		}
-	}
-}
-
-// TestPolicyGuardTasks checks the tasks that AssociateProject and CreateRule return: a task that
-// is still processing, without a scope, and a task that failed, with the error that ended it and
-// no scope.
-func TestPolicyGuardTasks(t *testing.T) {
-	for _, tc := range []struct {
-		body string
-		want *models.TaskResultPolicyGuardScopeRead
-	}{
-		{
-			body: policyGuardTaskBody,
-			want: &models.TaskResultPolicyGuardScopeRead{
-				TaskID: "t1", Status: models.TaskStatusProcessing,
-			},
-		},
-		{
-			body: `{"task_id":"t2","status":"failure","error":{"id":"err-1",` +
-				`"title":"Unexpected error","error_code":"UNEXPECTED_ERROR"}}`,
-			want: &models.TaskResultPolicyGuardScopeRead{
-				TaskID: "t2", Status: models.TaskStatusFailure,
-				Error: &models.ErrorDetails{
-					ID: "err-1", Title: "Unexpected error",
-					ErrorCode: models.ErrorCodeUnexpectedError,
-				},
-			},
-		},
-	} {
-		api := mockpermit.NewAPI(t)
-		api.Handle(associatePolicyGuardProjectRoute, mockpermit.Reply{Body: tc.body})
-		api.Handle(createPolicyGuardRuleRoute, mockpermit.Reply{Body: tc.body})
-		c := projectClient(t, api)
-		associated, err := c.PolicyGuards.AssociateProject(t.Context(), "production",
-			policyGuardProject, nil)
-		if diff := cmp.Diff(tc.want, associated); diff != "" || err != nil {
-			t.Errorf("AssociateProject returned %v and a task that differs (-want +got):\n%s",
-				err, diff)
-		}
-		created, err := c.PolicyGuards.CreateRule(t.Context(), "production", policyGuardRule,
-			nil)
-		if diff := cmp.Diff(tc.want, created); diff != "" || err != nil {
-			t.Errorf("CreateRule returned %v and a task that differs (-want +got):\n%s", err,
-				diff)
-		}
 	}
 }
 

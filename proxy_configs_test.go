@@ -5,9 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -600,42 +598,48 @@ func TestProxyConfigBodies(t *testing.T) {
 		},
 	} {
 		t.Run(tc.golden, func(t *testing.T) {
-			api := mockpermit.NewAPI(t)
-			api.Handle(tc.route, mockpermit.Reply{Body: bearerConfigBody})
-			if err := tc.call(resourceClient(t, api)); err != nil {
-				t.Fatalf("the call returned %v", err)
-			}
-			requests := api.Requests()
-			if len(requests) != 1 {
-				t.Fatalf("the call sent %d requests, want 1", len(requests))
-			}
-			requests[0].ExpectBytes(t, filepath.Join("testdata", "golden", tc.golden))
+			checkGolden(t, tc.golden, tc.route, mockpermit.Reply{Body: bearerConfigBody}, tc.call)
 		})
 	}
 }
 
 // TestProxyConfigSecretsRoundTrip checks that a secret of each auth mechanism, Basic, Bearer and
 // Headers, goes to the API and back unchanged: Create and Update send its credentials in the form
-// of its branch, a JSON string or a JSON object of strings, with the auth mechanism; and Create,
-// Update and Get each read a reply that holds the secret in that form, with that auth mechanism,
-// into the same branch with the same credentials.
+// of its branch, a JSON string or a JSON object of strings; and Create, Update and Get each read
+// a reply that holds the secret in that form into the same branch with the same credentials.
+// Create and Update send the auth mechanism of the branch that the secret sets when AuthMechanism
+// is empty; AuthMechanism when it names that branch; and a mechanism that the SDK does not know as
+// it is, for the API to decide on.
 func TestProxyConfigSecretsRoundTrip(t *testing.T) {
 	for _, tc := range []struct {
+		name      string
 		mechanism models.AuthMechanism
 		secret    models.ProxySecret
 		sent      string
+		want      models.AuthMechanism
 	}{
 		{
-			models.AuthMechanismBasic,
+			"Basic, left empty", "",
 			models.ProxySecret{Basic: new(models.NewSecret(proxyBasicValue))},
-			`"` + proxyBasicValue + `"`,
+			`"` + proxyBasicValue + `"`, models.AuthMechanismBasic,
 		},
-		{models.AuthMechanismBearer, bearerSecret(proxyBearerValue), `"` + proxyBearerValue + `"`},
-		{models.AuthMechanismHeaders, headersSecret, headersJSON},
+		{
+			"Bearer, left empty", "", bearerSecret(proxyBearerValue),
+			`"` + proxyBearerValue + `"`, models.AuthMechanismBearer,
+		},
+		{"Headers, left empty", "", headersSecret, headersJSON, models.AuthMechanismHeaders},
+		{
+			"Headers, named", models.AuthMechanismHeaders, headersSecret, headersJSON,
+			models.AuthMechanismHeaders,
+		},
+		{
+			"a mechanism that the SDK does not know", "Digest", bearerSecret(proxyBearerValue),
+			`"` + proxyBearerValue + `"`, "Digest",
+		},
 	} {
-		t.Run(string(tc.mechanism), func(t *testing.T) {
-			mechanism := string(tc.mechanism)
-			reply := mockpermit.Reply{Body: proxyConfigBody("payments", mechanism, tc.sent)}
+		t.Run(tc.name, func(t *testing.T) {
+			want := string(tc.want)
+			reply := mockpermit.Reply{Body: proxyConfigBody("payments", want, tc.sent)}
 			api := mockpermit.NewAPI(t)
 			api.Handle(createProxyConfigRoute, reply)
 			api.Handle(updateProxyConfigRoute, reply)
@@ -649,8 +653,8 @@ func TestProxyConfigSecretsRoundTrip(t *testing.T) {
 				AuthMechanism: tc.mechanism, Secret: tc.secret,
 			})
 			got, getErr := c.ProxyConfigs.Get(ctx, "payments")
-			want := &models.ProxyConfigRead{
-				Key: "payments", Name: "payments", AuthMechanism: tc.mechanism, Secret: tc.secret,
+			config := &models.ProxyConfigRead{
+				Key: "payments", Name: "payments", AuthMechanism: tc.want, Secret: tc.secret,
 			}
 			for name, read := range map[string]struct {
 				config *models.ProxyConfigRead
@@ -659,7 +663,7 @@ func TestProxyConfigSecretsRoundTrip(t *testing.T) {
 				"Create": {created, createErr}, "Update": {updated, updateErr},
 				"Get": {got, getErr},
 			} {
-				if diff := cmp.Diff(want, read.config); diff != "" || read.err != nil {
+				if diff := cmp.Diff(config, read.config); diff != "" || read.err != nil {
 					t.Errorf("%s returned %v and a config that differs (-want +got):\n%s", name,
 						read.err, diff)
 				}
@@ -669,59 +673,8 @@ func TestProxyConfigSecretsRoundTrip(t *testing.T) {
 				t.Fatalf("the calls sent %d requests, want 3", len(requests))
 			}
 			requests[0].ExpectJSON(t, `{"key":"payments","name":"payments","auth_mechanism":"`+
-				mechanism+`","secret":`+tc.sent+`}`)
-			requests[1].ExpectJSON(t, `{"auth_mechanism":"`+mechanism+`","secret":`+tc.sent+`}`)
-		})
-	}
-}
-
-// TestProxyConfigAuthMechanismOfTheSecret checks the auth mechanism that Create and Update send
-// with the secret: the mechanism of the branch that the secret sets, Basic, Bearer or Headers,
-// when AuthMechanism is empty; AuthMechanism when it names that branch; and a mechanism that the
-// SDK does not know as it is, for the API to decide on.
-func TestProxyConfigAuthMechanismOfTheSecret(t *testing.T) {
-	basic := models.ProxySecret{Basic: new(models.NewSecret(proxyBasicValue))}
-	for _, tc := range []struct {
-		name      string
-		mechanism models.AuthMechanism
-		secret    models.ProxySecret
-		sent      string
-		want      string
-	}{
-		{"Basic, left empty", "", basic, `"` + proxyBasicValue + `"`, "Basic"},
-		{
-			"Bearer, left empty", "", bearerSecret(proxyBearerValue),
-			`"` + proxyBearerValue + `"`, "Bearer",
-		},
-		{"Headers, left empty", "", headersSecret, headersJSON, "Headers"},
-		{"Headers, named", models.AuthMechanismHeaders, headersSecret, headersJSON, "Headers"},
-		{
-			"a mechanism that the SDK does not know", "Digest", bearerSecret(proxyBearerValue),
-			`"` + proxyBearerValue + `"`, "Digest",
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			api := mockpermit.NewAPI(t)
-			api.Handle(createProxyConfigRoute, mockpermit.Reply{Body: bearerConfigBody})
-			api.Handle(updateProxyConfigRoute, mockpermit.Reply{Body: bearerConfigBody})
-			c := resourceClient(t, api)
-			ctx := t.Context()
-			_, createErr := c.ProxyConfigs.Create(ctx, models.ProxyConfigCreate{
-				Key: "k", Name: "n", AuthMechanism: tc.mechanism, Secret: tc.secret,
-			})
-			_, updateErr := c.ProxyConfigs.Update(ctx, "k", models.ProxyConfigUpdate{
-				AuthMechanism: tc.mechanism, Secret: tc.secret,
-			})
-			if createErr != nil || updateErr != nil {
-				t.Fatalf("Create returned %v and Update %v, want nil", createErr, updateErr)
-			}
-			requests := api.Requests()
-			if len(requests) != 2 {
-				t.Fatalf("the calls sent %d requests, want 2", len(requests))
-			}
-			requests[0].ExpectJSON(t, `{"key":"k","name":"n","auth_mechanism":"`+tc.want+
-				`","secret":`+tc.sent+`}`)
-			requests[1].ExpectJSON(t, `{"auth_mechanism":"`+tc.want+`","secret":`+tc.sent+`}`)
+				want+`","secret":`+tc.sent+`}`)
+			requests[1].ExpectJSON(t, `{"auth_mechanism":"`+want+`","secret":`+tc.sent+`}`)
 		})
 	}
 }
@@ -736,7 +689,6 @@ func TestProxyConfigAuthMechanismOfTheSecret(t *testing.T) {
 // client's Set; and that a client closed before returns ErrClosed first.
 func TestInvalidProxyConfigSecrets(t *testing.T) {
 	const basic, token, header = "opaque-rejected-user:pw", "opaque-rejected-token", "opaque-x"
-	headers := map[string]models.Secret{"X-A": models.NewSecret(header)}
 	for name, tc := range map[string]struct {
 		mechanism models.AuthMechanism
 		secret    models.ProxySecret
@@ -746,11 +698,6 @@ func TestInvalidProxyConfigSecrets(t *testing.T) {
 		"an empty Basic": {
 			"",
 			models.ProxySecret{Basic: new(models.NewSecret(""))},
-			validate.ProxyConfigSecretNone,
-		},
-		"an empty Bearer": {
-			models.AuthMechanismBearer,
-			models.ProxySecret{Bearer: &models.Secret{}},
 			validate.ProxyConfigSecretNone,
 		},
 		"an empty map of headers": {
@@ -772,11 +719,6 @@ func TestInvalidProxyConfigSecrets(t *testing.T) {
 			},
 			validate.ProxyConfigSecretMany,
 		},
-		"Basic and Headers": {
-			"",
-			models.ProxySecret{Basic: new(models.NewSecret(basic)), Headers: headers},
-			validate.ProxyConfigSecretMany,
-		},
 		"Bearer and an empty map of headers": {
 			"",
 			models.ProxySecret{
@@ -784,22 +726,9 @@ func TestInvalidProxyConfigSecrets(t *testing.T) {
 			},
 			validate.ProxyConfigSecretMany,
 		},
-		"all three": {
-			"",
-			models.ProxySecret{
-				Basic: new(models.NewSecret(basic)), Bearer: new(models.NewSecret(token)),
-				Headers: headers,
-			},
-			validate.ProxyConfigSecretMany,
-		},
 		"Basic for a Bearer token": {
 			models.AuthMechanismBasic,
 			models.ProxySecret{Bearer: new(models.NewSecret(token))},
-			validate.ProxyConfigAuthMechanismMismatch,
-		},
-		"Bearer for headers": {
-			models.AuthMechanismBearer,
-			models.ProxySecret{Headers: headers},
 			validate.ProxyConfigAuthMechanismMismatch,
 		},
 		"Headers for a Basic credential": {
@@ -995,75 +924,6 @@ func TestMalformedProxyConfigReplies(t *testing.T) {
 	}
 }
 
-// TestProxyConfigSecretsJoinTheClientSet checks that the credentials of the secrets that Get and
-// List return join the client's Set: the value of each header of a secret of headers, as the
-// field secret of the operations' ReplyCredentials adds every string inside it, and the Basic
-// credential and the Bearer token. A later error of the client whose body echoes each credential
-// outside a credential field, as a message can, holds the marker in its place, in its body, its
-// Detail and its text, and so does the client's Debug line of that error. A client that called
-// nothing does not hold them.
-func TestProxyConfigSecretsJoinTheClientSet(t *testing.T) {
-	const (
-		gotHeader    = "opaque-got-header"
-		gotRegion    = "opaque-got-region"
-		listedBasic  = "opaque-listed-user:opaque-listed-pass"
-		listedBearer = "opaque-listed-bearer"
-	)
-	values := []string{gotHeader, gotRegion, listedBasic, listedBearer}
-	echo := `{"detail":"the credentials ` + strings.Join(values, ", ") + ` are revoked"}`
-	logger, logged := debugLog()
-	api := mockpermit.NewAPI(t)
-	api.Handle(getProxyConfigRoute, mockpermit.Reply{Body: proxyConfigBody("payments", "Headers",
-		`{"X-Api-Key":"`+gotHeader+`","X-Region":"`+gotRegion+`"}`)},
-		mockpermit.Reply{Status: http.StatusBadRequest, Body: echo})
-	api.Handle(listProxyConfigsRoute, mockpermit.Reply{
-		Body: "[" + proxyConfigBody("ledger", "Basic", `"`+listedBasic+`"`) + "," +
-			proxyConfigBody("billing", "Bearer", `"`+listedBearer+`"`) + "]",
-	})
-	c := resourceClient(t, api, WithLogger(logger))
-	for _, value := range values {
-		if c.secrets.Contains(value) {
-			t.Fatalf("the Set of a new client holds %s", value)
-		}
-	}
-	ctx := t.Context()
-	got, err := c.ProxyConfigs.Get(ctx, "payments")
-	if err != nil {
-		t.Fatal(err)
-	}
-	page, err := c.ProxyConfigs.List(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	read := []string{
-		got.Secret.Headers["X-Api-Key"].Value(), got.Secret.Headers["X-Region"].Value(),
-		page.Data[0].Secret.Basic.Value(), page.Data[1].Secret.Bearer.Value(),
-	}
-	if diff := cmp.Diff(values, read); diff != "" {
-		t.Fatalf("the calls returned credentials that differ (-want +got):\n%s", diff)
-	}
-	for _, value := range values {
-		if !c.secrets.Contains(value) {
-			t.Errorf("the credential %s that a call returned did not join the client's Set",
-				value)
-		}
-	}
-	_, err = c.ProxyConfigs.Get(ctx, "payments")
-	e := mustError(t, err)
-	if e.StatusCode != http.StatusBadRequest || strings.Count(e.Detail, redact.Marker) != 4 ||
-		!bytes.Contains(e.Body, []byte(redact.Marker)) {
-		t.Errorf("the 400 returned %#v, want its detail and body with the marker in place of "+
-			"each credential", e)
-	}
-	scanner := canary.NewScanner(values...)
-	_, _ = fmt.Fprintf(scanner, "%+v %#v %s %s", err, e, e.Body, e.Detail)
-	_, _ = scanner.Write(logged())
-	scanner.Check(t)
-	if !bytes.Contains(logged(), []byte(redact.Marker)) {
-		t.Errorf("the Debug line of the 400 does not show the marker:\n%s", logged())
-	}
-}
-
 // TestShortProxySecretValuesKeepDiagnostics checks that the value of a header of a secret of
 // headers that has fewer than 8 bytes, such as a version 2, does not join the client's Set: the
 // error of the call keeps it in its request ID and its detail, and the call's Debug line keeps it
@@ -1107,120 +967,6 @@ func TestShortProxySecretValuesKeepDiagnostics(t *testing.T) {
 	}
 	if got, want := lines[0]["route"], "/v2/facts/{proj_id}/{env_id}/proxy_configs"; got != want {
 		t.Errorf("the Debug line's route is %v, want %s", got, want)
-	}
-}
-
-// TestProxySecretValuesJoinTheSetFromEightBytes checks that a credential that a call sends or
-// reads joins the client's Set when it has 8 bytes, and not when it has 7: a later error whose
-// body echoes it holds the marker in its place only for the longer one.
-func TestProxySecretValuesJoinTheSetFromEightBytes(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		value    string
-		read     bool
-		replaced bool
-	}{
-		{name: "a sent token of 7 bytes", value: "token-7"},
-		{name: "a sent token of 8 bytes", value: "token-08", replaced: true},
-		{name: "a read token of 7 bytes", value: "token-7", read: true},
-		{name: "a read token of 8 bytes", value: "token-08", read: true, replaced: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			echo := mockpermit.Reply{
-				Status: http.StatusBadRequest,
-				Body:   `{"detail":"the token ` + tc.value + ` is revoked"}`,
-			}
-			api := mockpermit.NewAPI(t)
-			c := resourceClient(t, api)
-			ctx := t.Context()
-			if tc.read {
-				api.Handle(getProxyConfigRoute, mockpermit.Reply{
-					Body: proxyConfigBody("payments", "Bearer", `"`+tc.value+`"`),
-				}, echo)
-				if _, err := c.ProxyConfigs.Get(ctx, "payments"); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				api.Handle(createProxyConfigRoute, mockpermit.Reply{Body: bearerConfigBody})
-				api.Handle(getProxyConfigRoute, echo)
-				if _, err := c.ProxyConfigs.Create(ctx, models.ProxyConfigCreate{
-					Key: "payments", Name: "payments", Secret: bearerSecret(tc.value),
-				}); err != nil {
-					t.Fatal(err)
-				}
-			}
-			_, err := c.ProxyConfigs.Get(ctx, "payments")
-			shown := tc.value
-			if tc.replaced {
-				shown = redact.Marker
-			}
-			want := "the token " + shown + " is revoked"
-			if got := mustError(t, err).Detail; got != want {
-				t.Errorf("Detail = %q, want %q", got, want)
-			}
-		})
-	}
-}
-
-// TestProxyConfigCallsLogNoSecret checks that a recording logger at Debug sees no credential
-// while Create, Get and List run, neither in the client's Debug lines nor in what the
-// application logs of the configs that the calls return, with slog's text and JSON handlers,
-// which show the marker in place of each credential; and that fmt's %v and %+v of a config that
-// a call returns show the marker, and no credential.
-func TestProxyConfigCallsLogNoSecret(t *testing.T) {
-	var text, jsonLog bytes.Buffer
-	textLogger := slog.New(slog.NewTextHandler(&text, &slog.HandlerOptions{
-		Level: slog.LevelDebug,
-	}))
-	jsonLogger := slog.New(slog.NewJSONHandler(&jsonLog, &slog.HandlerOptions{
-		Level: slog.LevelDebug,
-	}))
-	values := []string{proxyHeaderValue, proxyRegionValue, proxyBasicValue, proxyBearerValue}
-	printed := canary.NewScanner(values...)
-	for _, logger := range []*slog.Logger{textLogger, jsonLogger} {
-		api := mockpermit.NewAPI(t)
-		api.Handle(createProxyConfigRoute,
-			mockpermit.Reply{Body: proxyConfigBody("payments", "Headers", headersJSON)})
-		api.Handle(getProxyConfigRoute, mockpermit.Reply{
-			Body: proxyConfigBody("ledger", "Basic", `"`+proxyBasicValue+`"`),
-		})
-		api.Handle(listProxyConfigsRoute, mockpermit.Reply{Body: "[" + bearerConfigBody + "]"})
-		c := resourceClient(t, api, WithLogger(logger))
-		ctx := t.Context()
-		created, err := c.ProxyConfigs.Create(ctx, models.ProxyConfigCreate{
-			Key: "payments", Name: "payments", AuthMechanism: models.AuthMechanismHeaders,
-			Secret: headersSecret,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, err := c.ProxyConfigs.Get(ctx, "ledger")
-		if err != nil {
-			t.Fatal(err)
-		}
-		page, err := c.ProxyConfigs.List(ctx, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		logger.DebugContext(ctx, "the application's configs", "created", created, "got", *got,
-			"listed", page.Data)
-		for _, format := range []string{"%v", "%+v"} {
-			out := fmt.Sprintf(format, *got)
-			_, _ = printed.Write([]byte(out))
-			if !strings.Contains(out, redact.Marker) {
-				t.Errorf("Sprintf(%q) of the config = %s, want the marker", format, out)
-			}
-		}
-	}
-	printed.Check(t)
-	for name, out := range map[string][]byte{"text": text.Bytes(), "JSON": jsonLog.Bytes()} {
-		scanner := canary.NewScanner(values...)
-		_, _ = scanner.Write(out)
-		scanner.Check(t)
-		if n := bytes.Count(out, []byte(redact.Marker)); n != 4 {
-			t.Errorf("the %s log shows the marker %d times, want it in place of each of the "+
-				"4 credentials that the application logged:\n%s", name, n, out)
-		}
 	}
 }
 

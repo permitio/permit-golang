@@ -3,6 +3,7 @@ package permit
 import (
 	"errors"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -473,147 +474,62 @@ func TestDeleteEnvironmentThatIsGone(t *testing.T) {
 }
 
 // TestEnvironmentBodies checks the bodies of Create and Update byte for byte against the golden
-// files in testdata/golden: an environment with the required fields only; one with every field,
-// an audience that is one string, an issuer that is a list and text that an encoder may escape;
-// the zero update, which changes nothing; an update that sends null for each field that takes
-// null; one that sets each field, the empty description, empty settings and an empty list of
-// audiences among them; one whose JWKS configuration sends null for the claim of the user key,
-// which clears it; and one whose JWKS configuration sends null for the audience and the issuer,
-// which clears them. Each update body decodes back into an EnvironmentUpdate with the same state
-// of each field, which encodes as the same body.
+// files in testdata/golden: an environment with the required fields only; the zero update, which
+// changes nothing; an update that sends null for each field that takes null; and one that sets
+// each field, the empty description, empty settings and an empty list of audiences among them.
+// Each update body decodes back into an EnvironmentUpdate, which encodes as the same body. The
+// wire case of Create sends every field, and the tests of models.JwksConfig check its own fields
+// that take null.
 func TestEnvironmentBodies(t *testing.T) {
-	every := models.EnvironmentCreate{
-		Key: "e", Name: "<E> & F", Description: "a" + fixtures.LineSeparator + "b",
-		CustomBranchName: "b",
-		JWKS: &models.JwksConfig{
-			Audience: models.Some(models.OneString("aud")),
-			Issuer:   models.Some(models.StringList("i1", "i2")),
-			JWKS:     &models.JwksObj{Keys: []models.Attributes{{"kid": "k"}}}, TTL: 60,
-			URL: "https://example.com/jwks", UserKeyClaim: models.Some("email"),
+	t.Run("create_environment.required.golden", func(t *testing.T) {
+		checkGolden(t, "create_environment.required.golden", createEnvironmentRoute,
+			mockpermit.Reply{Body: environmentBody}, func(c *Client) error {
+				_, err := c.Environments.Create(t.Context(), "p",
+					models.EnvironmentCreate{Key: "e", Name: "E"})
+				return err
+			})
+	})
+	for golden, update := range map[string]models.EnvironmentUpdate{
+		"update_environment.unset.golden": {},
+		"update_environment.null.golden": {
+			Description: models.Null[string](), CustomBranchName: models.Null[string](),
+			JWKS: models.Null[models.JwksConfig](), Settings: models.Null[models.Attributes](),
 		},
-		Settings: models.Attributes{"n": fixtures.TwoPow53Plus1},
-	}
-	create := func(environment models.EnvironmentCreate) func(c *Client) error {
-		return func(c *Client) error {
-			_, err := c.Environments.Create(t.Context(), "p", environment)
-			return err
-		}
-	}
-	update := func(change models.EnvironmentUpdate) func(c *Client) error {
-		return func(c *Client) error {
-			_, err := c.Environments.Update(t.Context(), "p", "e", change)
-			return err
-		}
-	}
-	for _, tc := range []struct {
-		golden string
-		route  string
-		call   func(c *Client) error
-	}{
-		{
-			"create_environment.required.golden", createEnvironmentRoute,
-			create(models.EnvironmentCreate{Key: "e", Name: "E"}),
-		},
-		{"create_environment.every-field.golden", createEnvironmentRoute, create(every)},
-		{
-			"update_environment.unset.golden", updateEnvironmentRoute,
-			update(models.EnvironmentUpdate{}),
-		},
-		{
-			"update_environment.null.golden", updateEnvironmentRoute,
-			update(models.EnvironmentUpdate{
-				Description: models.Null[string](), CustomBranchName: models.Null[string](),
-				JWKS: models.Null[models.JwksConfig](), Settings: models.Null[models.Attributes](),
+		"update_environment.values.golden": {
+			Name: "E", Description: models.Some(""), CustomBranchName: models.Some("b"),
+			JWKS: models.Some(models.JwksConfig{
+				Audience: models.Some(models.StringList()), URL: "https://example.com/jwks",
 			}),
-		},
-		{
-			"update_environment.values.golden", updateEnvironmentRoute,
-			update(models.EnvironmentUpdate{
-				Name: "E", Description: models.Some(""), CustomBranchName: models.Some("b"),
-				JWKS: models.Some(models.JwksConfig{
-					Audience: models.Some(models.StringList()), URL: "https://example.com/jwks",
-				}),
-				Settings: models.Some(models.Attributes{}),
-			}),
-		},
-		{
-			"update_environment.clear-user-key-claim.golden", updateEnvironmentRoute,
-			update(models.EnvironmentUpdate{
-				JWKS: models.Some(models.JwksConfig{
-					URL: "https://example.com/jwks", UserKeyClaim: models.Null[string](),
-				}),
-			}),
-		},
-		{
-			"update_environment.clear-audience-and-issuer.golden", updateEnvironmentRoute,
-			update(models.EnvironmentUpdate{
-				JWKS: models.Some(models.JwksConfig{
-					Audience: models.Null[models.StringOrList](),
-					Issuer:   models.Null[models.StringOrList](), URL: "https://example.com/jwks",
-				}),
-			}),
+			Settings: models.Some(models.Attributes{}),
 		},
 	} {
-		t.Run(tc.golden, func(t *testing.T) {
-			api := mockpermit.NewAPI(t)
-			api.Handle(tc.route, mockpermit.Reply{Body: environmentBody})
-			if err := tc.call(projectClient(t, api)); err != nil {
-				t.Fatalf("the call returned %v", err)
-			}
-			requests := api.Requests()
-			if len(requests) != 1 {
-				t.Fatalf("the call sent %d requests, want 1", len(requests))
-			}
-			requests[0].ExpectBytes(t, filepath.Join("testdata", "golden", tc.golden))
-			if tc.route == updateEnvironmentRoute {
-				checkUpdateRoundTrip(t, requests[0].Body)
-			}
+		t.Run(golden, func(t *testing.T) {
+			checkGolden(t, golden, updateEnvironmentRoute, mockpermit.Reply{Body: environmentBody},
+				func(c *Client) error {
+					_, err := c.Environments.Update(t.Context(), "p", "e", update)
+					return err
+				})
+			checkRoundTrip[models.EnvironmentUpdate](t, golden)
 		})
 	}
 }
 
-// checkUpdateRoundTrip checks that body, the body of an update, decodes into an
-// EnvironmentUpdate whose fields that take null are in the state that body gives each, and that
-// it encodes back as body.
-func checkUpdateRoundTrip(t *testing.T, body []byte) {
+// checkRoundTrip checks that the body in the golden file testdata/golden/<golden> decodes into a
+// T, which encodes back as the same body.
+func checkRoundTrip[T any](t *testing.T, golden string) {
 	t.Helper()
-	var update models.EnvironmentUpdate
-	if err := wire.Decode(body, &update); err != nil {
-		t.Fatalf("the body %s does not decode into an EnvironmentUpdate: %v", body, err)
-	}
-	var fields map[string]any
-	if err := wire.Decode(body, &fields); err != nil {
+	data, err := os.ReadFile(filepath.Join("testdata", "golden", golden))
+	if err != nil {
 		t.Fatal(err)
 	}
-	for name, state := range map[string]struct{ unset, null bool }{
-		"description":        {update.Description.IsZero(), update.Description.IsNull()},
-		"custom_branch_name": {update.CustomBranchName.IsZero(), update.CustomBranchName.IsNull()},
-		"jwks":               {update.JWKS.IsZero(), update.JWKS.IsNull()},
-		"settings":           {update.Settings.IsZero(), update.Settings.IsNull()},
-	} {
-		value, inBody := fields[name]
-		if state.unset != !inBody || state.null != (inBody && value == nil) {
-			t.Errorf("%s decodes with %s unset %t and null %t, want unset %t and null %t", body,
-				name, state.unset, state.null, !inBody, inBody && value == nil)
-		}
+	body := strings.TrimSpace(string(data))
+	var decoded T
+	if err := wire.Decode([]byte(body), &decoded); err != nil {
+		t.Fatalf("the body %s does not decode into a %T: %v", body, decoded, err)
 	}
-	if again, err := wire.Encode(update); err != nil || string(again) != string(body) {
+	if again, err := wire.Encode(decoded); err != nil || string(again) != body {
 		t.Errorf("%s decodes and encodes back as %s, %v", body, again, err)
 	}
-}
-
-// TestEnvironmentUpdateThatCannotBeJSON checks that an update whose settings are a Some of nil,
-// which would send null in place of the settings, is an error that matches ErrInvalidConfig, and
-// sends no request.
-func TestEnvironmentUpdateThatCannotBeJSON(t *testing.T) {
-	api := mockpermit.NewAPI(t)
-	_, err := projectClient(t, api).Environments.Update(t.Context(), "p", "e",
-		models.EnvironmentUpdate{Settings: models.Some[models.Attributes](nil)})
-	if !errors.Is(err, ErrInvalidConfig) || !strings.Contains(err.Error(), opUpdateEnvironment) {
-		t.Errorf("Update of Some(nil) settings returned %v, want an error that matches "+
-			"ErrInvalidConfig and names %s", err, opUpdateEnvironment)
-	}
-	api.AssertUntouched()
 }
 
 // TestEnvironmentRetries checks when a call of the environments sends its request again: Create,

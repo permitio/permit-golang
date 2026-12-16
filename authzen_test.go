@@ -671,8 +671,8 @@ func TestMalformedAuthZENItem(t *testing.T) {
 				},
 			},
 			`{"evaluations":[{"decision":true},{"decision":true}]}`,
-			"the reply holds 2 decisions for 3 evaluations, and its last decision is not the " +
-				"one that stops a batch of deny_on_first_deny",
+			"the number of decisions in the reply, 2, is less than that of the evaluations, 3, " +
+				"and its last decision is not the one that stops a batch of deny_on_first_deny",
 		},
 		{
 			authzenCall{
@@ -686,8 +686,8 @@ func TestMalformedAuthZENItem(t *testing.T) {
 				},
 			},
 			`{"evaluations":[{"decision":false}]}`,
-			"the reply holds 1 decisions for 3 evaluations, and its last decision is not the " +
-				"one that stops a batch of permit_on_first_permit",
+			"the number of decisions in the reply, 1, is less than that of the evaluations, 3, " +
+				"and its last decision is not the one that stops a batch of permit_on_first_permit",
 		},
 		{
 			authzenCalls[3], `{"results":[{"type":"user","id":"a"},{"type":"user","id":"b"},` +

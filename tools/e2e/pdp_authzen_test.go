@@ -204,7 +204,7 @@ func resourceIDs(resources []permit.AuthZENResource) []string {
 }
 
 // actionNames returns the names of actions, each without the prefix <resourceType>:, with which
-// the PDP container names them, sorted and each once.
+// the PDP container and the cloud PDP name them, sorted and each once.
 func actionNames(actions []permit.AuthZENAction, resourceType string) []string {
 	names := []string{}
 	for _, a := range actions {

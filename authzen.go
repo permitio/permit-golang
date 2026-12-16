@@ -190,8 +190,9 @@ type AuthZENEvaluationsRequest struct {
 
 	// Options are the options of the batch, any JSON values. AuthZEN defines one,
 	// evaluations_semantic, whose values are those of [AuthZENSemantic], such as
-	// map[string]any{"evaluations_semantic": AuthZENSemanticDenyOnFirstDeny}. The PDP container
-	// reads no option, and evaluates every evaluation. Nil or empty sends none.
+	// map[string]any{"evaluations_semantic": AuthZENSemanticDenyOnFirstDeny}. At the time of this
+	// release, the PDP container and the cloud PDP read no option, and evaluate every evaluation.
+	// Nil or empty sends none.
 	Options map[string]any `json:"options,omitzero"`
 }
 
@@ -859,9 +860,10 @@ func readAuthZENDecisions(op rest.Op, reply transport.Reply, n int, semantic Aut
 	}
 	if len(decisions) < n &&
 		decisions[len(decisions)-1].Decision != (semantic == AuthZENSemanticPermitOnFirstPermit) {
-		return nil, failed.malformedDecision(reply.Status, "the reply holds "+
-			strconv.Itoa(len(decisions))+" decisions for "+strconv.Itoa(n)+" evaluations, and "+
-			"its last decision is not the one that stops a batch of "+string(semantic))
+		return nil, failed.malformedDecision(reply.Status, "the number of decisions in the "+
+			"reply, "+strconv.Itoa(len(decisions))+", is less than that of the evaluations, "+
+			strconv.Itoa(n)+", and its last decision is not the one that stops a batch of "+
+			string(semantic))
 	}
 	return decisions, nil
 }

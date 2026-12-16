@@ -1682,7 +1682,7 @@ seed builder, each with keys of its own, as the scenarios of a run share its scr
 | `authorized_users` | `AuthorizedUsers` of an instance: a user with a role in its tenant and one with a resource role on it, each with that role assignment, and not a user with the role in another tenant. Each PDP names the resource role `<type>#<role>`; the PDP container names the role in the tenant by its key, and the cloud PDP `__tenant#<role>`. |
 | `user_tenants` | `UserTenants` of a user with a role in two of three tenants, which the PDP container and the cloud PDP both serve. |
 | `tenants_and_local_role_assignments` | The routes that only the PDP container serves: `AllTenantsCheck`, also for a resource in a tenant where the user has no role, which changes no result, `LocalRoleAssignments`, which asks for 100 role assignments on a page without a `PerPage`, and `LocalRoleAssignmentsAll`. |
-| `authzen` | The AuthZEN API against the PDP container: the metadata gives the URL of each route; an evaluation and a batch decide as checks do; the search of subjects finds the users with a role in the tenant and with a resource role on an instance, that of resources finds the instance for the user of its resource role, and that of actions finds the actions of that resource role, each on its first page and through its iterator. The searches of resources and actions name no tenant, and the names of the actions are compared without a `<type>:` prefix, which the PDP container adds. |
+| `authzen` | The AuthZEN API against the PDP container: the metadata gives the URL of each route; an evaluation and a batch decide as checks do; the search of subjects finds the users with a role in the tenant and with a resource role on an instance, that of resources finds the instance for the user of its resource role, and that of actions finds the actions of that resource role, each on its first page and through its iterator. The searches of resources and actions name no tenant, and the names of the actions are compared without a `<type>:` prefix, which the PDP container and the cloud PDP add. |
 | `container_only_routes_on_cloud_pdp` | Each route that only the PDP container serves, against the cloud PDP: one request, and an error that matches `ErrContainerPDPOnly`, not `ErrNotFound`, and names the route. `CheckURL` is called too, and stays pending until a scenario checks its decisions. |
 
 A live PDP gets the seed from the Permit API after a while, so a scenario with a seed first
@@ -2291,10 +2291,10 @@ on the environment of the client's scope, and a list whose options filter it: `r
    up to the empty page, with the `collect` and `arrayOf` of
    `page_test.go`, which take items of any type; the keys of the path that the path escapes, and
    an empty key, `.`, `..` and a key that holds a `/` or a `%`, which fail before any request;
-   that a `DeleteSelf` delete returns nil for a 404; the bodies of creates and updates byte for byte with `ExpectBytes` and golden
-   files in `testdata/golden`, with each state of an `Optional` field; the retries of each kind of
-   operation; replies in 200-299 that are not the model; and `ErrClosed` after `Close`. Add each
-   new test to `.github/required-tests.txt`.
+   that a `DeleteSelf` delete returns nil for a 404; the bodies of creates and updates byte for byte
+   with `ExpectBytes` and golden files in `testdata/golden`, with each state of an `Optional` field;
+   the retries of each kind of operation; replies in 200-299 that are not the model; and `ErrClosed`
+   after `Close`. Add each new test to `.github/required-tests.txt`.
 6. Rewrite `testdata/operation-map.json` and the tables of `README.md`, with
    `go test -run '^Test(OperationMap|ReadmeTables)$' -update .`, mark the operation's row of
    `tools/specs/coverage.yaml` covered, and run the API coverage report; see

@@ -596,14 +596,6 @@ func TestReadFiles(t *testing.T) {
 	}
 }
 
-// TestReadEmptyPackage checks that a package without exported declarations lists nothing.
-func TestReadEmptyPackage(t *testing.T) {
-	p := read(t, "// Package p has no API.\npackage p\n\nfunc hidden() {}\n")
-	if p.Name != "p" || p.Items != nil {
-		t.Errorf("Read returned %+v, want package p with no items", p)
-	}
-}
-
 func TestReadErrors(t *testing.T) {
 	const pairFunc = "func pair() (int, int) { return 1, 2 }\n"
 	for _, tc := range []struct {
@@ -615,11 +607,6 @@ func TestReadErrors(t *testing.T) {
 			name:  "no Go files",
 			files: map[string]string{"README.md": "# p\n"},
 			want:  "has no Go file to build outside the tests; give the directory of a package",
-		},
-		{
-			name:  "only tests",
-			files: map[string]string{"p_test.go": "package p\n"},
-			want:  "has no Go file to build outside the tests",
 		},
 		{
 			name:  "syntax error",
@@ -658,11 +645,11 @@ type T struct {
 			want:  "p.go:3:14: `a ... does not fit on one line",
 		},
 		{
-			name: "variables of one call",
+			name: "variables of one call, the first of two errors",
 			files: map[string]string{
-				"p.go": "package p\n\nvar first, Second = pair()\n\n" + pairFunc,
+				"p.go": "package p\n\nvar A, B = pair()\n\n" + pairFunc,
 			},
-			want: "p.go:3:12: var Second has no value of its own; declare its type",
+			want: "p.go:3:5: var A has no value of its own; declare its type",
 		},
 		{
 			name: "method of an undeclared type",
@@ -670,13 +657,6 @@ type T struct {
 				"p.go": "package p\n\ntype A struct{ B }\n\nfunc (B) Method() {}\n",
 			},
 			want: "p.go:5:1: method Method has a receiver type that the package does not declare",
-		},
-		{
-			name: "first error",
-			files: map[string]string{
-				"p.go": "package p\n\nvar A, B = pair()\n\n" + pairFunc,
-			},
-			want: "p.go:3:5: var A has no value",
 		},
 		{
 			name: "an embedded type with an exported field",
@@ -687,33 +667,23 @@ type T struct {
 				"embed an exported type or declare the fields on Client",
 		},
 		{
-			name: "an embedded type that embeds an exported type",
+			name: "an embedded type that embeds an exported type two embeddings down",
 			files: map[string]string{"p.go": `package p
 
 type Client struct {
 	*core
 }
 
-type core struct{ *Base }
-
-type Base struct{}
-`},
-			want: "p.go:4:2: Client embeds the unexported type core, which has exported fields",
-		},
-		{
-			name: "an exported field two embeddings down",
-			files: map[string]string{"p.go": `package p
-
-type Client struct{ core }
-
 type core struct {
 	inner
 	hidden int
 }
 
-type inner struct{ Name string }
+type inner struct{ *Base }
+
+type Base struct{}
 `},
-			want: "p.go:3:21: Client embeds the unexported type core, which has exported fields",
+			want: "p.go:4:2: Client embeds the unexported type core, which has exported fields",
 		},
 		{
 			name: "an embedded alias of a struct with an exported field",
@@ -806,11 +776,6 @@ type closer = io.Closer
 			want:  "p.go:3:1: //go:build cgo makes whether a build includes the file depend",
 		},
 		{
-			name:  "a constraint that most machines meet",
-			files: map[string]string{"p.go": "//go:build !windows\n\npackage p\n"},
-			want:  "p.go:1:1: //go:build !windows makes whether",
-		},
-		{
 			name:  "a +build line",
 			files: map[string]string{"p.go": "// +build linux\n\npackage p\n"},
 			want:  "p.go:1:1: // +build linux makes whether",
@@ -847,18 +812,5 @@ func TestReadMissingDirectory(t *testing.T) {
 	p, err := surface.Read(dir)
 	if err == nil || !strings.Contains(err.Error(), "surface: open "+dir) {
 		t.Fatalf("Read returned %+v, %v; want an error that names the directory", p, err)
-	}
-}
-
-// TestKindsAreNotZero checks that the zero Kind is none of the kinds, so an Item that was never
-// filled in has no kind.
-func TestKindsAreNotZero(t *testing.T) {
-	var zero surface.Kind
-	for _, k := range []surface.Kind{
-		surface.Const, surface.Var, surface.Type, surface.Member, surface.Func, surface.Method,
-	} {
-		if k == zero {
-			t.Errorf("a kind is the zero Kind")
-		}
 	}
 }

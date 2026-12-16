@@ -93,7 +93,6 @@ func validFiles() map[string]string {
 		ciYML:                           validWorkflow,
 		".github/scripts/wrap.sh":       validScript,
 		".github/scripts/no-version.sh": "echo 127.0.0.1\n",
-		".github/zizmor.yml":            "rules: {}\n",
 		"tools/binaries.lock":           validLock,
 		specLock:                        validSpecLock,
 		".github/workflows/README.md":   "not a workflow\n",

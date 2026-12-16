@@ -74,6 +74,8 @@ const (
 	go126Pin     = "GO_126 in .github/workflows/ci.yml"
 	go127Pin     = "GO_127 in .github/workflows/ci.yml"
 	gitleaksPin  = "gitleaks in tools/binaries.lock"
+	nodeManifest = ".github/scripts/package.json"
+	nodePin      = "node in " + nodeManifest
 )
 
 // newerRelease is a pin and the newer release that the report lists for it.
@@ -97,10 +99,10 @@ func goReleased(version, date string) string {
 }
 
 // TestNewerReleases checks that newer-releases.sh reports, for go.mod's toolchain, the Go
-// releases of ci.yml's test legs, the release binaries and .nvmrc, the newest release that is at
-// least 7 days old and newer than the pin; reports each pin it could not check and exits 1 then;
-// reads releases behind an IP allow list without the token; passes the token to gh alone; and
-// writes no report when it cannot run.
+// releases of ci.yml's test legs, the release binaries and the Slack scripts' Node, the newest
+// release that is at least 7 days old and newer than the pin; reports each pin it could not check
+// and exits 1 then; reads releases behind an IP allow list without the token; passes the token to
+// gh alone; and writes no report when it cannot run.
 func TestNewerReleases(t *testing.T) {
 	t.Parallel()
 	// NOW is 2026-12-16T12:00:00Z: a release of 2026-12-09 is 7 days old, one of 2026-12-10 is
@@ -173,10 +175,11 @@ func TestNewerReleases(t *testing.T) {
 				{toolchainPin, "go1.27.2", "go1.27.3", "2026-12-09"},
 				{go127Pin, "1.27.2", "1.27.3", "2026-12-09"},
 				{gitleaksPin, "8.30.1", "8.31.0", "2026-12-09"},
-				{".nvmrc", "24.23.0", "24.24.0", "2026-12-09"},
+				{nodePin, "24.23.0", "24.24.0", "2026-12-09"},
 			},
 			wantStdout: []string{
-				"newer-releases: .nvmrc: 24.24.0, released 2026-12-09, is newer than 24.23.0\n",
+				"newer-releases: node in .github/scripts/package.json: 24.24.0, released " +
+					"2026-12-09, is newer than 24.23.0\n",
 				"newer-releases: 4 newer releases; 0 pins not checked\n",
 			},
 		},
@@ -284,17 +287,19 @@ func TestNewerReleases(t *testing.T) {
 		{
 			name:     "nodejs.org that cannot be reached",
 			pages:    map[string]string{nodeIndex: ""},
-			wantExit: 1, wantUnchecked: []string{".nvmrc"},
+			wantExit: 1, wantUnchecked: []string{nodePin},
 			wantStdout: []string{
-				".nvmrc was not checked: nodejs.org/dist/index.json could not be read\n",
+				"node in .github/scripts/package.json was not checked: " +
+					"nodejs.org/dist/index.json could not be read\n",
 			},
 		},
 		{
-			name:     "an .nvmrc that is not a version",
-			files:    map[string]string{".nvmrc": "lts/*\n"},
-			wantExit: 1, wantUnchecked: []string{".nvmrc"},
+			name:     "a package.json whose Node is not an exact version",
+			files:    map[string]string{nodeManifest: `{"engines":{"node":"^24.23.0"}}`},
+			wantExit: 1, wantUnchecked: []string{nodePin},
 			wantStdout: []string{
-				".nvmrc was not checked: it does not hold a Node version as major.minor.patch\n",
+				"node in .github/scripts/package.json was not checked: engines.node is not " +
+					"a Node version as major.minor.patch\n",
 			},
 		},
 		{
@@ -333,7 +338,7 @@ func TestNewerReleases(t *testing.T) {
 			files := map[string]string{
 				"go.mod":              "module example.com/m\n\ngo 1.26.0\n\ntoolchain go1.27.2\n",
 				"tools/binaries.lock": newerLock,
-				".nvmrc":              "24.23.0\n",
+				nodeManifest:          `{"engines":{"node":"24.23.0"}}`,
 				".github/workflows/ci.yml": "env:\n  GO_FLOOR: \"1.26.0\"\n  GO_126: \"1.26.9\"\n" +
 					"  GO_127: \"1.27.2\"\n",
 			}

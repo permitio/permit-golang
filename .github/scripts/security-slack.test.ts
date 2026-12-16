@@ -65,6 +65,7 @@ function withNewer(report: NewerReport): ScanRun {
   return { ...cleanRun(), newerReleases: report };
 }
 
+const NODE_PIN = "node in .github/scripts/package.json";
 const GO_127_NEWER: NewerRelease = {
   pin: "GO_127 in .github/workflows/ci.yml",
   current: "1.27.2",
@@ -154,8 +155,8 @@ describe("readNewerReleases", () => {
 
   it("reads the report newer-releases.sh writes", async () => {
     assert.deepEqual(
-      await written(JSON.stringify({ newer: [GO_127_NEWER], unchecked: [".nvmrc"] })),
-      { state: "read", newer: [GO_127_NEWER], unchecked: [".nvmrc"] },
+      await written(JSON.stringify({ newer: [GO_127_NEWER], unchecked: [NODE_PIN] })),
+      { state: "read", newer: [GO_127_NEWER], unchecked: [NODE_PIN] },
     );
   });
 
@@ -524,9 +525,9 @@ describe("buildScanMessage", () => {
   });
 
   it("posts a notice for newer releases to adopt, and lists them", () => {
-    const nvmrc = { pin: ".nvmrc", current: "24.23.0", version: "24.24.0", released: "2026-12-09" };
+    const node = { pin: NODE_PIN, current: "24.23.0", version: "24.24.0", released: "2026-12-09" };
     const { level, text } = message(
-      withNewer({ state: "read", newer: [GO_127_NEWER, nvmrc], unchecked: [] }),
+      withNewer({ state: "read", newer: [GO_127_NEWER, node], unchecked: [] }),
     );
 
     assert.equal(level, "notice");
@@ -535,7 +536,7 @@ describe("buildScanMessage", () => {
       text,
       "*Newer releases*\n:arrow_up: At least 7 days old, to adopt:\n" +
         "• GO\uff3f127 in .github/workflows/ci.yml: 1.27.2 → 1.27.3, released 2026-12-09\n" +
-        "• .nvmrc: 24.23.0 → 24.24.0, released 2026-12-09",
+        "• node in .github/scripts/package.json: 24.23.0 → 24.24.0, released 2026-12-09",
     );
   });
 
@@ -544,15 +545,15 @@ describe("buildScanMessage", () => {
       withNewer({
         state: "read",
         newer: [],
-        unchecked: [".nvmrc", "gitleaks in tools/binaries.lock"],
+        unchecked: [NODE_PIN, "gitleaks in tools/binaries.lock"],
       }),
     );
     assert.equal(unchecked.level, "notice");
     includes(unchecked.text, ": 2 pins not checked for newer releases.");
     includes(
       unchecked.text,
-      "*Newer releases*\n:warning: Not checked: .nvmrc, gitleaks in tools/binaries.lock. " +
-        "The run's log says why.",
+      "*Newer releases*\n:warning: Not checked: node in .github/scripts/package.json, " +
+        "gitleaks in tools/binaries.lock. The run's log says why.",
     );
 
     const missing = message(withNewer({ state: "missing" }));

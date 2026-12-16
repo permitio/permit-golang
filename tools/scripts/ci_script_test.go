@@ -8,19 +8,17 @@ import (
 )
 
 // ciGoStub is a stand-in for go, for the scripts of the CI steps that run it. It records its
-// arguments, without -C, in the file STUB_LOG names. For go env GOVERSION it prints STUB_GOVERSION,
-// and for go list it prints STUB_LIST. For go build it writes to the -o file, relative to the -C
-// directory, a program that records its name, prints STUB_BUILT_OUTPUT and exits with
-// STUB_BUILT_EXIT. For go test with -json it prints the line that go test prints for the tests of
-// tools/scripts, with STUB_SCRIPTS_SECONDS as the time when that is set; every go test exits with
-// STUB_TEST_EXIT.
+// arguments, without -C, in the file STUB_LOG names. For go env GOVERSION it prints STUB_GOVERSION.
+// For go build it writes to the -o file, relative to the -C directory, a program that records its
+// name, prints STUB_BUILT_OUTPUT and exits with STUB_BUILT_EXIT. For go test with -json it prints
+// the line that go test prints for the tests of tools/scripts, with STUB_SCRIPTS_SECONDS as the
+// time when that is set; every go test exits with STUB_TEST_EXIT.
 const ciGoStub = `#!/bin/sh
 dir=.
 if [ "$1" = -C ]; then dir=$2; shift 2; fi
 echo "go $*" >>"$STUB_LOG"
 case $1 in
 env) echo "$STUB_GOVERSION" ;;
-list) printf '%s\n' "$STUB_LIST" ;;
 build)
 	while [ $# -gt 0 ]; do
 		if [ "$1" = -o ]; then out=$2; fi
@@ -97,7 +95,6 @@ func runCIScript(t *testing.T, name string, files, stubs, vars map[string]string
 		"GITHUB_STEP_SUMMARY":  filepath.Join(root, "summary"),
 		"OFFLINE_PROXY":        "http://127.0.0.1:9",
 		"STUB_GOVERSION":       "go1.27.2",
-		"STUB_LIST":            "",
 		"STUB_BUILT_EXIT":      "0",
 		"STUB_BUILT_OUTPUT":    "",
 		"STUB_TEST_EXIT":       "0",

@@ -232,7 +232,7 @@ const WORST_CASE = cleanWith((summary) => ({
   accepted: [{ id: SPECIAL, module: SPECIAL, reason: SPECIAL.repeat(20), last: "2027-01-31" }],
 }));
 
-// newer-releases.sh's reports: newer releases of two pins, and .nvmrc not checked; and for the
+// newer-releases.sh's reports: newer releases of two pins, and Node not checked; and for the
 // limits, more pins than the field names, with special characters.
 const NEWER_RELEASES = JSON.stringify({
   newer: [
@@ -249,7 +249,7 @@ const NEWER_RELEASES = JSON.stringify({
       released: "2026-12-02",
     },
   ],
-  unchecked: [".nvmrc"],
+  unchecked: ["node in .github/scripts/package.json"],
 });
 const NEWER_RELEASES_WORST = JSON.stringify({
   newer: Array.from({ length: 12 }, (_, index) => ({
@@ -672,7 +672,7 @@ export const MESSAGES: readonly PreviewMessage[] = [
         case: "newer-releases",
         when:
           "Two pins have a newer release that is at least 7 days old, and nodejs.org could not " +
-          "be read, so .nvmrc was not checked.",
+          "be read, so the pin of Node was not checked.",
         files: { SECURITY_SUMMARY: CLEAN, NEWER_RELEASES },
       },
       {

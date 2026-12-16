@@ -2,7 +2,7 @@
   "message": "security",
   "case": "newer-releases",
   "channel": "security",
-  "when": "Two pins have a newer release that is at least 7 days old, and nodejs.org could not be read, so .nvmrc was not checked.",
+  "when": "Two pins have a newer release that is at least 7 days old, and nodejs.org could not be read, so the pin of Node was not checked.",
   "payload": {
     "text": ":information_source: Security notice: security scan of permitio/permit-golang (master): 2 newer releases to adopt; 1 pin not checked for newer releases.",
     "blocks": [
@@ -49,7 +49,7 @@
           },
           {
             "type": "mrkdwn",
-            "text": "*Newer releases*\n:arrow_up: At least 7 days old, to adopt:\n• the toolchain line of go.mod: go1.27.2 → go1.27.3, released 2026-12-09\n• gitleaks in tools/binaries.lock: 8.30.1 → 8.31.0, released 2026-12-02\n:warning: Not checked: .nvmrc. The run's log says why.",
+            "text": "*Newer releases*\n:arrow_up: At least 7 days old, to adopt:\n• the toolchain line of go.mod: go1.27.2 → go1.27.3, released 2026-12-09\n• gitleaks in tools/binaries.lock: 8.30.1 → 8.31.0, released 2026-12-02\n:warning: Not checked: node in .github/scripts/package.json. The run's log says why.",
             "verbatim": true
           }
         ]

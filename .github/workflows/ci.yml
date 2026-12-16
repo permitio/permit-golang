@@ -249,7 +249,8 @@ jobs:
   # that each fixture in consumer/mustfail fails to compile with its expected message. The prek
   # job lints consumer/ with golangci-lint, staticcheck's SA1019 included. go mod download all
   # first fetches every module of the graph, which go list -m all reads; without all it fetches
-  # nothing, as the consumer's one requirement is replaced. The checks then run offline.
+  # nothing, as the consumer's one requirement is replaced. The checks then run offline. A second
+  # step builds and runs the zapslog example of WithLogger's documentation.
   consumer:
     name: consumer
     if: >-
@@ -271,37 +272,6 @@ jobs:
           cache: false
       - name: Check the consumer module
         run: .github/scripts/consumer-check.sh
-
-  # Checks the API reference, the documentation that pkg.go.dev shows. go vet runs on each package
-  # outside internal/, and its tests analyzer checks that every Example names an identifier that
-  # exists; go doc -all must read each of them, at least the permit and models packages. Then
-  # the tests of doc_test.go and readme_test.go run, and checkgotest checks their output: every
-  # doc link resolves, every exported identifier has a doc comment, every service type and
-  # decision method has an Example with an output comment, every Example has one, each method
-  # says the phrases of docRules, and every go block of README.md after a <!-- compile --> line
-  # compiles. The modules are downloaded first, and the checks then run offline. A second step
-  # builds and runs the zapslog example of WithLogger's documentation.
-  docs:
-    name: docs
-    if: >-
-      (!inputs.mode && (github.event_name == 'pull_request' || github.event_name == 'push'))
-      || inputs.mode == 'pr' || inputs.mode == 'release'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    env:
-      GOFLAGS: -mod=readonly
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: Check the API reference
-        run: .github/scripts/docs-check.sh
       # No go.mod of the repository requires zap, so the zapslog example of WithLogger,
       # internal/logging/testdata/zapslog_example.go.txt, builds in a module of its own outside
       # the checkout: it requires zap and zapslog, at the versions below, and replaces the SDK
@@ -485,7 +455,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
-          node-version-file: .nvmrc
+          node-version-file: .github/scripts/package.json
           package-manager-cache: false
       - name: Install the packages of the checks
         run: |
@@ -824,7 +794,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
-          node-version-file: .nvmrc
+          node-version-file: .github/scripts/package.json
           package-manager-cache: false
       # There is no report when the job stopped before mutationgate ran; the script says so.
       - name: Download the report
@@ -995,7 +965,7 @@ jobs:
         if: ${{ failure() }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
-          node-version-file: .nvmrc
+          node-version-file: .github/scripts/package.json
           package-manager-cache: false
       - name: Post where the secrets are to Slack
         id: locations
@@ -1061,11 +1031,11 @@ jobs:
   # reads them, from security-scan's outputs; how the post of where the secrets are ended;
   # the open Dependabot pull requests, which dependabot-queue.sh counts with the job's token; the
   # tag watchdog's result; and the newer releases, at least 7 days old, of go.mod's toolchain, the
-  # test legs' Go releases, the release binaries and .nvmrc, which newer-releases.sh finds with
-  # the job's token. The job runs whatever the jobs it needs did, the run cancelled
-  # included, so each step's if: starts with always(); the steps before the post that can fail
-  # without stopping it set continue-on-error, and the post reports their outcome. When the post
-  # does not succeed, the last step says the run failed.
+  # test legs' Go releases, the release binaries and the Slack scripts' Node, which
+  # newer-releases.sh finds with the job's token. The job runs whatever the jobs it needs did, the
+  # run cancelled included, so each step's if: starts with always(); the steps before the post
+  # that can fail without stopping it set continue-on-error, and the post reports their outcome.
+  # When the post does not succeed, the last step says the run failed.
   security-notify:
     name: security-notify
     needs: [security-scan, tag-watchdog]
@@ -1088,7 +1058,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
-          node-version-file: .nvmrc
+          node-version-file: .github/scripts/package.json
           package-manager-cache: false
       # Without the summary the message says why, rather than implying clean trees.
       - name: Download the summary of the trees
@@ -1375,7 +1345,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
-          node-version-file: .nvmrc
+          node-version-file: .github/scripts/package.json
           package-manager-cache: false
       # There is no report when the job stopped before its checks ran; the script says so.
       - name: Download the report
@@ -1615,7 +1585,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
-          node-version-file: .nvmrc
+          node-version-file: .github/scripts/package.json
           package-manager-cache: false
       # There is no report when the job stopped before benchreport ran; the script says so.
       - name: Download the report
@@ -2065,7 +2035,6 @@ jobs:
       - test
       - crossbuild
       - consumer
-      - docs
       - zipcheck
       - api-coverage
       - vuln
@@ -2104,7 +2073,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           INPUT_MODE: ${{ inputs.mode }}
           SCHEDULE: ${{ github.event.schedule }}
-          EXPECTED_JOBS: 29
+          EXPECTED_JOBS: 28
           PULL_REQUEST_JOBS: >-
             mutation dependency-review api-surface release-dryrun security-scan-pr spec-drift-pr
           SCHEDULED_JOBS: >-
@@ -2150,7 +2119,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
-          node-version-file: .nvmrc
+          node-version-file: .github/scripts/package.json
           package-manager-cache: false
       # The script prints workflow commands of its own, its notices and errors, so the run
       # resumes them before it starts the script, which prints no tool output.

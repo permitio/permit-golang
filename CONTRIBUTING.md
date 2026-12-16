@@ -65,7 +65,7 @@ ones written in Go, so it needs the network; later runs work offline. The hooks 
   `tools/upgrade/` and in `skills/permit-golang-v2-migration/`;
 - `.editorconfig`, with editorconfig-checker;
 - spelling with typos (`_typos.toml`), shell scripts with shellcheck and shfmt, GitHub Actions
-  workflows with actionlint and zizmor (`.github/zizmor.yml`);
+  workflows with actionlint and zizmor;
 - staged changes for secrets with gitleaks (`.gitleaks.toml`, which adds a rule for Permit API
   keys: use fake keys that start with `permit_key_FAKE`); CI scans the commits of each pull
   request with the same rules (see
@@ -300,14 +300,12 @@ pkg.go.dev rather than holding them, so that the module zip stays small. `TestDo
 - it does not link `README.md`, `MIGRATION.md`, `CHANGELOG.md`, `SECURITY.md` and the API
   reference of each package of the SDK. Add a package's link when you add a package.
 
-The `docs` job in [CI](#ci) runs these tests, `go vet` on each package outside `internal/`,
-whose `tests` analyzer reports an Example whose name names no identifier, and `go doc -all` on
-each of them. Run the same checks from the repository root, on the packages that CI selects:
+The `test` job in [CI](#ci) runs these tests with the rest of the root package's. The `tests`
+analyzer of golangci-lint's govet reports an Example whose name names no identifier, and the
+[consumer module](#the-consumer-module) runs `go doc -all` on the SDK's packages. Run the tests
+from the repository root:
 
 ```sh
-pkgs=$(go list ./... | grep -Ev '/internal(/|$)')
-go vet $pkgs
-for pkg in $pkgs; do go doc -all "$pkg" >/dev/null; done
 HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 \
   go test -count=1 -run '^Test(Doc|Readme)' .
 ```
@@ -676,8 +674,7 @@ requires: it fails unless every job it needs succeeded, or was not selected for 
 | `prek` | Checks the workflows with cicheck, runs every git hook on every file through `.github/scripts/prek-count.sh`, and on a pull request runs the hooks once more as `prek-upstream` does, and checks the message of each of its commits through `.github/scripts/commits-check.sh`. |
 | `test` | Runs the tests of both modules, the [end-to-end dry run](#end-to-end-tests), the dry run of the [upgrade test](#the-upgrade-test) and the tests of the scanner of the migration skill in `skills/permit-golang-v2-migration` with the race detector, offline, and checks their output with checkgotest. Five legs: Go 1.26.0, the minimum, on the dependency versions that `go.mod` and `go.sum` pin; and the newest patch of Go 1.26 and of Go 1.27 that is at least 7 days old, on those versions and on the newest version of every dependency. Each leg checks that it runs the Go version it names, and fails when the tests of `tools/scripts` take longer than `SCRIPTS_TEST_SECONDS`, 150 seconds: half the 5-minute `-timeout` that [AGENTS.md](AGENTS.md) gives `go test` in both modules, so that a slowdown shows before the tests time out. Then the benchmarks of the root package run 100 times each, so that each compiles and runs. |
 | `crossbuild` | Builds the SDK for linux, darwin and windows on amd64 and arm64. |
-| `consumer` | Vets and tests `consumer/`, offline, and checks the test output with checkgotest; see [Consumer checks and the module zip](#consumer-checks-and-the-module-zip). |
-| `docs` | Checks the API reference, offline: `go vet` and `go doc -all` on each package outside `internal/`, and the tests of `doc_test.go` and `readme_test.go`, which compile the programs of `README.md`, check its tables and the error and the Go versions that it quotes, and check the links of `llms.txt`, and whose output checkgotest checks; see [API reference](#api-reference). Then builds and runs the zapslog example of `WithLogger`, which needs the module proxy; see [Logging](#logging). |
+| `consumer` | Vets and tests `consumer/`, offline, and checks the test output with checkgotest; see [Consumer checks and the module zip](#consumer-checks-and-the-module-zip). Then builds and runs the zapslog example of `WithLogger`, which needs the module proxy; see [Logging](#logging). |
 | `zipcheck` | Builds the module zip of the commit and checks what it holds with zipcheck, offline; see [Consumer checks and the module zip](#consumer-checks-and-the-module-zip). |
 | `api-coverage` | Runs the root package's tests offline with the request record on, and checks the record and `tools/specs/coverage.yaml` with apicoverage, which writes its report to the job summary; see [API coverage](#api-coverage). |
 | `vuln` | Scans the SDK and `tools/` for known vulnerabilities through `.github/scripts/vuln.sh`; see [Vulnerability scan](#vulnerability-scan). |
@@ -708,10 +705,10 @@ requires: it fails unless every job it needs succeeded, or was not selected for 
 Which jobs a run selects depends on its mode:
 
 - A pull request into any branch and a push to `master` run the pull request checks: `prek`,
-  `test`, `crossbuild`, `consumer`, `docs`, `zipcheck`, `api-coverage`, `vuln`, `secrets` and
-  `slack-scripts`. A
-  pull request runs `mutation`, `dependency-review`, `api-surface`, `release-dryrun`,
-  `security-scan-pr` and `spec-drift-pr` too, and a push to `master` runs `bench`, `bench-notify`, `e2e`, `e2e-latest` and `e2e-cloudpdp`.
+  `test`, `crossbuild`, `consumer`, `zipcheck`, `api-coverage`, `vuln`, `secrets` and
+  `slack-scripts`. A pull request runs `mutation`, `dependency-review`, `api-surface` and
+  `release-dryrun` too, and a push to `master` runs `bench`, `bench-notify`, `e2e`, `e2e-latest`
+  and `e2e-cloudpdp`.
 - A manual run (`workflow_dispatch`) takes a mode: `pr` runs the pull request checks, `weekly` the
   weekly jobs, `security` the security scan, the tag watchdog and the post of their results, and
   `e2e` the end-to-end jobs.
@@ -1238,7 +1235,7 @@ the newest release that is at least 7 days (168 hours) old and newer than the pi
 | --- | --- |
 | The `toolchain` line of `go.mod`, and each Go release that a test leg of `ci.yml` pins (`GO_126`, `GO_127`) | The stable patches of its Go release, from go.dev/dl, with their dates from go.dev/doc/devel/release. `GO_FLOOR`, the minimum, stays. |
 | Each entry of `tools/binaries.lock` | The stable releases of its GitHub project. Behind the IP allow list of the project's organization, the public releases are read again without the token. |
-| `.nvmrc` | The releases of its Node major, from nodejs.org/dist/index.json. |
+| `engines.node` of `.github/scripts/package.json` | The releases of its Node major, from nodejs.org/dist/index.json. |
 
 Each newer release, and each pin that could not be checked, is a notice in the security message;
 the job's log says why a pin was not checked. A pin whose own Go release has no date on go.dev is
@@ -1287,12 +1284,12 @@ that does other work, where the secrets are, is a step of cicheck's `inJobPosts`
 `if: ${{ failure() }}` with the id `locations`, the job exposes its outcome as the output
 `locations`, and the job that posts the job's result needs it and reports that outcome.
 
-Node runs the scripts as they are, stripping their types; `.nvmrc` names its version. Only the
-type check, the formatter and the linter need packages: TypeScript, the types of Node, oxfmt and
-oxlint, at the exact versions of `.github/scripts/package.json` and `pnpm-lock.yaml`.
-`pnpm-workspace.yaml` takes only releases at least 7 days old and runs no install scripts, and
-corepack runs the pnpm that `package.json` pins, checked against its hash. Run the checks of the
-`slack-scripts` job from `.github/scripts`:
+Node runs the scripts as they are, stripping their types, at the version that `engines.node` of
+`.github/scripts/package.json` pins. Only the type check, the formatter and the linter need
+packages: TypeScript, the types of Node, oxfmt and oxlint, at the exact versions of
+`package.json` and `pnpm-lock.yaml`. `pnpm-workspace.yaml` takes only releases at least 7 days
+old and runs no install scripts, and corepack runs the pnpm that `package.json` pins, checked
+against its hash. Run the checks of the `slack-scripts` job from `.github/scripts`:
 
 ```sh
 corepack enable pnpm
@@ -1303,7 +1300,7 @@ pnpm exec oxlint --deny-warnings ./*.ts
 node --test ./*.test.ts
 ```
 
-`pnpm exec oxfmt ./*.ts` formats the scripts.
+`pnpm exec oxfmt ./*.ts` formats the scripts, at the line width of `.editorconfig`.
 
 `slack-format.test.ts` checks each message against its preview, one JSON file per message and
 case in `.github/scripts/testdata/slack-previews`. After you change a message, run
@@ -2191,7 +2188,7 @@ into `master`:
 | `gomod` in `/skills/permit-golang-v2-migration` | The requirements in `skills/permit-golang-v2-migration/go.mod`: none, as the scanner uses only the standard library, so nothing until it requires a module. | `deps-dev` | `minor-and-patch`, `security` |
 | `github-actions` in `/` | The actions in `.github/workflows`, pinned to commit SHAs with version comments. | `deps-dev` | `tooling`, `security` |
 | `pre-commit` in `/` | The hooks in `.pre-commit-config.yaml`, pinned to commit SHAs with `# frozen:` comments. | `deps-dev` | `tooling` |
-| `npm` in `/.github/scripts` | The packages of the type check, the formatter and the linter of the Slack scripts, in `.github/scripts/package.json` and `pnpm-lock.yaml`, at exact versions, but `@types/node`, which moves by hand with the Node version of `.nvmrc`; see [Slack messages](#slack-messages). | `deps-dev` | `tooling`, `security` |
+| `npm` in `/.github/scripts` | The packages of the type check, the formatter and the linter of the Slack scripts, in `.github/scripts/package.json` and `pnpm-lock.yaml`, at exact versions, but `@types/node`, which moves by hand with the Node version of `engines.node`; see [Slack messages](#slack-messages). | `deps-dev` | `tooling`, `security` |
 
 - A new version gets a pull request only once it is at least 7 days old (the cooldown), and a new
   major version of a Go module once it is 14 days old. A group takes the minor and patch updates
@@ -2204,9 +2201,11 @@ into `master`:
   does not move it or the `toolchain` line to new Go releases, and does not read
   `tools/binaries.lock`. Move the `toolchain` line and `tools/binaries.lock` by hand to the
   newest release that is at least 7 days old; the security message reports
-  [newer releases](#newer-releases) of each, `.nvmrc` included. Move `.nvmrc` and `@types/node` in `.github/scripts/package.json` the
-  same way, together, and run `pnpm install` in `.github/scripts` to update its lock. A dependency update whose new version needs a newer Go raises
-  the `go` line: the Go 1.26.0 test leg then fails, and the pull request is not merged as it is.
+  [newer releases](#newer-releases) of each, and of Node. Move `engines.node` and `@types/node`
+  in `.github/scripts/package.json` the same way, together, and run `pnpm install` in
+  `.github/scripts` to update its lock. A dependency update whose new version needs a newer Go
+  raises the `go` line: the Go 1.26.0 test leg then fails, and the pull request is not merged as
+  it is.
 - `consumer/go.sum` records the sums of the SDK's requirements too, and Dependabot does not update
   it with the root module's. On a pull request that changes the root's requirements, run
   `go -C consumer mod tidy` and push its change; until then the consumer's tidy hook fails.
@@ -2307,8 +2306,8 @@ method to `logging.Logger`, test it there, and list its attributes in the docume
 - Warn is for warnings about the configuration only, each logged once, from `New`.
 
 No go.mod of the repository requires zap, so the zapslog example of `WithLogger`,
-`internal/logging/testdata/zapslog_example.go.txt`, builds in a module of its own. The `docs` job
-runs these commands; locally, they need the network for the module proxy:
+`internal/logging/testdata/zapslog_example.go.txt`, builds in a module of its own. The `consumer`
+job runs these commands; locally, they need the network for the module proxy:
 
 ```sh
 dir=$(mktemp -d)
@@ -2321,7 +2320,7 @@ go -C "$dir" mod tidy
 go -C "$dir" run .
 ```
 
-Dependabot does not see those two versions, which the `docs` job sets in `ZAP_VERSION` and
+Dependabot does not see those two versions, which the `consumer` job sets in `ZAP_VERSION` and
 `ZAP_EXP_VERSION`: move them by hand to the newest release that is at least 7 days old.
 
 ## Adding a client option

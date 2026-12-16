@@ -95,8 +95,8 @@ func (f *Fake) sessionActor(segments []string) (actor, int, any) {
 //   - a create, at any level, files an access request in the tenant of the login, as accessRequest
 //     says;
 //   - at level 4 or none, every other request gets 403;
-//   - the list answers the access requests of the environment, those filed through any config in
-//     any tenant, at level 1 or 2 every one, and at level 3 those that the user filed, that the
+//   - the list answers the access requests of the tenant of the login, those filed through any
+//     config, at level 1 or 2 every one, and at level 3 those that the user filed, that the
 //     filters of the query keep, the filters status and role as accessRequest says and the filter
 //     tenant those of the tenant with its key or its ID, as requestedTenant says, each with the
 //     email address and the names of the user who filed it, in the paginated object of the page of
@@ -107,15 +107,17 @@ func (f *Fake) sessionActor(segments []string) (actor, int, any) {
 //     tenant;
 //   - a cancel by the user who filed a pending request sets its status to canceled, at level 3
 //     too;
-//   - an update by the reviewer of a pending request, which the user may review for the role of
-//     the body, by its key or its ID, or else for the request's role, sets the role of the body
-//     when it has one, the comment of the body when it has one, and the time of the change.
+//   - an update by the reviewer of a pending request, which the user may review for the request's
+//     role and, when the body has a role, by its key or its ID, for that role too, the fake's own
+//     rule, sets the role of the body when it has one, the comment of the body when it has one,
+//     and the time of the change.
 //
-// A get, an approval, a denial, a cancel or an update of an access request that the environment
-// does not hold gets 404, and so does an update with a role that the environment does not have;
-// every other request that the user may not make, as the list above says, gets 403. The filters
-// resource and resource_instance_id of the list are filters that the fake does not model. The
-// caller holds f.mu.
+// A get, an approval, a denial, a cancel or an update of an access request that the tenant of the
+// login does not hold gets 404, as one that the environment does not hold does: this scoping to
+// the tenant of the login and its 404 are the fake's own, not the API's. An update with a role
+// that the environment does not have gets 404 too; every other request that the user may not
+// make, as the list above says, gets 403. The filters resource and resource_instance_id of the
+// list are filters that the fake does not model. The caller holds f.mu.
 func (f *Fake) sessionAccessRequest(rt route, segments []string, fields object, query url.Values,
 ) (int, any) {
 	who, status, refused := f.sessionActor(segments)
@@ -131,9 +133,9 @@ func (f *Fake) sessionAccessRequest(rt route, segments []string, fields object, 
 			"config does not let the user see the access requests")
 	}
 	s := scopeOf(segments)
-	held := f.objectsOf(s, "facts", "access_requests")
+	held := ofLoginTenant(who, f.objectsOf(s, "facts", "access_requests"))
 	if rt.Op == opListSessionAccessRequests {
-		visible := slices.DeleteFunc(slices.Clone(held), func(r object) bool {
+		visible := slices.DeleteFunc(held, func(r object) bool {
 			return who.level == 3 && text(r, "requesting_user_id") != text(who.user, "id")
 		})
 		listed := f.keep(rt.Op, segments, visible, query)
@@ -166,15 +168,17 @@ func (f *Fake) sessionAccessRequest(rt route, segments []string, fields object, 
 func (f *Fake) updateAccessRequest(s scope, who actor, request, fields object) (int, any) {
 	details, _ := request["access_request_details"].(object)
 	role := text(details, "role")
+	allowed := mayReviewRole(who, role)
 	if ident, ok := fields["role"].(string); ok {
 		found, ok := find(f.objectsOf(s, "schema", "roles"), ident)
 		if !ok {
 			return http.StatusNotFound, errorBody("NOT_FOUND", "no role "+ident)
 		}
 		role = text(found, "id")
+		allowed = allowed && mayReviewRole(who, role)
 	}
 	switch {
-	case !mayReviewRole(who, role):
+	case !allowed:
 		return http.StatusForbidden, errorBody("FORBIDDEN", "the user may not review the access "+
 			"request")
 	case text(request, "status") != requestPending:
@@ -198,6 +202,16 @@ func requestedTenant(f *Fake, r listRequest, o object, values []string) bool {
 	return ok && text(details, "tenant") == text(tenant, "id")
 }
 
+// ofLoginTenant returns a new slice of the access requests or the operation approvals of requests
+// that are in the tenant of who, a login, in their order: the fake's own scoping of the routes of
+// a login, not the API's.
+func ofLoginTenant(who actor, requests []object) []object {
+	return slices.DeleteFunc(slices.Clone(requests), func(r object) bool {
+		details, _ := r["access_request_details"].(object)
+		return text(details, "tenant") != text(who.tenant, "id")
+	})
+}
+
 // operationApproval answers a request of the operation approvals of the login f.viewer to rt,
 // whose path has segments, with IDs in place of the keys of the project and the environment,
 // whose body holds fields, nil without a body, and whose query is query. Its path names a config
@@ -208,8 +222,9 @@ func requestedTenant(f *Fake, r listRequest, o object, values []string) bool {
 //   - a create files a pending operation approval of the type operation_approval by the user, on
 //     the resource instance of its body, by its ID, or by its key among the instances of the
 //     resource of its body, in the tenant of its body, through the path's config, with its reason;
-//     with a resource or a tenant that the environment does not have it gets 404, and the tenant
-//     of the login does not matter, as the API ignores it;
+//     with a resource or a tenant that the environment does not have it gets 404, and with a
+//     tenant other than that of the login it gets 403, the fake's own answer: the SDK's docs tell
+//     the caller to give the tenant of the login, and no scenario files in another;
 //   - the list answers the approvals of the environment in the tenant of the login that the
 //     filters of the query keep, the filter status those with its status and the filters resource
 //     and resource_instance those of the resource and of the instance with its key or its ID, in
@@ -225,11 +240,13 @@ func requestedTenant(f *Fake, r listRequest, o object, values []string) bool {
 //     approve or deny in the tenant of the login decide it, as decideApproval says;
 //   - a cancel by the user who filed a pending approval sets its status to canceled.
 //
-// A get, an update, an approval, a denial or a cancel of an approval that the environment does
-// not hold gets 404; one that the user may not make, as the list above says, gets 403. A create
-// whose resource instance the environment does not have is a request that the fake does not
-// implement, as the API then creates the instance. The fake records no origin of an approval,
-// which Leftovers would report, as the API has no delete of one. The caller holds f.mu.
+// A get, an update, an approval, a denial or a cancel of an approval that the tenant of the login
+// does not hold gets 404, as one that the environment does not hold does: this scoping to the
+// tenant of the login and its 404 are the fake's own, not the API's. One that the user may not
+// make, as the list above says, gets 403. A create whose resource instance the environment does not
+// have is a request that the fake does not implement, as the API then creates the instance. The
+// fake records no origin of an approval, which Leftovers would report, as the API has no delete of
+// one. The caller holds f.mu.
 func (f *Fake) operationApproval(rt route, segments []string, fields object, query url.Values,
 ) (int, any) {
 	who, status, refused := f.sessionActor(segments)
@@ -244,7 +261,8 @@ func (f *Fake) operationApproval(rt route, segments []string, fields object, que
 		return http.StatusOK, f.listOperationApprovals(segments, who, query)
 	}
 	s := scopeOf(segments)
-	approval, ok := find(f.objectsOf(s, "facts", "operation_approvals"), segments[8])
+	approval, ok := find(ofLoginTenant(who, f.objectsOf(s, "facts", "operation_approvals")),
+		segments[8])
 	details, _ := approval["access_request_details"].(object)
 	filed := text(approval, "requesting_user_id") == text(who.user, "id")
 	switch {
@@ -282,6 +300,10 @@ func (f *Fake) fileOperationApproval(rt route, segments []string, who actor, fie
 	if !ok {
 		return http.StatusNotFound, errorBody("NOT_FOUND", "no tenant "+text(details, "tenant"))
 	}
+	if text(tenant, "id") != text(who.tenant, "id") {
+		return http.StatusForbidden, errorBody("FORBIDDEN", "the operation approval names a "+
+			"tenant other than the tenant of the login")
+	}
 	instances := f.objectsOf(s, "facts", "resource_instances")
 	ident := text(details, "resource_instance")
 	instance, ok := find(instances, ident)
@@ -315,11 +337,7 @@ func (f *Fake) fileOperationApproval(rt route, segments []string, who actor, fie
 // operationApproval says. The caller holds f.mu.
 func (f *Fake) listOperationApprovals(segments []string, who actor, query url.Values) object {
 	s := scopeOf(segments)
-	inTenant := slices.DeleteFunc(slices.Clone(f.objectsOf(s, "facts", "operation_approvals")),
-		func(a object) bool {
-			details, _ := a["access_request_details"].(object)
-			return text(details, "tenant") != text(who.tenant, "id")
-		})
+	inTenant := ofLoginTenant(who, f.objectsOf(s, "facts", "operation_approvals"))
 	page := envelope(f.keep(opListOperationApprovals, segments, inTenant, query), query)
 	data, _ := page["data"].([]object)
 	reviewed := slices.DeleteFunc(data, func(a object) bool {

@@ -122,10 +122,10 @@ func TestElementsSessionAccess(t *testing.T) {
 // a login: a user at any level files a pending request in the tenant of the login, through the
 // config of the path, while a request for another tenant or for a role that the environment does
 // not have gets 403 and 404, and a create without a body is a request that the fake does not
-// implement; a user at LEVEL_1 or LEVEL_2 lists every request of the environment, through any
-// config and in any tenant, those filed with an API key too, a user at LEVEL_3 only the user's
-// own, and a user at LEVEL_4 or none gets 403; the filters status, role and tenant keep theirs,
-// and the filter resource gets 400.
+// implement; a user at LEVEL_1 or LEVEL_2 lists every request of the tenant of the login, those
+// filed with an API key too, and none of another tenant, a user at LEVEL_3 only the user's own,
+// and a user at LEVEL_4 or none gets 403; the filters status, role and tenant keep theirs, and the
+// filter tenant none for another tenant, and the filter resource gets 400.
 func TestElementsSessionAccessRequestLists(t *testing.T) {
 	w := newSessionWorld(t)
 	byErin := w.fileAs("erin", "billing")
@@ -148,20 +148,21 @@ func TestElementsSessionAccessRequestLists(t *testing.T) {
 	w.expect(501, "POST", sessionRequests, "", w.tokens["alice"])
 	w.expectUnsupported("a create without a body")
 
-	every := []object{byErin, byGina, byKey, inGlobex}
-	items := w.expectPage(sessionRequests, w.tokens["alice"], every, 4)
+	every := []object{byErin, byGina, byKey}
+	items := w.expectPage(sessionRequests, w.tokens["alice"], every, 3)
 	if items[2]["requesting_user_email"] != "alice@example.com" {
 		t.Errorf("the list answered %v, want the email address of alice", items[2])
 	}
-	w.expectPage(sessionRequests, w.tokens["dave"], every, 4)
+	w.expectPage(sessionRequests, w.tokens["dave"], every, 3)
 	w.expectPage(sessionRequests, w.tokens["erin"], []object{byErin}, 1)
+	w.expectPage(sessionRequests, w.bobInGlx, []object{inGlobex}, 1)
 	w.expect(403, "GET", sessionRequests, "", w.tokens["hank"])
 	w.expect(403, "GET", sessionRequests, "", w.tokens["gina"])
 	for query, want := range map[string][]object{
-		"?tenant=globex":                       {inGlobex},
+		"?tenant=globex":                       {},
 		"?tenant=" + text(acme, "id"):          {byErin, byGina, byKey},
 		"?tenant=nowhere":                      {},
-		"?status=pending&role=billing":         {byErin, inGlobex},
+		"?status=pending&role=billing":         {byErin},
 		"?role=" + w.roles["auditor"]:          {byGina, byKey},
 		"?status=approved":                     {},
 		"?tenant=acme&role=auditor&per_page=1": {byGina},
@@ -179,11 +180,12 @@ func TestElementsSessionAccessRequestLists(t *testing.T) {
 }
 
 // TestElementsSessionAccessRequestGets checks the get of an access request of a login: a user at
-// LEVEL_1 gets a request for a role at any level, of another tenant too, and a user at LEVEL_2 one
-// for a role at a level other than LEVEL_1, while a user at LEVEL_2 gets 403 for a request for a
-// role at LEVEL_1, a user at LEVEL_1 403 for one for a role that the config gives no level, and a
-// user at LEVEL_3 403 for every request, the user's own too; an ID that the environment does not
-// hold gets 404 at LEVEL_1, LEVEL_2 and LEVEL_3, and 403 at LEVEL_4 and none.
+// LEVEL_1 gets a request for a role at any level, and a user at LEVEL_2 one for a role at a level
+// other than LEVEL_1, while a user at LEVEL_2 gets 403 for a request for a role at LEVEL_1, a user
+// at LEVEL_1 403 for one for a role that the config gives no level, and a user at LEVEL_3 403 for
+// every request, the user's own too; a request of another tenant, and an ID that the environment
+// does not hold, get 404 at LEVEL_1, LEVEL_2 and LEVEL_3, and 403 at LEVEL_4 and none, while a
+// login of the request's tenant gets it.
 func TestElementsSessionAccessRequestGets(t *testing.T) {
 	w := newSessionWorld(t)
 	auditor := w.fileAs("alice", "auditor")
@@ -199,7 +201,7 @@ func TestElementsSessionAccessRequestGets(t *testing.T) {
 	}{
 		{"bob", auditor, 200},
 		{"bob", reviewers, 200},
-		{"alice", inGlobex, 200},
+		{"alice", inGlobex, 404},
 		{"dave", auditor, 200},
 		{"dave", reviewers, 403},
 		{"bob", guest, 403},
@@ -218,6 +220,11 @@ func TestElementsSessionAccessRequestGets(t *testing.T) {
 				tc.request["id"])
 		}
 	}
+	if got := w.expect(200, "GET", sessionRequest(inGlobex, ""), "", w.bobInGlx); got["id"] !=
+		inGlobex["id"] {
+		t.Errorf("the get of bob in globex answered %v, want the request %s", got,
+			inGlobex["id"])
+	}
 }
 
 // TestElementsSessionAccessRequestReviews checks the approval and the denial of an access request
@@ -226,9 +233,10 @@ func TestElementsSessionAccessRequestGets(t *testing.T) {
 // filed the request, a user at LEVEL_2 for a request for a role at LEVEL_1 and a user at LEVEL_1
 // for one for a role that the config gives no level get 403; a user at LEVEL_2 approves a request
 // for a role at LEVEL_3, which assigns its role to the user who filed it in its tenant and not the
-// role of the body, and a user at LEVEL_1 in acme approves one of globex, which assigns the role in
-// globex; a user at LEVEL_1 denies a request; a review of a request that is no longer pending gets
-// 403; and a review without a body is a request that the fake does not implement.
+// role of the body, while a user at LEVEL_1 in acme gets 404 for an approval and a denial of a
+// request of globex, which assign nothing; a user at LEVEL_1 denies a request; a review of a
+// request that is no longer pending gets 403; and a review without a body is a request that the
+// fake does not implement.
 func TestElementsSessionAccessRequestReviews(t *testing.T) {
 	w := newSessionWorld(t)
 	auditor := w.fileAs("alice", "auditor")
@@ -264,11 +272,13 @@ func TestElementsSessionAccessRequestReviews(t *testing.T) {
 	if got := w.list(assigned+"billing", projectKey); len(got) != 0 {
 		t.Errorf("after the approval alice has the role assignments %v of billing, want none", got)
 	}
-	w.expect(200, "PUT", sessionRequest(inGlobex, "/approve"), `{}`, w.tokens["alice"])
+	for _, review := range []string{"/approve", "/deny"} {
+		w.expect(404, "PUT", sessionRequest(inGlobex, review), `{}`, w.tokens["alice"])
+	}
 	inGlx := requestFacts + "/role_assignments?user=bob&tenant=globex&role=billing"
-	if got := w.list(inGlx, projectKey); len(got) != 1 {
-		t.Errorf("after the approval in globex bob has the role assignments %v of billing "+
-			"there, want one", got)
+	if got := w.list(inGlx, projectKey); len(got) != 0 {
+		t.Errorf("after a review from acme bob has the role assignments %v of billing in "+
+			"globex, want none", got)
 	}
 	denied := w.expect(200, "PUT", sessionRequest(toDeny, "/deny"),
 		`{"reviewer_comment":"Ask your manager"}`, w.tokens["bob"])
@@ -286,13 +296,17 @@ func TestElementsSessionAccessRequestReviews(t *testing.T) {
 
 // TestElementsSessionAccessRequestCancels checks the cancel of an access request of a login: the
 // user who filed a pending request cancels it, at LEVEL_3 too, and a cancel of it after that gets
-// 403; another user gets 403; an ID that the environment does not hold gets 404 at LEVEL_3, and
-// 403 at LEVEL_4 and none.
+// 403; another user gets 403; the user who filed a request in another tenant gets 404 from a login
+// of acme; an ID that the environment does not hold gets 404 at LEVEL_3, and 403 at LEVEL_4 and
+// none.
 func TestElementsSessionAccessRequestCancels(t *testing.T) {
 	w := newSessionWorld(t)
 	byErin := w.fileAs("erin", "billing")
 	byAlice := w.fileAs("alice", "billing")
+	inGlobex := w.expect(200, "POST", sessionRequests, requestBody("globex", "billing"),
+		w.bobInGlx)
 	w.expect(403, "PUT", sessionRequest(byAlice, "/cancel"), "", w.tokens["bob"])
+	w.expect(404, "PUT", sessionRequest(inGlobex, "/cancel"), "", w.tokens["bob"])
 	w.expect(404, "PUT", sessionRequest(object{"id": "missing"}, "/cancel"), "",
 		w.tokens["erin"])
 	for _, user := range []string{"hank", "gina"} {
@@ -310,17 +324,29 @@ func TestElementsSessionAccessRequestCancels(t *testing.T) {
 // of a login: a user at LEVEL_1 moves a pending request to the role of the body, by its key, with
 // a comment, and a later update with a comment alone keeps that role, and one without a comment
 // keeps the comment; a user at LEVEL_2 updates a request for a role at LEVEL_3 but gets 403 for a
-// move to a role at LEVEL_1; a role that the environment does not have gets 404, and so does an ID
-// that it does not hold, which gets 403 at LEVEL_4; a user at LEVEL_3 gets 403; an update of a
-// request that is no longer pending gets 403; and an update without a body is a request that the
-// fake does not implement.
+// move to a role at LEVEL_1, and for a move of a request for a role at LEVEL_1 to one at LEVEL_3,
+// which leaves it unchanged; a role that the environment does not have gets 404, and so do an ID
+// that it does not hold, which gets 403 at LEVEL_4, and a request of another tenant; a user at
+// LEVEL_3 gets 403; an update of a request that is no longer pending gets 403; and an update
+// without a body is a request that the fake does not implement.
 func TestElementsSessionAccessRequestUpdates(t *testing.T) {
 	w := newSessionWorld(t)
 	filed := w.fileAs("erin", "billing")
 	path := sessionRequest(filed, "/reviewer")
+	forReviewers := w.fileAs("erin", "reviewers")
+	w.expect(403, "PATCH", sessionRequest(forReviewers, "/reviewer"), `{"role":"auditor"}`,
+		w.tokens["dave"])
+	got := w.expect(200, "GET", sessionRequest(forReviewers, ""), "", w.tokens["alice"])
+	details, _ := got["access_request_details"].(object)
+	if details["role"] != w.roles["reviewers"] {
+		t.Errorf("after a refused update the request is %v, want it for reviewers", got)
+	}
+	inGlobex := w.expect(200, "POST", sessionRequests, requestBody("globex", "billing"),
+		w.bobInGlx)
+	w.expect(404, "PATCH", sessionRequest(inGlobex, "/reviewer"), `{}`, w.tokens["alice"])
 	moved := w.expect(200, "PATCH", path, `{"role":"auditor","reviewer_comment":"Auditor fits"}`,
 		w.tokens["alice"])
-	details, _ := moved["access_request_details"].(object)
+	details, _ = moved["access_request_details"].(object)
 	if details["role"] != w.roles["auditor"] || moved["reviewer_comment"] != "Auditor fits" ||
 		moved["status"] != "pending" {
 		t.Errorf("the update answered %v, want the request pending for auditor with the comment",
@@ -460,9 +486,10 @@ func approval(a object, suffix string) string {
 
 // TestOperationApprovalCreates checks the create of an operation approval: the user of a login
 // files a pending approval on an instance by its key, its ID or its identifier, through the config
-// of the path, with its reason, in the tenant of the body, whatever the tenant of the login; a
-// resource or a tenant that the environment does not have gets 404; an instance that it does not
-// have, or none, and a create without a body are requests that the fake does not implement.
+// of the path, with its reason, in the tenant of the body, the tenant of the login, while a body
+// with another tenant gets 403; a resource or a tenant that the environment does not have gets
+// 404; an instance that it does not have, or none, and a create without a body are requests that
+// the fake does not implement.
 func TestOperationApprovalCreates(t *testing.T) {
 	w := newApprovalWorld(t)
 	filed := w.fileAs("alice", "acme", "doc", "readme")
@@ -485,13 +512,7 @@ func TestOperationApprovalCreates(t *testing.T) {
 			t.Errorf("the create on %s answered %v, want the instance doc:readme", ident, got)
 		}
 	}
-	elsewhere := w.fileAs("alice", "globex", "doc", "g1")
-	details, _ = elsewhere["access_request_details"].(object)
-	globex := w.expect(200, "GET", requestFacts+"/tenants/globex", "", projectKey)
-	if details["tenant"] != globex["id"] {
-		t.Errorf("the create in globex by a login of acme answered %v, want it in globex",
-			elsewhere)
-	}
+	w.expect(403, "POST", approvals, approvalBody("globex", "doc", "g1"), w.tokens["alice"])
 	w.expect(404, "POST", approvals, approvalBody("acme", "nothing", "readme"), w.tokens["alice"])
 	w.expect(404, "POST", approvals, approvalBody("nowhere", "doc", "readme"), w.tokens["alice"])
 	for _, body := range []string{
@@ -547,8 +568,9 @@ func TestOperationApprovalLists(t *testing.T) {
 }
 
 // TestOperationApprovalGets checks the get of an operation approval: the user who filed it and a
-// user who may review it in its tenant get it, while another user, a reviewer of another instance
-// or of another tenant, gets 403; an ID that the environment does not hold gets 404.
+// user who may review it in its tenant get it, while another user and a reviewer of another
+// instance get 403; an approval of another tenant, and an ID that the environment does not hold,
+// get 404.
 func TestOperationApprovalGets(t *testing.T) {
 	w := newApprovalWorld(t)
 	readme := w.fileAs("alice", "acme", "doc", "readme")
@@ -565,7 +587,7 @@ func TestOperationApprovalGets(t *testing.T) {
 		{"bob", other, 403},
 		{"alice", other, 200},
 		{"dan", g1, 200},
-		{"bob", g1, 403},
+		{"bob", g1, 404},
 		{"bob", object{"id": "missing"}, 404},
 	} {
 		got := w.expect(tc.want, "GET", approval(tc.approval, ""), "", w.tokens[tc.user])
@@ -580,12 +602,12 @@ func TestOperationApprovalGets(t *testing.T) {
 // reviewer approves a pending approval with a comment, which sets the reviewer and no time of the
 // review, and assigns _Approved_ on the instance to the user who filed it in its tenant, and
 // denies one, of a reviewer role that grants deny without approve, which gets 403 for an approval;
-// a reviewer in another tenant decides an approval of that tenant; the user who filed an approval,
-// a user who may not review it and a reviewer of another instance get 403, and so does a decision
-// of an approval that is no longer pending; an approval of a resource without the role _Approved_
-// gets 404, and one whose requester has no role in its tenant 403, and neither changes it; an ID
-// that the environment does not hold gets 404, and a decision without a body is a request that
-// the fake does not implement.
+// a reviewer in another tenant decides an approval of that tenant, which a reviewer in acme gets
+// 404 for; the user who filed an approval, a user who may not review it and a reviewer of another
+// instance get 403, and so does a decision of an approval that is no longer pending; an approval
+// of a resource without the role _Approved_ gets 404, and one whose requester has no role in its
+// tenant any more 403, and neither changes it; an ID that the environment does not hold gets 404,
+// and a decision without a body is a request that the fake does not implement.
 func TestOperationApprovalReviews(t *testing.T) {
 	w := newApprovalWorld(t)
 	readme := w.fileAs("alice", "acme", "doc", "readme")
@@ -593,20 +615,22 @@ func TestOperationApprovalReviews(t *testing.T) {
 	f1 := w.fileAs("alice", "acme", "file", "f1")
 	n1 := w.fileAs("alice", "acme", "note", "n1")
 	ownByBob := w.fileAs("bob", "acme", "doc", "readme")
-	byDan := w.fileAs("dan", "acme", "doc", "readme")
+	byCarol := w.fileAs("carol", "acme", "doc", "readme")
 	g1 := w.fileAs("erin", "globex", "doc", "g1")
 	for _, decision := range []string{"/approve", "/deny"} {
 		w.expect(403, "PUT", approval(ownByBob, decision), `{}`, w.tokens["bob"])
 		w.expect(403, "PUT", approval(readme, decision), `{}`, w.tokens["carol"])
 		w.expect(403, "PUT", approval(other, decision), `{}`, w.tokens["bob"])
-		w.expect(403, "PUT", approval(g1, decision), `{}`, w.tokens["bob"])
+		w.expect(404, "PUT", approval(g1, decision), `{}`, w.tokens["bob"])
 		w.expect(404, "PUT", approval(object{"id": "missing"}, decision), `{}`, w.tokens["bob"])
 	}
 	w.expect(403, "PUT", approval(f1, "/approve"), `{}`, w.tokens["bob"])
 	w.expect(404, "PUT", approval(n1, "/approve"), `{"reviewer_comment":"no"}`, w.tokens["bob"])
-	w.expect(403, "PUT", approval(byDan, "/approve"), `{"reviewer_comment":"no"}`,
+	w.expect(204, "DELETE", requestFacts+"/role_assignments",
+		`{"user":"carol","role":"member","tenant":"acme"}`, projectKey)
+	w.expect(403, "PUT", approval(byCarol, "/approve"), `{"reviewer_comment":"no"}`,
 		w.tokens["bob"])
-	for _, untouched := range []object{n1, byDan} {
+	for _, untouched := range []object{n1, byCarol} {
 		got := w.expect(200, "GET", approval(untouched, ""), "", w.tokens["bob"])
 		if got["status"] != "pending" || got["reviewer_comment"] != nil {
 			t.Errorf("after a refused approval the approval is %v, want it unchanged", got)
@@ -653,12 +677,14 @@ func TestOperationApprovalReviews(t *testing.T) {
 // TestOperationApprovalUpdates checks the update by the reviewer of an operation approval: a
 // reviewer sets the comment of a pending approval, and an update without a comment keeps it; a
 // user who may not review it gets 403, and so does an update of an approval that is no longer
-// pending; an ID that the environment does not hold gets 404, and an update without a body is a
-// request that the fake does not implement.
+// pending; an approval of another tenant and an ID that the environment does not hold get 404,
+// and an update without a body is a request that the fake does not implement.
 func TestOperationApprovalUpdates(t *testing.T) {
 	w := newApprovalWorld(t)
 	readme := w.fileAs("alice", "acme", "doc", "readme")
 	path := approval(readme, "/reviewer")
+	g1 := w.fileAs("erin", "globex", "doc", "g1")
+	w.expect(404, "PATCH", approval(g1, "/reviewer"), `{}`, w.tokens["bob"])
 	got := w.expect(200, "PATCH", path, `{"reviewer_comment":"Looking"}`, w.tokens["bob"])
 	if got["reviewer_comment"] != "Looking" || got["status"] != "pending" {
 		t.Errorf("the update answered %v, want the approval pending with the comment", got)
@@ -677,12 +703,14 @@ func TestOperationApprovalUpdates(t *testing.T) {
 }
 
 // TestOperationApprovalCancels checks the cancel of an operation approval: the user who filed a
-// pending approval cancels it, and a cancel of it after that gets 403; another user gets 403; an
-// ID that the environment does not hold gets 404.
+// pending approval cancels it, and a cancel of it after that gets 403; another user gets 403, and
+// 404 for an approval of another tenant; an ID that the environment does not hold gets 404.
 func TestOperationApprovalCancels(t *testing.T) {
 	w := newApprovalWorld(t)
 	readme := w.fileAs("alice", "acme", "doc", "readme")
+	g1 := w.fileAs("erin", "globex", "doc", "g1")
 	w.expect(403, "PUT", approval(readme, "/cancel"), "", w.tokens["bob"])
+	w.expect(404, "PUT", approval(g1, "/cancel"), "", w.tokens["alice"])
 	w.expect(404, "PUT", approval(object{"id": "missing"}, "/cancel"), "", w.tokens["alice"])
 	got := w.expect(200, "PUT", approval(readme, "/cancel"), "", w.tokens["alice"])
 	if got["status"] != "canceled" {

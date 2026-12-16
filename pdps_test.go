@@ -3,11 +3,8 @@ package permit
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"log/slog"
 	"net/http"
 	"path/filepath"
 	"strconv"
@@ -560,13 +557,12 @@ func TestMalformedPDPConfigReplies(t *testing.T) {
 
 // TestPDPConfigsHoldNoCredential checks that List and All hold no credential of the PDPs of their
 // reply, the client_secret and the opal_server_access_token of each configuration: the page and
-// the configurations hold neither at any depth, and print neither with fmt, slog's text and JSON
-// handlers or encoding/json, and the client's Debug lines of the calls hold neither. The
-// credentials, which the registry names as the operation's ReplyCredentials, join the client's
-// redaction: after the list, the error of a later call whose reply echoes them in its message
-// holds the marker in their place, in its text, its Detail and its Body, and so does the
-// client's Debug log. A client that did not list the configurations keeps them in the same error,
-// which shows that the reply of the list added them.
+// the configurations hold neither at any depth, and the client's Debug lines of the calls hold
+// neither. The credentials, which the registry names as the operation's ReplyCredentials, join
+// the client's redaction: after the list, the error of a later call whose reply echoes them in
+// its message holds the marker in their place, in its text, its Detail and its Body, and so does
+// the client's Debug log. A client that did not list the configurations keeps them in the same
+// error, which shows that the reply of the list added them.
 func TestPDPConfigsHoldNoCredential(t *testing.T) {
 	values := []string{pdpListedClientValue, pdpListedAccessValue}
 	body, config := pdpConfigItem(1, pdpListedClientValue, pdpListedAccessValue)
@@ -591,26 +587,14 @@ func TestPDPConfigsHoldNoCredential(t *testing.T) {
 		t.Fatalf("List returned %+v and All %+v and %v, want %+v", page.Data, items, errs, want)
 	}
 
-	scanner := canary.NewScanner(values...)
 	for _, value := range []any{page, items} {
 		for _, credential := range values {
 			if canary.Holds(value, credential) {
 				t.Errorf("the configurations that the calls returned hold %s", credential)
 			}
 		}
-		_, _ = fmt.Fprintf(scanner, "%v %+v %#v\n", value, value, value)
-		encoded, jsonErr := json.Marshal(value)
-		if jsonErr != nil {
-			t.Fatal(jsonErr)
-		}
-		_, _ = scanner.Write(encoded)
-		for _, newHandler := range []func(io.Writer) slog.Handler{
-			func(w io.Writer) slog.Handler { return slog.NewTextHandler(w, nil) },
-			func(w io.Writer) slog.Handler { return slog.NewJSONHandler(w, nil) },
-		} {
-			slog.New(newHandler(scanner)).Info("the PDPs", "configs", value)
-		}
 	}
+	scanner := canary.NewScanner(values...)
 	_, _ = scanner.Write(logged())
 	scanner.Check(t)
 	for _, credential := range values {

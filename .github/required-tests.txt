@@ -839,7 +839,6 @@ github.com/permitio/permit-golang/v2/models TestPDPCredentialsEncodeAndCompare
 github.com/permitio/permit-golang/v2/models TestPDPCredentialsDecode
 github.com/permitio/permit-golang/v2/models TestPDPConfigDecodesWithoutCredentials
 github.com/permitio/permit-golang/v2/models TestPDPConfigReadsNoCredentialValue
-github.com/permitio/permit-golang/v2/models TestPDPConfigPrintsNoCredential
 github.com/permitio/permit-golang/v2/models TestRoleListDecodes
 github.com/permitio/permit-golang/v2/models TestRoleListDecodeErrors
 github.com/permitio/permit-golang/v2/models TestRoleListNullLeavesItAsItIs

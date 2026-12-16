@@ -72,8 +72,8 @@ env:
   # The Go releases the test legs run, as exact patch releases: the minimum that go.mod's go line
   # allows, and the newest patch of each supported Go release that is at least 7 days old.
   GO_FLOOR: "1.26.0"
-  GO_126: "1.26.9"
-  GO_127: "1.27.2"
+  GO_126: "1.26.12"
+  GO_127: "1.27.5"
   # The crons in on.schedule, by mode: security twice a week, weekly once a week.
   SECURITY_CRON: "23 4 * * 1,4"
   WEEKLY_CRON: "41 6 * * 1"

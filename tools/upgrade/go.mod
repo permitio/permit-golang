@@ -2,7 +2,7 @@ module github.com/permitio/permit-golang/v2/tools/upgrade
 
 go 1.26.0
 
-toolchain go1.27.2
+toolchain go1.27.5
 
 replace (
 	github.com/permitio/permit-golang/v2 => ../../

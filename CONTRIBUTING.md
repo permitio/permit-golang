@@ -2567,7 +2567,7 @@ request, and the tag watchdog reports a tag created outside the workflow; see
 
    ```json
    {"sdk_commit": "<the commit>", "report_sha256": "<the SHA-256 of the report>",
-    "lanes": ["go1.26.0", "go1.26.9", "go1.27.2"], "passed_phases": ["api.api_keys", "api.projects"]}
+    "lanes": ["go1.26.0", "go1.26.12", "go1.27.5"], "passed_phases": ["api.api_keys", "api.projects"]}
    ```
 
 2. Run the workflow from `master` with the tag and the harness evidence:

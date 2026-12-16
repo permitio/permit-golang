@@ -35,8 +35,11 @@
 //     PDP container's. A command line of a step of it starts with checkgotest and passes
 //     -require-file with the list of required tests of its leg: tools/e2e/required-cloudpdp.txt
 //     for the leg cloudpdp and tools/e2e/required.txt for any other. When a step runs
-//     .github/scripts/e2e-env.sh create, a step runs e2e-env.sh delete, and each step that runs
-//     it has the if: always(). ADVISORY_JOBS does not name e2e, and names each job of the legs
+//     .github/scripts/e2e-env.sh create, the job's last step runs the delete command of
+//     scratchenvs, built from tools/cmd/scratchenvs, and passes, in its last -leg, "$LEG", ${LEG}
+//     or the leg; each step that runs it has the if: always(), continue-on-error: true and a
+//     timeout-minutes of at least 4, a whole number, and no step runs e2e-env.sh delete, which
+//     scratchenvs replaced. ADVISORY_JOBS does not name e2e, and names each job of the legs
 //     latest and cloudpdp, whose PDP is not the pinned one: the candidate release that the pin
 //     moves to next, and the cloud PDP. Each step that runs .github/scripts/pdp-up.sh up has a
 //     PDP_IMAGE, its own, its job's or its workflow's, that is <image>:<tag>@sha256:<64 hex
@@ -338,6 +341,11 @@ var (
 	// legFlag matches an -e2e.leg flag and its value, and captures the value in double quotes
 	// or, without them, up to the next space.
 	legFlag = regexp.MustCompile(`(?:^|\s)--?e2e\.leg(?:=|\s+)(?:"([^"]*)"|(\S*))`)
+	// scratchenvsDeleteCall matches a command line that runs the delete command of scratchenvs,
+	// built to a binary or run with go run, and deleteLegFlag its -leg flag and value, which it
+	// captures as legFlag does.
+	scratchenvsDeleteCall = regexp.MustCompile(`(?:^|[\s/])scratchenvs"?\s+delete(?:\s|$)`)
+	deleteLegFlag         = regexp.MustCompile(`(?:^|\s)--?leg(?:=|\s+)(?:"([^"]*)"|(\S*))`)
 	// pinnedImage matches an image reference with a tag, pinned by digest, as pdp-up.sh takes it,
 	// and captures the tag.
 	pinnedImage = regexp.MustCompile(
@@ -1778,7 +1786,8 @@ func (c *checker) checkCI(w workflow, jobs []pair, env map[string]envVar) {
 // e2eLegs, and pinned in pinnedE2EJob; a step of it runs go test on ./e2e with -e2e.leg and that
 // leg, and the PERMIT_PDP_URL of the leg's PDP; one runs checkgotest with -require-file and the
 // list of required tests of that leg; when one creates a scratch environment with e2e-env.sh
-// create, one deletes it with e2e-env.sh delete, and each such delete runs under if: always();
+// create, its last step deletes it with scratchenvs delete, as checkDeleteStep checks, and none
+// runs e2e-env.sh delete;
 // each step that starts the PDP with pdp-up.sh up gives it a release by its tag, pinned by digest,
 // and a later step checks the PDP's spec; the job of the leg cloudpdp starts no PDP and uploads no
 // artifact; the jobs of the legs latest and cloudpdp are advisory; and an advisory job makes no
@@ -1799,7 +1808,8 @@ func (c *checker) checkE2EJob(path string, job pair, env map[string]envVar, advi
 	}
 	required := legRequiredTests(leg)
 	requiresTests, runsTests, creates, deletes := false, false, false, false
-	for _, step := range items(field(job.value, "steps")) {
+	steps := items(field(job.value, "steps"))
+	for _, step := range steps {
 		uses, _ := scalar(field(step, "uses"))
 		if leg == cloudPDPLeg && strings.HasPrefix(uses, "actions/upload-artifact@") {
 			c.add(path, step.Line, "job %s runs the leg %s, so it uploads no artifact: its "+
@@ -1820,13 +1830,18 @@ func (c *checker) checkE2EJob(path string, job pair, env map[string]envVar, advi
 				}
 			case runsScript(command, "e2e-env.sh", "create"):
 				creates = true
-			case runsScript(command, "e2e-env.sh", "delete"):
+			case scratchenvsDeleteCall.MatchString(command):
 				deletes = true
-				if cond, _ := scalar(field(step, "if")); expression(cond) != "always()" {
+				c.checkDeleteStep(path, job, step, command, leg)
+				if step != steps[len(steps)-1] {
 					c.add(path, step.Line, "job %s deletes its scratch environment in a step "+
-						"whose if: is not always(), so a failed or cancelled step before it "+
-						"would leave the environment behind", job.key)
+						"that is not its last, so a step after it could still use the "+
+						"environment, or create what nothing deletes", job.key)
 				}
+			case runsScript(command, "e2e-env.sh", "delete"):
+				c.add(path, step.Line, "job %s deletes its scratch environment with e2e-env.sh "+
+					"delete; run scratchenvs delete -leg \"$LEG\" in its last step, which "+
+					"retries, deletes by ID and by key, and checks that both are gone", job.key)
 			case runsScript(command, "pdp-up.sh", "up"):
 				if leg == cloudPDPLeg {
 					c.add(path, step.Line, "job %s runs the leg %s, whose clients call the cloud "+
@@ -1847,8 +1862,8 @@ func (c *checker) checkE2EJob(path string, job pair, env map[string]envVar, advi
 			"each test of that file", job.key, leg, required)
 	}
 	if creates && !deletes {
-		c.add(path, job.line, "job %s creates a scratch environment with e2e-env.sh create, so a "+
-			"step of it under if: always() deletes it with e2e-env.sh delete", job.key)
+		c.add(path, job.line, "job %s creates a scratch environment with e2e-env.sh create, so "+
+			"its last step deletes it with scratchenvs delete, under if: always()", job.key)
 	}
 	if (leg == latestLeg || leg == cloudPDPLeg) && !advisory {
 		c.add(path, job.line, "job %s runs the leg %s, against a PDP other than the pinned one, "+
@@ -1860,6 +1875,44 @@ func (c *checker) checkE2EJob(path string, job pair, env map[string]envVar, advi
 	}
 	c.checkPDPSpec(path, job)
 	return leg
+}
+
+// minDeleteMinutes is the least timeout-minutes of a step that deletes a scratch environment:
+// scratchenvs gives an environment 3 minutes, and the step builds it first.
+const minDeleteMinutes = 4
+
+// checkDeleteStep checks a step of an end-to-end job whose command line runs scratchenvs delete:
+// it runs under if: always(), so a failed or cancelled step before it leaves nothing behind; it
+// sets continue-on-error: true, as a leak is a warning that the daily sweep follows up, and a
+// timeout-minutes of at least minDeleteMinutes, a whole number; and it passes the job's leg,
+// "$LEG", ${LEG} or its value, in its last -leg, which the flag package takes.
+func (c *checker) checkDeleteStep(path string, job pair, step *yaml.Node, command, leg string) {
+	if cond, _ := scalar(field(step, "if")); expression(cond) != "always()" {
+		c.add(path, step.Line, "job %s deletes its scratch environment in a step whose if: is "+
+			"not always(), so a failed or cancelled step before it would leave the environment "+
+			"behind", job.key)
+	}
+	if value, _ := scalar(field(step, "continue-on-error")); value != "true" {
+		c.add(path, step.Line, "job %s deletes its scratch environment in a step without "+
+			"continue-on-error: true; a leak is a warning, which the daily sweep follows up, "+
+			"and does not fail the job", job.key)
+	}
+	value, _ := scalar(field(step, "timeout-minutes"))
+	if minutes, err := strconv.Atoi(value); err != nil || minutes < minDeleteMinutes {
+		c.add(path, step.Line, "job %s deletes its scratch environment in a step without a "+
+			"timeout-minutes of at least %d, a whole number: scratchenvs gives an environment "+
+			"3 minutes, and the step builds it first", job.key, minDeleteMinutes)
+	}
+	flags := deleteLegFlag.FindAllStringSubmatch(command, -1)
+	value = ""
+	if len(flags) > 0 {
+		last := flags[len(flags)-1]
+		value = last[1] + last[2]
+	}
+	if value != "$LEG" && value != "${LEG}" && value != leg {
+		c.add(path, step.Line, "job %s deletes its scratch environment without -leg \"$LEG\", "+
+			"the job's leg, which names the environment", job.key)
+	}
 }
 
 // checkTestCall checks that a command line of a step of an end-to-end job that runs go test on

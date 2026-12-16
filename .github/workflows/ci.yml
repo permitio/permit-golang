@@ -1313,9 +1313,18 @@ jobs:
         run: .github/scripts/pdp-up.sh down
       - name: Delete the scratch environment
         if: always()
+        continue-on-error: true
+        timeout-minutes: 5
         env:
           PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
-        run: .github/scripts/e2e-env.sh delete "$LEG"
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          go -C tools build -o "$RUNNER_TEMP/scratchenvs" ./cmd/scratchenvs
+          echo "::$token::"
+          trap - EXIT
+          "$RUNNER_TEMP/scratchenvs" delete -leg "$LEG" -summary "$GITHUB_STEP_SUMMARY"
 
   # Advisory, in the runs that run e2e: the scenarios against Permit with the candidate release
   # of the container PDP, PDP_IMAGE_CANDIDATE_TAG pinned by PDP_IMAGE_CANDIDATE_DIGEST, so that a
@@ -1408,9 +1417,18 @@ jobs:
         run: .github/scripts/pdp-up.sh down
       - name: Delete the scratch environment
         if: always()
+        continue-on-error: true
+        timeout-minutes: 5
         env:
           PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
-        run: .github/scripts/e2e-env.sh delete "$LEG"
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          go -C tools build -o "$RUNNER_TEMP/scratchenvs" ./cmd/scratchenvs
+          echo "::$token::"
+          trap - EXIT
+          "$RUNNER_TEMP/scratchenvs" delete -leg "$LEG" -summary "$GITHUB_STEP_SUMMARY"
 
   # Advisory, in the runs that run e2e: the scenarios against Permit with the cloud PDP, at the
   # origin of the url of the pdp-cloud entry of tools/specs/lock.json, and no container: those of
@@ -1470,9 +1488,18 @@ jobs:
           fi
       - name: Delete the scratch environment
         if: always()
+        continue-on-error: true
+        timeout-minutes: 5
         env:
           PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
-        run: .github/scripts/e2e-env.sh delete "$LEG"
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          go -C tools build -o "$RUNNER_TEMP/scratchenvs" ./cmd/scratchenvs
+          echo "::$token::"
+          trap - EXIT
+          "$RUNNER_TEMP/scratchenvs" delete -leg "$LEG" -summary "$GITHUB_STEP_SUMMARY"
 
   # The one check to require. It runs whatever happened to the jobs it needs, since GitHub counts
   # a skipped required check as passing. ci-aggregate.sh says how it decides; in short, each job

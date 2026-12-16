@@ -56,9 +56,10 @@ func ExampleEnvironmentsService() {
 	// audience: [app]
 }
 
-// Change an environment: its settings and the configuration of its JSON Web Key Sets are each
-// sent as a whole, and a null description sends null. The fields that the update leaves unset,
-// such as the branch name, keep their values.
+// Change an environment: its settings are sent as a whole; a configuration of its JSON Web Key
+// Sets replaces the stored URL, key sets and TTL, and keeps the audience, the issuer and the claim
+// of the user key that it leaves out; and a null description sends null. The fields that the update
+// leaves unset, such as the branch name, keep their values.
 func ExampleEnvironmentsService_Update() {
 	client, err := permit.New(
 		permit.WithAPIKey(exampleAPIKey),

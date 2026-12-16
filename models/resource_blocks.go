@@ -229,7 +229,9 @@ type DerivedRoleRuleCreate struct {
 	// LinkedByRelation is the key of the relation to the related resource.
 	LinkedByRelation string `json:"linked_by_relation"`
 
-	// When are the settings of the rule. Nil leaves them out.
+	// When are the settings of the rule. Nil leaves them out. The API does not keep the When of a
+	// rule that ImplicitGrantsService.Create of the root package sends;
+	// ImplicitGrantsService.UpdateConditions sets the conditions of a role's implicit grants.
 	When *DerivationSettings `json:"when,omitzero"`
 }
 

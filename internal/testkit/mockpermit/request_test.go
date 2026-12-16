@@ -83,8 +83,9 @@ func TestExpectJSONRejectsInexactJSON(t *testing.T) {
 
 func TestExpectBytes(t *testing.T) {
 	for name, tt := range map[string]struct{ golden, body, want string }{
-		"the same bytes": {"{\"key\":\"a\\u003cb\"}\n", `{"key":"a\u003cb"}`, ""},
-		"the same value": {"{\"key\":\"a\\u003cb\"}\n", `{"key":"a<b"}`, "the body differs from "},
+		"the same bytes":  {"{\"key\":\"a\\u003cb\"}\n", `{"key":"a\u003cb"}`, ""},
+		"the same value":  {"{\"key\":\"a\\u003cb\"}\n", `{"key":"a<b"}`, "the body differs from "},
+		"the same length": {"{\"key\":\"a\"}\n", `{"key":"b"}`, "the body differs from "},
 		"no final newline": {"{}", "{}", "does not end with a newline; a golden file holds the " +
 			"body and then one newline"},
 		"two final newlines": {"{}\n\n", "{}", "the body differs from "},

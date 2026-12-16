@@ -36,8 +36,9 @@ func startExample(t *testing.T) *ExampleServers {
 	return e
 }
 
-// TestStartExampleCollectsFailures checks that finish reports the failures of both servers, and
-// fails a run that passed, and keeps the exit code of one that failed.
+// TestStartExampleCollectsFailures checks that finish reports the failures of both servers, those
+// of their requests and those found at the end, and fails a run that passed, and keeps the exit
+// code of one that failed.
 func TestStartExampleCollectsFailures(t *testing.T) {
 	for code, want := range map[int]int{0: 1, 3: 3} {
 		e := startExample(t)
@@ -45,16 +46,24 @@ func TestStartExampleCollectsFailures(t *testing.T) {
 		call{method: http.MethodPost, path: "/allowed", auth: []string{"bearer " + APIKey}}.send(t,
 			client, e.PDP)
 		call{method: http.MethodGet, path: "/v2//x"}.send(t, client, e.API)
+		for _, s := range []*Server{e.API, e.PDP} {
+			s.Handle("GET /unused", Reply{})
+			s.FailRequests("GET /unused", http.StatusInternalServerError, 0)
+		}
 
 		var report strings.Builder
-		got := e.finish(&report, code)
-
-		lines := strings.SplitAfter(report.String(), "\n")
-		if got != want || len(lines) < 3 ||
-			!strings.HasPrefix(lines[0], "mockpermit PDP: POST /allowed: the Authorization") ||
-			!strings.HasPrefix(lines[1], "mockpermit API: GET /v2//x: the path has an empty") {
-			t.Errorf("finish(%d) = %d and wrote %q, want %d and both failures", code, got,
-				report.String(), want)
+		if got := e.finish(&report, code); got != want {
+			t.Errorf("finish(%d) = %d, want %d", code, got, want)
+		}
+		for _, failure := range []string{
+			"mockpermit PDP: POST /allowed: the Authorization",
+			"mockpermit API: GET /v2//x: the path has an empty",
+			`mockpermit API: FailRequests("GET /unused", 500, 0) answered no request`,
+			`mockpermit PDP: FailRequests("GET /unused", 500, 0) answered no request`,
+		} {
+			if !strings.Contains(report.String(), failure) {
+				t.Errorf("finish(%d) wrote %q, want %q in it", code, report.String(), failure)
+			}
 		}
 	}
 }

@@ -84,6 +84,7 @@ func TestRunRecordedWritesTheRecord(t *testing.T) {
 			RecordTest(t)
 			RecordTest(t)
 		})
+		t.Run("a server without requests", func(t *testing.T) { NewAPI(t) })
 		return 3
 	})
 	ft.End()
@@ -106,7 +107,7 @@ func TestRunRecordedWritesTheRecord(t *testing.T) {
 		request("api", "DELETE", "", "/v2/nothing", 501),
 		request("pdp", "POST", "/allowed", "/allowed", 200),
 		request("pdp", "POST", "", "/allowed/all-tenants", 404),
-		{Type: "session", ExitStatus: new(3), Tests: new(2)},
+		{Type: "session", ExitStatus: new(3), Tests: new(3)},
 	}
 	if diff := cmp.Diff(want, readRecord(t, path)); diff != "" {
 		t.Errorf("the record differs (-want +got):\n%s", diff)

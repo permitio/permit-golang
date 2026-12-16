@@ -565,8 +565,9 @@ To act on another project or environment with the same API key, call
 as it is, so other goroutines may go on with their calls of `client`. The two share their
 connections, the settings of `New` and the credentials that they replace in their errors and log
 lines. `client.WithScope` checks the scope as `WithScope` does, and sends no request: a call
-outside the scope of the API key returns the API's error, such as one that matches
-`permit.ErrForbidden`. The scope reaches the calls to the Permit API only. A decision, such as
+outside the scope of the API key returns the API's error. For an environment that the key is not
+of, the API answers as for one that does not exist, with an error that matches
+`permit.ErrNotFound`. The scope reaches the calls to the Permit API only. A decision, such as
 `client.Check`, and, with `permit.WithFactsViaPDP`, a call of the facts API go to the PDP as they
 do from `client`, and act on the environment of the PDP's API key: such a write lands there, not in
 the scope given, and returns no error. For the decisions or the facts of another environment,

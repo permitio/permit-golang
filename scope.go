@@ -82,8 +82,9 @@ func (c *Client) Scope(ctx context.Context) (Scope, error) {
 // credentials that the clients replace in their errors and log lines, as [WithLogger] describes,
 // so a credential that a call of one of them returns is replaced in those of the other too.
 // WithScope sends no request: it does not check that the API key may act on the scope, and a
-// call outside the scope of the key returns the API's error, such as one that matches
-// [ErrForbidden].
+// call outside the scope of the key returns the API's error. For an environment that the key is
+// not of, the API answers as for one that does not exist, with an error that matches
+// [ErrNotFound].
 //
 // The Client that New built owns the connections. Its [Client.Close] closes them, and ends the
 // calls of every Client that WithScope returned from it, or from such a Client, which then fail

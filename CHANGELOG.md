@@ -1031,9 +1031,9 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   or 504 reply or a failed connection, as after a 429. The reply can hold the PDP's API key and
   its token for the OPAL server, which `models.PDPConfig` has no field for, so the SDK never reads
   them from the list: no page or configuration holds them, and printing, logging or encoding one
-  cannot show them. They join the client's set of credentials all the same, so that a later error or log
-  line of the client that echoes them holds the marker. `EnvironmentsService.Stats` returns them,
-  each in a `models.Secret`.
+  cannot show them. Those that the reply holds join the client's set of credentials all the same, so
+  that a later error or log line of the client that echoes them holds the marker.
+  `EnvironmentsService.Stats` returns those of its own reply, each in a `models.Secret`.
 
 ### Audit logs
 

@@ -162,7 +162,10 @@ type ConditionSetCreate struct {
 	// Conditions are the set's conditions, a JSON object of conditions on attributes joined with
 	// allOf and anyOf, such as {"allOf": [{"user.age": {"greater-than": 18}}]}, with values of
 	// any JSON type. Nil leaves them out, and an empty map that is not nil sends {}. The API
-	// requires them: it answers a create without conditions with 400.
+	// requires them: it answers a create without conditions with 400. It takes groups that hold no
+	// condition on an attribute, such as {"allOf": []}, but unless a parent set has such a
+	// condition, a user set of them alone matches no user, and its [ConditionSetRead.RenderIssue]
+	// says why, while a resource set of them alone matches every resource of its type.
 	Conditions Attributes `json:"conditions,omitzero"`
 
 	// ParentID is the ID of the set's parent set. Empty leaves it out.

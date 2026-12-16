@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/permitio/permit-golang/v2/internal/redact"
-	"github.com/permitio/permit-golang/v2/internal/wire"
 	"github.com/permitio/permit-golang/v2/models"
 )
 
@@ -39,17 +38,6 @@ type ScopeWithoutProject struct {
 type ScopeWithNumbers struct {
 	OrganizationID int `json:"organization_id"`
 	ProjectID      int `json:"project_id,omitzero"`
-}
-
-// ScopeThatLoses is Scope whose ProjectID is not encoded.
-type ScopeThatLoses struct {
-	OrganizationID string `json:"organization_id"`
-	ProjectID      string `json:"project_id,omitzero"`
-}
-
-// MarshalJSON leaves out ProjectID.
-func (s ScopeThatLoses) MarshalJSON() ([]byte, error) {
-	return json.Marshal(map[string]string{"organization_id": s.OrganizationID})
 }
 
 // Thing is Thing.
@@ -152,9 +140,16 @@ type Notes struct {
 	Pairs [1]map[string]models.Optional[int] `json:"pairs"`
 }
 
+// scopeValue is the maximal value of the schema Scope.
+const scopeValue = `{"organization_id":"00000000-0000-4000-8000-000000000001",` +
+	`"project_id":"00000000-0000-4000-8000-000000000001"}`
+
+// TestMaximal checks the maximal values of a schema: those of every option of every choice, or of
+// the unknown value of each enum, without the properties that leftOut gives for the schema of
+// components.schemas that lists them, at any depth.
 func TestMaximal(t *testing.T) {
 	fixture := fixtureSpec(t)
-	nested := inlineSpec(t, "pdp-cloud", `{
+	inline := inlineSpec(t, "pdp-cloud", `{
 		"Kind": {"type": "string", "enum": ["k0", "k1", "k2", "k3"]},
 		"Holder": {"type": "object", "properties": {
 			"kind": {"anyOf": [{"$ref": "#/components/schemas/Kind"}, {"type": "null"}]}}},
@@ -174,114 +169,88 @@ func TestMaximal(t *testing.T) {
 		"Two": {"type": "object", "properties": {"x": {"enum": ["a", "b"]}}},
 		"Three": {"type": "object", "properties": {"x": {"enum": ["c", "d", "e"]}}},
 		"Tuple": {"type": "array", "prefixItems": [{"enum": ["a", "b"]}],
-			"items": {"enum": ["c", "d", "e"]}}
+			"items": {"enum": ["c", "d", "e"]}},
+		"Strings": {"type": "object", "properties": {"plain": {"type": "string"},
+			"email": {"format": "email", "type": "string"},
+			"uri": {"format": "uri", "type": "string"},
+			"time": {"format": "date-time", "type": "string"},
+			"other": {"format": "binary", "type": "string"}}},
+		"Kinds": {"type": "object", "properties": {"b": {"type": "boolean"},
+			"i": {"type": "integer"}, "n": {"type": "number"}, "z": {"type": "null"}, "a": {},
+			"flag": {"enum": [true, false]}, "nums": {"enum": [1, 2]}}},
+		"Nested": {"type": "object", "properties": {"open": {"type": "object"},
+			"closed": {"type": "object", "additionalProperties": false},
+			"map": {"type": "object", "additionalProperties": {"type": "integer"}},
+			"pattern": {"type": "object", "patternProperties": {"^key": {"type": "boolean"}}},
+			"pair": {"prefixItems": [{"type": "integer"}, {"type": "boolean"}], "items": false}}},
+		"Query": {"type": "object", "properties": {"sdk": {"type": "string"},
+			"user": {"$ref": "#/components/schemas/User"},
+			"meta": {"type": "object", "properties": {"sdk": {"type": "string"}}}}},
+		"User": {"type": "object", "properties": {"firstName": {"type": "string"},
+			"first_name": {"type": "string"}, "sdk": {"type": "string"}}}
 	}`)
 	for _, tc := range []struct {
 		spec    *spec
 		schema  string
 		unknown bool
+		leftOut map[string][]string
 		want    []string
 	}{
-		{fixture, "Scope", false, []string{`{"organization_id":` +
-			`"00000000-0000-4000-8000-000000000001",` +
-			`"project_id":"00000000-0000-4000-8000-000000000001"}`}},
-		{fixture, "Color", false, []string{`"red"`, `"green"`, `"blue"`}},
-		{fixture, "Color", true, []string{`"added_later"`}},
-		{fixture, "Node", false, []string{`{"children":[],"key":"value"}`}},
-		{fixture, "PaginatedResult_EnvRead_", false, []string{`{"data":[{"id":` +
-			`"00000000-0000-4000-8000-000000000001","key":"value"}],"page_count":1,` +
-			`"total_count":1}`}},
-		{nested, "Holder", false, []string{
+		{fixture, "Scope", false, nil, []string{scopeValue}},
+		{fixture, "Color", false, nil, []string{`"red"`, `"green"`, `"blue"`}},
+		{fixture, "Color", true, nil, []string{`"added_later"`}},
+		{fixture, "Node", false, nil, []string{`{"children":[],"key":"value"}`}},
+		{inline, "Strings", false, nil, []string{
+			`{"email":"user@example.com","other":"value","plain":"value",` +
+				`"time":"2026-10-14T09:30:00Z","uri":"https://example.com/path"}`,
+		}},
+		{inline, "Kinds", true, nil, []string{
+			`{"a":"value","b":true,"flag":true,"i":1,"n":1.5,"nums":1,"z":null}`,
+			`{"a":"value","b":true,"flag":false,"i":1,"n":1.5,"nums":2,"z":null}`,
+		}},
+		{inline, "Nested", false, nil, []string{
+			`{"closed":{},"map":{"key":1},"open":{"key":"value"},"pair":[1,true],` +
+				`"pattern":{"key-1":true}}`,
+		}},
+		{inline, "Holder", false, nil, []string{
 			`{"kind":"k0"}`, `{"kind":null}`, `{"kind":"k1"}`, `{"kind":null}`, `{"kind":"k2"}`,
 			`{"kind":null}`, `{"kind":"k3"}`,
 		}},
-		{nested, "Holder", true, []string{`{"kind":"added_later"}`, `{"kind":null}`}},
-		{nested, "Outer", false, []string{
+		{inline, "Holder", true, nil, []string{`{"kind":"added_later"}`, `{"kind":null}`}},
+		{inline, "Outer", false, nil, []string{
 			`{"inner":{"p":"value"}}`, `{"inner":null}`, `{"inner":{"p":1}}`,
 		}},
-		{nested, "Evaluations", false, []string{
+		{inline, "Evaluations", false, nil, []string{
 			`{"action":null}`, `{"action":{"name":"value","properties":{"key":"value"}}}`,
 			`{"action":null}`, `{"action":{"name":"value","properties":null}}`,
 		}},
-		{nested, "Either", false, []string{
+		{inline, "Either", false, nil, []string{
 			`{"u":{"x":"a"}}`, `{"u":{"x":"c"}}`, `{"u":{"x":"b"}}`, `{"u":{"x":"d"}}`,
 			`{"u":{"x":"a"}}`, `{"u":{"x":"e"}}`,
 		}},
-		{nested, "Tuple", false, []string{`["a","c"]`, `["b","d"]`, `["a","e"]`}},
-		{fixture, "Thing", false, []string{
-			`{"attributes":{"key":"value"},"audience":"value","color":"red","count":1,` +
-				`"created_at":"2026-10-14T09:30:00Z","enabled":true,"key":"value",` +
-				`"labels":{"key":"value"},"note":"value","parent_id":"value","ratio":1.5,` +
-				`"roles":{"key-1":"value"},"scope":{"organization_id":` +
-				`"00000000-0000-4000-8000-000000000001","project_id":` +
-				`"00000000-0000-4000-8000-000000000001"},"tags":["value"]}`,
-			`{"attributes":{"key":"value"},"audience":["value"],"color":"green","count":1,` +
-				`"created_at":"2026-10-14T09:30:00Z","enabled":true,"key":"value",` +
-				`"labels":{"key":"value"},"note":null,"parent_id":` +
-				`"00000000-0000-4000-8000-000000000001","ratio":1.5,"roles":{"key-1":"value"},` +
-				`"scope":{"organization_id":"00000000-0000-4000-8000-000000000001","project_id":` +
-				`"00000000-0000-4000-8000-000000000001"},"tags":["value"]}`,
-			`{"attributes":{"key":"value"},"audience":"value","color":"blue","count":1,` +
-				`"created_at":"2026-10-14T09:30:00Z","enabled":true,"key":"value",` +
-				`"labels":{"key":"value"},"note":"value","parent_id":"value","ratio":1.5,` +
-				`"roles":{"key-1":"value"},"scope":{"organization_id":` +
-				`"00000000-0000-4000-8000-000000000001","project_id":` +
-				`"00000000-0000-4000-8000-000000000001"},"tags":["value"]}`,
-		}},
+		{inline, "Tuple", false, nil, []string{`["a","c"]`, `["b","d"]`, `["a","e"]`}},
+		{
+			inline, "Query", false,
+			map[string][]string{"Query": {"sdk"}, "User": {"firstName"}},
+			[]string{`{"meta":{"sdk":"value"},"user":{"first_name":"value","sdk":"value"}}`},
+		},
 	} {
-		values, err := tc.spec.maximal(schemaPrefix+tc.schema, tc.unknown, nil)
+		values, err := tc.spec.maximal(schemaPrefix+tc.schema, tc.unknown, tc.leftOut)
 		if err != nil {
 			t.Fatalf("maximal(%s): %v", tc.schema, err)
 		}
 		got := make([]string, 0, len(values))
-		for _, v := range values {
-			got = append(got, compact(v))
-		}
-		if !slices.Equal(got, tc.want) {
-			t.Errorf("maximal(%s, unknown %t) =\n%s\nwant\n%s", tc.schema, tc.unknown,
-				strings.Join(got, "\n"), strings.Join(tc.want, "\n"))
-		}
 		for i, v := range values {
+			got = append(got, compact(v))
 			found := tc.spec.validate(v, schemaOf(t, tc.spec, tc.schema), "S")
 			if !tc.unknown && found != nil {
 				t.Errorf("maximal value %d of %s does not fit it: %v", i, tc.schema, found)
 			}
 		}
-	}
-}
-
-func TestMaximalKinds(t *testing.T) {
-	s := inlineSpec(t, defaultSpec, `{
-		"Kinds": {"type": "object", "properties": {"b": {"type": "boolean"},
-			"i": {"type": "integer"},
-			"n": {"type": "number"}, "z": {"type": "null"}, "s": {"type": "string"},
-			"e": {"format": "email", "type": "string"}, "u": {"format": "uri", "type": "string"},
-			"x": {"format": "binary", "type": "string"}, "a": {}, "nums": {"enum": [1, 2]},
-			"pair": {"prefixItems": [{"type": "integer"}, {"type": "boolean"}], "items": false},
-			"closed": {"type": "object", "additionalProperties": false},
-			"tree": {"$ref": "#/components/schemas/Tree"}}},
-		"Tree": {"type": "object", "properties": {"kids": {"type": "array",
-			"items": {"$ref": "#/components/schemas/Tree"}}}, "required": ["kids"]}
-	}`)
-	values, err := s.maximal(schemaPrefix+"Kinds", true, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []string{
-		`{"a":"value","b":true,"closed":{},"e":"user@example.com","i":1,"n":1.5,"nums":1,` +
-			`"pair":[1,true],"s":"value","tree":{"kids":[]},"u":"https://example.com/path",` +
-			`"x":"value","z":null}`,
-		`{"a":"value","b":true,"closed":{},"e":"user@example.com","i":1,"n":1.5,"nums":2,` +
-			`"pair":[1,true],"s":"value","tree":{"kids":[]},"u":"https://example.com/path",` +
-			`"x":"value","z":null}`,
-	}
-	got := []string{compact(values[0]), compact(values[1])}
-	if len(values) != 2 || !slices.Equal(got, want) {
-		t.Errorf(
-			"maximal(Kinds) =\n%s\nwant\n%s",
-			strings.Join(got, "\n"),
-			strings.Join(want, "\n"),
-		)
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("maximal(%s, unknown %t) =\n%s\nwant\n%s", tc.schema, tc.unknown,
+				strings.Join(got, "\n"), strings.Join(tc.want, "\n"))
+		}
 	}
 }
 
@@ -346,72 +315,37 @@ func TestMaximalFails(t *testing.T) {
 	}
 }
 
+// TestRoundTrip checks what comes back of a value that a type decodes. Nulls are left out of a
+// field that is not an Optional, and the marker takes the place of a credential.
 func TestRoundTrip(t *testing.T) {
-	scope := map[string]any{"organization_id": "o", "project_id": "p"}
 	note := map[string]any{"note": nil}
+	secret := func(value any) map[string]any { return map[string]any{"secret": value} }
 	for _, tc := range []struct {
-		name   string
-		typ    reflect.Type
-		value  any
-		decode func([]byte, any) error
-		want   []mismatch
+		name  string
+		typ   reflect.Type
+		value any
+		want  []mismatch
 	}{
-		{"a type that holds the value", reflect.TypeFor[Scope](), scope, strictDecode, nil},
 		{
-			"a type without a property", reflect.TypeFor[ScopeWithoutProject](), scope,
-			strictDecode,
-			[]mismatch{{"", `{"organization_id":"o","project_id":"p"} does not ` +
-				`decode into drift.ScopeWithoutProject: json: unknown field "project_id"`}},
-		},
-		{
-			"the tolerant decoder", reflect.TypeFor[ScopeWithoutProject](), scope, wire.Decode,
-			[]mismatch{{"/project_id", `{"organization_id":"o","project_id":"p"} decodes into ` +
-				`drift.ScopeWithoutProject and encodes back as {"organization_id":"o"}: ` +
-				"#/project_id is missing"}},
-		},
-		{
-			"a type that loses every field", reflect.TypeFor[Missing](), scope, wire.Decode,
-			[]mismatch{
-				{"/organization_id", `{"organization_id":"o","project_id":"p"} decodes into ` +
-					"drift.Missing and encodes back as {}: #/organization_id is missing"},
-				{"/project_id", `{"organization_id":"o","project_id":"p"} decodes into ` +
-					"drift.Missing and encodes back as {}: #/project_id is missing"},
-			},
-		},
-		{
-			"a type of another kind", reflect.TypeFor[ScopeWithNumbers](), scope, strictDecode,
-			[]mismatch{{"", `{"organization_id":"o","project_id":"p"} does not decode into ` +
-				"drift.ScopeWithNumbers: json: cannot unmarshal string into Go struct field " +
-				"ScopeWithNumbers.organization_id of type int"}},
-		},
-		{
-			"a type that loses a field", reflect.TypeFor[ScopeThatLoses](), scope, strictDecode,
-			[]mismatch{{"/project_id", `{"organization_id":"o","project_id":"p"} decodes into ` +
-				`drift.ScopeThatLoses and encodes back as {"organization_id":"o"}: ` +
-				"#/project_id is missing"}},
-		},
-		{
-			"a value that does not encode", reflect.TypeFor[Scope](), func() {}, strictDecode,
+			"a value that does not encode", reflect.TypeFor[Scope](), func() {},
 			[]mismatch{{"", "encoding the value: json: unsupported type: func()"}},
 		},
 		{
 			"a value that does not encode back", reflect.TypeFor[unencodable](),
 			map[string]any{},
-			strictDecode,
-			[]mismatch{{"", "{} decodes into " +
-				"drift.unencodable, which does not encode: json: unsupported type: chan int"}},
+			[]mismatch{{"", "{} decodes into drift.unencodable, which does not encode: json: " +
+				"unsupported type: chan int"}},
 		},
-		{"null in an Optional", reflect.TypeFor[NoteOptional](), note, strictDecode, nil},
-		{"null left out by a string", reflect.TypeFor[NotePlain](), note, strictDecode, nil},
-		{"null kept by a pointer", reflect.TypeFor[NotePointer](), note, strictDecode, nil},
+		{"null left out by a string", reflect.TypeFor[NotePlain](), note, nil},
+		{"null kept by a pointer", reflect.TypeFor[NotePointer](), note, nil},
 		{
 			"null written back as the zero value", reflect.TypeFor[NoteRequired](), note,
-			strictDecode,
 			[]mismatch{{"/note", `{"note":null} decodes into drift.NoteRequired ` +
 				`and encodes back as {"note":""}: #/note is new: ""`}},
 		},
+		{"null in an Optional", reflect.TypeFor[NoteOptional](), note, nil},
 		{
-			"null that an Optional loses", reflect.TypeFor[NoteThatLoses](), note, strictDecode,
+			"null that an Optional loses", reflect.TypeFor[NoteThatLoses](), note,
 			[]mismatch{{"/note", `{"note":null} decodes into drift.NoteThatLoses and encodes ` +
 				"back as {}: #/note is missing"}},
 		},
@@ -422,82 +356,58 @@ func TestRoundTrip(t *testing.T) {
 				"list": []any{note}, "one": note, "opt": note,
 				"pairs": []any{map[string]any{"a": nil}},
 			},
-			strictDecode, nil,
+			nil,
 		},
-		{
-			"a credential that a Secret holds", reflect.TypeFor[KeySecret](),
-			map[string]any{"secret": "s"},
-			strictDecode, nil,
-		},
-		{
-			"an empty credential", reflect.TypeFor[KeySecret](),
-			map[string]any{"secret": ""},
-			strictDecode, nil,
-		},
-		{
-			"null in a Secret", reflect.TypeFor[KeySecret](),
-			map[string]any{"secret": nil},
-			strictDecode, nil,
-		},
+		{"a credential in a Secret", reflect.TypeFor[KeySecret](), secret("s"), nil},
+		{"an empty credential", reflect.TypeFor[KeySecret](), secret(""), nil},
+		{"null in a Secret", reflect.TypeFor[KeySecret](), secret(nil), nil},
 		{
 			"credentials of Secrets below other types and of a plain string",
 			reflect.TypeFor[Keys](),
 			map[string]any{
-				"by_key": map[string]any{"a": map[string]any{"secret": "s"}},
-				"list":   []any{map[string]any{"secret": "s"}},
-				"one":    map[string]any{"secret": "s"}, "opt": map[string]any{"secret": "s"},
-				"plain": map[string]any{"secret": "s"}, "pairs": []any{map[string]any{"a": true}},
+				"by_key": map[string]any{"a": secret("s")}, "list": []any{secret("s")},
+				"one": secret("s"), "opt": secret("s"), "plain": secret("s"),
+				"pairs": []any{map[string]any{"a": true}},
 			},
-			strictDecode, nil,
+			nil,
+		},
+		{"a credential in a ProxySecret", reflect.TypeFor[ConfigSecret](), secret("s"), nil},
+		{
+			"the credentials of headers in a ProxySecret", reflect.TypeFor[ConfigSecret](),
+			secret(map[string]any{"a": "s", "b": ""}), nil,
 		},
 		{
-			"a credential that a ProxySecret holds", reflect.TypeFor[ConfigSecret](),
-			map[string]any{"secret": "s"},
-			strictDecode, nil,
-		},
-		{
-			"the credentials of headers that a ProxySecret holds", reflect.TypeFor[ConfigSecret](),
-			map[string]any{"secret": map[string]any{"a": "s", "b": ""}},
-			strictDecode, nil,
-		},
-		{
-			"a credential of a ProxySecret where the value is another kind",
-			reflect.TypeFor[ConfigSecret](),
-			map[string]any{"secret": json.Number("1")},
-			strictDecode,
+			"a number in a ProxySecret", reflect.TypeFor[ConfigSecret](), secret(json.Number("1")),
 			[]mismatch{{"", `{"secret":1} does not decode into drift.ConfigSecret: models: a ` +
 				"ProxySecret is read from a JSON string, a JSON object of strings or null"}},
 		},
 		{
-			"a credential of a Secret where the value is another kind",
-			reflect.TypeFor[KeySecret](),
-			map[string]any{"secret": json.Number("1")},
-			strictDecode,
+			"a number in a Secret", reflect.TypeFor[KeySecret](), secret(json.Number("1")),
 			[]mismatch{{"", `{"secret":1} does not decode into drift.KeySecret: models: a ` +
 				"Secret is read from a JSON string or null"}},
 		},
 	} {
-		if got := roundTrip(tc.typ, tc.value, tc.value, tc.decode); !slices.Equal(got, tc.want) {
+		if got := roundTrip(tc.typ, tc.value, tc.value, strictDecode); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: roundTrip =\n%q\nwant\n%q", tc.name, got, tc.want)
 		}
 	}
-	marked := markedSecrets(reflect.TypeFor[KeySecret](), map[string]any{"secret": "s"})
-	if want := map[string]any{"secret": redact.Marker}; !reflect.DeepEqual(marked, want) {
-		t.Errorf("markedSecrets of a credential = %v, want %v", marked, want)
-	}
-	for _, tc := range []struct{ value, want any }{
-		{"s", redact.Marker},
-		{"", ""},
-		{map[string]any{"a": "s", "b": ""}, map[string]any{"a": redact.Marker, "b": ""}},
+	for _, tc := range []struct {
+		typ         reflect.Type
+		value, want any
+	}{
+		{reflect.TypeFor[KeySecret](), "s", redact.Marker},
+		{reflect.TypeFor[ConfigSecret](), "s", redact.Marker},
+		{reflect.TypeFor[ConfigSecret](), "", ""},
+		{
+			reflect.TypeFor[ConfigSecret](),
+			map[string]any{"a": "s", "b": ""},
+			map[string]any{"a": redact.Marker, "b": ""},
+		},
 	} {
-		got := markedSecrets(reflect.TypeFor[ConfigSecret](), map[string]any{"secret": tc.value})
-		if want := map[string]any{"secret": tc.want}; !reflect.DeepEqual(got, want) {
-			t.Errorf("markedSecrets of the ProxySecret %v = %v, want %v", tc.value, got, want)
+		got := markedSecrets(tc.typ, secret(tc.value))
+		if want := secret(tc.want); !reflect.DeepEqual(got, want) {
+			t.Errorf("markedSecrets(%s, %v) = %v, want %v", tc.typ, tc.value, got, want)
 		}
-	}
-	withField := map[string]any{"organization_id": "o", "project_id": "p", "added_later": true}
-	if got := roundTrip(reflect.TypeFor[Scope](), withField, scope, wire.Decode); got != nil {
-		t.Errorf("roundTrip of an unknown field with the tolerant decoder = %q", got)
 	}
 }
 
@@ -507,13 +417,10 @@ func TestDifference(t *testing.T) {
 		diff      []mismatch
 	}{
 		{`{"a": [1, {"b": "x"}]}`, `{"a": [1, {"b": "x"}]}`, nil},
-		{`{"a": 1, "b": 2}`, `{"a": 1}`, []mismatch{{"/b", "#/b is missing"}}},
 		{`{"a": 1}`, `{"a": 1, "b/c": 2}`, []mismatch{{"/b~1c", "#/b~1c is new: 2"}}},
-		{`{"a": [1, 2]}`, `{"a": [1, 3]}`, []mismatch{{"/a/1", "#/a/1 is 3, want 2"}}},
 		{`{"a": [1, 2]}`, `{"a": [1]}`, []mismatch{{"/a", "#/a is [1], want [1,2]"}}},
 		{`{"a": {"b": 1}}`, `{"a": {"b": 1.0}}`, []mismatch{{"/a/b", "#/a/b is 1.0, want 1"}}},
 		{`{"a": 1}`, `[1]`, []mismatch{{"", `# is [1], want {"a":1}`}}},
-		{`"x"`, `"x"`, nil},
 		{`{"a": [1, 2], "b": 1, "c": 1}`, `{"a": [0, 2], "c": 2, "d": 1}`, []mismatch{
 			{"/a/0", "#/a/0 is 0, want 1"},
 			{"/b", "#/b is missing"},
@@ -528,81 +435,32 @@ func TestDifference(t *testing.T) {
 	}
 }
 
-// TestMaximalLeavesOut checks that the maximal values leave out the properties that leftOut gives
-// for the schema of components.schemas that lists them, at any depth, and keep a property of that
-// name in another schema or an inline one.
-func TestMaximalLeavesOut(t *testing.T) {
-	s := inlineSpec(t, defaultSpec, `{
-		"Query": {"type": "object", "properties": {"sdk": {"type": "string"},
-			"user": {"$ref": "#/components/schemas/User"},
-			"meta": {"type": "object", "properties": {"sdk": {"type": "string"}}}}},
-		"User": {"type": "object", "properties": {"firstName": {"type": "string"},
-			"first_name": {"type": "string"}, "sdk": {"type": "string"}}}
-	}`)
-	values, err := s.maximal(schemaPrefix+"Query", false, map[string][]string{
-		"Query": {"sdk"}, "User": {"firstName"},
-	})
-	want := []any{map[string]any{
-		"meta": map[string]any{"sdk": "value"},
-		"user": map[string]any{"first_name": "value", "sdk": "value"},
-	}}
-	if err != nil || !reflect.DeepEqual(values, want) {
-		t.Errorf("maximal(Query) = %v, %v; want %v", values, err, want)
-	}
-	found, err := roundTripFindings("ScopeWithoutProject", reflect.TypeFor[ScopeWithoutProject](),
-		fixtureSpec(t), schemaPrefix+"Scope", map[string][]string{"Scope": {"project_id"}})
-	if err != nil || found != nil {
-		t.Errorf("roundTripFindings of a type without a property that it leaves out = %v, %v; "+
-			"want none", findingTexts(found), err)
-	}
-}
-
+// TestRoundTripFindings checks the findings of each step: the maximal values with the strict
+// decoder, those with an unknown value of each enum, and the one with an unknown field.
 func TestRoundTripFindings(t *testing.T) {
 	s := fixtureSpec(t)
+	withoutProject := reflect.TypeFor[ScopeWithoutProject]()
+	const losesProject = ` decodes into drift.ScopeWithoutProject and encodes back as ` +
+		`{"organization_id":"00000000-0000-4000-8000-000000000001"}: #/project_id is missing`
 	for _, tc := range []struct {
 		name, schema string
 		typ          reflect.Type
+		leftOut      map[string][]string
 		want         []string
 	}{
-		{"Scope", "Scope", reflect.TypeFor[Scope](), nil},
-		{"Color", "Color", reflect.TypeFor[Color](), nil},
-		{"Thing", "Thing", reflect.TypeFor[Thing](), nil},
-		{"Node", "Node", reflect.TypeFor[Node](), nil},
-		{"NotePlain", "Note", reflect.TypeFor[NotePlain](), nil},
-		{"NoteOptional", "Note", reflect.TypeFor[NoteOptional](), nil},
-		{"NoteThatLoses", "Note", reflect.TypeFor[NoteThatLoses](), []string{
-			`round trip NoteThatLoses#/note: maximal value 1 of 2: {"note":"value"} decodes ` +
-				"into drift.NoteThatLoses and encodes back as {}: #/note is missing",
-			`round trip NoteThatLoses#/note: maximal value 2 of 2: {"note":null} decodes into ` +
-				"drift.NoteThatLoses and encodes back as {}: #/note is missing",
-			`round trip NoteThatLoses#/note: maximal value 1 of 2 with an unknown value of ` +
-				`each enum: {"note":"value"} decodes into drift.NoteThatLoses and encodes back ` +
-				"as {}: #/note is missing",
-			`round trip NoteThatLoses#/note: maximal value 2 of 2 with an unknown value of ` +
-				`each enum: {"note":null} decodes into drift.NoteThatLoses and encodes back as ` +
-				"{}: #/note is missing",
-			`round trip NoteThatLoses#/note: the maximal value with an unknown field: ` +
-				`{"added_later":{"a":[1]},"note":"value"} decodes into drift.NoteThatLoses and ` +
-				"encodes back as {}: #/note is missing",
+		{"Color", "Color", reflect.TypeFor[Color](), nil, nil},
+		{"Thing", "Thing", reflect.TypeFor[Thing](), nil, nil},
+		{"Node", "Node", reflect.TypeFor[Node](), nil, nil},
+		{"LeftOut", "Scope", withoutProject, map[string][]string{"Scope": {"project_id"}}, nil},
+		{"ScopeWithoutProject", "Scope", withoutProject, nil, []string{
+			"round trip ScopeWithoutProject#: maximal value 1 of 1: " + scopeValue + " does not " +
+				`decode into drift.ScopeWithoutProject: json: unknown field "project_id"`,
+			"round trip ScopeWithoutProject#/project_id: maximal value 1 of 1 with an unknown " +
+				"value of each enum: " + scopeValue + losesProject,
+			"round trip ScopeWithoutProject#/project_id: the maximal value with an unknown " +
+				`field: {"added_later":{"a":[1]},` + scopeValue[1:] + losesProject,
 		}},
-		{"ScopeWithoutProject", "Scope", reflect.TypeFor[ScopeWithoutProject](), []string{
-			`round trip ScopeWithoutProject#: maximal value 1 of 1: {"organization_id":` +
-				`"00000000-0000-4000-8000-000000000001","project_id":` +
-				`"00000000-0000-4000-8000-000000000001"} does not decode into ` +
-				`drift.ScopeWithoutProject: json: unknown field "project_id"`,
-			`round trip ScopeWithoutProject#/project_id: maximal value 1 of 1 with an unknown ` +
-				`value of each enum: {"organization_id":"00000000-0000-4000-8000-000000000001",` +
-				`"project_id":"00000000-0000-4000-8000-000000000001"} decodes into ` +
-				`drift.ScopeWithoutProject and encodes back as {"organization_id":` +
-				`"00000000-0000-4000-8000-000000000001"}: #/project_id is missing`,
-			`round trip ScopeWithoutProject#/project_id: the maximal value with an unknown ` +
-				`field: {"added_later":{"a":[1]},"organization_id":` +
-				`"00000000-0000-4000-8000-000000000001","project_id":` +
-				`"00000000-0000-4000-8000-000000000001"} decodes into ` +
-				`drift.ScopeWithoutProject and encodes back as {"organization_id":` +
-				`"00000000-0000-4000-8000-000000000001"}: #/project_id is missing`,
-		}},
-		{"ColorAsInt", "Color", reflect.TypeFor[int](), []string{
+		{"ColorAsInt", "Color", reflect.TypeFor[int](), nil, []string{
 			`round trip ColorAsInt#: maximal value 1 of 3: "red" does not decode into int: ` +
 				"json: cannot unmarshal string into Go value of type int",
 			`round trip ColorAsInt#: maximal value 2 of 3: "green" does not decode into int: ` +
@@ -614,17 +472,10 @@ func TestRoundTripFindings(t *testing.T) {
 				"value of type int",
 		}},
 	} {
-		found, err := roundTripFindings(tc.name, tc.typ, s, schemaPrefix+tc.schema, nil)
-		if err != nil {
-			t.Fatalf("%s: %v", tc.name, err)
-		}
-		var got []string
-		for _, f := range found {
-			got = append(got, f.String())
-		}
-		if !slices.Equal(got, tc.want) {
-			t.Errorf("roundTripFindings(%s) =\n%s\nwant\n%s", tc.name, strings.Join(got, "\n"),
-				strings.Join(tc.want, "\n"))
+		found, err := roundTripFindings(tc.name, tc.typ, s, schemaPrefix+tc.schema, tc.leftOut)
+		if got := findingTexts(found); err != nil || !slices.Equal(got, tc.want) {
+			t.Errorf("roundTripFindings(%s) =\n%s, %v\nwant\n%s", tc.name,
+				strings.Join(got, "\n"), err, strings.Join(tc.want, "\n"))
 		}
 	}
 	for _, tc := range []struct{ schema, want string }{

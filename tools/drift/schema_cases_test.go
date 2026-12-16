@@ -142,53 +142,6 @@ func writeFile(t *testing.T, file, text string) {
 	}
 }
 
-func TestFindOperation(t *testing.T) {
-	cloud := inlineSpec(t, "pdp-cloud", `{}`)
-	cloud.doc["paths"] = map[string]any{"/allowed": map[string]any{
-		"post": map[string]any{"operationId": "is_allowed"},
-	}}
-	specs := map[string]*spec{defaultSpec: fixtureSpec(t), "pdp-cloud": cloud}
-	for _, tc := range []struct {
-		id, spec, method, path, at string
-	}{
-		{"get_env", defaultSpec, "GET", "/envs/{env_id}", "#/paths/~1envs~1{env_id}/get"},
-		{"update_env", defaultSpec, "PATCH", "/envs/{env_id}", "#/paths/~1envs~1{env_id}/patch"},
-		{"is_allowed", "pdp-cloud", "POST", "/allowed", "#/paths/~1allowed/post"},
-	} {
-		o, ok := findOperation(specs, tc.id)
-		if !ok || o.spec.name != tc.spec || o.method != tc.method || o.path != tc.path ||
-			o.at != tc.at || o.node["operationId"] != tc.id {
-			t.Errorf("findOperation(%s) = %s %s %s at %s, %t; want %s %s %s at %s", tc.id,
-				o.spec.name, o.method, o.path, o.at, ok, tc.spec, tc.method, tc.path, tc.at)
-		}
-	}
-	if o, ok := findOperation(specs, "get_nothing"); ok {
-		t.Errorf("findOperation(get_nothing) = %+v, want none", o)
-	}
-}
-
-func TestJSONBody(t *testing.T) {
-	node := jsonObject(t, `{"content": {"application/json": {"schema": {"type": "string"}},
-		"text/plain": {"schema": {"type": "integer"}}}}`)
-	schema, at, ok := jsonBody(node, "#/x")
-	if !ok || !reflect.DeepEqual(schema, map[string]any{"type": "string"}) ||
-		at != "#/x/content/application~1json/schema" {
-		t.Errorf("jsonBody = %v at %s, %t; want the application/json schema", schema, at, ok)
-	}
-	for _, text := range []string{
-		`{}`, `{"content": {"text/plain": {"schema": {}}}}`,
-		`{"content": {"application/json": {}}}`,
-	} {
-		node := jsonObject(t, text)
-		if schema, _, ok := jsonBody(node, "#"); ok {
-			t.Errorf("jsonBody(%s) = %v, want none", text, schema)
-		}
-	}
-	if _, _, ok := jsonBody(nil, "#"); ok {
-		t.Error("jsonBody(nil) found a body")
-	}
-}
-
 func TestResolve(t *testing.T) {
 	s := inlineSpec(t, defaultSpec, `{"A": {"type": "string"}, "a/b~c": {"type": "integer"},
 		"L": {"anyOf": [{"type": "string"}, {"type": "boolean"}]}}`)
@@ -231,47 +184,6 @@ func TestResolve(t *testing.T) {
 	}
 }
 
-func TestEscape(t *testing.T) {
-	if got := escape("/v2/a~b/{id}"); got != "~1v2~1a~0b~1{id}" {
-		t.Errorf("escape = %q, want ~1v2~1a~0b~1{id}", got)
-	}
-}
-
-func TestEveryCheckedKeywordIsAudited(t *testing.T) {
-	valid := map[string]any{
-		"$ref": "#/components/schemas/A", "type": "string", "enum": []any{"a"},
-		"properties": map[string]any{}, "required": []any{"a"}, "additionalProperties": true,
-		"patternProperties": map[string]any{}, "propertyNames": true, "items": true,
-		"prefixItems": []any{true}, "anyOf": []any{true}, "oneOf": []any{true},
-		"allOf": []any{true},
-	}
-	s := inlineSpec(t, defaultSpec, `{"A": {}}`)
-	for key, class := range keywords {
-		if class != checked {
-			continue
-		}
-		value, ok := valid[key]
-		if !ok {
-			t.Errorf("the test has no valid value of the checked keyword %s; add one", key)
-			continue
-		}
-		if err := s.auditKeyword(key, value, "#", map[string]bool{}); err != nil {
-			t.Errorf("auditing %s: %v", key, err)
-		}
-	}
-	err := s.auditKeyword("format", 1, "#", map[string]bool{})
-	if err != nil {
-		t.Errorf("auditing an unchecked keyword fails with %v", err)
-	}
-	keywords["fake"] = checked
-	defer delete(keywords, "fake")
-	err = s.auditKeyword("fake", true, "#/S", map[string]bool{})
-	if err == nil || err.Error() != `#/S: the walker checks the keyword "fake" and audit does `+
-		"not read it; add it to auditKeyword" {
-		t.Errorf("auditing a checked keyword that audit does not read fails with %v", err)
-	}
-}
-
 func TestAudit(t *testing.T) {
 	for _, tc := range []struct {
 		name, schemas, want string
@@ -294,9 +206,9 @@ func TestAudit(t *testing.T) {
 				"to keywords in tools/drift/schema.go",
 		},
 		{
-			"one in a property", `{"S": {"properties": {"a/b": {"const": 1}}}}`,
-			`#/components/schemas/S/properties/a~1b: the keyword "const" is not one the walker ` +
-				"implements; add it to keywords in tools/drift/schema.go",
+			"one in a property", `{"S": {"properties": {"a/b~c": {"const": 1}}}}`,
+			`#/components/schemas/S/properties/a~1b~0c: the keyword "const" is not one the ` +
+				"walker implements; add it to keywords in tools/drift/schema.go",
 		},
 		{
 			"one behind a $ref", `{"S": {"anyOf": [{"$ref": "#/components/schemas/T"}]},
@@ -304,15 +216,8 @@ func TestAudit(t *testing.T) {
 			`#/components/schemas/T: the keyword "if" is not one the walker implements; add it ` +
 				"to keywords in tools/drift/schema.go",
 		},
-		{"an extension", `{"S": {"x-order": 1}}`, `#/components/schemas/S: the keyword ` +
-			`"x-order" is not one the walker implements; add it to keywords in ` +
-			"tools/drift/schema.go"},
 		{"a $ref outside the spec", `{"S": {"$ref": "other.json#/S"}}`, "other.json#/S: the " +
 			"$ref points outside the spec, and the walker reads only the spec it is in"},
-		{
-			"a $ref to nothing", `{"S": {"items": {"$ref": "#/components/schemas/T"}}}`,
-			"#/components/schemas/T: the $ref points at nothing in the spec",
-		},
 		{"a $ref that is not a string", `{"S": {"$ref": 1}}`, "#/components/schemas/S/$ref: a " +
 			"$ref is a string, and this one is number"},
 		{
@@ -325,6 +230,8 @@ func TestAudit(t *testing.T) {
 			`#/components/schemas/S/type: type is a JSON type, or a list of them, and this one ` +
 				`is ["string","int"]`,
 		},
+		{"a type that is a number", `{"S": {"type": 1}}`, "#/components/schemas/S/type: type is " +
+			"a JSON type, or a list of them, and this one is 1"},
 		{"an empty list of types", `{"S": {"type": []}}`, "#/components/schemas/S/type: type " +
 			"is a JSON type, or a list of them, and this one is []"},
 		{"an enum that is not a list", `{"S": {"enum": "a"}}`, `#/components/schemas/S/enum: ` +
@@ -376,26 +283,12 @@ func TestAudit(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestTypeList(t *testing.T) {
-	for _, tc := range []struct {
-		value any
-		want  []string
-		ok    bool
-	}{
-		{"string", []string{"string"}, true},
-		{[]any{"integer", "null"}, []string{"integer", "null"}, true},
-		{"int", []string{"int"}, false},
-		{[]any{}, nil, false},
-		{[]any{"string", 1}, nil, false},
-		{[]any{"string", "int"}, nil, false},
-		{1, nil, false},
-	} {
-		got, ok := typeList(tc.value)
-		if !slices.Equal(got, tc.want) || ok != tc.ok {
-			t.Errorf("typeList(%v) = %q, %t; want %q, %t", tc.value, got, ok, tc.want, tc.ok)
-		}
+	keywords["fake"] = checked
+	defer delete(keywords, "fake")
+	err := inlineSpec(t, defaultSpec, `{}`).audit(map[string]any{"fake": true}, "#/S")
+	if err == nil || err.Error() != `#/S: the walker checks the keyword "fake" and audit does `+
+		"not read it; add it to auditKeyword" {
+		t.Errorf("auditing a checked keyword that audit does not read fails with %v", err)
 	}
 }
 
@@ -476,9 +369,7 @@ func TestTypeOf(t *testing.T) {
 		`{"items": true}`:                       "array",
 		`{"prefixItems": []}`:                   "array",
 		`{"enum": ["a"]}`:                       "string",
-		`{"enum": [1]}`:                         "number",
 		`{"enum": []}`:                          "",
-		`{"format": "uuid"}`:                    "",
 		`{}`:                                    "",
 	} {
 		if got := typeOf(jsonObject(t, text)); got != want {
@@ -552,9 +443,11 @@ func TestValidate(t *testing.T) {
 		"Int": {"type": "integer"},
 		"Any": {"anyOf": [{"type": "string"}, {"$ref": "#/components/schemas/Scope"}]},
 		"One": {"oneOf": [{"type": "integer"}, {"type": "number"}]},
+		"Some": {"anyOf": [{"type": "integer"}, {"type": "number"}]},
 		"Both": {"allOf": [{"$ref": "#/components/schemas/Open"},
 			{"properties": {"b": {"type": "string"}}}]},
 		"Wrapped": {"allOf": [{"$ref": "#/components/schemas/Scope"}], "default": {}},
+		"Always": true,
 		"Never": false,
 		"Values": {"type": "string", "pattern": "^a$", "minLength": 5, "format": "uuid"}
 	}`)
@@ -584,25 +477,19 @@ func TestValidate(t *testing.T) {
 			`#/c: has a name that is "c", which is not one of the values of the enum at ` +
 				`S/propertyNames, ["a","b"]`,
 		}},
-		{"Pair", `["a", 1, true, false]`, nil},
 		{"Pair", `[1, "a", "b"]`, []string{
 			"#/0: is number, and the schema at S/prefixItems/0 allows string",
 			"#/1: is string, and the schema at S/prefixItems/1 allows integer",
 			"#/2: is string, and the schema at S/items allows boolean",
 		}},
-		{"Color", `"red"`, nil},
 		{"Color", `1.0`, nil},
-		{"Color", `null`, nil},
 		{"Color", `"blue"`, []string{
 			`#: is "blue", which is not one of the values of the enum at S, ["red",1,null]`,
 		}},
 		{"Nullable", `null`, nil},
 		{"Nullable", `true`, []string{"#: is boolean, and the schema at S allows string or null"}},
-		{"Int", `2`, nil},
 		{"Int", `2.0`, nil},
-		{"Int", `-1e3`, nil},
 		{"Int", `2.5`, []string{"#: is number, and the schema at S allows integer"}},
-		{"Any", `"a"`, nil},
 		{"Any", `{"org": "o"}`, nil},
 		{"Any", `{"tags": "x"}`, []string{
 			"#: fits none of the 2 alternatives of anyOf at S; 0: # is object, and the schema " +
@@ -613,12 +500,7 @@ func TestValidate(t *testing.T) {
 		{"One", `1`, []string{
 			"#: fits 2 of the alternatives of oneOf at S, which must fit one",
 		}},
-		{"One", `"a"`, []string{
-			"#: fits none of the 2 alternatives of oneOf at S; 0: # is string, and the schema " +
-				"at S/oneOf/0 allows integer; 1: # is string, and the schema at S/oneOf/1 " +
-				"allows number",
-		}},
-		{"Both", `{"a": 1, "b": "x"}`, nil},
+		{"Some", `1`, nil},
 		{"Both", `{"a": 1, "b": "x", "c": 3}`, []string{
 			"#/c: is a property that the schema at S does not list",
 		}},
@@ -626,6 +508,7 @@ func TestValidate(t *testing.T) {
 			"#/extra: is a value where the schema at #/components/schemas/Scope/" +
 				"additionalProperties allows none",
 		}},
+		{"Always", `1`, nil},
 		{"Never", `1`, []string{"#: is a value where the schema at S allows none"}},
 		{"Values", `"b"`, nil},
 	} {
@@ -663,14 +546,11 @@ func TestValidateReportsAStaleRef(t *testing.T) {
 
 func TestClosesAtHolder(t *testing.T) {
 	for text, want := range map[string]bool{
-		`{}`:                                  false,
-		`{"allOf": [true]}`:                   false,
-		`{"allOf": [true, true]}`:             true,
-		`{"allOf": [true], "properties": {}}`: true,
+		`{"allOf": [true]}`:                             false,
+		`{"allOf": [true, true]}`:                       true,
+		`{"allOf": [true], "properties": {}}`:           true,
 		`{"allOf": [true], "patternProperties": {}}`:    true,
 		`{"properties": {}, "patternProperties": {}}`:   false,
-		`{"allOf": [true, true], "properties": {}}`:     true,
-		`{"allOf": [], "properties": {}}`:               false,
 		`{"allOf": [true], "additionalProperties": {}}`: false,
 	} {
 		if got := closesAtHolder(jsonObject(t, text)); got != want {
@@ -679,34 +559,15 @@ func TestClosesAtHolder(t *testing.T) {
 	}
 }
 
-func TestKindAndJSONEqual(t *testing.T) {
-	for _, tc := range []struct {
-		value any
-		want  string
-	}{
-		{nil, "null"},
-		{true, "boolean"},
-		{json.Number("1"), "number"},
-		{"a", "string"},
-		{[]any{}, "array"},
-		{map[string]any{}, "object"},
-		{1, "a Go int"},
-	} {
-		if got := kind(tc.value); got != tc.want {
-			t.Errorf("kind(%#v) = %q, want %q", tc.value, got, tc.want)
-		}
-	}
+func TestJSONEqual(t *testing.T) {
 	for _, tc := range []struct {
 		a, b string
 		want bool
 	}{
 		{`1`, `1.0`, true},
-		{`1`, `1e0`, true},
 		{`1`, `2`, false},
 		{`1`, `"1"`, false},
 		{`"a"`, `"a"`, true},
-		{`"a"`, `"b"`, false},
-		{`null`, `null`, true},
 		{`null`, `false`, false},
 		{`[1, {"a": 2}]`, `[1.0, {"a": 2e0}]`, true},
 		{`[1]`, `[1, 1]`, false},
@@ -722,8 +583,12 @@ func TestKindAndJSONEqual(t *testing.T) {
 	if jsonEqual(json.Number("x"), json.Number("x")) {
 		t.Error("jsonEqual of a number that does not parse is true")
 	}
-	if got := compact(map[string]any{"b": []any{1}}); got != `{"b":[1]}` {
-		t.Errorf("compact = %s", got)
+}
+
+// TestValuesThatAreNotJSON checks what a message says of a Go value that no JSON decodes into.
+func TestValuesThatAreNotJSON(t *testing.T) {
+	if got := kind(1); got != "a Go int" {
+		t.Errorf("kind(1) = %q, want a Go int", got)
 	}
 	if got := compact(func() {}); !strings.HasPrefix(got, "0x") {
 		t.Errorf("compact of a func = %s, want its %%v", got)

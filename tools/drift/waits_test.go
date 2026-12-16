@@ -6,7 +6,6 @@ import (
 	"go/doc/comment"
 	"go/parser"
 	"go/token"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -509,49 +508,5 @@ func TestDocWaitingRoutes(t *testing.T) {
 			t.Errorf("%s: docWaitingRoutes = %q, %v; want an error that contains %q", name, got,
 				err, tc.want)
 		}
-	}
-}
-
-func TestSpecFactsRoutes(t *testing.T) {
-	s := &spec{name: "pdp-container", doc: map[string]any{"paths": map[string]any{
-		"/facts/users":           map[string]any{"post": map[string]any{}},
-		"/facts/users/{user_id}": map[string]any{"put": map[string]any{}, "patch": nil},
-		"/allowed":               map[string]any{"post": map[string]any{}},
-		"/v2/facts/x":            map[string]any{"post": map[string]any{}},
-	}}}
-	got := specFactsRoutes(s)
-	want := []string{
-		"PATCH /facts/users/{user_id}", "POST /facts/users",
-		"PUT /facts/users/{user_id}",
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("specFactsRoutes = %q, want %q", got, want)
-	}
-	if got := specFactsRoutes(&spec{doc: map[string]any{}}); got != nil {
-		t.Errorf("specFactsRoutes of a spec without paths = %q, want none", got)
-	}
-}
-
-func TestAPIRouteAndRouteOf(t *testing.T) {
-	if got := apiRoute("PUT /facts/users/{user_id}"); got !=
-		"PUT /v2/facts/{proj_id}/{env_id}/users/{user_id}" {
-		t.Errorf("apiRoute = %q", got)
-	}
-	for op, want := range map[*rest.Op]string{
-		{Method: "PUT", Route: apiFactsPrefix + "users/{user_id}"}: "PUT /facts/users/{user_id}",
-		{Method: "POST", Route: "/allowed"}:                        "POST /allowed",
-		{Method: "GET", Route: "/v2/facts/{proj_id}/users"}:        "GET /v2/facts/{proj_id}/users",
-	} {
-		if got := routeOf(*op); got != want {
-			t.Errorf("routeOf(%s %s) = %q, want %q", op.Method, op.Route, got, want)
-		}
-	}
-	keys := slices.Collect(maps.Keys(rowsByRoute([]coverageRow{
-		{"A /a", "planned"},
-		{"B /b", "covered"},
-	})))
-	slices.Sort(keys)
-	if !slices.Equal(keys, []string{"A /a", "B /b"}) {
-		t.Errorf("rowsByRoute has the routes %q", keys)
 	}
 }

@@ -59,9 +59,11 @@ func TestGolangciAll(t *testing.T) {
 		return lockFor(url+"/golangci-lint-{version}-{os}-{arch}.tar.gz", archive)
 	}
 	// modules are the tracked go.mod files of a repository with a nested module, and a module
-	// under testdata that the script must not lint.
+	// under testdata and the go.mod of .github, which only keeps .github out of the module zip,
+	// that the script must not lint.
 	modules := map[string]string{
 		"go.mod":                        "module example.com/root\n",
+		".github/go.mod":                "module example.com/root-ci\n",
 		"tools/go.mod":                  "module example.com/root/tools\n",
 		"tools/testdata/fixture/go.mod": "module example.com/fixture\n",
 	}

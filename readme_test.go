@@ -1177,11 +1177,15 @@ func goVersionProblems(readme, goMod, ci string) []string {
 }
 
 // TestReadmeGoVersions checks the Go versions that README.md names against go.mod and ciFile, as
-// goVersionProblems describes.
+// goVersionProblems describes. It skips where ciFile is absent, as in the module zip.
 func TestReadmeGoVersions(t *testing.T) {
 	var texts []string
 	for _, name := range []string{readmeFile, "go.mod", ciFile} {
 		data, err := os.ReadFile(filepath.FromSlash(name))
+		if name == ciFile && errors.Is(err, os.ErrNotExist) {
+			t.Skipf("%s is not here: the module zip leaves out .github, so this test runs in "+
+				"the repository only", ciFile)
+		}
 		if err != nil {
 			t.Fatal(err)
 		}

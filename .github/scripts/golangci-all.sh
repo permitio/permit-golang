@@ -2,10 +2,12 @@
 # golangci-all.sh runs golangci-lint, the release binary that tools/binaries.lock pins, with
 # .golangci.yml over every Go module in the repository. It verifies the configuration, checks the
 # formatting of every Go file under the root (golangci-lint fmt --diff, which reaches nested
-# modules too), and lints each directory that has a go.mod git tracks, except under testdata/.
-# Every machine runs the same official binary, so formatting does not depend on the Go installed.
-# When bin/golangci-lint is missing or reports another version, fetch-tool.sh installs the pinned
-# one first. Lint output goes to stdout, progress to stderr.
+# modules too), and lints each directory that has a go.mod git tracks, except under testdata/, and
+# except .github, whose go.mod names no Go module: it only keeps .github out of the SDK's module
+# zip, and cicheck checks that no Go file is under it. Every machine runs the same official
+# binary, so formatting does not depend on the Go installed. When bin/golangci-lint is missing or
+# reports another version, fetch-tool.sh installs the pinned one first. Lint output goes to
+# stdout, progress to stderr.
 #
 # Exit codes: 0 when the configuration is valid, every Go file is formatted and no module has an
 # issue; 1 when a file is not formatted or a module has an issue; 2 when the check did not run:
@@ -55,6 +57,8 @@ while IFS= read -r mod; do
   dir=$(dirname -- "$mod")
   case /$dir/ in
   */testdata/*) continue ;;
+  # The go.mod of .github names no Go module: it only keeps .github out of the module zip.
+  /.github/) continue ;;
   esac
   [[ -f $root/$mod ]] || fail "git tracks $mod, but the working tree does not have it;" \
     "restore it, or remove it with git rm"

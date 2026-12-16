@@ -32,11 +32,13 @@
 //     proxy cannot serve a commit with such a file, and zipcheck checks no other rule then.
 //   - Every file is on the allow list: Go source files, files in testdata directories, go.mod,
 //     go.sum, LICENSE, README.md, MIGRATION.md, CHANGELOG.md and llms.txt, the governance files
-//     AGENTS.md, CODE_OF_CONDUCT.md, CONTRIBUTING.md and SECURITY.md, the configuration files at
-//     the root (each file whose name starts with a dot, and _typos.toml), and the files under
-//     .github. All but the Go sources, testdata and .github are at the root only.
-//   - No file is an image or an API specification, wherever it is, and no file is under tools/,
-//     consumer/ or skills/, which a go.mod of their own keeps out of the zip.
+//     AGENTS.md, CODE_OF_CONDUCT.md, CONTRIBUTING.md and SECURITY.md, and the configuration
+//     files at the root (each file whose name starts with a dot, and _typos.toml). All but the
+//     Go sources and testdata are at the root only.
+//   - No file is an image or an API specification, wherever it is, and no file is under
+//     .github/, tools/, consumer/ or skills/, which a go.mod of their own keeps out of the zip.
+//     The go.mod of .github names no Go module: it is there only to keep the workflows, the CI
+//     scripts and their test data out of what an application downloads.
 //   - Every file outside testdata directories is text: valid UTF-8 without a NUL byte.
 //   - LICENSE is in the zip: pkg.go.dev shows the documentation of a module only when it detects
 //     a license it allows.
@@ -118,8 +120,9 @@ var rootFiles = []string{
 
 // excludedDirs are the directories at the root whose files must stay out of the zip. A go.mod of
 // its own keeps a directory out, as the zip leaves out nested modules; export-ignore in
-// .gitattributes does not, as cmd/go turns it off.
-var excludedDirs = []string{"tools", "consumer", "skills"}
+// .gitattributes does not, as cmd/go turns it off. .github holds no Go module: its go.mod is
+// there only to keep it out.
+var excludedDirs = []string{".github", "tools", "consumer", "skills"}
 
 // imageExtensions are the extensions of image files, in lower case.
 var imageExtensions = []string{
@@ -662,7 +665,7 @@ func isSpec(name string) bool {
 func allowed(name string) bool {
 	dir, base := path.Split(name)
 	switch {
-	case path.Ext(name) == ".go", inTestdata(name), strings.HasPrefix(name, ".github/"):
+	case path.Ext(name) == ".go", inTestdata(name):
 		return true
 	case dir == "":
 		return slices.Contains(rootFiles, base) || strings.HasPrefix(base, ".")

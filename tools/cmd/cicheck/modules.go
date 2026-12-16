@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+	"golang.org/x/mod/modfile"
 )
 
 const (
@@ -26,29 +27,59 @@ const (
 	tidyEntry = "go mod tidy -diff"
 )
 
-// moduleSetup is what the module rules check: the Go modules, and the configurations that update
-// and tidy them.
+// zipMarkerDirs are the directories whose go.mod names no Go module: it only keeps the
+// directory out of the SDK's module zip, which leaves out each directory with a go.mod of its
+// own. Such a go.mod holds the module line alone, and no Go file is under its directory, so
+// it has no requirement to update, tidy or scan.
+var zipMarkerDirs = []string{".github"}
+
+// moduleSetup is what the module rules check: the Go modules, the directories of zipMarkerDirs
+// that have a go.mod, and the configurations that update and tidy the modules.
 type moduleSetup struct {
-	// dirs are the directories of the go.mod files that git tracks outside testdata directories,
-	// relative to the repository root with slashes; the root is ".".
+	// dirs are the directories of the go.mod files that git tracks outside testdata directories
+	// and zipMarkerDirs, relative to the repository root with slashes; the root is ".".
 	dirs []string
+	// markers are the directories of zipMarkerDirs whose go.mod git tracks.
+	markers []zipMarker
 	// dependabot and hooks are the top-level mappings of dependabotFile and hooksFile.
 	dependabot, hooks *yaml.Node
 }
 
-// readModuleSetup finds the go.mod files among the committed files, and reads dependabotFile and
-// hooksFile.
+// zipMarker is a directory of zipMarkerDirs whose go.mod git tracks.
+type zipMarker struct {
+	// dir is the directory, relative to the repository root with slashes.
+	dir string
+	// goMod is its go.mod, parsed.
+	goMod *modfile.File
+	// goFiles are the committed Go files under dir, relative to the repository root.
+	goFiles []string
+}
+
+// readModuleSetup finds the go.mod files among the committed files, reads those of the
+// directories of zipMarkerDirs, and reads dependabotFile and hooksFile.
 func readModuleSetup(root string, committed []string) (moduleSetup, error) {
 	var setup moduleSetup
+	var markerDirs []string
 	for _, name := range committed {
 		dir := path.Dir(name)
-		if path.Base(name) == "go.mod" && !strings.Contains("/"+dir+"/", "/testdata/") {
+		switch {
+		case path.Base(name) != "go.mod" || strings.Contains("/"+dir+"/", "/testdata/"):
+		case slices.Contains(zipMarkerDirs, dir):
+			markerDirs = append(markerDirs, dir)
+		default:
 			setup.dirs = append(setup.dirs, dir)
 		}
 	}
 	if !slices.Contains(setup.dirs, ".") {
 		return moduleSetup{}, errors.New("git tracks no go.mod at the repository root; add it " +
 			"with git add go.mod")
+	}
+	for _, dir := range markerDirs {
+		marker, err := readZipMarker(root, dir, committed)
+		if err != nil {
+			return moduleSetup{}, err
+		}
+		setup.markers = append(setup.markers, marker)
 	}
 	var err error
 	if setup.dependabot, err = readMapping(root, dependabotFile); err != nil {
@@ -58,6 +89,28 @@ func readModuleSetup(root string, committed []string) (moduleSetup, error) {
 		return moduleSetup{}, err
 	}
 	return setup, nil
+}
+
+// readZipMarker parses the go.mod of dir, a directory of zipMarkerDirs, under root, and finds
+// the committed Go files under dir. It parses the go.mod as a dependency's, so that a line that
+// go would reject in the main module is still a line that checkModules reports.
+func readZipMarker(root, dir string, committed []string) (zipMarker, error) {
+	goMod := path.Join(dir, "go.mod")
+	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(goMod)))
+	if err != nil {
+		return zipMarker{}, err
+	}
+	file, err := modfile.ParseLax(goMod, data, nil)
+	if err != nil {
+		return zipMarker{}, err
+	}
+	marker := zipMarker{dir: dir, goMod: file}
+	for _, name := range committed {
+		if strings.HasPrefix(name, dir+"/") && path.Ext(name) == ".go" {
+			marker.goFiles = append(marker.goFiles, name)
+		}
+	}
+	return marker, nil
 }
 
 // readMapping reads name, a slash path relative to root, as YAML whose top level must be a
@@ -78,8 +131,10 @@ func readMapping(root, name string) (*yaml.Node, error) {
 	return resolve(doc.Content[0]), nil
 }
 
-// checkModules checks the cooldown of every entry of dependabotFile, and that every Go module
-// has a gomod entry and a tidy hook. It returns the number of entries.
+// checkModules checks the cooldown of every entry of dependabotFile, that every Go module has a
+// gomod entry and a tidy hook, and that each directory of zipMarkerDirs with a go.mod has no
+// gomod entry, no Go file under it and a go.mod that holds the module line alone. It returns the
+// number of entries.
 func (c *checker) checkModules(setup moduleSetup) int {
 	updates := items(field(setup.dependabot, "updates"))
 	// entries maps each directory that a gomod entry for master names to the entry's line.
@@ -109,13 +164,47 @@ func (c *checker) checkModules(setup moduleSetup) int {
 				"tidy passes; add one", hooksFile, tidyCommand(dir))
 		}
 	}
+	// markers holds the directory that a gomod entry would name for each zip marker.
+	markers := map[string]bool{}
+	for _, marker := range setup.markers {
+		markers[entryDir(marker.dir)] = true
+		c.checkZipMarker(marker)
+	}
 	for _, dir := range slices.Sorted(maps.Keys(entries)) {
-		if !modules[dir] {
+		switch {
+		case modules[dir]:
+		case markers[dir]:
+			c.add(dependabotFile, entries[dir], "the gomod entry for %s names a directory whose "+
+				"go.mod names no Go module and has no requirement; remove it", dir)
+		default:
 			c.add(dependabotFile, entries[dir], "the gomod entry for %s names a directory without "+
 				"a go.mod that git tracks; remove it", dir)
 		}
 	}
 	return len(updates)
+}
+
+// checkZipMarker checks that the go.mod of a directory of zipMarkerDirs holds the module line
+// alone, besides comments, and that no committed Go file is under the directory.
+func (c *checker) checkZipMarker(marker zipMarker) {
+	goMod := path.Join(marker.dir, "go.mod")
+	var moduleLine modfile.Expr
+	if marker.goMod.Module != nil {
+		moduleLine = marker.goMod.Module.Syntax
+	}
+	for _, stmt := range marker.goMod.Syntax.Stmt {
+		if _, comment := stmt.(*modfile.CommentBlock); comment || stmt == moduleLine {
+			continue
+		}
+		start, _ := stmt.Span()
+		c.add(goMod, start.Line, "%s holds more than its module line; it names no Go module and "+
+			"only keeps %s out of the module zip, so nothing in it is updated, tidied or "+
+			"scanned: remove the line", goMod, marker.dir)
+	}
+	for _, name := range marker.goFiles {
+		c.add(name, 0, "a Go file under %s, which no check lints, tests or scans, as the go.mod "+
+			"there only keeps the directory out of the module zip; move it to tools/", marker.dir)
+	}
 }
 
 // entryDirs returns the directories that an entry of dependabotFile names, in directory or

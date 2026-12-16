@@ -83,8 +83,9 @@ problem, and 2 when it could not run the check; its header says when.
 `.github/scripts/golangci-all.sh` runs the golangci-lint release that `tools/binaries.lock` pins,
 which it installs as `bin/golangci-lint` when that is missing or another version, with
 `.golangci.yml`: it verifies the configuration, checks the formatting of every Go file and lints
-every module that git tracks a `go.mod` for, including the `e2e`-tagged tests. Run it directly to
-lint without prek, and run `bin/golangci-lint fmt` to fix the formatting it reports.
+every module that git tracks a `go.mod` for (but `.github`, whose `go.mod` names no Go module),
+including the `e2e`-tagged tests. Run it directly to lint without prek, and run
+`bin/golangci-lint fmt` to fix the formatting it reports.
 
 To move the hooks to their newest releases that are at least 7 days old, run `bin/prek update`;
 `.pre-commit-config.yaml` sets the 7-day cooldown and frozen commit SHAs for it. golangci-lint and
@@ -279,7 +280,9 @@ unless a line of it is the error that `client.Users.List` returns with a project
 `WithScope`. `TestReadmeGoVersions` fails unless the Go versions that it names are the `go`
 line of `go.mod` and its release, and `GO_FLOOR` and the releases of the `GO_1NN` pins in the
 `env` of `.github/workflows/ci.yml`, in the sentences of the quick start and the support policy
-that name them. Change those sentences together with the `go` line or the pins.
+that name them. It reads `.github/workflows/ci.yml`, which the module zip leaves out, so it skips
+outside the repository; CI requires it, so a skip there fails. Change those sentences together
+with the `go` line or the pins.
 
 `llms.txt` is the index of the SDK's documents for language models, as
 [llmstxt.org](https://llmstxt.org) describes it. It links the documents and the API reference on
@@ -605,18 +608,20 @@ the Go module proxy builds it for a version tagged on that commit: from the comm
 `git archive`, through `golang.org/x/mod/zip`, which leaves out the files of nested modules such as
 `tools/` and `consumer/`, and symbolic links. As `go` does, it runs `git archive` with
 `export-ignore` and `export-subst` turned off for every file, so `.gitattributes` changes nothing
-in the zip: only a `go.mod` of its own keeps a directory out. It reads committed files only, so
-commit a change before you check it. It checks the whole repository from any directory in it. It
-fails when:
+in the zip: only a `go.mod` of its own keeps a directory out. `.github/go.mod` is there for that
+alone: it names no Go module, and keeps the workflows, the CI scripts and their test data out of
+what an application downloads. cicheck fails when it holds more than its `module` line, or when a
+Go file is under `.github`. It reads committed files only, so commit a change before you check
+it. It checks the whole repository from any directory in it. It fails when:
 
 - a file has a name that a module zip cannot hold, such as `testdata/aux.json` (Windows reserves
   `aux`) or a name with `:`; the module proxy cannot serve such a commit;
 - a file is not on the allow list: Go source files, files in `testdata` directories, `go.mod`,
   `go.sum`, `LICENSE`, `README.md`, `MIGRATION.md`, `CHANGELOG.md` and `llms.txt` at the root,
-  `AGENTS.md`, `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md` and `SECURITY.md`, the configuration files
-  at the root (dotfiles and `_typos.toml`), and the files under `.github`;
-- a file is an image or an API specification, or is under `tools/`, `consumer/` or `skills/`,
-  which must stay out of the zip: a `go.mod` of their own keeps them out;
+  `AGENTS.md`, `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md` and `SECURITY.md`, and the configuration
+  files at the root (dotfiles and `_typos.toml`);
+- a file is an image or an API specification, or is under `.github/`, `tools/`, `consumer/` or
+  `skills/`, which must stay out of the zip: a `go.mod` of their own keeps them out;
 - a file outside `testdata` directories is not text: valid UTF-8 without a NUL byte;
 - `LICENSE` is missing: pkg.go.dev shows the documentation of a module only when it detects a
   license it allows;
@@ -988,10 +993,10 @@ after its last day, and an entry whose vulnerability is gone fails until you rem
 no accept list: fix a HIGH or CRITICAL finding by raising the version `go.mod` requires.
 
 Every Go module in the repository outside testdata directories is scanned unless
-`.github/vulnscan-trees.txt` lists it with the reason it never ships, as it lists `consumer/` and
-`tools/upgrade/`; a module that is neither makes the scan exit 2. Trivy gets every setting on its
-command line, and cicheck fails on a committed `trivy.yaml`, `.trivyignore` or
-`.trivyignore.yaml` anywhere in the repository.
+`.github/vulnscan-trees.txt` lists it with the reason it never ships, as it lists `consumer/`,
+`tools/upgrade/` and `.github/`, which holds no Go code; a module that is neither makes the scan
+exit 2. Trivy gets every setting on its command line, and cicheck fails on a committed
+`trivy.yaml`, `.trivyignore` or `.trivyignore.yaml` anywhere in the repository.
 
 ## Secret scan and dependency review
 
@@ -2106,6 +2111,9 @@ into `master`:
   tools module's requirements, such as one of Dependabot's for `/` or `/tools`, run
   `go -C tools/upgrade mod tidy` and push its change; until then its tidy hook and the floor legs
   of the `test` job fail.
+- `.github/go.mod` has no entry and no tidy hook: it names no Go module and holds its `module`
+  line alone, to keep `.github` out of the module zip. cicheck fails on a `gomod` entry that
+  names it.
 - v1 gets no dependency updates: it receives no fixes after v1.4.0.
 
 Every Go module that git tracks, outside testdata directories, needs a `gomod` entry for its

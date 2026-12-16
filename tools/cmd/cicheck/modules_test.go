@@ -48,6 +48,16 @@ func TestCheckModules(t *testing.T) {
 		toolsNoHook  = "cicheck: tools/go.mod: " + noHook + "go -C tools mod tidy -diff" + notTidy
 		passed       = "cicheck: checked 2 Go modules and 3 Dependabot entries\n" +
 			"cicheck: checked 1 workflows, 3 jobs, 6 steps and 2 scripts\ncicheck: PASS\n"
+		// markerMod is the go.mod of .github, a directory of zipMarkerDirs: the module line alone.
+		markerMod = "// It only keeps .github out of the module zip.\nmodule example.com/m-ci\n"
+		// githubEntry is a gomod entry, at line 23, for .github.
+		githubEntry = "  - package-ecosystem: gomod\n    directory: /.github\n" +
+			"    schedule:\n      interval: weekly\n" +
+			"    cooldown:\n      default-days: 7\n      semver-major-days: 14\n"
+		// moreThanModule ends a finding about a line of a zip marker's go.mod but its module line.
+		moreThanModule = " holds more than its module line; it names no Go module and only " +
+			"keeps .github out of the module zip, so nothing in it is updated, tidied or " +
+			"scanned: remove the line\n"
 	)
 	inDependabot := func(from, to string) change {
 		return change{file: dependabotFile, from: from, to: to}
@@ -55,6 +65,7 @@ func TestCheckModules(t *testing.T) {
 	inHooks := func(from, to string) change {
 		return change{file: hooksFile, from: from, to: to}
 	}
+	marker := change{file: ".github/go.mod", to: markerMod}
 	tests := []struct {
 		name       string
 		changes    []change
@@ -279,6 +290,79 @@ func TestCheckModules(t *testing.T) {
 				"cicheck: .github/dependabot.yml:23: the gomod entry for /old names a directory " +
 					"without a go.mod that git tracks; remove it\n",
 				"cicheck: checked 2 Go modules and 4 Dependabot entries\n",
+			},
+		},
+		{
+			name:       "a zip marker with the module line alone, no entry and no hook",
+			changes:    []change{marker},
+			wantExit:   exitPassed,
+			wantStdout: []string{passed},
+		},
+		{
+			name: "a zip marker with a go line",
+			changes: []change{
+				{file: ".github/go.mod", to: markerMod + "\ngo 1.26.0\n"},
+			},
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: .github/go.mod:4: .github/go.mod" + moreThanModule,
+				"cicheck: rules that do not hold: 1\n",
+			},
+		},
+		{
+			name: "a zip marker with a requirement",
+			changes: []change{
+				{file: ".github/go.mod", to: markerMod + "\nrequire example.com/x v1.0.0\n"},
+			},
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: .github/go.mod:4: .github/go.mod" + moreThanModule,
+				"cicheck: rules that do not hold: 1\n",
+			},
+		},
+		{
+			name:     "a Go file under a zip marker",
+			changes:  []change{marker, {file: ".github/scripts/x.go", to: "package x\n"}},
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: .github/scripts/x.go: a Go file under .github, which no check lints, " +
+					"tests or scans, as the go.mod there only keeps the directory out of the " +
+					"module zip; move it to tools/\n",
+				"cicheck: rules that do not hold: 1\n",
+			},
+		},
+		{
+			name:     "a gomod entry for a zip marker",
+			changes:  []change{marker, inDependabot(actionsEntry, actionsEntry+githubEntry)},
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: .github/dependabot.yml:23: the gomod entry for /.github names a " +
+					"directory whose go.mod names no Go module and has no requirement; remove it\n",
+				"cicheck: checked 2 Go modules and 4 Dependabot entries\n",
+				"cicheck: rules that do not hold: 1\n",
+			},
+		},
+		{
+			name:     "a go.mod under a zip marker, a module without an entry or a hook",
+			changes:  []change{marker, {file: ".github/scripts/go.mod", to: goMod}},
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: .github/scripts/go.mod: " + noEntry + "directory /.github/scripts, " +
+					"so Dependabot never updates this module; add one\n",
+				"cicheck: .github/scripts/go.mod: " + noHook +
+					"go -C .github/scripts mod tidy -diff" + notTidy,
+				"cicheck: checked 3 Go modules and 3 Dependabot entries\n",
+				"cicheck: rules that do not hold: 2\n",
+			},
+		},
+		{
+			name: "a zip marker whose go.mod does not parse",
+			changes: []change{
+				{file: ".github/go.mod", to: markerMod + "module example.com/again\n"},
+			},
+			wantExit: exitDidNotRun,
+			wantStdout: []string{
+				"cicheck: DID NOT RUN: .github/go.mod:3: repeated module statement\n",
 			},
 		},
 		{

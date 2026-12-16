@@ -1466,7 +1466,7 @@ var referenceDefinition = regexp.MustCompile(`(?m)^\s*(\[[^\]]+\]):`)
 
 // zipExcludedDirs are the directories at the root of the repository that the module zip leaves
 // out besides those with a go.mod of their own, as zipcheck lists them.
-var zipExcludedDirs = []string{"tools", "consumer", "skills"}
+var zipExcludedDirs = []string{".github", "tools", "consumer", "skills"}
 
 // llmsProblems returns a problem for each link of text, the content of llms.txt, that is stale or
 // that the check cannot follow, and for each document that text does not link; and the number of
@@ -1730,6 +1730,15 @@ func TestDocLLMsTxtThatIsStale(t *testing.T) {
 				outOfZip("docs/nested/b.md", "docs/nested/b.md", "docs/nested"),
 			},
 			checked: 9,
+		},
+		{
+			name: "a link to a file under .github",
+			text: fresh + "- [Release](.github/workflows/release.yml)\n",
+			want: []string{
+				outOfZip(".github/workflows/release.yml", ".github/workflows/release.yml",
+					".github"),
+			},
+			checked: 7,
 		},
 		{
 			name: "no links and no title",

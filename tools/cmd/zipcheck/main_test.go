@@ -33,13 +33,15 @@ var verdicts = map[int]string{
 }
 
 // validFiles are the files of a repository whose module zip keeps every rule of testLimits. The
-// zip leaves out the nested modules tools/ and consumer/, with the specification and the image in
-// them. As cmd/go builds a module zip, it holds ignored.go, which .gitattributes marks
-// export-ignore, and subst.go as committed, though .gitattributes marks it export-subst.
+// zip leaves out .github/, tools/ and consumer/, which have a go.mod of their own, with the
+// workflow, the specification and the image in them. As cmd/go builds a module zip, it holds
+// ignored.go, which .gitattributes marks export-ignore, and subst.go as committed, though
+// .gitattributes marks it export-subst.
 func validFiles() map[string]string {
 	return map[string]string{
 		".editorconfig":                   "root = true\n",
 		".gitattributes":                  "ignored.go export-ignore\nsubst.go export-subst\n",
+		".github/go.mod":                  "module example.com/m-ci\n",
 		".github/workflows/ci.yml":        "name: CI\n",
 		"AGENTS.md":                       "# Agents\n",
 		"CHANGELOG.md":                    "# Changelog\n",
@@ -73,11 +75,10 @@ const substGo = "// Commit $Format:%H$.\npackage m\n"
 
 // validZip lists the files of the module zip of validFiles.
 var validZip = []string{
-	".editorconfig", ".gitattributes", ".github/workflows/ci.yml", "AGENTS.md", "CHANGELOG.md",
-	"CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "LICENSE", "MIGRATION.md", "README.md",
-	"SECURITY.md", "_typos.toml", "doc.go", "go.mod", "go.sum", "ignored.go",
-	"internal/x/testdata/golden.json", "internal/x/x_test.go", "llms.txt", "subst.go",
-	"testdata/blob.bin",
+	".editorconfig", ".gitattributes", "AGENTS.md", "CHANGELOG.md", "CODE_OF_CONDUCT.md",
+	"CONTRIBUTING.md", "LICENSE", "MIGRATION.md", "README.md", "SECURITY.md", "_typos.toml",
+	"doc.go", "go.mod", "go.sum", "ignored.go", "internal/x/testdata/golden.json",
+	"internal/x/x_test.go", "llms.txt", "subst.go", "testdata/blob.bin",
 }
 
 // zipContent returns the content of the file name of the module zip data of version.
@@ -374,7 +375,7 @@ func TestRunPasses(t *testing.T) {
 	exit, stdout := runZipcheck(t, dir, testLimits)
 
 	assertResult(t, exit, exitPassed, stdout,
-		"zipcheck: example.com/m/v2@v2.0.0: 21 files, ",
+		"zipcheck: example.com/m/v2@v2.0.0: 20 files, ",
 		" bytes compressed, of a budget of 1048576 bytes\n"+
 			"zipcheck: the 10 largest files, in bytes uncompressed and compressed:\n"+
 			"zipcheck:         47 ")
@@ -412,6 +413,12 @@ func TestRunFails(t *testing.T) {
 			want:   "zipcheck: FAIL: tools/logo.png: tools/ must stay out of the module zip;",
 		},
 		{
+			name:   ".github/ without its go.mod",
+			change: map[string]string{".github/go.mod": ""},
+			want: "zipcheck: FAIL: .github/workflows/ci.yml: .github/ must stay out of the " +
+				"module zip;",
+		},
+		{
 			name:   "no LICENSE",
 			change: map[string]string{"LICENSE": ""},
 			want:   "zipcheck: FAIL: LICENSE: not in the zip;",
@@ -428,8 +435,8 @@ func TestRunFails(t *testing.T) {
 		},
 		{
 			name:   "a binary file outside testdata",
-			change: map[string]string{".github/blob": "a\x00b\n"},
-			want:   "zipcheck: FAIL: .github/blob: not text,",
+			change: map[string]string{".blob": "a\x00b\n"},
+			want:   "zipcheck: FAIL: .blob: not text,",
 		},
 		{
 			name:   "a Go file that is not UTF-8",
@@ -734,8 +741,8 @@ func TestDisallowed(t *testing.T) {
 		"SECURITY.md":                    "",
 		"_typos.toml":                    "",
 		".golangci.yml":                  "",
-		".github/scripts/vuln.sh":        "",
-		".github/CODEOWNERS":             "",
+		".github/scripts/vuln.sh":        ".github/" + outOfZip,
+		".github/CODEOWNERS":             ".github/" + outOfZip,
 		"testdata/api-surface.txt":       "",
 		"internal/x/testdata/reply.json": "",
 		"testdata":                       notAllowed,

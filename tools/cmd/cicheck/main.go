@@ -147,12 +147,16 @@
 //     .trivyignore.yaml anywhere in the repository: .github/scripts/trivy.sh gives Trivy every
 //     setting on its command line, and such a file could weaken a scan that reads it. Files git
 //     does not track, such as those of another worktree, are not checked.
-//   - Every Go module, a directory with a go.mod that git tracks outside testdata directories,
-//     has a gomod entry in .github/dependabot.yml whose directory, or one of whose directories,
-//     is / followed by the module's directory, such as /tools, and that has no target-branch, so
-//     it updates master. It also has a hook in .pre-commit-config.yaml whose entry is
-//     go mod tidy -diff for the root, or go -C <dir> mod tidy -diff. Every such gomod entry
-//     names a module.
+//   - Every Go module, a directory with a go.mod that git tracks outside testdata directories
+//     and zipMarkerDirs, has a gomod entry in .github/dependabot.yml whose directory, or one of
+//     whose directories, is / followed by the module's directory, such as /tools, and that has
+//     no target-branch, so it updates master. It also has a hook in .pre-commit-config.yaml whose
+//     entry is go mod tidy -diff for the root, or go -C <dir> mod tidy -diff. Every such gomod
+//     entry names a module.
+//   - A directory of zipMarkerDirs, .github, has a go.mod that names no Go module: it only
+//     keeps the directory out of the SDK's module zip. The go.mod holds the module line alone,
+//     no committed Go file is under the directory, and no gomod entry of
+//     .github/dependabot.yml names it. zipMarkerDirs is a named list beside the rule.
 //   - Every entry of .github/dependabot.yml has a cooldown.default-days of at least 7, and every
 //     gomod entry a cooldown.semver-major-days of at least 14; a semver-minor-days or
 //     semver-patch-days that is set is at least 7, a semver-major-days at least 14, and no

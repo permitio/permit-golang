@@ -30,6 +30,9 @@ function specsnap(verdict: string): string {
 const SPECS_PASSED = specsnap("PASS: the 3 live specs and images match lock.json");
 const SPECS_DRIFT = specsnap("FAIL: drift in control-plane");
 const SPECS_DID_NOT_RUN = specsnap("DID NOT RUN: did not complete for pdp-cloud");
+const SPECS_MIXED = specsnap(
+  "DID NOT RUN: did not complete for pdp-cloud; drift in control-plane",
+);
 const MODELS_PASSED = "ok  \texample.com/tools/drift\t1.234s\n";
 // What go test prints for the drift tests: a finding as "DRIFT: ", a check that could not run
 // as "DID NOT RUN: ", and, as a test failed, what it logged.
@@ -91,6 +94,13 @@ describe("specsCheck", () => {
     assert.deepEqual(specsCheck("failure", SPECS_DID_NOT_RUN), {
       state: "no-result",
       detail: "did not complete for pdp-cloud",
+    });
+  });
+
+  it("finds drift in a verdict that names it beside a spec that did not complete", () => {
+    assert.deepEqual(specsCheck("failure", SPECS_MIXED), {
+      state: "drift",
+      detail: "did not complete for pdp-cloud; drift in control-plane",
     });
   });
 
@@ -172,6 +182,21 @@ describe("buildSpecDriftMessage", () => {
         ":white_check_mark: *Models*: they match the live specs.",
       "The owner, @permitio/r-d, must refresh `tools/specs` in a pull request by *2026-12-21*.",
     ]);
+  });
+
+  it("gives the owner 7 days for a spec that drifted beside one that did not complete", () => {
+    const { level, payload } = build(specsCheck("failure", SPECS_MIXED), PASSED);
+
+    assert.equal(level, "alert");
+    assert.equal(payload.text, ":rotating_light: permitio/permit-golang: spec drift found.");
+    assert.deepEqual(texts(payload), [
+      ":rotating_light: Spec drift found: permitio/permit-golang",
+      ":x: *Specs*: did not complete for pdp-cloud; drift in control-plane.\n" +
+        ":white_check_mark: *Models*: they match the specs that specsnap wrote, and " +
+        "`tools/specs` for the rest.",
+      "The owner, @permitio/r-d, must refresh `tools/specs` in a pull request by *2026-12-21*.",
+    ]);
+    assert.deepEqual(validatePayload(payload), payload);
   });
 
   it("gives the owner 7 days to fix the models when only they drifted", () => {

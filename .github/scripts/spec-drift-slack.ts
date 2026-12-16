@@ -65,6 +65,8 @@ const MAX_DETAIL_CHARS = 300;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const SPECS_VERDICT = /^(PASS|FAIL|DID NOT RUN): (.*)$/;
+// In a verdict that did not complete for some specs, the part that names those that drifted.
+const SPECS_ALSO_DRIFT = /; drift in /;
 const MODELS_DID_NOT_RUN = /DID NOT RUN: (.*)/;
 // A finding as go test prints it: indented, the file and line, then "DRIFT: ".
 const MODELS_DRIFT = /^\s+\S+\.go:\d+: DRIFT: /m;
@@ -96,7 +98,10 @@ function noResult(step: string, outcome: JobResult | null, report: string | null
   return `the step that runs ${step} ${ended(outcome ?? "skipped")}`;
 }
 
-/** specsnap's result, from its step's outcome and its last line. */
+/**
+ * specsnap's result, from its step's outcome and its last line. A verdict that did not complete
+ * for one spec and found drift in another is drift.
+ */
 export function specsCheck(outcome: JobResult | null, report: string | null): Check {
   const lines = (report ?? "").trimEnd().split("\n");
   const verdict = SPECS_VERDICT.exec(lines.at(-1) ?? "");
@@ -108,7 +113,9 @@ export function specsCheck(outcome: JobResult | null, report: string | null): Ch
     return { state: "drift", detail };
   }
   if (outcome === "failure" && verdict?.[1] === "DID NOT RUN") {
-    return { state: "no-result", detail };
+    // specsnap says DID NOT RUN when one spec did not complete, even when another drifted. The
+    // drift still needs its fix, and the detail names both.
+    return { state: SPECS_ALSO_DRIFT.test(detail) ? "drift" : "no-result", detail };
   }
   return { state: "no-result", detail: noResult("specsnap", outcome, report) };
 }
@@ -152,10 +159,15 @@ function specsLine(specs: Check): string {
   }
 }
 
+/** Whether specsnap left a live spec unwritten, so the drift tests read tools/specs for it. */
+function specsIncomplete(specs: Check): boolean {
+  return specs.state === "no-result" || (specs.detail ?? "").startsWith("did not complete for ");
+}
+
 function modelsLine(models: Check, specs: Check): string {
   switch (models.state) {
     case "passed":
-      return specs.state === "no-result"
+      return specsIncomplete(specs)
         ? ":white_check_mark: *Models*: they match the specs that specsnap wrote, and " +
             `${codeSpan("tools/specs")} for the rest.`
         : ":white_check_mark: *Models*: they match the live specs.";

@@ -211,7 +211,9 @@ export function buildMutationMessage(run: MutationRun): {
 }
 
 async function readMutationRun(env: Env): Promise<MutationRun> {
-  const modules = required(env, "MUTATION_MODULES").split(/\s+/).filter((dir) => dir !== "");
+  const modules = required(env, "MUTATION_MODULES")
+    .split(/\s+/)
+    .filter((dir) => dir !== "");
   if (modules.length === 0) {
     throw new InputError("MUTATION_MODULES names no module.");
   }

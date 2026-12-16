@@ -303,10 +303,7 @@ describe("main", () => {
         ":x: *The weekly mutation tests did not complete* (the mutation (weekly) job failed). " +
           "4 of the 4 modules did not pass. Each module:",
         ["the root module", ...MODULES.slice(1).map((module) => `\`${module}\``)]
-          .map(
-            (name) =>
-              `• ${name}: *no result*: its job reported none; the job's log says why`,
-          )
+          .map((name) => `• ${name}: *no result*: its job reported none; the job's log says why`)
           .join("\n"),
       ]);
     });

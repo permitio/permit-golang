@@ -112,11 +112,12 @@ func (f *Fake) sessionActor(segments []string) (actor, int, any) {
 //     rule, sets the role of the body when it has one, the comment of the body when it has one,
 //     and the time of the change.
 //
-// A get, an approval, a denial, a cancel or an update of an access request that the tenant of the
-// login does not hold gets 404, as one that the environment does not hold does: this scoping to
-// the tenant of the login and its 404 are the fake's own, not the API's. An update with a role
-// that the environment does not have gets 404 too; every other request that the user may not
-// make, as the list above says, gets 403. The filters resource and resource_instance_id of the
+// The list holds only the access requests of the tenant of the login, and a get, an approval, a
+// denial, a cancel or an update of an access request that the tenant of the login does not hold
+// gets 404, as one that the environment does not hold does: this scoping to the tenant of the
+// login, of the list too, and its 404 are the fake's own. An update with a role that the
+// environment does not have gets 404 too; every other request that the user may not make, as the
+// list above says, gets 403. The filters resource and resource_instance_id of the
 // list are filters that the fake does not model. The caller holds f.mu.
 func (f *Fake) sessionAccessRequest(rt route, segments []string, fields object, query url.Values,
 ) (int, any) {
@@ -204,7 +205,7 @@ func requestedTenant(f *Fake, r listRequest, o object, values []string) bool {
 
 // ofLoginTenant returns a new slice of the access requests or the operation approvals of requests
 // that are in the tenant of who, a login, in their order: the fake's own scoping of the routes of
-// a login, not the API's.
+// a login.
 func ofLoginTenant(who actor, requests []object) []object {
 	return slices.DeleteFunc(slices.Clone(requests), func(r object) bool {
 		details, _ := r["access_request_details"].(object)
@@ -242,11 +243,11 @@ func ofLoginTenant(who actor, requests []object) []object {
 //
 // A get, an update, an approval, a denial or a cancel of an approval that the tenant of the login
 // does not hold gets 404, as one that the environment does not hold does: this scoping to the
-// tenant of the login and its 404 are the fake's own, not the API's. One that the user may not
-// make, as the list above says, gets 403. A create whose resource instance the environment does not
-// have is a request that the fake does not implement, as the API then creates the instance. The
-// fake records no origin of an approval, which Leftovers would report, as the API has no delete of
-// one. The caller holds f.mu.
+// tenant of the login and its 404 are the fake's own. One that the user may not make, as the list
+// above says, gets 403. A create whose resource instance the environment does not have is a request
+// that the fake does not implement, as the API then creates the instance. The fake records no
+// origin of an approval, which Leftovers would report, as the API has no delete of one. The caller
+// holds f.mu.
 func (f *Fake) operationApproval(rt route, segments []string, fields object, query url.Values,
 ) (int, any) {
 	who, status, refused := f.sessionActor(segments)

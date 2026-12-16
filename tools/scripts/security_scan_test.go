@@ -258,8 +258,12 @@ func TestSecurityScan(t *testing.T) {
 		t.Fatal(err)
 	}
 	const (
-		noFinding = "history: 0 findings, 0 accepted, 0 new"
-		noCount   = "security-scan: TruffleHog's log does not count a scan that read something " +
+		notSet = "history: 0 findings, 0 accepted, 0 new; GITLEAKS_HISTORY_ACCEPT_SHA256 is not " +
+			"set, so every finding is new"
+		// onPR is what a pull request says about 3 findings in the history.
+		onPR = "history: 3 findings; a pull request cannot read the accepted digests, so the " +
+			"scheduled scan compares the findings with them\n"
+		noCount = "security-scan: TruffleHog's log does not count a scan that read something " +
 			"and verified the "
 	)
 	tests := []scanCase{
@@ -272,14 +276,14 @@ func TestSecurityScan(t *testing.T) {
 				"security-scan: consumer-v2-latest\nsecurity-scan: " + module +
 					" has no release yet\n",
 				cleanLog,
-				" scanned 1 commits of every ref\n" + noFinding + "\n",
+				" scanned 1 commits of every ref\n" + notSet + "\n",
 				"secreport: Clean: all 6 scans completed, and none found anything.\n" +
 					"secreport: Security scan: PASS\n",
 			},
 			wantSummary: []string{
 				"## Security scan: PASS\n\nClean: all 6 scans completed, and none found anything.",
 				"| consumer-v2-latest | PASS; no release yet |\n",
-				"| history-secrets | PASS; " + noFinding + " |\n",
+				"| history-secrets | PASS; " + notSet + " |\n",
 			},
 			wantJSON: []string{
 				`"trees":[{"name":"master-floor"` + clean + `,{"name":"master-ceiling"` + clean +
@@ -353,8 +357,8 @@ func TestSecurityScan(t *testing.T) {
 		},
 		{
 			// Values that secreport would reject are cut or dropped, so no finding is lost.
-			name: "an alert and a key with values longer than the report accepts", keys: 2,
-			accepted: 1, keyDir: strings.Repeat("d/", 150),
+			name: "an alert and a key with values longer than the report accepts", keys: 1,
+			keyDir: strings.Repeat("d/", 150),
 			files: map[string]string{
 				"alerts.json": `[{"security_advisory":{"ghsa_id":"GHSA-(x)","severity":` +
 					`"critical"},"security_vulnerability":{"package":{"name":"` +
@@ -364,33 +368,63 @@ func TestSecurityScan(t *testing.T) {
 			wantExit: 0,
 			wantStdout: []string{
 				"secreport: dependabot-alerts: FINDINGS (exit 1); 1 open alerts\n",
-				"secreport: history-secrets: FINDINGS (exit 1); history: 2 findings, 1 " +
+				"secreport: history-secrets: FINDINGS (exit 1); history: 1 findings, 0 " +
 					"accepted, 1 new",
 			},
 			wantLocations: []string{
 				"new history finding permit-api-key: " +
-					(strings.Repeat("d/", 150) + "key2.go:1")[:197] + "..., commit ",
+					(strings.Repeat("d/", 150) + "key1.go:1")[:197] + "..., commit ",
 			},
 			private: []string{"GHSA-(x)", strings.Repeat("p", 197)},
 		},
 		{
-			// A pull request has no accepted digests, and its log is public. The outputs, which
-			// the log doesn't show, still hold the counts.
-			name: "findings in the history without the accepted digests", keys: 3, wantExit: 0,
+			name: "findings in the history on a pull request", keys: 3,
+			env: []string{"GITHUB_EVENT_NAME=pull_request"}, wantExit: 0,
 			wantStdout: []string{
-				" scanned 4 commits of every ref\nhistory: the scan completed; " +
-					"GITLEAKS_HISTORY_ACCEPT_SHA256 is not set, so what it found is not " +
-					"reported\n",
+				" scanned 4 commits of every ref\n" + onPR,
 				"secreport: Clean: all 5 scans completed, and none found anything.\n" +
 					"secreport: Security scan: PASS\n",
 			},
+			wantSummary: []string{"\n" + onPR},
 			wantOutputs: "history_exit=1\nhistory_findings=3\nhistory_new=3\nalerts_exit=0\n" +
 				"alerts=0\n",
 			wantLocations: []string{"new history finding permit-api-key: key3.go:1, commit "},
-			wantNot: []string{
-				"leaks found", "3 findings", "3 new;", "history-secrets:", "private findings",
-				"::warning",
+			wantNot:       []string{"::warning", "::error", "secreport: history-secrets: "},
+		},
+		{
+			// Any other run without the digests counts each finding as new, and reports it.
+			name: "findings in the history without the accepted digests", keys: 3, wantExit: 0,
+			wantStdout: []string{
+				"::warning title=Security scan::history-secrets: FINDINGS (exit 1); history: 3 " +
+					"findings, 0 accepted, 3 new; GITLEAKS_HISTORY_ACCEPT_SHA256 is not set, so " +
+					"every finding is new; they are private, so the report gives their count " +
+					"only\n",
 			},
+			wantSummary: []string{"3 private findings are counted, and not listed.\n"},
+			wantNot:     []string{"Clean", "pull request"},
+		},
+		{
+			name: "a history scan that did not complete on a pull request", fakeGitleaks: true,
+			codes: "gitleaks=1", env: []string{"GITHUB_EVENT_NAME=pull_request"}, wantExit: 2,
+			wantStdout: []string{
+				"security-scan: history-secrets\nsecurity-scan: gitleaks exited 1\n",
+				"secreport: history-secrets: DID NOT RUN (exit 2)\n",
+			},
+			wantNot: []string{"Clean"},
+		},
+		{
+			name: "TruffleHog verified a secret of the history on a pull request", keys: 3,
+			trufflehog: true, env: []string{"GITHUB_EVENT_NAME=pull_request"},
+			files: map[string]string{
+				"trufflehog.json": verified + "\n", "trufflehog.log": truffleHogLog(raw, 5, 1),
+			},
+			wantExit: 1,
+			wantStdout: []string{
+				onPR,
+				"secreport: verified-secrets: FAIL (exit 1); TruffleHog verified secrets: 1\n",
+				"secreport: Security scan: FAIL\n",
+			},
+			wantNot: []string{"Clean", "::warning"},
 		},
 		{
 			name: "an accepted digest that matches no finding", keys: 2, accepted: 2,
@@ -871,7 +905,8 @@ func (s scanSetup) run(t *testing.T, tt scanCase, raw string) {
 		"STUB_GITLEAKS="+gitleaks, "STUB_GITLEAKS_VERSION="+s.versions["gitleaks"],
 		"STUB_TRUFFLEHOG_VERSION="+s.versions["trufflehog"], "STUB_GREP="+s.grep,
 		"GITHUB_REPOSITORY=octo/repo", "GITHUB_SERVER_URL=https://github.com", "GITHUB_RUN_ID=9",
-		"GITHUB_STEP_SUMMARY="+summary, "GITHUB_ACTIONS=", "GH_TOKEN=gh-token",
+		"GITHUB_STEP_SUMMARY="+summary, "GITHUB_ACTIONS=", "GITHUB_EVENT_NAME=schedule",
+		"GH_TOKEN=gh-token",
 		"GITHUB_TOKEN=github-token", "DEPENDABOT_ALERTS_TOKEN=alerts-token",
 		"SECURITY_SUMMARY="+jsonFile, "GITHUB_OUTPUT="+outputs, "LOCATIONS_FILE="+locations,
 		"GITLEAKS_HISTORY_ACCEPT_SHA256="+strings.Join(accept, "\n"),

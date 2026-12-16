@@ -17,6 +17,8 @@
 #                                   verified secret is to, one line each
 #   GITHUB_STEP_SUMMARY, GITHUB_OUTPUT, GITHUB_SERVER_URL and GITHUB_RUN_ID, which CI sets: the
 #   job summary, the step's outputs and the run's URL
+#   GITHUB_EVENT_NAME, which CI sets too: pull_request when the history scan runs without the
+#   accepted digests because a pull request cannot read them
 #
 # It reads each secret, unsets it, and passes it to the one command that needs it: the token to
 # gh and the digests to its own comparison. No scanner gets any of them.
@@ -43,12 +45,14 @@
 # Its log and the report print counts only: "history: N findings, M accepted, K new". A finding
 # is accepted when the sha256 of its fingerprint is in GITLEAKS_HISTORY_ACCEPT_SHA256. Every
 # accepted digest must match a finding: one that matches none makes the source exit 2, since the
-# scan may have missed part of the history. Without the variable, as on a pull request, nothing
-# says which findings are known: the log says only that the scan completed, and the report leaves
-# the source out, when it found something. TruffleHog's output and log are never printed.
-# TruffleHog's log must count a scan that read something and verified as many secrets as it
-# printed, or the source exits 2. A value that a scanner or GitHub reports is cut to fit the
-# report, so that no finding is lost.
+# scan may have missed part of the history. Without the variable, every finding is new, and the
+# source's state says so. On a pull request, which cannot read the variable, that would report the
+# accepted findings every time: there the log and the job summary give the count of findings in
+# one line, which says that the scheduled scan compares them with the digests, and the report
+# leaves the source out; a history scan that did not complete still fails. TruffleHog's output
+# and log are never printed. TruffleHog's log must count a scan that read something and verified
+# as many secrets as it printed, or the source exits 2. A value that a scanner or GitHub reports
+# is cut to fit the report, so that no finding is lost.
 #
 # secreport (tools/cmd/secreport) reports the sources with -findings report: findings are listed
 # and pass, a source that did not complete fails, and so does a verified secret (-fail-on
@@ -402,11 +406,9 @@ TOML
     --report-format json --report-path "$work/history.json" \
     "--log-opts=--full-history --all --text" "$work/mirror.git") >"$work/gitleaks.log" 2>&1 ||
     code=$?
-  # The log without the colors gitleaks gives it, which the job summary would show as text, and
-  # without its count of findings, which check_history prints when it may.
+  # The log without the colors gitleaks gives it, which the job summary would show as text.
   esc=$'\033'
-  plain=$(sed -e "s/$esc\\[[0-9;]*m//g" -e '/ WRN leaks found: /d' "$work/gitleaks.log") ||
-    return 2
+  plain=$(sed "s/$esc\\[[0-9;]*m//g" "$work/gitleaks.log") || return 2
   if [[ -n $plain ]]; then
     printf '%s\n' "$plain"
   fi
@@ -436,11 +438,11 @@ TOML
 }
 
 # check_history compares the history's findings with the accepted digests, and returns the
-# source's exit code. It sets history_reported to false when it completed, found something and
-# has no accepted digest, so that the report leaves the source out.
+# source's exit code. When it completed with findings on a pull request, which has no accepted
+# digests, it sets history_note to the line that stands for the source in place of the report.
 check_history() {
-  local name=history-secrets total accepted=0 unmatched new_list='' index=0 digest state
-  local reported=true
+  local name=history-secrets total accepted=0 unmatched new_list='' index=0 digest note='' state
+  local on_pull_request=false
   scan_history || return 2
   printf '%s\n' "$accept_list" | tr -d ' \t\r' | sed '/^$/d' >"$work/accepted" || return 2
   if grep -Evq '^[0-9a-f]{64}$' "$work/accepted"; then
@@ -451,6 +453,9 @@ check_history() {
   if [[ -n $(sort "$work/accepted" | uniq -d) ]]; then
     echo "security-scan: GITLEAKS_HISTORY_ACCEPT_SHA256 lists a digest twice"
     return 2
+  fi
+  if [[ ! -s $work/accepted ]]; then
+    note="; GITLEAKS_HISTORY_ACCEPT_SHA256 is not set, so every finding is new"
   fi
   : >"$work/matched"
   while IFS= read -r digest; do
@@ -473,15 +478,14 @@ check_history() {
   fi
   history_findings=$total
   history_new=$((total - accepted))
-  if [[ $total -gt 0 && ! -s $work/accepted ]]; then
-    reported=false
-    echo "history: the scan completed; GITLEAKS_HISTORY_ACCEPT_SHA256 is not set, so what it" \
-      "found is not reported"
-  else
-    state="history: $total findings, $accepted accepted, $history_new new"
-    echo "$state"
-    echo "$state" >"$results/$name.state"
+  state="history: $total findings, $accepted accepted, $history_new new$note"
+  if [[ ${GITHUB_EVENT_NAME:-} == pull_request && ! -s $work/accepted && $total -gt 0 ]]; then
+    on_pull_request=true
+    state="history: $total findings; a pull request cannot read the accepted digests, so the"
+    state+=" scheduled scan compares the findings with them"
   fi
+  echo "$state"
+  echo "$state" >"$results/$name.state"
   if [[ $unmatched -gt 0 ]]; then
     echo "security-scan: $unmatched accepted digests in GITLEAKS_HISTORY_ACCEPT_SHA256 match" \
       "no finding: the scan may have missed part of the history, or the list is out of date"
@@ -491,7 +495,7 @@ check_history() {
     package: ("\(.File):\(.StartLine)" | clip(200)), version: (.Commit // "" | .[0:12]),
     fix: "revoke the secret, then add the sha256 of its fingerprint to the accepted digests",
     private: true}' "$work/history.json" >"$results/$name.findings" || return 2
-  history_reported=$reported
+  [[ $on_pull_request == false ]] || history_note=$state
   [[ $total -eq $accepted ]] || return 1
 }
 
@@ -617,7 +621,7 @@ go -C tools build -o "$root/bin/secreport" ./cmd/secreport || fail "building sec
 
 history_findings=''
 history_new=''
-history_reported=true
+history_note=''
 verified_count=''
 alerts_count=''
 echo "security-scan: preparing govulncheck, vulnscan, Trivy and the ceiling with vuln.sh"
@@ -641,7 +645,7 @@ else
     "not read; the GITHUB_TOKEN cannot read them"
 fi
 run_source history-secrets check_history
-if [[ $history_reported == true ]]; then
+if [[ -z $history_note ]]; then
   names+=(history-secrets)
 fi
 report=(bin/secreport -id security-scan -title "Security scan" -dir "$results" -findings report)
@@ -660,6 +664,11 @@ if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
 fi
 code=0
 "${report[@]}" "${names[@]}" || code=$?
+if [[ -n $history_note && -n ${GITHUB_STEP_SUMMARY:-} ]] &&
+  ! printf '\n%s\n' "$history_note" >>"$GITHUB_STEP_SUMMARY"; then
+  echo "security-scan: writing the history's findings to the job summary failed"
+  code=2
+fi
 if [[ -n $summary_file ]] && ! write_summary; then
   echo "security-scan: writing the summary to $summary_file failed"
   code=2

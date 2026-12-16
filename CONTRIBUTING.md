@@ -507,10 +507,12 @@ history with the security scan below.
 Twice a week, the `security-scan` job scans `master`, the latest release, the Dependabot alerts and
 the whole history, with gitleaks and TruffleHog, and `security-notify` posts what it found to the
 security channel. On a pull request, `security-scan-pr` runs the same scan without its secrets: it
-does not read the Dependabot alerts, and as nothing tells it which findings in the history are
-known, it says only that the scan completed. A scan that did not complete fails both jobs. The log
-of this public repository only counts the secrets; where each one is goes to Slack alone. To see it
-yourself, run the scan on a clone with the full history:
+does not read the Dependabot alerts, and as it cannot tell which findings in the history are
+accepted, it gives their count in one line of the log and the job summary, without a warning;
+`security-scan` compares them. The `secrets` job fails on a secret in the pull request's own
+commits. A scan that did not complete, or a secret that TruffleHog verified, fails both scan jobs.
+The log of this public repository only counts the secrets; where each one is goes to Slack alone.
+To see it yourself, run the scan on a clone with the full history:
 
 ```sh
 GITHUB_REPOSITORY=permitio/permit-golang LOCATIONS_FILE=bin/locations.txt \

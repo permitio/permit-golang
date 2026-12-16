@@ -348,6 +348,10 @@ func TestSetWith(t *testing.T) {
 	if s.Contains("later-credential") {
 		t.Error("a credential added to the Set of With joined its Set too")
 	}
+	s.Add("credential-after-With")
+	if with.Contains("credential-after-With") {
+		t.Error("a credential added to the Set joined the Set of With too")
+	}
 	var none *Set
 	if diff := cmp.Diff([]string{call}, none.With(call).secrets); diff != "" {
 		t.Errorf("With of a nil Set holds (-want +got):\n%s", diff)

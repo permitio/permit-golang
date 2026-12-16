@@ -210,7 +210,7 @@ func TestLookupKeepsTheValuesOfTheContext(t *testing.T) {
 
 // TestGetWithAnEndedContextStartsNoLookup checks that a caller whose context has ended starts no
 // lookup: a lookup that Get started would be waiting in the gate, and counted, once every
-// goroutine of the bubble waits.
+// goroutine of the bubble waits. The next caller starts one.
 func TestGetWithAnEndedContextStartsNoLookup(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		g := newGate(result{scope: envScope})
@@ -226,6 +226,9 @@ func TestGetWithAnEndedContextStartsNoLookup(t *testing.T) {
 			t.Errorf("Get with an ended context started %d lookups, want none", n)
 		}
 		close(g.release)
+		if got, err := r.Get(t.Context()); err != nil || got != envScope {
+			t.Errorf("the Get after it returned %+v, %v; want %+v", got, err, envScope)
+		}
 	})
 }
 

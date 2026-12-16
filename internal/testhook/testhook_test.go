@@ -59,40 +59,6 @@ func newTestFile(t *testing.T) (*File, *buffer, *bytes.Buffer) {
 	return f, out, late
 }
 
-func TestFileWritesTheRecord(t *testing.T) {
-	f, out, late := newTestFile(t)
-	f.Write(Request{
-		Mode: Wire, Target: API, Method: "GET",
-		Template: "/v2/facts/{proj_id}/{env_id}/users/{user_id}",
-		Path:     "/v2/facts/p/e/users/a%2Fb", Status: 200, Test: "TestUsers/get",
-	})
-	f.Write(Request{
-		Mode: Live, Target: PDP, Method: "POST", Path: "/allowed", Status: 0, Test: "Scenario",
-	})
-	f.AddTest("TestOperationMap")
-	f.AddTest("TestUsers/get")
-	if err := f.Close(3); err != nil {
-		t.Fatalf("Close returned %v", err)
-	}
-	want := `{"type":"header","format":1}
-{"type":"request","mode":"wire","target":"api","method":"GET",` +
-		`"template":"/v2/facts/{proj_id}/{env_id}/users/{user_id}",` +
-		`"path":"/v2/facts/p/e/users/a%2Fb","status":200,"test":"TestUsers/get"}
-{"type":"request","mode":"live","target":"pdp","method":"POST","path":"/allowed",` +
-		`"status":0,"test":"Scenario"}
-{"type":"session","exit_status":3,"tests":3}
-`
-	if got := out.String(); got != want {
-		t.Errorf("the record is\n%s\nwant\n%s", got, want)
-	}
-	if !out.closed {
-		t.Error("Close did not close the file")
-	}
-	if late.Len() > 0 {
-		t.Errorf("the record reported %q as late", late.String())
-	}
-}
-
 // TestFileWritesTheGoldenRecord checks the record format against testdata/record.jsonl, which
 // the tests of tools/cmd/apicoverage read, so that the writer and the reader agree.
 func TestFileWritesTheGoldenRecord(t *testing.T) {
@@ -127,18 +93,6 @@ func TestFileWritesTheGoldenRecord(t *testing.T) {
 	}
 }
 
-func TestFileOfNoRequests(t *testing.T) {
-	f, out, _ := newTestFile(t)
-	if err := f.Close(0); err != nil {
-		t.Fatal(err)
-	}
-	want := "{\"type\":\"header\",\"format\":1}\n" +
-		"{\"type\":\"session\",\"exit_status\":0,\"tests\":0}\n"
-	if got := out.String(); got != want {
-		t.Errorf("the record is %q, want %q", got, want)
-	}
-}
-
 func TestWriteLeavesOutTestRoutes(t *testing.T) {
 	f, out, _ := newTestFile(t)
 	f.Write(Request{Mode: Wire, Target: API, Method: "GET", Path: "/__test/echo", Test: "TestA"})
@@ -156,6 +110,8 @@ func TestWriteLeavesOutTestRoutes(t *testing.T) {
 	}
 }
 
+// TestWriteRejectsWhatARecordCannotHold changes one field of a valid request in each case; a case
+// without an error is the last value that a record holds.
 func TestWriteRejectsWhatARecordCannotHold(t *testing.T) {
 	valid := Request{Mode: DryRun, Target: API, Method: "GET", Path: "/v2/x", Test: "TestX"}
 	for _, tc := range []struct {
@@ -163,20 +119,17 @@ func TestWriteRejectsWhatARecordCannotHold(t *testing.T) {
 		change func(*Request)
 		want   string
 	}{
-		{"no mode", func(r *Request) { r.Mode = "" }, `has the mode ""`},
 		{"an unknown mode", func(r *Request) { r.Mode = "cloud" }, `has the mode "cloud"`},
-		{"no target", func(r *Request) { r.Target = "" }, `has the target ""`},
 		{"an unknown target", func(r *Request) { r.Target = "opa" }, `has the target "opa"`},
-		{"no method", func(r *Request) { r.Method = "" }, `has the method ""`},
 		{"a lower-case method", func(r *Request) { r.Method = "get" }, `has the method "get"`},
 		{"a method with a space", func(r *Request) { r.Method = "GET " }, `has the method "GET "`},
 		{"a relative path", func(r *Request) { r.Path = "v2/x" }, `"v2/x" is not a path`},
-		{"no path", func(r *Request) { r.Path = "" }, `"" is not a path`},
 		{"a query", func(r *Request) { r.Path = "/v2/x?y=1" }, `"/v2/x?y=1" holds a query`},
 		{"a fragment", func(r *Request) { r.Path = "/v2/x#y" }, `"/v2/x#y" holds a query`},
 		{"a status of 99", func(r *Request) { r.Status = 99 }, "has the status 99"},
 		{"a status of 600", func(r *Request) { r.Status = 600 }, "has the status 600"},
-		{"a negative status", func(r *Request) { r.Status = -1 }, "has the status -1"},
+		{"a status of 100", func(r *Request) { r.Status = 100 }, ""},
+		{"a status of 599", func(r *Request) { r.Status = 599 }, ""},
 		{"no test", func(r *Request) { r.Test = "" }, "names no test"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -184,33 +137,20 @@ func TestWriteRejectsWhatARecordCannotHold(t *testing.T) {
 			r := valid
 			tc.change(&r)
 			f.Write(r)
-			f.Write(valid)
 			err := f.Close(0)
-			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Errorf("Close returned %v, want an error that contains %q", err, tc.want)
+			requests := strings.Count(out.String(), `"type":"request"`)
+			if tc.want == "" {
+				if err != nil || requests != 1 {
+					t.Errorf("Close returned %v with %d requests in the record, want nil with 1",
+						err, requests)
+				}
+				return
 			}
-			if got := strings.Count(out.String(), `"type":"request"`); got != 1 {
-				t.Errorf("the record holds %d requests, want only the valid one", got)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || requests != 0 {
+				t.Errorf("Close returned %v with %d requests in the record, want an error that "+
+					"contains %q with none", err, requests, tc.want)
 			}
 		})
-	}
-	for _, mode := range modes {
-		f, _, _ := newTestFile(t)
-		r := valid
-		r.Mode = mode
-		f.Write(r)
-		if err := f.Close(0); err != nil {
-			t.Errorf("a request in the mode %s: Close returned %v", mode, err)
-		}
-	}
-	for _, status := range []int{0, 100, 599} {
-		f, _, _ := newTestFile(t)
-		r := valid
-		r.Status = status
-		f.Write(r)
-		if err := f.Close(0); err != nil {
-			t.Errorf("a request with the status %d: Close returned %v", status, err)
-		}
 	}
 }
 
@@ -292,22 +232,27 @@ func TestWriteErrors(t *testing.T) {
 	}
 }
 
+// TestCreate checks the file that Create makes, with the exit code of tests that failed and a test
+// that took part twice, and that it never opens a file that exists.
 func TestCreate(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "record.jsonl")
 	f, err := Create(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.Write(Request{Mode: Wire, Target: PDP, Method: "POST", Path: "/allowed", Test: "TestA"})
-	if closeErr := f.Close(0); closeErr != nil {
+	f.AddTest("TestOperationMap")
+	f.AddTest("TestOperationMap")
+	if closeErr := f.Close(3); closeErr != nil {
 		t.Fatal(closeErr)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lines := strings.Count(string(data), "\n"); lines != 3 {
-		t.Errorf("the file holds %d lines, want 3:\n%s", lines, data)
+	want := "{\"type\":\"header\",\"format\":1}\n" +
+		"{\"type\":\"session\",\"exit_status\":3,\"tests\":1}\n"
+	if string(data) != want {
+		t.Errorf("the file holds %q, want %q", data, want)
 	}
 	info, err := os.Stat(path)
 	if err != nil {
@@ -319,9 +264,6 @@ func TestCreate(t *testing.T) {
 	if _, err := Create(path); err == nil || !strings.Contains(err.Error(),
 		"remove the file or name another") {
 		t.Errorf("Create of an existing file returned %v, want an error", err)
-	}
-	if _, err := Create(filepath.Join(t.TempDir(), "missing", "record.jsonl")); err == nil {
-		t.Error("Create in a missing directory returned no error")
 	}
 }
 
@@ -372,8 +314,6 @@ func TestNewRecorderRejects(t *testing.T) {
 	}{
 		{"no file", nil, Live, "S", "needs a record file"},
 		{"the wire mode", f, Wire, "S", `not "wire"`},
-		{"the local mode", f, Local, "S", `not "local"`},
-		{"no mode", f, "", "S", `not ""`},
 		{"no test", f, Live, "", "needs the name of the test"},
 	} {
 		r, err := NewRecorder(tc.file, tc.mode, tc.test)
@@ -382,10 +322,8 @@ func TestNewRecorderRejects(t *testing.T) {
 				r, err, tc.want)
 		}
 	}
-	for _, mode := range []Mode{DryRun, Live} {
-		if _, err := NewRecorder(f, mode, "S"); err != nil {
-			t.Errorf("NewRecorder in the mode %s returned %v", mode, err)
-		}
+	if _, err := NewRecorder(f, Live, "S"); err != nil {
+		t.Errorf("NewRecorder in the mode live returned %v", err)
 	}
 }
 

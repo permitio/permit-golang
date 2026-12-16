@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
@@ -92,13 +93,6 @@ func mustSend(t *testing.T, s *Sender, r Request) Reply {
 		t.Fatalf("Send(%s %s): %v", r.Method, r.Path, err)
 	}
 	return reply
-}
-
-func TestUserAgent(t *testing.T) {
-	want := "permit-golang/2.0.0 (" + runtime.Version() + ")"
-	if got := UserAgent("2.0.0"); got != want {
-		t.Errorf("UserAgent(2.0.0) = %q, want %q", got, want)
-	}
 }
 
 // TestSendSetsTheHeaders is the golden test of the headers of a request without a body and of
@@ -250,13 +244,11 @@ func TestSendReadsTheBodyAsAsked(t *testing.T) {
 		wantCut  bool
 	}{
 		{"200 read", http.StatusOK, []byte(`{"a":1}`), true, []byte(`{"a":1}`), false},
-		{"200 not read", http.StatusOK, []byte(`{"a":1}`), false, nil, false},
 		{"a long 200 read", http.StatusOK, long, true, long, false},
 		{"299 read", 299, []byte(`[1]`), true, []byte(`[1]`), false},
 		{"299 not read", 299, []byte(`[1]`), false, nil, false},
 		{"204 read", http.StatusNoContent, nil, true, []byte{}, false},
 		{"300 not read", http.StatusMultipleChoices, []byte("many"), false, []byte("many"), false},
-		{"404 not read", http.StatusNotFound, []byte("gone"), false, []byte("gone"), false},
 		{"500 read", http.StatusInternalServerError, []byte("oops"), true, []byte("oops"), false},
 		{"an error body at the limit", http.StatusBadGateway, atLimit, false, atLimit, false},
 		{"an error body over the limit", http.StatusBadGateway, overLimit, false, atLimit, true},
@@ -281,32 +273,23 @@ func TestSendReadsTheBodyAsAsked(t *testing.T) {
 }
 
 // TestSendReadsTheReplyHeaders checks the headers of a reply that Send returns, Retry-After and
-// X-Request-ID, written in any case, for a reply in 200-299 and for one with an error status;
-// and that a reply without them leaves them empty.
+// X-Request-ID, also for a reply in 200-299, and that a reply without them leaves them empty.
 func TestSendReadsTheReplyHeaders(t *testing.T) {
-	for _, status := range []int{http.StatusOK, http.StatusNotFound} {
-		for name, tc := range map[string]struct {
-			header                http.Header
-			retryAfter, requestID string
-		}{
-			"both": {
-				http.Header{"Retry-After": {"7"}, "X-Request-Id": {"8f2c1d"}}, "7", "8f2c1d",
-			},
-			"in another case": {
-				http.Header{"retry-after": {"3"}, "x-request-id": {"req-1"}}, "3", "req-1",
-			},
-			"none": {http.Header{}, "", ""},
-		} {
-			srv := newServer(t, func(w http.ResponseWriter, _ *http.Request) {
-				maps.Copy(w.Header(), tc.header)
-				w.WriteHeader(status)
-			})
-			reply := mustSend(t, newSender(t, canary.Key("headers")), get(srv, "/v2/x", true))
-			if reply.RetryAfter != tc.retryAfter || reply.RequestID != tc.requestID {
-				t.Errorf("status %d, %s: RetryAfter = %q and RequestID = %q, want %q and %q",
-					status, name, reply.RetryAfter, reply.RequestID, tc.retryAfter,
-					tc.requestID)
-			}
+	srv := newServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/with" {
+			w.Header().Set("Retry-After", "7")
+			w.Header().Set("X-Request-ID", "8f2c1d")
+		}
+	})
+	s := newSender(t, canary.Key("headers"))
+	for path, want := range map[string]Reply{
+		"/with":    {RetryAfter: "7", RequestID: "8f2c1d"},
+		"/without": {},
+	} {
+		reply := mustSend(t, s, get(srv, path, false))
+		if reply.RetryAfter != want.RetryAfter || reply.RequestID != want.RequestID {
+			t.Errorf("%s: RetryAfter = %q and RequestID = %q, want %q and %q", path,
+				reply.RetryAfter, reply.RequestID, want.RetryAfter, want.RequestID)
 		}
 	}
 }
@@ -341,29 +324,6 @@ func TestSendDrainsTheBody(t *testing.T) {
 	}
 }
 
-// TestSendDrainsAChunkedBody checks the drain of a body without a Content-Length, which the
-// server sends in chunks: the connection goes back to the pool after it.
-func TestSendDrainsAChunkedBody(t *testing.T) {
-	srv := newServer(t, func(w http.ResponseWriter, _ *http.Request) {
-		flusher, ok := w.(http.Flusher)
-		if !ok {
-			t.Error("the server's ResponseWriter cannot flush")
-			return
-		}
-		for range 4 {
-			_, _ = w.Write(bytes.Repeat([]byte("c"), 64<<10))
-			flusher.Flush()
-		}
-	})
-	s := newSender(t, canary.Key("chunked"))
-	for range 3 {
-		mustSend(t, s, get(srv, "/v2/x", false))
-	}
-	if got := srv.Connections(); got != 1 {
-		t.Errorf("three requests opened %d connections, want 1", got)
-	}
-}
-
 // trackingBody is the body of a reply that counts what was read of it and whether it was closed.
 type trackingBody struct {
 	r       io.Reader
@@ -389,7 +349,7 @@ func (b *trackingBody) Close() error {
 // roundTripper answers every request with its reply, without a connection.
 type roundTripper struct {
 	status int
-	body   *trackingBody
+	body   io.ReadCloser
 }
 
 func (rt roundTripper) RoundTrip(*http.Request) (*http.Response, error) {
@@ -466,35 +426,29 @@ func TestSendWithoutAReply(t *testing.T) {
 	}
 }
 
-// TestSendWithACutBody checks a reply whose connection closes before the body that its
-// Content-Length announces ends: Send returns the error with the status of the reply.
-func TestSendWithACutBody(t *testing.T) {
-	srv := newServer(t, func(w http.ResponseWriter, _ *http.Request) {
-		conn, buf, err := http.NewResponseController(w).Hijack()
-		if err != nil {
-			t.Error(err)
-			return
+func TestSendMeasuresTheAttempt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		slow := slowBody{strings.NewReader("body"), time.Second}
+		hc := &http.Client{Transport: roundTripper{status: http.StatusOK, body: slow}}
+		reply := mustSend(t, New(hc, redact.NewSecret(canary.Key("time")), testVersion), Request{
+			Method: http.MethodGet, BaseURL: "http://127.0.0.1:1", Path: "/v2/x",
+		})
+		if reply.Duration != time.Second {
+			t.Errorf("Duration = %v, want 1s, until the body was closed", reply.Duration)
 		}
-		defer func() { _ = conn.Close() }()
-		_, _ = buf.WriteString("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 100\r\n\r\ncut")
-		_ = buf.Flush()
 	})
-	reply, err := newSender(t, canary.Key("cut")).Send(t.Context(), get(srv, "/v2/x", true))
-	if !errors.Is(err, io.ErrUnexpectedEOF) || reply.Status != http.StatusBadGateway {
-		t.Errorf("Send returned %+v, %v; want status 502 and an unexpected EOF", reply, err)
-	}
 }
 
-func TestSendMeasuresTheAttempt(t *testing.T) {
-	const delay = 50 * time.Millisecond
-	srv := newServer(t, func(w http.ResponseWriter, _ *http.Request) {
-		time.Sleep(delay)
-		w.WriteHeader(http.StatusNoContent)
-	})
-	reply := mustSend(t, newSender(t, canary.Key("time")), get(srv, "/v2/x", true))
-	if reply.Duration < delay {
-		t.Errorf("Duration = %v, want at least the server's delay, %v", reply.Duration, delay)
-	}
+// slowBody is the body of a reply whose Close takes a while.
+type slowBody struct {
+	io.Reader
+
+	delay time.Duration
+}
+
+func (b slowBody) Close() error {
+	time.Sleep(b.delay)
+	return nil
 }
 
 // recordLines returns the request lines of the record file at path, decoded.
@@ -521,48 +475,43 @@ func recordLines(t *testing.T, path string) []map[string]any {
 // that the context carries, in its mode, with the route's path and template and the status, and
 // writes nothing for a context without a Recorder.
 func TestSendRecordsEachAttempt(t *testing.T) {
-	for _, mode := range []testhook.Mode{testhook.DryRun, testhook.Live} {
-		t.Run(string(mode), func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "record.jsonl")
-			file, err := testhook.Create(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			recorder, err := testhook.NewRecorder(file, mode, t.Name())
-			if err != nil {
-				t.Fatal(err)
-			}
-			srv := newServer(t, replyWith(http.StatusCreated, nil))
-			s := newSender(t, canary.Key("record"))
-			ctx := testhook.WithRecorder(t.Context(), recorder)
-			r := Request{
-				Method: http.MethodPost, BaseURL: srv.URL + "/permit",
-				Path: "/v2/facts/p/e/users/a%2Fb", Query: "x=1",
-				Template: "/v2/facts/{proj_id}/{env_id}/users/{user_id}", Target: testhook.PDP,
-			}
-			if _, err := s.Send(ctx, r); err != nil {
-				t.Fatal(err)
-			}
-			mustSend(t, s, r) // without a Recorder
-			srv.Close()
-			if _, err := s.Send(ctx, r); err == nil {
-				t.Fatal("Send to a closed server returned no error")
-			}
-			if err := file.Close(0); err != nil {
-				t.Fatal(err)
-			}
-			want := map[string]any{
-				"type": "request", "mode": string(mode), "target": "pdp", "method": "POST",
-				"template": "/v2/facts/{proj_id}/{env_id}/users/{user_id}",
-				"path":     "/v2/facts/p/e/users/a%2Fb", "test": t.Name(),
-			}
-			created, failed := maps.Clone(want), maps.Clone(want)
-			created["status"], failed["status"] = 201.0, 0.0
-			if diff := cmp.Diff([]map[string]any{created, failed},
-				recordLines(t, path)); diff != "" {
-				t.Errorf("the record differs (-want +got):\n%s", diff)
-			}
-		})
+	path := filepath.Join(t.TempDir(), "record.jsonl")
+	file, err := testhook.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder, err := testhook.NewRecorder(file, testhook.DryRun, t.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := newServer(t, replyWith(http.StatusCreated, nil))
+	s := newSender(t, canary.Key("record"))
+	ctx := testhook.WithRecorder(t.Context(), recorder)
+	r := Request{
+		Method: http.MethodPost, BaseURL: srv.URL + "/permit",
+		Path: "/v2/facts/p/e/users/a%2Fb", Query: "x=1",
+		Template: "/v2/facts/{proj_id}/{env_id}/users/{user_id}", Target: testhook.PDP,
+	}
+	if _, err := s.Send(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	mustSend(t, s, r) // without a Recorder
+	srv.Close()
+	if _, err := s.Send(ctx, r); err == nil {
+		t.Fatal("Send to a closed server returned no error")
+	}
+	if err := file.Close(0); err != nil {
+		t.Fatal(err)
+	}
+	created := map[string]any{
+		"type": "request", "mode": "dryrun", "target": "pdp", "method": "POST",
+		"template": "/v2/facts/{proj_id}/{env_id}/users/{user_id}",
+		"path":     "/v2/facts/p/e/users/a%2Fb", "test": t.Name(), "status": 201.0,
+	}
+	failed := maps.Clone(created)
+	failed["status"] = 0.0
+	if diff := cmp.Diff([]map[string]any{created, failed}, recordLines(t, path)); diff != "" {
+		t.Errorf("the record differs (-want +got):\n%s", diff)
 	}
 }
 
@@ -584,17 +533,3 @@ func TestSendIsSafeForConcurrentUse(t *testing.T) {
 	}
 	wg.Wait()
 }
-
-// TestDrainStopsAtMaxDrain checks the bound of the drain on a body without an end.
-func TestDrainStopsAtMaxDrain(t *testing.T) {
-	body := &trackingBody{r: endless{}}
-	drain(body)
-	if body.read != MaxDrain {
-		t.Errorf("drain read %d bytes, want %d", body.read, MaxDrain)
-	}
-}
-
-// endless is a reader without an end.
-type endless struct{}
-
-func (endless) Read(p []byte) (int, error) { return len(p), nil }

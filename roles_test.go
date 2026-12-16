@@ -2,9 +2,12 @@ package permit
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/permitio/permit-golang/v2/internal/testkit/fixtures"
+	"github.com/permitio/permit-golang/v2/internal/testkit/mockpermit"
+	"github.com/permitio/permit-golang/v2/internal/validate"
 	"github.com/permitio/permit-golang/v2/models"
 )
 
@@ -90,4 +93,27 @@ func TestRoleBodies(t *testing.T) {
 			models.RoleCreateBulk{Key: "viewer", Name: "Viewer"},
 		),
 	})
+}
+
+// TestRolesRejectAnInvalidFilter checks that List and All return the error of an attribute filter
+// that is not valid, which All yields once, and send nothing, not even the lookup of the scope.
+func TestRolesRejectAnInvalidFilter(t *testing.T) {
+	api := mockpermit.NewAPI(t)
+	s := projectClient(t, api).Roles
+	opts := &RolesListOptions{Attributes: []AttributeFilter{AttributeEquals("a", "b"), {}}}
+	page, err := s.List(t.Context(), opts)
+	items, errs := collect(t, s.All(t.Context(), opts))
+	if page != nil || items != nil || len(errs) != 1 {
+		t.Errorf("List returned %+v, and All yielded %v and the errors %v, want one error", page,
+			items, errs)
+	}
+	want := (&configError{
+		setting: "list_roles: attribute filter 2", rule: validate.ListAttributeFilterNameEmpty,
+	}).Error()
+	for _, err := range append(errs, err) {
+		if !errors.Is(err, ErrInvalidConfig) || err.Error() != want {
+			t.Errorf("the call returned %v, want %s", err, want)
+		}
+	}
+	api.AssertUntouched()
 }

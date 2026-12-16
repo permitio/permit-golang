@@ -1,0 +1,42 @@
+# Go SDK for Permit.io
+
+> The module github.com/permitio/permit-golang/v2, the Go client of Permit.io. Package permit
+> asks the policy decision point (PDP) for authorization decisions, and manages the policy and
+> its data, such as users, tenants, roles and resources, through the Permit API. Package models
+> holds the bodies of its requests and replies. v2 is under development and is not released.
+
+Read the README first. The API reference documents every type and method: what a call sends,
+the URL it uses, the level of API key it needs, how it retries and the errors it returns.
+
+## Docs
+
+- [README](README.md): quick start, configuration, which URL each call uses, trusted
+  certificates, the PDP container and the cloud PDP, the default tenant, the AuthZEN API, facts
+  through the PDP container, API key levels and clients for another scope, timeouts, retries,
+  errors, lists, logging and redaction, the support policy, and how to verify a release
+- [package permit](https://pkg.go.dev/github.com/permitio/permit-golang/v2): its API reference,
+  the text that go doc -all github.com/permitio/permit-golang/v2 prints
+- [package models](https://pkg.go.dev/github.com/permitio/permit-golang/v2/models): its API
+  reference, the text that go doc -all github.com/permitio/permit-golang/v2/models prints
+- [Migration guide](MIGRATION.md): each change from v1, the module
+  github.com/permitio/permit-golang, and what to use instead
+
+## Early access
+
+These services call routes that the Permit API marks as early access (EAP), which may change
+before they are generally available, as the Early access section of the README says:
+
+- [access requests](https://pkg.go.dev/github.com/permitio/permit-golang/v2#AccessRequestsService):
+  `client.AccessRequests`, the access requests that a user of a tenant files and reviews
+- [Elements](https://pkg.go.dev/github.com/permitio/permit-golang/v2#ElementsConfigsService):
+  `client.ElementsConfigs`, the configs of the Permit Elements components of an environment
+- [Elements logins](https://pkg.go.dev/github.com/permitio/permit-golang/v2#ElementsSession):
+  `client.Elements`, all but `LoginAs`, the access requests and the operation approvals that the
+  user of a login of Permit Elements files and reviews with the token of the login
+- [policy guards](https://pkg.go.dev/github.com/permitio/permit-golang/v2#PolicyGuardsService):
+  `client.PolicyGuards`, the policy guard scopes of the organization and their rules
+
+## Optional
+
+- [Changelog](CHANGELOG.md): what each release changes
+- [Security policy](SECURITY.md): the supported versions, and how to report a vulnerability

@@ -1,0 +1,212 @@
+# Reports a version tag that the release rules did not publish, such as one pushed by hand by an
+# admin who bypasses or disables a tag ruleset. release.yml is the one way to publish a v2
+# version, and a v1 version is published with a GitHub release once CI succeeded on its commit;
+# tools/cmd/releasecheck watchdog checks every tag of the repository against these rules and
+# .github/accepted-tags.txt, as Releases in CONTRIBUTING.md says. A v2 tag passes on the build
+# provenance attestation that release.yml's draft job made of the module zip of its release,
+# which GitHub keeps, as it deletes workflow runs after the retention period.
+#
+# The security mode of ci.yml calls it twice a week (SECURITY_CRON), from master, which checks
+# every tag whatever its commit: that is the run to rely on. It also runs on a push of a tag v*,
+# from the tagged commit's own workflows, which build releasecheck and read accepted-tags.txt from
+# that commit; a tag on a commit that has no tag-watchdog.yml, such as a v1 commit, starts no
+# run. A finding, or a check that did not run, fails the job. In ci.yml's run, the outputs code
+# and tags are a part of the security message that ci.yml's security-notify job posts; on a push
+# of a tag, the notify job posts the result to the security channel, the organization secret
+# PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL, when the job did not pass.
+name: tag-watchdog
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_call:
+    outputs:
+      code:
+        description: releasecheck's exit code, empty when it did not run
+        value: ${{ jobs.watchdog.outputs.code }}
+      tags:
+        description: The tags that the release rules did not publish, separated by spaces
+        value: ${{ jobs.watchdog.outputs.tags }}
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+
+jobs:
+  # The first step reads the tags, the releases and the runs with the job's token, and runs
+  # nothing of the repository; the next builds and runs releasecheck without it. The runs of
+  # ci.yml are those of a push of each v1 tag's commit, which the v1 tags need. For each
+  # published v2 release, the first step downloads its module zip, permit-golang-<tag>.zip, and
+  # records the zip's SHA-256 and the attestations that gh attestation verify finds signed by
+  # release.yml from master, or why the download or the verification failed, which releasecheck
+  # then reports for that tag.
+  watchdog:
+    name: tag-watchdog
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read  # the tags, the releases and their assets
+      actions: read  # the runs of release.yml and of ci.yml
+      attestations: read  # the attestations of the module zips of the v2 releases
+    outputs:
+      code: ${{ steps.check.outputs.code }}
+      tags: ${{ steps.check.outputs.tags }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Read the tags, the releases, the runs and the attestations
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: .github/scripts/watchdog-read.sh
+      - name: Check the tags
+        id: check
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          go -C tools build -o ../bin/releasecheck ./cmd/releasecheck
+          dir=$RUNNER_TEMP/watchdog
+          code=0
+          bin/releasecheck watchdog -repo "$GITHUB_REPOSITORY" -tags "$dir/tags.json" \
+            -release-runs "$dir/release-runs.json" -releases "$dir/releases.json" \
+            -ci-runs "$dir/ci-runs.json" -attestations "$dir/attestations.json" |
+            tee "$dir/watchdog.txt" || code=$?
+          tags=$(sed -n 's/^releasecheck: FAIL: \([^ ]*\) .*/\1/p' "$dir/watchdog.txt" \
+            | sort -u | paste -sd ' ' -)
+          printf 'code=%s\ntags=%s\n' "$code" "$tags" >>"$GITHUB_OUTPUT"
+          exit "$code"
+
+  # After watchdog, on a push of a tag, when it did not pass, the run cancelled included:
+  # .github/scripts/tag-watchdog-slack.ts posts to the security channel the tags that the release
+  # rules did not publish, or that the check did not complete and why. In ci.yml's run the event
+  # is ci.yml's, never a push, so this job does not run there: security-notify posts the result.
+  # Each step's if: starts with always(); when the post does not succeed, the last step posts
+  # that the run failed.
+  notify:
+    name: tag-watchdog-notify
+    needs: watchdog
+    if: always() && github.event_name == 'push' && needs.watchdog.result != 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        if: ${{ always() }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      # Node runs the script as it is; it needs no package (.github/scripts/slack.ts).
+      - name: Set up Node
+        if: ${{ always() }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      # The script prints workflow commands of its own, its notices and errors, so the run
+      # resumes them before it starts the script, which prints no tool output.
+      - name: Post the result to Slack
+        id: post
+        if: ${{ always() }}
+        env:
+          WATCHDOG_RESULT: ${{ needs.watchdog.result }}
+          CHECK_EXIT: ${{ needs.watchdog.outputs.code }}
+          TAGS: ${{ needs.watchdog.outputs.tags }}
+          PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL: >-
+            ${{ secrets.PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL }}
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          echo "::$token::"
+          trap - EXIT
+          node .github/scripts/tag-watchdog-slack.ts
+      # The post above did not succeed. This posts that the run failed, with the bash of every
+      # job that posts; see ci.yml's notify-gate-failure.
+      - name: Post that the run failed
+        if: ${{ always() && steps.post.outcome != 'success' }}
+        shell: bash
+        env:
+          WEBHOOK: ${{ secrets.PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL }}
+          SECRET_NAME: PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL
+          TITLE: ":rotating_light: Security alert: the tag watchdog failed"
+          DETAIL: >-
+            The tag watchdog of ${{ github.repository }} (${{ github.ref_name }}) could not
+            post its result.
+          RESULT_OF: The watchdog job
+          RESULT: ${{ needs.watchdog.result }}
+        run: |
+          set -euo pipefail
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          webhook=""
+          read -r webhook <<<"${WEBHOOK}" || true
+          not_set="${SECRET_NAME} is not set, so Slack was not told that this run failed."
+          if [[ -z ${webhook} ]]; then
+            if [[ ${GITHUB_REPOSITORY} == "permitio/permit-golang" &&
+              ${GITHUB_EVENT_NAME} != pull_request* ]]; then
+              echo "::error title=Slack not configured::${not_set}"
+              exit 1
+            fi
+            echo "::notice title=Slack not configured::${not_set}"
+            exit 0
+          fi
+          if [[ ! ${webhook} =~ ^https://hooks\.slack\.com/services/[A-Za-z0-9_/-]+$ ]]; then
+            not_slack="${SECRET_NAME} is not an https://hooks.slack.com/services/ URL."
+            echo "::error title=Slack post failed::${not_slack}"
+            exit 1
+          fi
+          payload="${RUNNER_TEMP}/slack-run-failed.json"
+          detail=${DETAIL}
+          # RESULT_OF names a job or a step whose result, RESULT, the message gives in words.
+          if [[ -n ${RESULT_OF:-} ]]; then
+            case ${RESULT:-} in
+              success) ended="passed" ;;
+              failure) ended="failed" ;;
+              cancelled) ended="was cancelled" ;;
+              skipped) ended="did not run" ;;
+              *) ended="has no result" ;;
+            esac
+            detail="${detail} ${RESULT_OF} ${ended}."
+          fi
+          # DETAIL can hold a branch name. As escapeMrkdwn in slack.ts does, it is kept on one
+          # line, and can neither ping, link nor format itself. It is cut after escaping, to 1400
+          # characters, so it fits in Slack's 3000 even when each character is an emoji, which
+          # counts as two.
+          jq -n --arg title "${TITLE}" --arg detail "${detail}" --arg run "${run_url}" '
+            def inert:
+              gsub("[\t\n\r\u000b\u000c]+"; " ") | gsub("[[:cntrl:]]|\\p{Cf}"; "")
+              | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;")
+              | gsub("@(?<m>channel|here|everyone)"; "@" + ([8203] | implode) + .m; "i")
+              | gsub("`"; [8217] | implode) | gsub("\\*"; [8727] | implode)
+              | gsub("_"; [65343] | implode) | gsub("~"; [65374] | implode);
+            def fit:
+              if length > 1400 then (.[:1399] | sub("&[a-z]*$"; "")) + ([8230] | implode)
+              else . end;
+            {
+              text: $title,
+              blocks: [
+                {type: "header", text: {type: "plain_text", text: $title, emoji: true}},
+                {type: "section",
+                  text: {type: "mrkdwn", verbatim: true, text: ($detail | inert | fit)}},
+                {type: "context",
+                  elements: [{type: "mrkdwn", verbatim: true, text: "<\($run)|View the run>"}]}
+              ],
+              unfurl_links: false,
+              unfurl_media: false
+            }' >"${payload}"
+          if ! curl --silent --show-error --fail --proto '=https' --max-time 10 --retry 2 \
+            --header 'Content-Type: application/json' --data-binary "@${payload}" \
+            "${webhook}" >/dev/null; then
+            refused="Slack did not take the message that this run failed."
+            echo "::error title=Slack post failed::${refused} Check the ${SECRET_NAME} secret."
+            exit 1
+          fi
+          echo "Posted that the run failed to Slack."

@@ -1,0 +1,7 @@
+{
+  "message": "security",
+  "case": "nothing",
+  "channel": "security",
+  "when": "Every part of the scan ran and found nothing.",
+  "payload": null
+}

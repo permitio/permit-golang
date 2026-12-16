@@ -1,0 +1,61 @@
+{
+  "message": "release",
+  "case": "post-refused",
+  "channel": "rnd",
+  "when": "Slack refuses the release announcement, here because the webhook was removed, so the job fails and its last step posts that the run failed.",
+  "payload": {
+    "text": ":rocket: permitio/permit-golang v2.1.0 is released: the Latest release.",
+    "blocks": [
+      {
+        "type": "section",
+        "text": {
+          "type": "mrkdwn",
+          "text": ":rocket: *permitio/permit-golang v2.1.0 is released*: the Latest release.",
+          "verbatim": true
+        }
+      },
+      {
+        "type": "section",
+        "text": {
+          "type": "mrkdwn",
+          "text": "The module proxy serves the zip built from the tagged commit, sum.golang.org has its hash, and the zip's provenance and SBOM attestations verify.",
+          "verbatim": true
+        }
+      },
+      {
+        "type": "section",
+        "fields": [
+          {
+            "type": "mrkdwn",
+            "text": "*Release*\n<https://github.com/permitio/permit-golang/releases/tag/v2.1.0|v2.1.0>",
+            "verbatim": true
+          },
+          {
+            "type": "mrkdwn",
+            "text": "*Go module*\n<https://pkg.go.dev/github.com/permitio/permit-golang/v2@v2.1.0|github.com/permitio/permit-golang/v2@v2.1.0>",
+            "verbatim": true
+          }
+        ]
+      },
+      {
+        "type": "context",
+        "elements": [
+          {
+            "type": "mrkdwn",
+            "text": "Branch `master` · Commit <https://github.com/permitio/permit-golang/commit/0123456789abcdef0123456789abcdef01234567|0123456> · <https://github.com/permitio/permit-golang/actions/runs/42|View the run>",
+            "verbatim": true
+          }
+        ]
+      }
+    ],
+    "unfurl_links": false,
+    "unfurl_media": false
+  },
+  "slackAnswer": {
+    "status": 404,
+    "body": "no_service"
+  },
+  "log": [
+    "::error title=Slack post failed::Slack answered 404 (no_service). Check the PERMITIO_RND_SLACK_WEBHOOK_URL secret."
+  ]
+}

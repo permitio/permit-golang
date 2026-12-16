@@ -1,0 +1,39 @@
+{
+  "message": "scratch-env-sweep",
+  "case": "fallback",
+  "channel": "rnd",
+  "when": "The sweep post did not succeed, here because Node could not be set up, so the job's last step posts this with bash, jq and curl.",
+  "payload": {
+    "text": ":rotating_light: Sweep alert: the scratch environment sweep failed",
+    "blocks": [
+      {
+        "type": "header",
+        "text": {
+          "type": "plain_text",
+          "text": ":rotating_light: Sweep alert: the scratch environment sweep failed",
+          "emoji": true
+        }
+      },
+      {
+        "type": "section",
+        "text": {
+          "type": "mrkdwn",
+          "text": "The scratch environment sweep of permitio/permit-golang (master) could not post its result. The sweep job failed.",
+          "verbatim": true
+        }
+      },
+      {
+        "type": "context",
+        "elements": [
+          {
+            "type": "mrkdwn",
+            "text": "<https://github.com/permitio/permit-golang/actions/runs/42|View the run>",
+            "verbatim": true
+          }
+        ]
+      }
+    ],
+    "unfurl_links": false,
+    "unfurl_media": false
+  }
+}

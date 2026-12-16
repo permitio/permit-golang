@@ -1,0 +1,98 @@
+{
+  "message": "security",
+  "case": "worst-case",
+  "channel": "security",
+  "when": "A test of the limits, not a real run: special characters in every field of a finding, an entry, a tag and a newer release, more findings and newer releases than a list shows, and a long branch.",
+  "payload": {
+    "text": ":rotating_light: Security alert: security scan of permitio/permit-golang (feature/a-very-long-branch-name-a-very-long-branch-name-a-very-long-branch-name-a-very-long-branch-n…): 15 govulncheck findings to fix; 1 accept entry expired or stale; 1 HIGH/CRITICAL Trivy finding; 13 tags that the release rules did not publish; 12 newer releases to adopt; 12 pins not checked for newer releases.",
+    "blocks": [
+      {
+        "type": "header",
+        "text": {
+          "type": "plain_text",
+          "text": ":rotating_light: Security alert: permitio/permit-golang (feature/a-very-long-branch-name-a-very-long-branch-name-a-very-long-branch-name-a-very-long-…",
+          "emoji": true
+        }
+      },
+      {
+        "type": "section",
+        "text": {
+          "type": "mrkdwn",
+          "text": "*Security scan*: 15 govulncheck findings to fix; 1 accept entry expired or stale; 1 HIGH/CRITICAL Trivy finding; 13 tags that the release rules did not publish; 12 newer releases to adopt; 12 pins not checked for newer releases.",
+          "verbatim": true
+        }
+      },
+      {
+        "type": "section",
+        "fields": [
+          {
+            "type": "mrkdwn",
+            "text": "*govulncheck*\n:rotating_light: *15 to fix*: vulnscan fails on them.\n:x: 1 accept entry expired or stale, which vulnscan fails on.",
+            "verbatim": true
+          },
+          {
+            "type": "mrkdwn",
+            "text": "*Trivy*\n:rotating_light: *1 HIGH/CRITICAL* of 1 finding.",
+            "verbatim": true
+          },
+          {
+            "type": "mrkdwn",
+            "text": "*gitleaks (whole history)*\n:white_check_mark: No finding in the history.",
+            "verbatim": true
+          },
+          {
+            "type": "mrkdwn",
+            "text": "*Dependabot queue*\n:white_check_mark: No open pull request.",
+            "verbatim": true
+          },
+          {
+            "type": "mrkdwn",
+            "text": "*Tag watchdog*\n:rotating_light: Tags that the release rules did not publish: `&lt;!channel&gt;`, `@​here`, `&amp;`, `*bold*`, `_it_`, `~s~`, `’code’`, `|pipe|`, `&lt;https://evil.example|click&gt;`, `rtl` and 3 more. The run's log says why.",
+            "verbatim": true
+          },
+          {
+            "type": "mrkdwn",
+            "text": "*Newer releases*\n:arrow_up: At least 7 days old, to adopt:\n• &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://ev…: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code… → &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code…, released 2026-12-09\n• &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://ev…: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code… → &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code…, released 2026-12-09\n• &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://ev…: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code… → &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code…, released 2026-12-09\n• &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://ev…: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code… → &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code…, released 2026-12-09\n• &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://ev…: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code… → &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code…, released 2026-12-09\n…and 7 more. The run's log says why.\n:warning: Not checked: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://ev…, &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://ev…, &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://ev…, &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://ev…, &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://ev…, &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://ev… and 6 more. The run's log says why.",
+            "verbatim": true
+          }
+        ]
+      },
+      {
+        "type": "section",
+        "text": {
+          "type": "mrkdwn",
+          "text": "*govulncheck findings*\n• HIGH <https://pkg.go.dev/vuln/GO-2026-0000|GO-2026-0000> `example.com/m0/&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl nex…` &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://ev… — fix: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 (master-floor)\n• HIGH <https://pkg.go.dev/vuln/GO-2026-0001|GO-2026-0001> `example.com/m1/&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl nex…` &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://ev… — fix: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 (master-floor)\n• HIGH <https://pkg.go.dev/vuln/GO-2026-0002|GO-2026-0002> `example.com/m2/&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl nex…` &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://ev… — fix: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 (master-floor)\n• HIGH <https://pkg.go.dev/vuln/GO-2026-0003|GO-2026-0003> `example.com/m3/&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl nex…` &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://ev… — fix: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 (master-floor)\n• HIGH <https://pkg.go.dev/vuln/GO-2026-0004|GO-2026-0004> `example.com/m4/&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl nex…` &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://ev… — fix: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 (master-floor)\n• HIGH <https://pkg.go.dev/vuln/GO-2026-0005|GO-2026-0005> `example.com/m5/&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl nex…` &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://ev… — fix: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 (master-floor)\n• HIGH <https://pkg.go.dev/vuln/GO-2026-0006|GO-2026-0006> `example.com/m6/&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl nex…` &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://ev… — fix: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 (master-floor)\n…and 8 more.",
+          "verbatim": true
+        }
+      },
+      {
+        "type": "section",
+        "text": {
+          "type": "mrkdwn",
+          "text": "*HIGH and CRITICAL Trivy findings*\n• CRITICAL &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 `&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀` &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://ev… — fix: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 (master-floor)",
+          "verbatim": true
+        }
+      },
+      {
+        "type": "section",
+        "text": {
+          "type": "mrkdwn",
+          "text": "*Accept entries* (`.github/vulnscan-accept.txt`)\n:x: `&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀` `&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀` stale: no tree reports it; until 2027-01-31: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀&lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀&lt;!channel&gt; @he…",
+          "verbatim": true
+        }
+      },
+      {
+        "type": "context",
+        "elements": [
+          {
+            "type": "mrkdwn",
+            "text": "Branch `feature/a-very-long-branch-name-a-very-long-branch-name-a-very-long-branch-name-a-very-long-branch-n…` · Commit <https://github.com/permitio/permit-golang/commit/0123456789abcdef0123456789abcdef01234567|0123456> · <https://github.com/permitio/permit-golang/actions/runs/42|View the run>",
+            "verbatim": true
+          }
+        ]
+      }
+    ],
+    "unfurl_links": false,
+    "unfurl_media": false
+  }
+}

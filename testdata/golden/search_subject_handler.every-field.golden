@@ -1,0 +1,1 @@
+{"subject":{"type":"user","properties":{"department":"sales"}},"resource":{"type":"document","id":"2026-report","properties":{"tenant":"tenant-a"}},"action":{"name":"read","properties":{"method":"GET"}},"context":{"now":1730000000},"page":{"next_token":"page-2","size":50}}

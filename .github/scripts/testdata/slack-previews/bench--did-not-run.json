@@ -1,0 +1,39 @@
+{
+  "message": "bench",
+  "case": "did-not-run",
+  "channel": "rnd",
+  "when": "benchreport could not read the benchmarks' output, so the bench job failed.",
+  "payload": {
+    "text": ":rotating_light: permitio/permit-golang: the benchmark report did not complete.",
+    "blocks": [
+      {
+        "type": "header",
+        "text": {
+          "type": "plain_text",
+          "text": ":rotating_light: Benchmark report did not complete: permitio/permit-golang",
+          "emoji": true
+        }
+      },
+      {
+        "type": "section",
+        "text": {
+          "type": "mrkdwn",
+          "text": ":x: *The benchmark report did not complete*: benchreport did not run: bench.txt:9: BenchmarkCheck-4 reports no allocs/op. The bench job failed.",
+          "verbatim": true
+        }
+      },
+      {
+        "type": "context",
+        "elements": [
+          {
+            "type": "mrkdwn",
+            "text": "Branch `master` · Commit <https://github.com/permitio/permit-golang/commit/0123456789abcdef0123456789abcdef01234567|0123456> · <https://github.com/permitio/permit-golang/actions/runs/42|View the run>",
+            "verbatim": true
+          }
+        ]
+      }
+    ],
+    "unfurl_links": false,
+    "unfurl_media": false
+  }
+}

@@ -1,0 +1,533 @@
+# The one way to publish a version of v2. A maintainer runs it from master with the tag and the
+# harness evidence, as Releases in CONTRIBUTING.md says. Its jobs run in order, and each stops
+# the release when it fails, except gates, whose result coverage decides from CI and the e2e job,
+# and notify, which posts the result:
+#
+#   validate  checks the tag, the commit, CI, the changelog, the end-to-end states and the
+#             harness evidence with tools/cmd/releasecheck, and the version with gorelease
+#             through apisurface -mode release;
+#   gates     calls ci.yml with the mode release: the pull request checks and the end-to-end
+#             jobs, the upgrade test included;
+#   coverage  checks that the end-to-end job of gates proved the release, and the API coverage of
+#             the release, scans for vulnerabilities to archive the report with the release, and
+#             writes the CycloneDX SBOM of go.mod;
+#   draft     builds the module zip of the commit for the tag, checks it with zipcheck, attests
+#             its build provenance and its SBOM, and creates a draft release with the zip, the
+#             SBOM, the vulnerability report and SHA256SUMS; a draft creates no tag;
+#   publish   publishes the draft with the token of the release GitHub App, which creates the tag;
+#   verify    checks the version as an application gets it, from the module proxy and the
+#             checksum database, and verifies the attestations of the release's zip;
+#   notify    posts the release's result to Slack, whatever the other jobs did.
+#
+# draft and publish run in the release environment, whose reviewer approves each: draft after
+# confirming the harness evidence's report_sha256, which validate prints, against the report;
+# publish after checking the draft. Nothing is cached: every setup-go has cache: false.
+name: release
+run-name: release ${{ inputs.version }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The tag to publish, such as v2.1.0, or v2.1.0-rc.1 for a release candidate
+        type: string
+        required: true
+      harness_evidence:
+        description: Summary of the local suite report
+        type: string
+        required: true
+
+permissions: {}
+
+# One release run per commit; a second run of the same commit waits for the first.
+concurrency:
+  group: release-${{ github.sha }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+
+env:
+  TAG: ${{ inputs.version }}
+  MODULE: github.com/permitio/permit-golang/v2
+
+jobs:
+  # Fails fast, before the gates run for most of an hour. The first step reads the head of master
+  # and the runs of ci.yml for a push of the commit with the job's token, and runs nothing of the
+  # repository; the next ones build and run releasecheck and apisurface without it. gorelease
+  # needs the tags (fetch-depth: 0) and downloads the version it compares with; its output goes
+  # to the draft's notes, which list the incompatible changes allowed after a release candidate.
+  validate:
+    name: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read  # the runs of ci.yml for the release commit, for the result of CI
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Read master and the push runs of CI for the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          gh api "repos/$REPOSITORY/commits/master" --jq .sha >"$RUNNER_TEMP/master"
+          runs="repos/$REPOSITORY/actions/workflows/ci.yml/runs"
+          gh api "$runs?head_sha=$SHA&event=push&per_page=100" >"$RUNNER_TEMP/ci-runs.json"
+      - name: Check the release
+        env:
+          SHA: ${{ github.sha }}
+          EVIDENCE: ${{ inputs.harness_evidence }}
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          go -C tools build -o ../bin/releasecheck ./cmd/releasecheck
+          printf '%s' "$EVIDENCE" >"$RUNNER_TEMP/evidence.json"
+          bin/releasecheck validate -tag "$TAG" -sha "$SHA" -master "$(cat "$RUNNER_TEMP/master")" \
+            -ci-runs "$RUNNER_TEMP/ci-runs.json" -evidence "$RUNNER_TEMP/evidence.json"
+      - name: Check the version with gorelease
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          go -C tools build -o ../bin/apisurface ./cmd/apisurface
+          go -C tools build -o ../bin/gorelease golang.org/x/exp/cmd/gorelease
+          mkdir "$RUNNER_TEMP/surface"
+          bin/apisurface -mode release -version "$TAG" -gorelease bin/gorelease |
+            tee "$RUNNER_TEMP/surface/surface.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: release-surface
+          path: ${{ runner.temp }}/surface/surface.txt
+          if-no-files-found: error
+
+  # GitHub starts a called workflow only when the caller grants every permission that its jobs
+  # ask for, those that the mode release skips too; cicheck checks that this job does. A called
+  # workflow gets only the secrets that its caller passes, so this job passes the key of the
+  # end-to-end jobs, the organization secret PERMITIO_SDK_CI_PROJECT_API_KEY, by name, and no
+  # webhook. The called notify-gate-failure runs on a push only, so a release skips it, and
+  # notify below posts the release's result.
+  gates:
+    needs: validate
+    # The workflow of the release's own commit, by its path, which cicheck and actionlint read.
+    uses: ./.github/workflows/ci.yml  # zizmor: ignore[self-repository]
+    with:
+      mode: release
+    secrets:
+      PERMITIO_SDK_CI_PROJECT_API_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
+    permissions:
+      contents: read
+      pull-requests: write  # vuln, which comments only on a pull request, and three skipped jobs
+      checks: read  # the mutation job, which the mode release skips
+      actions: read  # the bench and tag-watchdog jobs, which the mode release skips
+      attestations: read  # the tag-watchdog job, which the mode release skips
+
+  # Runs after gates whatever its result: a failed advisory job fails the called run but not its
+  # CI job, so releasecheck e2e reads the result of each job of the run with the job's token, and
+  # requires CI and the e2e job with the pinned PDP to succeed, and the request record of the
+  # latter to hold at least as many live requests as tools/e2e/required.txt lists scenarios (a
+  # count sentinel). apicoverage -release then fails on a planned row, and on a covered row that
+  # the e2e job's live requests, a local-only method, whose phase validate found in the harness
+  # evidence, or an advisory method does not prove end to end. Last, .github/scripts/vuln.sh
+  # scans again and writes its report to a file, and trivy.sh sbom writes the CycloneDX SBOM of
+  # go.mod with the Trivy that vuln.sh installed: here, and not in draft, so that no scanner runs
+  # in the job that can sign. draft attaches both to the release.
+  coverage:
+    name: coverage
+    needs: [validate, gates]
+    if: ${{ !cancelled() && needs.validate.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read  # the jobs of this run, for the results of CI and the e2e job
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Read the jobs of this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          jobs="repos/$REPOSITORY/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100"
+          gh api --paginate "$jobs" >"$RUNNER_TEMP/jobs.json"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: e2e-record-pinned
+          path: ${{ runner.temp }}/e2e
+      - name: Check the end-to-end job
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          go -C tools build -o ../bin/releasecheck ./cmd/releasecheck
+          bin/releasecheck e2e -jobs "$RUNNER_TEMP/jobs.json" -ci-job "gates / CI" \
+            -e2e-job "gates / e2e (pinned PDP)" -record "$RUNNER_TEMP/e2e/e2e-record.jsonl"
+      - name: Check the API coverage of the release
+        env:
+          GOFLAGS: -mod=readonly
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          go mod download
+          go -C tools build -o ../bin/apicoverage ./cmd/apicoverage
+          record=$RUNNER_TEMP/api-coverage.jsonl
+          HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 \
+            PERMIT_API_COVERAGE_RECORD=$record go test -count=1 -shuffle=on .
+          bin/apicoverage -release -advisory tools/e2e/advisory.txt \
+            -local-only tools/e2e/local-only.txt -summary "$GITHUB_STEP_SUMMARY" "$record" \
+            "$RUNNER_TEMP/e2e/e2e-record.jsonl"
+      - name: Scan for vulnerabilities
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          mkdir "$RUNNER_TEMP/vulnerabilities"
+          report=$RUNNER_TEMP/vulnerabilities/permit-golang-$TAG.vulnerabilities.md
+          GITHUB_STEP_SUMMARY=$report .github/scripts/vuln.sh
+          cat "$report" >>"$GITHUB_STEP_SUMMARY"
+          .github/scripts/trivy.sh sbom . \
+            "$RUNNER_TEMP/vulnerabilities/permit-golang-$TAG.cdx.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: release-vulnerabilities
+          path: ${{ runner.temp }}/vulnerabilities
+          if-no-files-found: error
+
+  # Builds the module zip of the commit for the tag, as the module proxy will, with zipcheck,
+  # which checks it and prints its h1: hash, the job's output that verify compares the proxy's
+  # with. The SBOM is the one that coverage wrote, which comes with the vulnerability report. The
+  # notes are the changelog's section of the version, with gorelease's incompatible changes.
+  # actions/attest then attests the build provenance of the zip and the SBOM, and the SBOM of the
+  # zip, before anything is published: when an attestation fails, the job fails and publish never
+  # runs. release-github.sh creates the draft at the commit with the job's token, a prerelease for
+  # a release candidate, and checks it.
+  draft:
+    name: draft
+    needs: [validate, coverage]
+    if: >-
+      ${{ !cancelled() && needs.validate.result == 'success'
+      && needs.coverage.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: release
+    permissions:
+      contents: write  # creates the draft release
+      id-token: write  # the signing certificate of the attestations
+      attestations: write  # stores the attestations
+      # No artifact-metadata: write: actions/attest makes a storage record only with
+      # push-to-registry, for an image.
+    outputs:
+      h1: ${{ steps.zip.outputs.h1 }}
+    env:
+      GOFLAGS: -mod=readonly
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: release-vulnerabilities
+          path: ${{ runner.temp }}/dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: release-surface
+          path: ${{ runner.temp }}/surface
+      - name: Build the module zip and the notes
+        id: zip
+        run: .github/scripts/module-artifacts.sh
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/dist/permit-golang-${{ env.TAG }}.zip
+            ${{ runner.temp }}/dist/permit-golang-${{ env.TAG }}.cdx.json
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/dist/permit-golang-${{ env.TAG }}.zip
+          sbom-path: ${{ runner.temp }}/dist/permit-golang-${{ env.TAG }}.cdx.json
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+          NOTES: ${{ runner.temp }}/notes.md
+          DIST: ${{ runner.temp }}/dist
+        run: .github/scripts/release-github.sh draft "$TAG" "$SHA" "$NOTES" "$DIST"
+
+  # Publishes with the token of the release GitHub App, whose client ID is the variable
+  # RELEASE_APP_CLIENT_ID and private key the secret RELEASE_APP_PRIVATE_KEY of the release
+  # environment; without either the job fails before it asks for a token. The token can write
+  # contents only, and is revoked when the job ends.
+  publish:
+    name: publish
+    needs: draft
+    if: ${{ !cancelled() && needs.draft.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the settings of the release App
+        env:
+          CLIENT_ID: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          HAS_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY != '' }}
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          echo "::$token::"
+          trap - EXIT
+          if [[ -z $CLIENT_ID || $HAS_KEY != true ]]; then
+            echo "::error title=release::The release environment needs the variable" \
+              "RELEASE_APP_CLIENT_ID and the secret RELEASE_APP_PRIVATE_KEY of the release" \
+              "GitHub App, which publishes the release; the draft stays a draft."
+            exit 1
+          fi
+      - uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1  # v3.2.0
+        id: app
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          SHA: ${{ github.sha }}
+        run: .github/scripts/release-github.sh publish "$TAG" "$SHA"
+
+  # As an application gets the version: release-verify.sh downloads it from proxy.golang.org, which
+  # checks it against sum.golang.org, and checks that the zip's hash is the one draft built, and
+  # the zip with zipcheck. As a user checks the release, but stricter: gh attestation verify checks
+  # the build provenance and the SBOM attestations of the release's zip asset, signed by this
+  # workflow, by its exact identity at refs/heads/master, for this run's commit. Its outputs are
+  # the script's exit code and the outcome of the attestations' check, from which notify words the
+  # result: a version that does not verify, exit 1, cannot change, and must be retracted in the
+  # next patch release; a check that did not run, exit 2, such as when sum.golang.org does not
+  # answer, says nothing of the version, and verify is run again.
+  verify:
+    name: verify
+    needs: [draft, publish]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read  # the release's zip
+      attestations: read  # the attestations of the zip
+    outputs:
+      code: ${{ steps.verify.outputs.code }}
+      attest: ${{ steps.attestations.outcome }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build zipcheck
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          go -C tools build -o ../bin/zipcheck ./cmd/zipcheck
+      - name: Verify the version from the module proxy
+        id: verify
+        env:
+          H1: ${{ needs.draft.outputs.h1 }}
+          GOPROXY: https://proxy.golang.org
+          GOSUMDB: sum.golang.org
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          code=0
+          .github/scripts/release-verify.sh "$MODULE@$TAG" "$H1" || code=$?
+          echo "code=$code" >>"$GITHUB_OUTPUT"
+          exit "$code"
+      - name: Verify the attestations of the zip
+        id: attestations
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          dir=$RUNNER_TEMP/attested
+          mkdir "$dir"
+          gh release download "$TAG" --repo "$REPOSITORY" --pattern "permit-golang-$TAG.zip" \
+            --dir "$dir"
+          # --signer-workflow would match the workflow's path as a prefix; this is exact.
+          identity=https://github.com/$REPOSITORY/.github/workflows/release.yml@refs/heads/master
+          for predicate in https://slsa.dev/provenance/v1 https://cyclonedx.org/bom; do
+            gh attestation verify "$dir/permit-golang-$TAG.zip" --repo "$REPOSITORY" \
+              --cert-identity "$identity" --source-ref refs/heads/master \
+              --source-digest "$GITHUB_SHA" --predicate-type "$predicate"
+          done
+
+  # Once every other job has ended, whatever their results, the run cancelled included:
+  # .github/scripts/release-slack.ts posts the release's result to the R&D channel,
+  # PERMITIO_RND_SLACK_WEBHOOK_URL. When every job passed, it announces the release, with its
+  # links and whether it is the Latest release or a release candidate. Otherwise it says that the
+  # release failed and how each job ended, and, when verify did not pass, why, from verify's
+  # outputs. A failed gates alone is no failure: an advisory job fails the called run, and
+  # coverage, which runs whatever gates did, fails when CI or the e2e job did. Until publish
+  # succeeds nothing is public, and the draft of a failed run stays a draft. Each step's if:
+  # starts with always(); when the post does not succeed, the last step posts that the run failed.
+  # No job needs this one, so it cannot stop a release.
+  notify:
+    name: notify
+    needs: [validate, gates, coverage, draft, publish, verify]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        if: ${{ always() }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      # Node runs the script as it is; it needs no package (.github/scripts/slack.ts).
+      - name: Set up Node
+        if: ${{ always() }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      # The script prints workflow commands of its own, its notices and errors, so the run
+      # resumes them before it starts the script, which prints no tool output.
+      - name: Post the release to Slack
+        id: post
+        if: ${{ always() }}
+        env:
+          VALIDATE_RESULT: ${{ needs.validate.result }}
+          GATES_RESULT: ${{ needs.gates.result }}
+          COVERAGE_RESULT: ${{ needs.coverage.result }}
+          DRAFT_RESULT: ${{ needs.draft.result }}
+          PUBLISH_RESULT: ${{ needs.publish.result }}
+          VERIFY_RESULT: ${{ needs.verify.result }}
+          VERIFY_EXIT: ${{ needs.verify.outputs.code }}
+          ATTEST_OUTCOME: ${{ needs.verify.outputs.attest }}
+          TAG: ${{ inputs.version }}
+          PERMITIO_RND_SLACK_WEBHOOK_URL: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          echo "::$token::"
+          trap - EXIT
+          node .github/scripts/release-slack.ts
+      # The post above did not succeed. This posts that the run failed, with the bash of every
+      # job that posts; see notify-gate-failure in ci.yml. The publish job's result says whether
+      # the version is public.
+      - name: Post that the run failed
+        if: ${{ always() && steps.post.outcome != 'success' }}
+        shell: bash
+        env:
+          WEBHOOK: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
+          SECRET_NAME: PERMITIO_RND_SLACK_WEBHOOK_URL
+          TITLE: ":x: Release alert: the release workflow failed"
+          DETAIL: >-
+            The release run of ${{ inputs.version }} (${{ github.ref_name }}) could not post its
+            result.
+          RESULT_OF: The publish job
+          RESULT: ${{ needs.publish.result }}
+        run: |
+          set -euo pipefail
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          webhook=""
+          read -r webhook <<<"${WEBHOOK}" || true
+          not_set="${SECRET_NAME} is not set, so Slack was not told that this run failed."
+          if [[ -z ${webhook} ]]; then
+            if [[ ${GITHUB_REPOSITORY} == "permitio/permit-golang" &&
+              ${GITHUB_EVENT_NAME} != pull_request* ]]; then
+              echo "::error title=Slack not configured::${not_set}"
+              exit 1
+            fi
+            echo "::notice title=Slack not configured::${not_set}"
+            exit 0
+          fi
+          if [[ ! ${webhook} =~ ^https://hooks\.slack\.com/services/[A-Za-z0-9_/-]+$ ]]; then
+            not_slack="${SECRET_NAME} is not an https://hooks.slack.com/services/ URL."
+            echo "::error title=Slack post failed::${not_slack}"
+            exit 1
+          fi
+          payload="${RUNNER_TEMP}/slack-run-failed.json"
+          detail=${DETAIL}
+          # RESULT_OF names a job or a step whose result, RESULT, the message gives in words.
+          if [[ -n ${RESULT_OF:-} ]]; then
+            case ${RESULT:-} in
+              success) ended="passed" ;;
+              failure) ended="failed" ;;
+              cancelled) ended="was cancelled" ;;
+              skipped) ended="did not run" ;;
+              *) ended="has no result" ;;
+            esac
+            detail="${detail} ${RESULT_OF} ${ended}."
+          fi
+          # DETAIL can hold a branch name. As escapeMrkdwn in slack.ts does, it is kept on one
+          # line, and can neither ping, link nor format itself. It is cut after escaping, to 1400
+          # characters, so it fits in Slack's 3000 even when each character is an emoji, which
+          # counts as two.
+          jq -n --arg title "${TITLE}" --arg detail "${detail}" --arg run "${run_url}" '
+            def inert:
+              gsub("[\t\n\r\u000b\u000c]+"; " ") | gsub("[[:cntrl:]]|\\p{Cf}"; "")
+              | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;")
+              | gsub("@(?<m>channel|here|everyone)"; "@" + ([8203] | implode) + .m; "i")
+              | gsub("`"; [8217] | implode) | gsub("\\*"; [8727] | implode)
+              | gsub("_"; [65343] | implode) | gsub("~"; [65374] | implode);
+            def fit:
+              if length > 1400 then (.[:1399] | sub("&[a-z]*$"; "")) + ([8230] | implode)
+              else . end;
+            {
+              text: $title,
+              blocks: [
+                {type: "header", text: {type: "plain_text", text: $title, emoji: true}},
+                {type: "section",
+                  text: {type: "mrkdwn", verbatim: true, text: ($detail | inert | fit)}},
+                {type: "context",
+                  elements: [{type: "mrkdwn", verbatim: true, text: "<\($run)|View the run>"}]}
+              ],
+              unfurl_links: false,
+              unfurl_media: false
+            }' >"${payload}"
+          if ! curl --silent --show-error --fail --proto '=https' --max-time 10 --retry 2 \
+            --header 'Content-Type: application/json' --data-binary "@${payload}" \
+            "${webhook}" >/dev/null; then
+            refused="Slack did not take the message that this run failed."
+            echo "::error title=Slack post failed::${refused} Check the ${SECRET_NAME} secret."
+            exit 1
+          fi
+          echo "Posted that the run failed to Slack."

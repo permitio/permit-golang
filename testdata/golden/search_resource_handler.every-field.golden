@@ -1,0 +1,1 @@
+{"subject":{"type":"user","id":"alice","properties":{"email":"alice@example.com"}},"resource":{"type":"document","properties":{"tenant":"tenant-a"}},"action":{"name":"edit"},"context":{"source":"<>&"},"page":{"size":10}}

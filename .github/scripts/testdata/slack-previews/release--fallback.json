@@ -1,0 +1,39 @@
+{
+  "message": "release",
+  "case": "fallback",
+  "channel": "rnd",
+  "when": "The release post did not succeed, here because Node could not be set up, so the job's last step posts this with bash, jq and curl.",
+  "payload": {
+    "text": ":x: Release alert: the release workflow failed",
+    "blocks": [
+      {
+        "type": "header",
+        "text": {
+          "type": "plain_text",
+          "text": ":x: Release alert: the release workflow failed",
+          "emoji": true
+        }
+      },
+      {
+        "type": "section",
+        "text": {
+          "type": "mrkdwn",
+          "text": "The release run of v2.1.0 (master) could not post its result. The publish job passed.",
+          "verbatim": true
+        }
+      },
+      {
+        "type": "context",
+        "elements": [
+          {
+            "type": "mrkdwn",
+            "text": "<https://github.com/permitio/permit-golang/actions/runs/42|View the run>",
+            "verbatim": true
+          }
+        ]
+      }
+    ],
+    "unfurl_links": false,
+    "unfurl_media": false
+  }
+}

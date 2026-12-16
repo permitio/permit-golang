@@ -1,0 +1,1 @@
+{"resource":{"type":"document","id":"2026-report"},"action":{"name":"read"},"evaluations":[{"subject":{"type":"user","id":"alice"}},{"subject":{"type":"user","id":"bob"}}]}

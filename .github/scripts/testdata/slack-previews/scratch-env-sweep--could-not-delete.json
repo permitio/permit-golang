@@ -1,0 +1,47 @@
+{
+  "message": "scratch-env-sweep",
+  "case": "could-not-delete",
+  "channel": "rnd",
+  "when": "The daily sweep deleted some leftovers, but one may still exist, here because the API kept answering 503, so scratchenvs exited 1.",
+  "payload": {
+    "text": ":rotating_light: Leftover scratch environments could not all be deleted in permitio/permit-golang: 3 found, 2 deleted, 1 still there.",
+    "blocks": [
+      {
+        "type": "header",
+        "text": {
+          "type": "plain_text",
+          "text": ":rotating_light: Leftover scratch environments could not all be deleted: permitio/permit-golang",
+          "emoji": true
+        }
+      },
+      {
+        "type": "section",
+        "text": {
+          "type": "mrkdwn",
+          "text": ":x: *3 found, 2 deleted, 1 still there.* The job summary says what the API answered for each one still there.",
+          "verbatim": true
+        }
+      },
+      {
+        "type": "section",
+        "text": {
+          "type": "mrkdwn",
+          "text": "What to do: <https://github.com/permitio/permit-golang/blob/master/CONTRIBUTING.md#leftover-scratch-environments|Leftover scratch environments>.",
+          "verbatim": true
+        }
+      },
+      {
+        "type": "context",
+        "elements": [
+          {
+            "type": "mrkdwn",
+            "text": "Branch `master` · Commit <https://github.com/permitio/permit-golang/commit/0123456789abcdef0123456789abcdef01234567|0123456> · <https://github.com/permitio/permit-golang/actions/runs/42|View the run>",
+            "verbatim": true
+          }
+        ]
+      }
+    ],
+    "unfurl_links": false,
+    "unfurl_media": false
+  }
+}

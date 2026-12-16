@@ -96,7 +96,6 @@ func TestMain(m *testing.M) {
 	api("GET /v2/projects/{proj_id}/envs", reply("list_environments.200.json"), noMore)
 	api("GET /v2/projects/{proj_id}/envs/{env_id}", reply("get_environment.200.json"))
 	api("PATCH /v2/projects/{proj_id}/envs/{env_id}", reply("update_environment.200.json"))
-	api("GET /v2/projects/{proj_id}/envs/{env_id}/stats", reply("stats_environments.200.json"))
 	api("POST /v2/projects/{proj_id}/envs/{env_id}/copy/async",
 		withStatus(http.StatusAccepted, reply("copy_environment_async.202.json")))
 	api("GET /v2/projects/{proj_id}/envs/{env_id}/copy/async/{task_id}/result",
@@ -109,7 +108,6 @@ func TestMain(m *testing.M) {
 		reply("replace_resource.200.json"))
 	api("GET /v2/facts/{proj_id}/{env_id}/tenants", reply("list_tenants.200.page.json"))
 	api("GET /v2/facts/{proj_id}/{env_id}/tenants/{tenant_id}", reply("get_tenant.200.json"))
-	pdp("POST /facts/tenants", reply("create_tenant.200.json"))
 	api("GET /v2/facts/{proj_id}/{env_id}/tenants/{tenant_id}/users",
 		reply("list_tenant_users.200.json"))
 	api("POST /v2/facts/{proj_id}/{env_id}/tenants/{tenant_id}/users",
@@ -202,11 +200,6 @@ func TestMain(m *testing.M) {
 	api("GET /v2/facts/{proj_id}/{env_id}/relationship_tuples/detailed",
 		reply("list_relationship_tuples_detailed.200.json"))
 	api("DELETE /v2/facts/{proj_id}/{env_id}/relationship_tuples", deleted)
-	api("POST /v2/facts/{proj_id}/{env_id}/relationship_tuples/bulk",
-		reply("bulk_create_relationship_tuples.200.json"))
-	api("DELETE /v2/facts/{proj_id}/{env_id}/relationship_tuples/bulk",
-		reply("bulk_delete_relationship_tuples.200.json"))
-	pdp("POST /facts/relationship_tuples", reply("create_relationship_tuple.200.json"))
 	const bulk = "/v2/facts/{proj_id}/{env_id}/bulk/"
 	for _, b := range []struct{ route, op string }{
 		{"POST " + bulk + "users", "bulk_create_users"},

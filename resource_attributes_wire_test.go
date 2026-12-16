@@ -2,7 +2,6 @@ package permit_test
 
 import (
 	"context"
-	"iter"
 	"net/http"
 
 	"github.com/permitio/permit-golang/v2"
@@ -64,23 +63,6 @@ func fixtureAttribute() *models.ResourceAttributeRead {
 		"2026-10-15T10:00:00.123456")
 	a.Description = "Who owns it"
 	return &a
-}
-
-// firstAttributes returns the first n attributes that seq yields, and ends the loop there, so
-// that it asks for no page past them; or the first error that seq yields.
-func firstAttributes(seq iter.Seq2[models.ResourceAttributeRead, error], n int,
-) ([]models.ResourceAttributeRead, error) {
-	var got []models.ResourceAttributeRead
-	for attribute, err := range seq {
-		if err != nil {
-			return nil, err
-		}
-		got = append(got, attribute)
-		if len(got) == n {
-			break
-		}
-	}
-	return got, nil
 }
 
 // resourceAttributeCases returns the wire cases of the attributes of a resource of an environment.

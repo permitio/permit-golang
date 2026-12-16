@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -120,13 +119,6 @@ func mustError(t *testing.T, err error) *Error {
 		t.Fatalf("the call returned %v (%T), want a *Error", err, err)
 	}
 	return e
-}
-
-// isNilResult reports whether v, the result of a call, is a nil pointer, as a call that fails
-// returns.
-func isNilResult(v any) bool {
-	p := reflect.ValueOf(v)
-	return p.Kind() == reflect.Pointer && p.IsNil()
 }
 
 // TestRepliesAfterWhiteSpace checks that white space before the value of a reply, which JSON
@@ -608,7 +600,7 @@ func TestDataRepliesAddNothingToTheSet(t *testing.T) {
 		Status: http.StatusBadRequest,
 		Body:   `{"message":"the user of ` + password + ` and ` + token + ` is locked"}`,
 	})
-	c := userClient(t, api)
+	c := resourceClient(t, api)
 	ctx := t.Context()
 	users, errs := collect(t, c.Users.All(ctx, nil))
 	if errs != nil || len(users) != 1 || users[0].Attributes["password"] != password {

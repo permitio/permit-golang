@@ -57,7 +57,7 @@ func TestRoleAssignmentFilterLists(t *testing.T) {
 	api := mockpermit.NewAPI(t)
 	api.Handle("GET /v2/facts/{proj_id}/{env_id}/role_assignments", mockpermit.Reply{Body: `[]`})
 	opts := &RoleAssignmentsListOptions{Users: []string{"b", "a", ""}}
-	if _, err := userClient(t, api).RoleAssignments.List(t.Context(), opts); err != nil {
+	if _, err := resourceClient(t, api).RoleAssignments.List(t.Context(), opts); err != nil {
 		t.Fatal(err)
 	}
 	if got := onlyRequest(t, api).RawQuery; got != "user=b&user=a&user=" {
@@ -76,7 +76,7 @@ func TestBulkAssignMissingUserPolicy(t *testing.T) {
 		api := mockpermit.NewAPI(t)
 		api.Handle("POST /v2/facts/{proj_id}/{env_id}/role_assignments/bulk",
 			mockpermit.Reply{Body: `{}`})
-		_, err := userClient(t, api).RoleAssignments.BulkAssign(t.Context(), nil,
+		_, err := resourceClient(t, api).RoleAssignments.BulkAssign(t.Context(), nil,
 			&RoleAssignmentsBulkAssignOptions{MissingUserPolicy: policy})
 		if err != nil {
 			t.Fatal(err)

@@ -7,7 +7,6 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/permitio/permit-golang/v2/internal/testkit/mockpermit"
 	"github.com/permitio/permit-golang/v2/internal/transport"
 	"github.com/permitio/permit-golang/v2/internal/wire"
 	"github.com/permitio/permit-golang/v2/models"
@@ -19,17 +18,6 @@ const (
 	getUserRoute   = "GET /v2/facts/{proj_id}/{env_id}/users/{user_id}"
 )
 
-// assignmentBody is the body of a reply of the API that holds a role assignment: the role
-// editor of alice in the tenant tenant-a.
-const assignmentBody = `{"id":"00000000-0000-4000-8000-000000000035","user":"alice",` +
-	`"role":"editor","tenant":"tenant-a","user_id":"00000000-0000-4000-8000-000000000031",` +
-	`"role_id":"00000000-0000-4000-8000-000000000036",` +
-	`"tenant_id":"00000000-0000-4000-8000-000000000037",` +
-	`"organization_id":"00000000-0000-4000-8000-000000000001",` +
-	`"project_id":"00000000-0000-4000-8000-000000000002",` +
-	`"environment_id":"00000000-0000-4000-8000-000000000003",` +
-	`"created_at":"2026-10-15T14:00:00Z"}`
-
 // userBody is the body of a reply of the API that holds the user alice.
 const userBody = `{"key":"alice","id":"00000000-0000-4000-8000-000000000031",` +
 	`"organization_id":"00000000-0000-4000-8000-000000000001",` +
@@ -37,20 +25,6 @@ const userBody = `{"key":"alice","id":"00000000-0000-4000-8000-000000000031",` +
 	`"environment_id":"00000000-0000-4000-8000-000000000003",` +
 	`"created_at":"2026-10-14T09:30:00Z","updated_at":"2026-10-14T09:30:00Z",` +
 	`"attributes":{},"associated_tenants":[]}`
-
-// userClient returns a client of api with the scope p and e and opts, whose PDP is a server that
-// fails the test when anything reaches it.
-func userClient(t *testing.T, api *mockpermit.Server, opts ...Option) *Client {
-	t.Helper()
-	pdp := mockpermit.NewPDP(t)
-	t.Cleanup(pdp.AssertUntouched)
-	return decisionClient(t, api, pdp, append([]Option{WithScope("p", "e")}, opts...)...)
-}
-
-// unassignNotFoundBody is the body of a 404 of the API to an unassignment of a role that the
-// user does not have.
-const unassignNotFoundBody = `{"error_code":"NOT_FOUND","title":"Not Found",` +
-	`"message":"the user does not have the role in the tenant"}`
 
 // TestUserBodies checks, byte for byte against golden files, the bodies that the wire cases do not
 // send: the zero user, which sends the key, empty, and leaves the others out; one with the empty

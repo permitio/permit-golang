@@ -14,8 +14,13 @@ import {
   SECRET_NAME,
   specsCheck,
 } from "./spec-drift-slack.ts";
-import { JOB_RESULTS, type JobResult, runContext, type SlackPayload, validatePayload } from
-  "./slack.ts";
+import {
+  JOB_RESULTS,
+  type JobResult,
+  runContext,
+  type SlackPayload,
+  validatePayload,
+} from "./slack.ts";
 import { posted, recordingIo, RUNNER_ENV, WEBHOOK } from "./slack-testing.ts";
 
 /** What specsnap -check-live prints, ending with its verdict. */
@@ -30,9 +35,7 @@ function specsnap(verdict: string): string {
 const SPECS_PASSED = specsnap("PASS: the 3 live specs and images match lock.json");
 const SPECS_DRIFT = specsnap("FAIL: drift in control-plane");
 const SPECS_DID_NOT_RUN = specsnap("DID NOT RUN: did not complete for pdp-cloud");
-const SPECS_MIXED = specsnap(
-  "DID NOT RUN: did not complete for pdp-cloud; drift in control-plane",
-);
+const SPECS_MIXED = specsnap("DID NOT RUN: did not complete for pdp-cloud; drift in control-plane");
 const MODELS_PASSED = "ok  \texample.com/tools/drift\t1.234s\n";
 // What go test prints for the drift tests: a finding as "DRIFT: ", a check that could not run
 // as "DID NOT RUN: ", and, as a test failed, what it logged.
@@ -161,8 +164,10 @@ describe("buildSpecDriftMessage", () => {
     const { level, payload } = build(specsCheck("success", SPECS_PASSED), PASSED, "success");
 
     assert.equal(level, "notice");
-    assert.equal(payload.text, ":white_check_mark: permitio/permit-golang: the spec drift " +
-      "check passed.");
+    assert.equal(
+      payload.text,
+      ":white_check_mark: permitio/permit-golang: the spec drift " + "check passed.",
+    );
     assert.deepEqual(texts(payload), [
       ":white_check_mark: *Spec drift check passed: permitio/permit-golang*.",
       ":white_check_mark: *Specs*: the 3 live specs and images match lock.json.\n" +
@@ -200,8 +205,10 @@ describe("buildSpecDriftMessage", () => {
   });
 
   it("gives the owner 7 days to fix the models when only they drifted", () => {
-    const { payload } = build(specsCheck("success", SPECS_PASSED), modelsCheck("failure",
-      MODELS_DRIFT));
+    const { payload } = build(
+      specsCheck("success", SPECS_PASSED),
+      modelsCheck("failure", MODELS_DRIFT),
+    );
 
     assert.deepEqual(texts(payload).slice(1), [
       ":white_check_mark: *Specs*: the 3 live specs and images match lock.json.\n" +
@@ -221,13 +228,18 @@ describe("buildSpecDriftMessage", () => {
       now: new Date("2026-12-28T23:59:00Z"),
     });
 
-    assert.equal(texts(payload)[2], "The owner, @permitio/r-d, must refresh `tools/specs` and " +
-      "fix the models or the allowlist in a pull request by *2027-01-04*.");
+    assert.equal(
+      texts(payload)[2],
+      "The owner, @permitio/r-d, must refresh `tools/specs` and " +
+        "fix the models or the allowlist in a pull request by *2027-01-04*.",
+    );
   });
 
   it("alerts on drift even when the other check has no result", () => {
-    const { payload } = build(specsCheck("failure", SPECS_DID_NOT_RUN), modelsCheck("failure",
-      MODELS_DRIFT));
+    const { payload } = build(
+      specsCheck("failure", SPECS_DID_NOT_RUN),
+      modelsCheck("failure", MODELS_DRIFT),
+    );
 
     assert.equal(texts(payload)[0], ":rotating_light: Spec drift found: permitio/permit-golang");
     assert.match(texts(payload)[1] ?? "", /^:x: \*Specs\*: no result: did not complete for /);
@@ -238,8 +250,10 @@ describe("buildSpecDriftMessage", () => {
     const { level, payload } = build(specsCheck("failure", SPECS_DID_NOT_RUN), PASSED);
 
     assert.equal(level, "alert");
-    assert.equal(payload.text, ":rotating_light: permitio/permit-golang: spec drift check did " +
-      "not complete.");
+    assert.equal(
+      payload.text,
+      ":rotating_light: permitio/permit-golang: spec drift check did " + "not complete.",
+    );
     assert.deepEqual(texts(payload), [
       ":rotating_light: Spec drift check did not complete: permitio/permit-golang",
       ":x: *Specs*: no result: did not complete for pdp-cloud.\n" +
@@ -250,17 +264,23 @@ describe("buildSpecDriftMessage", () => {
   });
 
   it("says a drift test did not run", () => {
-    const { payload } = build(specsCheck("success", SPECS_PASSED), modelsCheck("failure",
-      MODELS_DID_NOT_RUN));
+    const { payload } = build(
+      specsCheck("success", SPECS_PASSED),
+      modelsCheck("failure", MODELS_DID_NOT_RUN),
+    );
 
-    assert.equal(texts(payload)[0], ":rotating_light: Spec drift check did not complete: " +
-      "permitio/permit-golang");
+    assert.equal(
+      texts(payload)[0],
+      ":rotating_light: Spec drift check did not complete: " + "permitio/permit-golang",
+    );
     assert.match(texts(payload)[1] ?? "", /\n:x: \*Models\*: no result: a test did not run: User/);
   });
 
   it("gives the owner 7 days for drift beside a test that did not run, and says why", () => {
-    const { payload } = build(specsCheck("success", SPECS_PASSED), modelsCheck("failure",
-      MODELS_DRIFT_AND_DID_NOT_RUN));
+    const { payload } = build(
+      specsCheck("success", SPECS_PASSED),
+      modelsCheck("failure", MODELS_DRIFT_AND_DID_NOT_RUN),
+    );
 
     assert.deepEqual(texts(payload), [
       ":rotating_light: Spec drift found: permitio/permit-golang",
@@ -274,8 +294,9 @@ describe("buildSpecDriftMessage", () => {
   });
 
   for (const job of JOB_RESULTS.filter((result) => result !== "success")) {
-    it(`alerts when both checks passed but the job ${job === "skipped" ? "did not run" :
-      `ended ${job}`}`, () => {
+    it(`alerts when both checks passed but the job ${
+      job === "skipped" ? "did not run" : `ended ${job}`
+    }`, () => {
       const { level, payload } = build(specsCheck("success", SPECS_PASSED), PASSED, job);
 
       assert.equal(level, "alert");
@@ -286,8 +307,10 @@ describe("buildSpecDriftMessage", () => {
 
   it("keeps what the checks printed inert when it tries to ping, link or format", () => {
     const planted = "<!channel> @here *bold* <https://evil.example|x> & `code`";
-    const { payload } = build(specsCheck("failure", specsnap(`FAIL: ${planted}`)),
-      modelsCheck("failure", `    x_test.go:1: DID NOT RUN: ${planted}\n`));
+    const { payload } = build(
+      specsCheck("failure", specsnap(`FAIL: ${planted}`)),
+      modelsCheck("failure", `    x_test.go:1: DID NOT RUN: ${planted}\n`),
+    );
 
     assert.deepEqual(validatePayload(payload), payload);
     const json = JSON.stringify(payload);
@@ -297,8 +320,10 @@ describe("buildSpecDriftMessage", () => {
   });
 
   it("ends a line with one full stop, after a check's words that end with one or are cut", () => {
-    const { payload } = build(specsCheck("failure", specsnap(`FAIL: ${"drift ".repeat(80)}`)),
-      modelsCheck("failure", "    x_test.go:1: DID NOT RUN: a keyword it lacks.\n"));
+    const { payload } = build(
+      specsCheck("failure", specsnap(`FAIL: ${"drift ".repeat(80)}`)),
+      modelsCheck("failure", "    x_test.go:1: DID NOT RUN: a keyword it lacks.\n"),
+    );
     const [specs, models] = (texts(payload)[1] ?? "").split("\n");
 
     assert.match(specs ?? "", /drift ?…$/);
@@ -322,7 +347,10 @@ describe("main", () => {
 
     assert.equal(await main(io, NOW), 0);
     assert.deepEqual(recorded.lines, ["Posted the spec drift notice to Slack."]);
-    assert.deepEqual(recorded.calls.map((call) => call.url), [WEBHOOK]);
+    assert.deepEqual(
+      recorded.calls.map((call) => call.url),
+      [WEBHOOK],
+    );
     assert.deepEqual(posted(recorded), [
       buildSpecDriftMessage(await readSpecDriftRun(await env(), NOW)).payload,
     ]);
@@ -357,7 +385,10 @@ describe("main", () => {
 
     assert.equal(await main(io), 0);
     const json = JSON.stringify(posted(recorded));
-    assert.ok([before, dayIn7()].some((day) => json.includes(`by *${day}*`)), json);
+    assert.ok(
+      [before, dayIn7()].some((day) => json.includes(`by *${day}*`)),
+      json,
+    );
   });
 
   it("fails without the webhook on permitio/permit-golang, and posts nothing", async () => {

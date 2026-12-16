@@ -37,8 +37,11 @@ const PASSED_REPORT =
   mutationModule(".", "PASS", detected(36, 39, "92.31")) +
   mutationModule("tools", "PASS", detected(195, 205, "95.12")) +
   mutationModule("tools/upgrade", "PASS", detected(40, 40, "100.00")) +
-  mutationModule("skills/permit-golang-v2-migration", "PASS", "gremlins found nothing to mutate " +
-    "in `skills/permit-golang-v2-migration`.") +
+  mutationModule(
+    "skills/permit-golang-v2-migration",
+    "PASS",
+    "gremlins found nothing to mutate " + "in `skills/permit-golang-v2-migration`.",
+  ) +
   "mutationgate: PASS\n";
 
 const CONTEXT = runContext(RUNNER_ENV);
@@ -87,8 +90,10 @@ describe("parseMutationReport", () => {
   });
 
   it("takes mutationgate's last verdict, and none when it printed none", () => {
-    assert.equal(parseMutationReport("mutationgate: PASS\nmutationgate: DID NOT RUN\n").verdict,
-      "DID NOT RUN");
+    assert.equal(
+      parseMutationReport("mutationgate: PASS\nmutationgate: DID NOT RUN\n").verdict,
+      "DID NOT RUN",
+    );
     assert.deepEqual(parseMutationReport("go: downloading\n"), { modules: [], verdict: null });
   });
 
@@ -105,8 +110,10 @@ describe("buildMutationMessage", () => {
 
     assert.equal(level, "notice");
     assert.deepEqual(validatePayload(payload), payload);
-    assert.equal(payload.text, ":white_check_mark: permitio/permit-golang: the weekly mutation " +
-      "tests ran.");
+    assert.equal(
+      payload.text,
+      ":white_check_mark: permitio/permit-golang: the weekly mutation " + "tests ran.",
+    );
     assert.deepEqual(texts(payload), [
       ":white_check_mark: *Weekly mutation tests ran: permitio/permit-golang*. The efficacy by " +
         "module, and the mutants that lived, which the job summary lists:",
@@ -223,7 +230,10 @@ describe("main", () => {
 
     assert.equal(await main(io), 0);
     assert.deepEqual(recorded.lines, ["Posted the weekly mutation notice to Slack."]);
-    assert.deepEqual(recorded.calls.map((call) => call.url), [WEBHOOK]);
+    assert.deepEqual(
+      recorded.calls.map((call) => call.url),
+      [WEBHOOK],
+    );
     assert.deepEqual(posted(recorded), [
       buildMutationMessage(await readMutationRun(await env(PASSED_REPORT))).payload,
     ]);

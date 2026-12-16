@@ -197,10 +197,7 @@ export async function readBenchRun(env: Env): Promise<BenchRun> {
   return {
     context: runContext(env),
     job: jobResult(env, "BENCH_RESULT"),
-    report: benchReport(
-      stepOutcome(env, "REPORT_OUTCOME"),
-      await readReport(env, "BENCH_REPORT"),
-    ),
+    report: benchReport(stepOutcome(env, "REPORT_OUTCOME"), await readReport(env, "BENCH_REPORT")),
   };
 }
 

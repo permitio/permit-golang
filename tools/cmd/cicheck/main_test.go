@@ -1204,7 +1204,7 @@ func TestCheck(t *testing.T) {
 			},
 		},
 		{
-			// The type check's package.json and lock of the Slack scripts pin exact versions.
+			// The package.json and lock of the Slack scripts pin exact versions.
 			name: "a version in a file of .github/scripts that is not a shell script",
 			changes: []change{{
 				file: ".github/scripts/package.json",

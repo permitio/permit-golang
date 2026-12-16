@@ -109,8 +109,9 @@ function mutationModule(dir: string, verdict: string, notice: string): string {
 }
 
 function mutantsDetected(detected: number, ran: number, percent: string): string {
-  return `The tests detected ${detected} of the ${ran} mutants that ran: ${percent}%, ` +
-    "threshold 0%.";
+  return (
+    `The tests detected ${detected} of the ${ran} mutants that ran: ${percent}%, ` + "threshold 0%."
+  );
 }
 
 const MUTATION_ROOT = mutationModule(".", "PASS", mutantsDetected(412, 448, "91.96"));
@@ -344,8 +345,7 @@ export const MESSAGES: readonly PreviewMessage[] = [
       },
       {
         case: "worst-case",
-        when:
-          "A test of the limits, not a real run: a long branch name with special characters.",
+        when: "A test of the limits, not a real run: a long branch name with special characters.",
         env: { GITHUB_REF_NAME: LONG_BRANCH },
       },
       {
@@ -542,7 +542,8 @@ export const MESSAGES: readonly PreviewMessage[] = [
       },
       {
         case: "no-previous-result",
-        when: "There is no previous result to compare with, such as on a new Go version, so " +
+        when:
+          "There is no previous result to compare with, such as on a new Go version, so " +
           "nothing is posted.",
         files: {
           BENCH_REPORT: benchOutput(
@@ -577,8 +578,9 @@ export const MESSAGES: readonly PreviewMessage[] = [
         when: "benchreport could not read the benchmarks' output, so the bench job failed.",
         env: { BENCH_RESULT: "failure", REPORT_OUTCOME: "failure" },
         files: {
-          BENCH_REPORT: benchOutput("DID NOT RUN: bench.txt:9: BenchmarkCheck-4 reports no " +
-            "allocs/op"),
+          BENCH_REPORT: benchOutput(
+            "DID NOT RUN: bench.txt:9: BenchmarkCheck-4 reports no " + "allocs/op",
+          ),
         },
       },
       {

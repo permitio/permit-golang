@@ -435,7 +435,10 @@ describe("main", () => {
     });
 
     assert.equal(await main(io), 0);
-    assert.deepEqual(recorded.calls.map((call) => call.url), [WEBHOOK]);
+    assert.deepEqual(
+      recorded.calls.map((call) => call.url),
+      [WEBHOOK],
+    );
     assert.deepEqual(posted(recorded), [buildReleasePayload(run())]);
     assert.deepEqual(recorded.lines, ["Posted the release announcement to Slack."]);
   });
@@ -451,10 +454,17 @@ describe("main", () => {
         assert.ok(payload.text.startsWith(":x: Release failed: permitio/permit-golang v2.1.0"));
         assert.equal(payload.blocks[0]?.type, "header");
         assert.ok(
-          (fieldText(payload, "Jobs") ?? "").split("\n").includes(`:x: ${job.name} ${
-            result === "failure" ? "failed" : result === "cancelled" ? "was cancelled" :
-              "did not run"
-          }`),
+          (fieldText(payload, "Jobs") ?? "")
+            .split("\n")
+            .includes(
+              `:x: ${job.name} ${
+                result === "failure"
+                  ? "failed"
+                  : result === "cancelled"
+                    ? "was cancelled"
+                    : "did not run"
+              }`,
+            ),
         );
         assert.ok(blockTexts(payload).some((text) => text.includes(RUN_LINK)));
         assert.deepEqual(recorded.lines, ["Posted that the release failed to Slack."]);

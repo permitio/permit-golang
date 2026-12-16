@@ -5,13 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
-import {
-  benchReport,
-  buildBenchAlert,
-  main,
-  readBenchRun,
-  SECRET_NAME,
-} from "./bench-slack.ts";
+import { benchReport, buildBenchAlert, main, readBenchRun, SECRET_NAME } from "./bench-slack.ts";
 import {
   ended,
   JOB_RESULTS,
@@ -32,14 +26,17 @@ function benchreport(verdict: string): string {
   );
 }
 
-const PASS_VERDICT = "PASS: no median more than 20% higher in ns/op or allocs/op in the 4 " +
-  "benchmarks compared";
-const NO_PREVIOUS_VERDICT = "NO PREVIOUS RESULT: previous.txt does not exist; there is nothing " +
+const PASS_VERDICT =
+  "PASS: no median more than 20% higher in ns/op or allocs/op in the 4 " + "benchmarks compared";
+const NO_PREVIOUS_VERDICT =
+  "NO PREVIOUS RESULT: previous.txt does not exist; there is nothing " +
   "to compare the 4 benchmarks with";
 const PASSED = benchreport(PASS_VERDICT);
 const NO_PREVIOUS = benchreport(NO_PREVIOUS_VERDICT);
-const REGRESSED = benchreport("REGRESSION: BenchmarkCheck-4 ns/op +25.0% (4000 -> 5000); " +
-  "BenchmarkBulkCheck/checks=100-4 allocs/op +30.0% (1200 -> 1560)");
+const REGRESSED = benchreport(
+  "REGRESSION: BenchmarkCheck-4 ns/op +25.0% (4000 -> 5000); " +
+    "BenchmarkBulkCheck/checks=100-4 allocs/op +30.0% (1200 -> 1560)",
+);
 const DID_NOT_RUN = benchreport("DID NOT RUN: current.txt holds no benchmark result");
 
 const CONTEXT = runContext(RUNNER_ENV);
@@ -98,14 +95,27 @@ describe("benchReport", () => {
 
   it("has no result when the step's outcome and the verdict disagree", () => {
     for (const [outcome, text, why] of [
-      ["failure", PASSED, "the step that runs benchreport failed, and benchreport's verdict is " +
-        "PASS"],
-      ["failure", REGRESSED, "the step that runs benchreport failed, and benchreport's verdict " +
-        "is REGRESSION"],
-      ["success", DID_NOT_RUN, "the step that runs benchreport passed, and benchreport's " +
-        "verdict is DID NOT RUN"],
-      ["cancelled", NO_PREVIOUS, "the step that runs benchreport was cancelled, and " +
-        "benchreport's verdict is NO PREVIOUS RESULT"],
+      [
+        "failure",
+        PASSED,
+        "the step that runs benchreport failed, and benchreport's verdict is " + "PASS",
+      ],
+      [
+        "failure",
+        REGRESSED,
+        "the step that runs benchreport failed, and benchreport's verdict " + "is REGRESSION",
+      ],
+      [
+        "success",
+        DID_NOT_RUN,
+        "the step that runs benchreport passed, and benchreport's " + "verdict is DID NOT RUN",
+      ],
+      [
+        "cancelled",
+        NO_PREVIOUS,
+        "the step that runs benchreport was cancelled, and " +
+          "benchreport's verdict is NO PREVIOUS RESULT",
+      ],
     ] as const) {
       assert.deepEqual(benchReport(outcome, text), { state: "no-result", why });
     }
@@ -113,10 +123,16 @@ describe("benchReport", () => {
 
   it("has no result when benchreport printed no verdict, or the step left no report", () => {
     for (const [outcome, text, why] of [
-      ["success", "go: build failed\n", "the step that runs benchreport passed, and " +
-        "benchreport printed no verdict"],
-      ["failure", "", "the step that runs benchreport failed, and benchreport printed no " +
-        "verdict"],
+      [
+        "success",
+        "go: build failed\n",
+        "the step that runs benchreport passed, and " + "benchreport printed no verdict",
+      ],
+      [
+        "failure",
+        "",
+        "the step that runs benchreport failed, and benchreport printed no " + "verdict",
+      ],
       ["failure", null, "the step that runs benchreport failed"],
       ["skipped", null, "the step that runs benchreport did not run"],
       [null, null, "the step that runs benchreport did not run"],
@@ -144,8 +160,10 @@ describe("buildBenchAlert", () => {
   it("lists each regression, with the benchmark as code and the change in words", () => {
     const payload = alert("success", REGRESSED);
 
-    assert.equal(payload.text, ":rotating_light: permitio/permit-golang: the benchmarks " +
-      "regressed.");
+    assert.equal(
+      payload.text,
+      ":rotating_light: permitio/permit-golang: the benchmarks " + "regressed.",
+    );
     assert.deepEqual(texts(payload), [
       ":rotating_light: Benchmarks regressed: permitio/permit-golang",
       ":x: *The benchmarks regressed*: 2 medians are more than 20% above the previous result " +
@@ -160,8 +178,10 @@ describe("buildBenchAlert", () => {
   });
 
   it("counts one regression in the singular", () => {
-    const payload = alert("success", benchreport("REGRESSION: BenchmarkCheck-4 allocs/op " +
-      "+Inf% (0 -> 2)"));
+    const payload = alert(
+      "success",
+      benchreport("REGRESSION: BenchmarkCheck-4 allocs/op " + "+Inf% (0 -> 2)"),
+    );
 
     assert.deepEqual(texts(payload).slice(1, 3), [
       ":x: *The benchmarks regressed*: 1 median is more than 20% above the previous result on " +
@@ -178,8 +198,10 @@ describe("buildBenchAlert", () => {
   });
 
   it("cuts a long list of regressions to fit one section", () => {
-    const many = Array.from({ length: 60 }, (_, index) =>
-      `BenchmarkCase${index}/size=${"x".repeat(40)}-4 ns/op +25.0% (4000 -> 5000)`);
+    const many = Array.from(
+      { length: 60 },
+      (_, index) => `BenchmarkCase${index}/size=${"x".repeat(40)}-4 ns/op +25.0% (4000 -> 5000)`,
+    );
     const payload = alert("success", benchreport(`REGRESSION: ${many.join("; ")}`));
 
     assert.deepEqual(validatePayload(payload), payload);
@@ -189,8 +211,10 @@ describe("buildBenchAlert", () => {
   it("gives benchreport's reason when it did not run", () => {
     const payload = alert("failure", DID_NOT_RUN, "failure");
 
-    assert.equal(payload.text, ":rotating_light: permitio/permit-golang: the benchmark report " +
-      "did not complete.");
+    assert.equal(
+      payload.text,
+      ":rotating_light: permitio/permit-golang: the benchmark report " + "did not complete.",
+    );
     assert.deepEqual(texts(payload), [
       ":rotating_light: Benchmark report did not complete: permitio/permit-golang",
       ":x: *The benchmark report did not complete*: benchreport did not run: current.txt holds " +
@@ -222,8 +246,10 @@ describe("buildBenchAlert", () => {
     const planted = "<!channel> @here *bold* <https://evil.example|x> & `code`";
     for (const payload of [
       alert("failure", benchreport(`DID NOT RUN: ${planted}`), "failure"),
-      alert("success", benchreport(`REGRESSION: ${planted}; Bench<!here>-4 ns/op +25.0% ` +
-        "(1 -> 2)")),
+      alert(
+        "success",
+        benchreport(`REGRESSION: ${planted}; Bench<!here>-4 ns/op +25.0% ` + "(1 -> 2)"),
+      ),
     ]) {
       assert.deepEqual(validatePayload(payload), payload);
       const json = JSON.stringify(payload);
@@ -305,7 +331,10 @@ describe("main", () => {
 
     assert.equal(await main(io), 0);
     assert.deepEqual(recorded.lines, ["Posted the benchmark alert to Slack."]);
-    assert.deepEqual(recorded.calls.map((call) => call.url), [WEBHOOK]);
+    assert.deepEqual(
+      recorded.calls.map((call) => call.url),
+      [WEBHOOK],
+    );
     const run = await readBenchRun(await env(REGRESSED));
     assert.ok(run.report.state === "regressed");
     assert.deepEqual(posted(recorded), [buildBenchAlert({ ...run, report: run.report })]);

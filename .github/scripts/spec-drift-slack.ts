@@ -242,10 +242,7 @@ export async function readSpecDriftRun(env: Env, now: Date): Promise<SpecDriftRu
     context: runContext(env),
     job: jobResult(env, "SPEC_DRIFT_RESULT"),
     specs: specsCheck(stepOutcome(env, "SPECS_OUTCOME"), await readReport(env, "SPECS_REPORT")),
-    models: modelsCheck(
-      stepOutcome(env, "MODELS_OUTCOME"),
-      await readReport(env, "MODELS_REPORT"),
-    ),
+    models: modelsCheck(stepOutcome(env, "MODELS_OUTCOME"), await readReport(env, "MODELS_REPORT")),
     now,
   };
 }

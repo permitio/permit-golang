@@ -190,11 +190,12 @@ updates:
         patterns: ["*"]
         update-types: [minor, patch]
 
-  # The packages of the type check of the Slack scripts, in .github/scripts/package.json:
-  # TypeScript and the types of Node, at exact versions. The npm ecosystem covers pnpm, and
-  # updates package.json and pnpm-lock.yaml together. A security update can take a version
-  # younger than the minimumReleaseAge of .github/scripts/pnpm-workspace.yaml, which pnpm
-  # install then refuses until the version is 7 days old.
+  # The packages of the type check and the formatter of the Slack scripts, in
+  # .github/scripts/package.json: TypeScript, the types of Node and oxfmt, at exact versions. The
+  # npm ecosystem covers pnpm, and updates package.json and pnpm-lock.yaml together. A security
+  # update can take a version younger than the minimumReleaseAge of
+  # .github/scripts/pnpm-workspace.yaml, which pnpm install then refuses until the version is
+  # 7 days old.
   - package-ecosystem: npm
     directory: /.github/scripts
     schedule:

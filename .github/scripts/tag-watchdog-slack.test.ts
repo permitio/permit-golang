@@ -4,12 +4,7 @@ import { describe, it } from "node:test";
 
 import { runContext, type SlackPayload, validatePayload } from "./slack.ts";
 import { posted, recordingIo, RUNNER_ENV, WEBHOOK } from "./slack-testing.ts";
-import {
-  buildWatchdogMessage,
-  main,
-  readWatchdogRun,
-  SECRET_NAME,
-} from "./tag-watchdog-slack.ts";
+import { buildWatchdogMessage, main, readWatchdogRun, SECRET_NAME } from "./tag-watchdog-slack.ts";
 
 const CONTEXT = runContext({ ...RUNNER_ENV, GITHUB_REF_NAME: "v2.1.0" });
 const GUIDE =

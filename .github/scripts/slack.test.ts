@@ -174,8 +174,10 @@ describe("truncate", () => {
 });
 
 describe("validatePayload", () => {
-  const fields = (count: number, text = "x") =>
-    ({ type: "section", fields: Array.from({ length: count }, () => ({ type: "mrkdwn", text })) });
+  const fields = (count: number, text = "x") => ({
+    type: "section",
+    fields: Array.from({ length: count }, () => ({ type: "mrkdwn", text })),
+  });
   const withBlock = (block: unknown) => ({ ...PAYLOAD, blocks: [block] });
 
   it("takes every kind of block the scripts send, as it is", () => {

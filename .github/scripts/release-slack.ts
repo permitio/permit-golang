@@ -209,9 +209,7 @@ function listed(names: readonly string[]): string {
 
 /** What stopped the release: each job that failed or was cancelled, or those that did not run. */
 function why(run: ReleaseRun): string {
-  const stopped = run.jobs.filter(
-    (job) => job.result === "failure" || job.result === "cancelled",
-  );
+  const stopped = run.jobs.filter((job) => job.result === "failure" || job.result === "cancelled");
   if (stopped.length > 0) {
     return stopped.map((job) => `${job.name} ${ended(job.result)}`).join("; ");
   }
@@ -237,8 +235,7 @@ export function buildFailurePayload(run: ReleaseRun): SlackPayload {
         "before you run the workflow again.";
   const headline =
     published && verify !== "success"
-      ? `*${version} is published, but verify ${ended(verify)}*: ` +
-        verifyWords(run.verification)
+      ? `*${version} is published, but verify ${ended(verify)}*: ` + verifyWords(run.verification)
       : `*The release of ${version} failed*: ${reason}. The run's log says why.${draft}`;
   const jobs = `*Jobs*\n${run.jobs.map(jobLine).join("\n")}`;
   const fields: MrkdwnText[] = [mrkdwn(jobs)];

@@ -356,11 +356,14 @@ describe("readSweepRun", () => {
     ["a mode in another case", { MODE: "Delete" }, /MODE is "Delete"/],
   ] as const) {
     it(`refuses ${name}`, () => {
-      assert.throws(() => run(env), (error) => {
-        assert.ok(error instanceof InputError);
-        assert.match(error.message, problem);
-        return true;
-      });
+      assert.throws(
+        () => run(env),
+        (error) => {
+          assert.ok(error instanceof InputError);
+          assert.match(error.message, problem);
+          return true;
+        },
+      );
     });
   }
 

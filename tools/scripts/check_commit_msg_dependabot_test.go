@@ -27,7 +27,7 @@ func TestCheckCommitMsgDependabot(t *testing.T) {
 		"actions-tooling-table.txt", // five updates or more, which Dependabot lists in a table
 		"pre-commit-one-hook.txt",   // a hook, named by its URL, and a shortened subject
 		"pre-commit-two-hooks.txt",  // two hooks
-		"npm-tooling.txt",           // the tooling group of the Slack scripts' type check
+		"npm-tooling.txt",           // the tooling group of the Slack scripts' checks
 	}
 	// The commit-msg hook checks a message before git cleans it up, and CI checks it with
 	// --committed as git log prints it.

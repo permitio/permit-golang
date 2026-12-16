@@ -20,7 +20,8 @@
 // step of each job that posts, in bash, which says the run failed when the script's post did
 // not succeed; run-failed-step.ts runs it for the tests and the previews. Node 24 runs those
 // scripts as they are, stripping the types, and needs no package: fetch, fs and the test
-// runner are Node's own. Only `tsc` comes from package.json, to check the types in CI.
+// runner are Node's own. Only `tsc` and `oxfmt` come from package.json, to check the types and
+// the format in CI.
 //
 // The webhook is never printed: only an https://hooks.slack.com/services/ URL whose path is
 // letters, digits, `_`, `-` and `/` is posted to, and an error names the secret, never its value.
@@ -374,7 +375,7 @@ function headerAt(block: JsonObject, path: string): Block {
 
 function sectionAt(block: JsonObject, path: string): Block {
   const hasText = "text" in block;
-  if (hasText === ("fields" in block)) {
+  if (hasText === "fields" in block) {
     invalid(path, hasText ? "has both text and fields" : "has neither text nor fields");
   }
   if (hasText) {

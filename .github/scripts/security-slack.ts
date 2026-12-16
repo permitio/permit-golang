@@ -577,9 +577,7 @@ function assessTrees(summary: SecuritySummary, alerts: string[], notices: string
   const entries = checkEntries(summary);
   const broken = entries.filter(isBroken).length;
   if (broken > 0) {
-    alerts.push(
-      plural(broken, "accept entry expired or stale", "accept entries expired or stale"),
-    );
+    alerts.push(plural(broken, "accept entry expired or stale", "accept entries expired or stale"));
   }
   const reported = govulncheck.length - toFix;
   if (reported > 0) {
@@ -603,9 +601,7 @@ function assessTrees(summary: SecuritySummary, alerts: string[], notices: string
   if (severe > 0) {
     alerts.push(plural(severe, "HIGH/CRITICAL Trivy finding", "HIGH/CRITICAL Trivy findings"));
   } else if (trivy.length > 0) {
-    notices.push(
-      `${plural(trivy.length, "Trivy finding", "Trivy findings")}, none HIGH/CRITICAL`,
-    );
+    notices.push(`${plural(trivy.length, "Trivy finding", "Trivy findings")}, none HIGH/CRITICAL`);
   }
 }
 
@@ -898,9 +894,7 @@ function tagWatchdogField(watchdog: ScanRun["tagWatchdog"]): string {
   if (watchdog.result === "success") {
     return ":white_check_mark: Every tag was published by the release rules.";
   }
-  return (
-    `:x: The tag watchdog ${ended(watchdog.result)}, so the tags were not checked. ${LOG}`
-  );
+  return `:x: The tag watchdog ${ended(watchdog.result)}, so the tags were not checked. ${LOG}`;
 }
 
 function dependabotAlertsField(alerts: NonNullable<ScanRun["dependabotAlerts"]>): string {
@@ -964,8 +958,7 @@ function newerReleasesField(report: NewerReport): string {
 /** One finding: its severity, advisory, package and versions, fix and trees. */
 function findingLine(finding: Listed): string {
   const id = escapeMrkdwn(finding.id);
-  const advisory =
-    finding.url === "" ? id : `<${finding.url.replaceAll("&", "&amp;")}|${id}>`;
+  const advisory = finding.url === "" ? id : `<${finding.url.replaceAll("&", "&amp;")}|${id}>`;
   const versions = finding.versions.map((version) => escapeMrkdwn(version, 60)).join(", ");
   const fix =
     finding.fixes.length === 0
@@ -1002,9 +995,7 @@ function summarySections(summary: SecuritySummary): Block[] {
   const govulncheck = listFindings(summary.trees, "govulncheck");
   if (govulncheck.length > 0) {
     blocks.push(
-      section(
-        `*govulncheck findings*\n${fitLines(govulncheck.map(findingLine), MAX_LIST_LINES)}`,
-      ),
+      section(`*govulncheck findings*\n${fitLines(govulncheck.map(findingLine), MAX_LIST_LINES)}`),
     );
   }
   // Only the HIGH and CRITICAL Trivy findings, when there are any: they are what to fix
@@ -1031,9 +1022,7 @@ function summarySections(summary: SecuritySummary): Block[] {
       (tree.state === "" ? "a scanner did not complete" : escapeMrkdwn(tree.state, 200)),
   );
   if (incomplete.length > 0) {
-    blocks.push(
-      section(`*Trees not fully scanned*\n${fitLines(incomplete, MAX_LIST_LINES)}`),
-    );
+    blocks.push(section(`*Trees not fully scanned*\n${fitLines(incomplete, MAX_LIST_LINES)}`));
   }
   return blocks;
 }

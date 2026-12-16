@@ -26,10 +26,10 @@ const (
 // editor, grants permissions to them and removes permissions from them, reads the ancestors and the
 // descendants of a role, and creates or replaces many roles at once; [Client.Roles] holds it. A
 // method that acts on one role takes its key or its ID, such as editor, and sends it as one segment
-// of the path, escaped; a key that holds a /, a ?, a #, a %, a backslash or a control character,
-// which no escaping keeps in one segment, is an error that matches [ErrInvalidConfig], and the call
-// sends no request. A role extends other roles with the Extends of its create or its update, such
-// as [models.RoleUpdate]; no method adds or removes one role that it extends.
+// of the path, escaped; a key that holds a /, a ?, a #, a %, a backslash or an ASCII control
+// character, which no escaping keeps in one segment, is an error that matches [ErrInvalidConfig],
+// and the call sends no request. A role extends other roles with the Extends of its create or its
+// update, such as [models.RoleUpdate]; no method adds or removes one role that it extends.
 //
 // A role's attributes are a [models.Attributes], whose values may be of any JSON type, such as a
 // number or an object, each number kept as a json.Number with every digit of the reply.
@@ -163,8 +163,8 @@ func (s *RolesService) All(ctx context.Context, opts *RolesListOptions,
 // Get returns an error, and no role:
 //
 //   - for a scope without an environment, or a roleKey that is empty, . or .., or holds a /, a ?, a
-//     #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig], and no
-//     request for the role; without WithScope, the lookup of the scope comes first;
+//     #, a %, a backslash or an ASCII control character: an error that matches [ErrInvalidConfig],
+//     and no request for the role; without WithScope, the lookup of the scope comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrNotFound] when the environment has no such role;
 //   - for a reply in 200-299 that is not a JSON object of a role: an Error that says so;
@@ -219,8 +219,8 @@ func (s *RolesService) Create(ctx context.Context, role models.RoleCreate,
 // Update returns an error, and no role:
 //
 //   - for a scope without an environment, or a roleKey that is empty, . or .., or holds a /, a ?, a
-//     #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig], and no
-//     request for the role; without WithScope, the lookup of the scope comes first;
+//     #, a %, a backslash or an ASCII control character: an error that matches [ErrInvalidConfig],
+//     and no request for the role; without WithScope, the lookup of the scope comes first;
 //   - for an attribute of update that cannot be JSON, such as a value that is a function: an
 //     error that matches ErrInvalidConfig, and no request for the role;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -249,8 +249,8 @@ func (s *RolesService) Update(ctx context.Context, roleKey string, update models
 // Delete returns an error:
 //
 //   - for a scope without an environment, or a roleKey that is empty, . or .., or holds a /, a ?, a
-//     #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig], and no
-//     request for the role; without WithScope, the lookup of the scope comes first;
+//     #, a %, a backslash or an ASCII control character: an error that matches [ErrInvalidConfig],
+//     and no request for the role; without WithScope, the lookup of the scope comes first;
 //   - for a reply with an error status other than 404: an [Error] with the status and the body
 //     of the reply, such as one that matches [ErrForbidden] for a key that may not delete the
 //     role;
@@ -281,8 +281,8 @@ func (s *RolesService) Delete(ctx context.Context, roleKey string) error {
 // AssignPermissions returns an error, and no role:
 //
 //   - for a scope without an environment, or a roleKey that is empty, . or .., or holds a /, a ?, a
-//     #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig], and no
-//     request for the role; without WithScope, the lookup of the scope comes first;
+//     #, a %, a backslash or an ASCII control character: an error that matches [ErrInvalidConfig],
+//     and no request for the role; without WithScope, the lookup of the scope comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrNotFound] when the environment has no such role, or one whose
 //     Detail names each field that the API rejects for a 422;
@@ -314,8 +314,8 @@ func (s *RolesService) AssignPermissions(ctx context.Context, roleKey string,
 // RemovePermissions returns an error, and no role:
 //
 //   - for a scope without an environment, or a roleKey that is empty, . or .., or holds a /, a ?, a
-//     #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig], and no
-//     request for the role; without WithScope, the lookup of the scope comes first;
+//     #, a %, a backslash or an ASCII control character: an error that matches [ErrInvalidConfig],
+//     and no request for the role; without WithScope, the lookup of the scope comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrNotFound] when the environment has no such role, or one whose
 //     Detail names each field that the API rejects for a 422;
@@ -345,8 +345,8 @@ func (s *RolesService) RemovePermissions(ctx context.Context, roleKey string,
 // Ancestors returns an error, and no roles:
 //
 //   - for a scope without an environment, or a roleKey that is empty, . or .., or holds a /, a ?, a
-//     #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig], and no
-//     request for the roles; without WithScope, the lookup of the scope comes first;
+//     #, a %, a backslash or an ASCII control character: an error that matches [ErrInvalidConfig],
+//     and no request for the roles; without WithScope, the lookup of the scope comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrNotFound] for a 404;
 //   - for a reply in 200-299 that is not a JSON object whose roles are a list of roles: an Error
@@ -371,8 +371,8 @@ func (s *RolesService) Ancestors(ctx context.Context, roleKey string) ([]models.
 // Descendants returns an error, and no roles:
 //
 //   - for a scope without an environment, or a roleKey that is empty, . or .., or holds a /, a ?, a
-//     #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig], and no
-//     request for the roles; without WithScope, the lookup of the scope comes first;
+//     #, a %, a backslash or an ASCII control character: an error that matches [ErrInvalidConfig],
+//     and no request for the roles; without WithScope, the lookup of the scope comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrNotFound] for a 404;
 //   - for a reply in 200-299 that is not a JSON object whose roles are a list of roles: an Error

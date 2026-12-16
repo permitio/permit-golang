@@ -320,7 +320,7 @@ client, err := permit.New(
 
 `permit.New` checks the scope and returns an error that matches `permit.ErrInvalidConfig` for an
 environment without a project, an empty project, and a project or an environment that is `.` or
-`..`, or that holds a `/`, a `?`, a `#`, a `%`, a backslash or a control character
+`..`, or that holds a `/`, a `?`, a `#`, a `%`, a backslash or an ASCII control character
 ([M-wire-6](#M-wire-6)); v1's `SetContext` returned no error. An empty environment gives a client
 that acts on a project only. Without `permit.WithScope`, the client acts on the scope of its API
 key, as [M-scope-2](#M-scope-2) says.
@@ -4516,7 +4516,7 @@ once, as v1 did, pass `permit.WithRetry(permit.RetryPolicy{})`.
 <a id="M-wire-6"></a>
 ### M-wire-6: A path parameter that no escaping keeps in one segment fails before the request
 
-- v1: a key or an ID that holds a `/`, a `?`, a `#`, a `%`, a backslash or a control character sent escaped in the path, such as `GET /v2/facts/{proj_id}/{env_id}/users/a%2Fb` for the get of the user `a/b`
+- v1: a key or an ID that holds a `/`, a `?`, a `#`, a `%`, a backslash or an ASCII control character sent escaped in the path, such as `GET /v2/facts/{proj_id}/{env_id}/users/a%2Fb` for the get of the user `a/b`
 - v2: an error that matches `permit.ErrInvalidConfig`, with the rule `path.segment.unsendable`, and no request
 
 v1 escaped each key or ID in the path of a request, such as `a%2Fb` for `a/b`, but no escaping
@@ -4524,10 +4524,10 @@ keeps such a value in one segment on the way to the API. The API decodes an esca
 routes a request, so the request reaches another route or object. The PDP container, which
 `permit.WithFactsViaPDP` sends the facts to, forwards the path that it decoded, so that an escaped
 `?`, `#` or `%` cuts or splits it: a sync of the user `alice?x` would reach the user `alice`. A
-server may also read a backslash as a `/`, and a control character is dropped or fails the
-request. v2 fails the call with an error that matches `permit.ErrInvalidConfig`, and sends
-nothing, when a path parameter holds a `/`, a `?`, a `#`, a `%`, a backslash or a control
-character, U+0000 to U+001F or U+007F. Pass a key or an ID as the API returns it, not
+server may also read a backslash as a `/`, and an ASCII control character is dropped or fails
+the request. v2 fails the call with an error that matches `permit.ErrInvalidConfig`, and sends
+nothing, when a path parameter holds a `/`, a `?`, a `#`, a `%`, a backslash or an ASCII
+control character, U+0000 to U+001F or U+007F. Pass a key or an ID as the API returns it, not
 percent-encoded: v2 escapes the other characters, such as a space or an `é`, and sends `:`, `@`
 and `+` as they are.
 

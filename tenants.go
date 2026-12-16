@@ -27,7 +27,7 @@ const (
 // [Client.Tenants] holds it. A method that acts on one tenant takes its key or its ID, such as
 // tenant-a, and one that acts on a user in it the key or the ID of the user too, such as alice, and
 // sends each as one segment of the path, escaped; a key that holds a /, a ?, a #, a %, a backslash
-// or a control character, which no escaping keeps in one segment, is an error that matches
+// or an ASCII control character, which no escaping keeps in one segment, is an error that matches
 // [ErrInvalidConfig], and the call sends no request.
 //
 // Its calls are calls of the facts API. By default they go to the Permit API, under
@@ -216,8 +216,8 @@ func (s *TenantsService) All(ctx context.Context, opts *TenantsListOptions,
 //
 // Get returns an error, and no tenant:
 //
-//   - for a tenantKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or a control
-//     character: an error that matches [ErrInvalidConfig], and no request for the tenant;
+//   - for a tenantKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or an ASCII
+//     control character: an error that matches [ErrInvalidConfig], and no request for the tenant;
 //   - through a copy of [TenantsService.WaitForSync]: an error that matches ErrInvalidConfig,
 //     and no request, as the PDP container answers a read without waiting;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -278,8 +278,8 @@ func (s *TenantsService) Create(ctx context.Context, tenant models.TenantCreate,
 //
 // Update returns an error, and no tenant:
 //
-//   - for a tenantKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or a control
-//     character: an error that matches [ErrInvalidConfig], and no request for the tenant;
+//   - for a tenantKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or an ASCII
+//     control character: an error that matches [ErrInvalidConfig], and no request for the tenant;
 //   - through a copy of [TenantsService.WaitForSync]: an error that matches ErrInvalidConfig,
 //     and no request, as the PDP container answers an update without waiting;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -314,8 +314,8 @@ func (s *TenantsService) Update(ctx context.Context, tenantKey string,
 //
 // Delete returns an error:
 //
-//   - for a tenantKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or a control
-//     character: an error that matches [ErrInvalidConfig], and no request for the tenant;
+//   - for a tenantKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or an ASCII
+//     control character: an error that matches [ErrInvalidConfig], and no request for the tenant;
 //   - through a copy of [TenantsService.WaitForSync]: an error that matches ErrInvalidConfig,
 //     and no request, as the PDP container answers a delete without waiting;
 //   - for a reply with an error status other than 404: an [Error] with the status and the body
@@ -347,9 +347,9 @@ func (s *TenantsService) Delete(ctx context.Context, tenantKey string) error {
 //
 // ListUsers returns every failure as an error, and never a page with it:
 //
-//   - a tenantKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or a control
-//     character, or a Page or a PerPage less than zero: an error that matches [ErrInvalidConfig],
-//     and no request for the users;
+//   - a tenantKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or an ASCII
+//     control character, or a Page or a PerPage less than zero: an error that matches
+//     [ErrInvalidConfig], and no request for the users;
 //   - through a copy of [TenantsService.WaitForSync]: an error that matches ErrInvalidConfig,
 //     and no request, as the PDP container answers a list without waiting;
 //   - a reply with an error status, such as 422 for a PerPage above 100: an [Error] with the
@@ -416,8 +416,8 @@ func (s *TenantsService) AllUsers(ctx context.Context, tenantKey string,
 //
 // AddUser returns an error, and no user:
 //
-//   - for a tenantKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or a control
-//     character: an error that matches [ErrInvalidConfig], and no request for the tenant;
+//   - for a tenantKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or an ASCII
+//     control character: an error that matches [ErrInvalidConfig], and no request for the tenant;
 //   - through a copy of [TenantsService.WaitForSync]: an error that matches ErrInvalidConfig,
 //     and no request, as the PDP container answers the add of a user without waiting;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -458,8 +458,8 @@ func (s *TenantsService) AddUser(ctx context.Context, tenantKey string, user mod
 // RemoveUser returns an error:
 //
 //   - for a tenantKey or a userKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash
-//     or a control character: an error that matches [ErrInvalidConfig], and no request for the
-//     user;
+//     or an ASCII control character: an error that matches [ErrInvalidConfig], and no request for
+//     the user;
 //   - through a copy of [TenantsService.WaitForSync]: an error that matches ErrInvalidConfig,
 //     and no request, as the PDP container answers the removal of a user without waiting;
 //   - for a reply with an error status other than 404: an [Error] with the status and the body

@@ -117,7 +117,8 @@ func apiKeysRequest(opts *APIKeysListOptions) (request, ListOptions) {
 // GetEnvironmentKey returns an error, and no key:
 //
 //   - for a projectKey or an environmentKey that is empty, . or .., or holds a /, a ?, a #, a %, a
-//     backslash or a control character: an error that matches [ErrInvalidConfig], and no request;
+//     backslash or an ASCII control character: an error that matches [ErrInvalidConfig], and no
+//     request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrNotFound] when the project has no such environment;
 //   - for a reply in 200-299 that is not a JSON object of an API key: an Error that says so;
@@ -189,8 +190,8 @@ func (s *APIKeysService) All(ctx context.Context, opts *APIKeysListOptions,
 //
 // Get returns an error, and no key:
 //
-//   - for an apiKeyID that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or a control
-//     character: an error that matches [ErrInvalidConfig], and no request;
+//   - for an apiKeyID that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or an ASCII
+//     control character: an error that matches [ErrInvalidConfig], and no request;
 //   - for the apiKeyID scope, which names the route of the scope of the API key, not a key: an
 //     error that matches ErrInvalidConfig and says so, and no request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -241,8 +242,8 @@ func (s *APIKeysService) Create(ctx context.Context, key models.APIKeyCreate,
 //
 // Delete returns an error:
 //
-//   - for an apiKeyID that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or a control
-//     character: an error that matches [ErrInvalidConfig], and no request;
+//   - for an apiKeyID that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or an ASCII
+//     control character: an error that matches [ErrInvalidConfig], and no request;
 //   - for the apiKeyID scope, which names the route of the scope of the API key, not a key: an
 //     error that matches ErrInvalidConfig and says so, and no request;
 //   - for a reply with an error status other than 404: an [Error] with the status and the body
@@ -274,8 +275,8 @@ func (s *APIKeysService) Delete(ctx context.Context, apiKeyID string) error {
 //
 // RotateSecret returns an error, and no key:
 //
-//   - for an apiKeyID that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or a control
-//     character: an error that matches [ErrInvalidConfig], and no request;
+//   - for an apiKeyID that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or an ASCII
+//     control character: an error that matches [ErrInvalidConfig], and no request;
 //   - for the apiKeyID scope, which names the route of the scope of the API key, not a key: an
 //     error that matches ErrInvalidConfig and says so, and no request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,

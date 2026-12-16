@@ -148,10 +148,10 @@ func doList[T any](ctx context.Context, c *Client, r request, shape listShape) (
 // Facts operation that goes to the PDP goes to its route under /facts: the operation that
 // rest.Op.ViaPDP gives, which exchange returns and its errors name. Before it sends anything, it
 // returns ErrClosed after Close, and an error that matches ErrInvalidConfig for a path parameter
-// that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or a control character, naming
-// its placeholder, and for a body that cannot be JSON. It bounds the call, every attempt and every
-// wait between them, by its timeout, as timeoutOf gives it, when ctx has no deadline, and writes
-// one Debug line for each attempt.
+// that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or an ASCII control character,
+// naming its placeholder, and for a body that cannot be JSON. It bounds the call, every attempt and
+// every wait between them, by its timeout, as timeoutOf gives it, when ctx has no deadline, and
+// writes one Debug line for each attempt.
 //
 // The credential of r.bearer is replaced in the call's errors and Debug lines, as the members of
 // the client's Set are, through a Set of the call alone, so that it never joins the client's Set.

@@ -28,10 +28,10 @@ const (
 // returns the API's error.
 //
 // A method that acts on one config takes its key or its ID, such as approvals, and sends it as one
-// segment of the path, escaped; a key that holds a /, a ?, a #, a %, a backslash or a control
-// character, which no escaping keeps in one segment, is an error that matches [ErrInvalidConfig],
-// and the call sends no request. Delete sends it as the spec's route of the delete says, without
-// the /config segment of the other routes.
+// segment of the path, escaped; a key that holds a /, a ?, a #, a %, a backslash or an ASCII
+// control character, which no escaping keeps in one segment, is an error that matches
+// [ErrInvalidConfig], and the call sends no request. Delete sends it as the spec's route of the
+// delete says, without the /config segment of the other routes.
 //
 // The bearer token of a webhook is a [models.Secret]: Create and Update send its Value, and the
 // client adds each such token of at least 8 bytes to the credentials that its errors and its log
@@ -165,7 +165,7 @@ func (s *ElementsConfigsService) All(ctx context.Context, opts *ListOptions,
 // Get returns an error, and no config:
 //
 //   - for a scope without an environment, or an elementsConfigKey that is empty, . or .., or holds
-//     a /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     a /, a ?, a #, a %, a backslash or an ASCII control character: an error that matches
 //     [ErrInvalidConfig], and no request for the config; without WithScope, the lookup of the scope
 //     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -248,7 +248,7 @@ func (s *ElementsConfigsService) Create(ctx context.Context, config models.Eleme
 // Update returns an error, and no config:
 //
 //   - for a scope without an environment, or an elementsConfigKey that is empty, . or .., or holds
-//     a /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     a /, a ?, a #, a %, a backslash or an ASCII control character: an error that matches
 //     [ErrInvalidConfig], and no request for the config; without WithScope, the lookup of the scope
 //     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -294,7 +294,7 @@ func (s *ElementsConfigsService) Update(ctx context.Context, elementsConfigKey s
 // Delete returns an error:
 //
 //   - for a scope without an environment, or an elementsConfigKey that is empty, . or .., or holds
-//     a /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     a /, a ?, a #, a %, a backslash or an ASCII control character: an error that matches
 //     [ErrInvalidConfig], and no request for the config; without WithScope, the lookup of the scope
 //     comes first;
 //   - for a reply with an error status other than 404: an [Error] with the status and the body

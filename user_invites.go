@@ -26,9 +26,9 @@ const (
 //
 // A method that acts on one invite takes it as userInviteID, such as the ID of the invite that
 // Create returns, and sends it as it is given, as one segment of the path, escaped; a value that
-// holds a /, a ?, a #, a %, a backslash or a control character, which no escaping keeps in one
-// segment, is an error that matches [ErrInvalidConfig], and the call sends no request. The API's
-// documentation says that the path takes "Either the unique id of the user_invite, or the
+// holds a /, a ?, a #, a %, a backslash or an ASCII control character, which no escaping keeps in
+// one segment, is an error that matches [ErrInvalidConfig], and the call sends no request. The
+// API's documentation says that the path takes "Either the unique id of the user_invite, or the
 // URL-friendly key of the user_invite", but the API finds an invite by its ID only: it answers the
 // key of an invite with 404.
 //
@@ -172,8 +172,9 @@ func (s *UserInvitesService) All(ctx context.Context, opts *UserInvitesListOptio
 // Get returns an error, and no invite:
 //
 //   - for a scope without an environment, or a userInviteID that is empty, . or .., or holds a /, a
-//     ?, a #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig],
-//     and no request for the invite; without WithScope, the lookup of the scope comes first;
+//     ?, a #, a %, a backslash or an ASCII control character: an error that matches
+//     [ErrInvalidConfig], and no request for the invite; without WithScope, the lookup of the scope
+//     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrNotFound] for a 404;
 //   - for a reply in 200-299 that is not a JSON object of an invite: an Error that says so;
@@ -231,8 +232,9 @@ func (s *UserInvitesService) Create(ctx context.Context, invite models.ElementsU
 // Update returns an error, and no invite:
 //
 //   - for a scope without an environment, or a userInviteID that is empty, . or .., or holds a /, a
-//     ?, a #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig],
-//     and no request for the invite; without WithScope, the lookup of the scope comes first;
+//     ?, a #, a %, a backslash or an ASCII control character: an error that matches
+//     [ErrInvalidConfig], and no request for the invite; without WithScope, the lookup of the scope
+//     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrNotFound] for a 404, or one whose Detail names each field that
 //     the API rejects for a 422;
@@ -265,8 +267,9 @@ func (s *UserInvitesService) Update(ctx context.Context, userInviteID string,
 // Approve returns an error, and no user:
 //
 //   - for a scope without an environment, or a userInviteID that is empty, . or .., or holds a /, a
-//     ?, a #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig],
-//     and no request for the invite; without WithScope, the lookup of the scope comes first;
+//     ?, a #, a %, a backslash or an ASCII control character: an error that matches
+//     [ErrInvalidConfig], and no request for the invite; without WithScope, the lookup of the scope
+//     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrNotFound] for a 404, or one whose Detail names each field that
 //     the API rejects for a 422; the API's documentation says that it answers 400 when the invite
@@ -307,8 +310,9 @@ func (s *UserInvitesService) Approve(ctx context.Context, userInviteID string,
 // Delete returns an error:
 //
 //   - for a scope without an environment, or a userInviteID that is empty, . or .., or holds a /, a
-//     ?, a #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig],
-//     and no request for the invite; without WithScope, the lookup of the scope comes first;
+//     ?, a #, a %, a backslash or an ASCII control character: an error that matches
+//     [ErrInvalidConfig], and no request for the invite; without WithScope, the lookup of the scope
+//     comes first;
 //   - for a reply with an error status other than 404: an [Error] with the status and the body
 //     of the reply, such as one that matches [ErrForbidden] for a key that may not delete the
 //     invite;

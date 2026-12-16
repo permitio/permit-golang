@@ -19,8 +19,8 @@ const (
 // ProjectsService lists, reads, creates, changes and deletes the projects of the organization of
 // the client's API key; [Client.Projects] holds it. A method that acts on one project takes its key
 // or its ID, such as my-project, and sends it as one segment of the path, escaped; a key that holds
-// a /, a ?, a #, a %, a backslash or a control character, which no escaping keeps in one segment,
-// is an error that matches [ErrInvalidConfig], and the call sends no request.
+// a /, a ?, a #, a %, a backslash or an ASCII control character, which no escaping keeps in one
+// segment, is an error that matches [ErrInvalidConfig], and the call sends no request.
 //
 // Its calls need no scope: they send no lookup of the scope of the API key, and fill in no
 // project and no environment from [WithScope], so they work with an organization-level API key,
@@ -90,7 +90,7 @@ func (s *ProjectsService) All(ctx context.Context, opts *ListOptions,
 //
 // Get returns an error, and no project:
 //
-//   - for a projectKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or a
+//   - for a projectKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or an ASCII
 //     control character: an error that matches [ErrInvalidConfig], and no request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     which matches [ErrNotFound] when the organization has no such project;
@@ -140,7 +140,7 @@ func (s *ProjectsService) Create(ctx context.Context, project models.ProjectCrea
 //
 // Update returns an error, and no project:
 //
-//   - for a projectKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or a
+//   - for a projectKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or an ASCII
 //     control character: an error that matches [ErrInvalidConfig], and no request;
 //   - for a field of update that cannot be JSON, such as Settings that are [models.Some] of a nil
 //     map: an error that matches ErrInvalidConfig, and no request;
@@ -171,7 +171,7 @@ func (s *ProjectsService) Update(ctx context.Context, projectKey string,
 //
 // Delete returns an error:
 //
-//   - for a projectKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or a
+//   - for a projectKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or an ASCII
 //     control character: an error that matches [ErrInvalidConfig], and no request;
 //   - for a reply with an error status other than 404: an [Error] with the status and the body
 //     of the reply, such as one that matches [ErrForbidden] for a key that may not delete the

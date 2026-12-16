@@ -24,8 +24,8 @@ const (
 // Each method takes the key or the ID of the resource first, such as document, and then the key or
 // the ID of the role of the resource that the rule grants, such as viewer, in the order in which
 // the route names them. The call sends each as one segment of the path, escaped; a key that holds a
-// /, a ?, a #, a %, a backslash or a control character, which no escaping keeps in one segment, is
-// an error that matches [ErrInvalidConfig], and the call sends no request.
+// /, a ?, a #, a %, a backslash or an ASCII control character, which no escaping keeps in one
+// segment, is an error that matches [ErrInvalidConfig], and the call sends no request.
 //
 // Its calls act on the environment of the client's scope, whose project and environment fill the
 // route: those that [WithScope] gives, or else those of the client's API key, which the first call
@@ -58,7 +58,7 @@ type ImplicitGrantsService struct {
 // Create returns an error, and no rule:
 //
 //   - for a scope without an environment, or a resourceKey or a roleKey that is empty, . or .., or
-//     holds a /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     holds a /, a ?, a #, a %, a backslash or an ASCII control character: an error that matches
 //     [ErrInvalidConfig], and no request for the grant; without WithScope, the lookup of the scope
 //     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -98,7 +98,7 @@ func (s *ImplicitGrantsService) Create(ctx context.Context, resourceKey, roleKey
 // Delete returns an error:
 //
 //   - for a scope without an environment, or a resourceKey or a roleKey that is empty, . or .., or
-//     holds a /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     holds a /, a ?, a #, a %, a backslash or an ASCII control character: an error that matches
 //     [ErrInvalidConfig], and no request for the grant; without WithScope, the lookup of the scope
 //     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -135,7 +135,7 @@ func (s *ImplicitGrantsService) Delete(ctx context.Context, resourceKey, roleKey
 // UpdateConditions returns an error, and no conditions:
 //
 //   - for a scope without an environment, or a resourceKey or a roleKey that is empty, . or .., or
-//     holds a /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     holds a /, a ?, a #, a %, a backslash or an ASCII control character: an error that matches
 //     [ErrInvalidConfig], and no request for the conditions; without WithScope, the lookup of the
 //     scope comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,

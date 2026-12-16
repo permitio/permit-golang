@@ -2373,9 +2373,9 @@ request record leaves out requests to these routes.
 - paths with `wire.Path`, which escapes each path parameter on its own with `url.PathEscape`, and
   returns a `*wire.PathError`, with the validation rule `path.segment.empty` or
   `path.segment.dot`, for an empty parameter or one that is `.` or `..`, and then
-  `path.segment.unsendable` for one that holds a `/`, a `?`, a `#`, a `%`, a backslash or a control
-  character, which no escaping keeps in one segment on the way to the API, before anything is
-  sent.
+  `path.segment.unsendable` for one that holds a `/`, a `?`, a `#`, a `%`, a backslash or an ASCII
+  control character, which no escaping keeps in one segment on the way to the API, before anything
+  is sent.
 
 `TestRepositoryDeprecatedParams`, in `tools/registry_test.go`, checks `wire.DeprecatedParams`
 against the specs: it lists every query parameter that a spec marks deprecated, and no parameter

@@ -21,9 +21,9 @@ const (
 // values; [Client.UserAttributes] holds it. The values that a user holds for them are a part of the
 // user, in its attributes, which this service neither reads nor changes. A method that acts on one
 // attribute takes its key or its ID, such as department, which the call sends as one segment of the
-// path, escaped; a key that holds a /, a ?, a #, a %, a backslash or a control character, which no
-// escaping keeps in one segment, is an error that matches [ErrInvalidConfig], and the call sends no
-// request.
+// path, escaped; a key that holds a /, a ?, a #, a %, a backslash or an ASCII control character,
+// which no escaping keeps in one segment, is an error that matches [ErrInvalidConfig], and the call
+// sends no request.
 //
 // The API takes and returns an attribute of the users as it does an attribute of a resource, so
 // the calls take a [models.ResourceAttributeCreate] or a [models.ResourceAttributeUpdate], and
@@ -117,8 +117,9 @@ func (s *UserAttributesService) All(ctx context.Context, opts *ListOptions,
 // Get returns an error, and no attribute:
 //
 //   - for a scope without an environment, or an attributeKey that is empty, . or .., or holds a /,
-//     a ?, a #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig],
-//     and no request for the attribute; without WithScope, the lookup of the scope comes first;
+//     a ?, a #, a %, a backslash or an ASCII control character: an error that matches
+//     [ErrInvalidConfig], and no request for the attribute; without WithScope, the lookup of the
+//     scope comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrNotFound] when the users have no such attribute;
 //   - for a reply in 200-299 that is not a JSON object of an attribute: an Error that says so;
@@ -184,8 +185,9 @@ func (s *UserAttributesService) Create(ctx context.Context,
 // Update returns an error, and no attribute:
 //
 //   - for a scope without an environment, or an attributeKey that is empty, . or .., or holds a /,
-//     a ?, a #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig],
-//     and no request for the attribute; without WithScope, the lookup of the scope comes first;
+//     a ?, a #, a %, a backslash or an ASCII control character: an error that matches
+//     [ErrInvalidConfig], and no request for the attribute; without WithScope, the lookup of the
+//     scope comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrNotFound] when the users have no such attribute, or one whose
 //     Detail names each field that the API rejects for a 422;
@@ -220,8 +222,9 @@ func (s *UserAttributesService) Update(ctx context.Context, attributeKey string,
 // Delete returns an error:
 //
 //   - for a scope without an environment, or an attributeKey that is empty, . or .., or holds a /,
-//     a ?, a #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig],
-//     and no request for the attribute; without WithScope, the lookup of the scope comes first;
+//     a ?, a #, a %, a backslash or an ASCII control character: an error that matches
+//     [ErrInvalidConfig], and no request for the attribute; without WithScope, the lookup of the
+//     scope comes first;
 //   - for a reply with an error status other than 404: an [Error] with the status and the body
 //     of the reply, such as one that matches [ErrForbidden] for a key that may not delete the
 //     attribute;

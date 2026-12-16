@@ -26,9 +26,9 @@ const (
 // [Client.ResourceRoles] holds it. Each method takes the key or the ID of the resource first, such
 // as document, and a method that acts on one role takes the key or the ID of the role after it,
 // such as editor. The call sends each as one segment of the path, escaped; a key that holds a /, a
-// ?, a #, a %, a backslash or a control character, which no escaping keeps in one segment, is an
-// error that matches [ErrInvalidConfig], and the call sends no request. A role extends other roles
-// of its resource with the Extends of its create or its update, such as
+// ?, a #, a %, a backslash or an ASCII control character, which no escaping keeps in one segment,
+// is an error that matches [ErrInvalidConfig], and the call sends no request. A role extends other
+// roles of its resource with the Extends of its create or its update, such as
 // [models.ResourceRoleUpdate]; no method adds or removes one role that it extends.
 //
 // A role's attributes are a [models.Attributes], whose values may be of any JSON type, such as a
@@ -59,8 +59,8 @@ type ResourceRolesService struct {
 // List returns every failure as an error, and never a page with it:
 //
 //   - a scope without an environment, or a resourceKey that is empty, . or .., or holds a /, a ?, a
-//     #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig], and no
-//     request for the list; without WithScope, the lookup of the scope comes first;
+//     #, a %, a backslash or an ASCII control character: an error that matches [ErrInvalidConfig],
+//     and no request for the list; without WithScope, the lookup of the scope comes first;
 //   - a Page or a PerPage less than zero: an error that matches ErrInvalidConfig, and no request
 //     for the list;
 //   - a reply with an error status, such as 422 for a PerPage above 100: an [Error] with the
@@ -113,7 +113,7 @@ func (s *ResourceRolesService) All(ctx context.Context, resourceKey string, opts
 // Get returns an error, and no role:
 //
 //   - for a scope without an environment, or a resourceKey or a roleKey that is empty, . or .., or
-//     holds a /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     holds a /, a ?, a #, a %, a backslash or an ASCII control character: an error that matches
 //     [ErrInvalidConfig], and no request for the role; without WithScope, the lookup of the scope
 //     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -143,8 +143,9 @@ func (s *ResourceRolesService) Get(ctx context.Context, resourceKey, roleKey str
 // Create returns an error, and no role:
 //
 //   - for a scope without an environment, or a resourceKey that is empty, . or .., or holds a /, a
-//     ?, a #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig],
-//     and no request for the role; without WithScope, the lookup of the scope comes first;
+//     ?, a #, a %, a backslash or an ASCII control character: an error that matches
+//     [ErrInvalidConfig], and no request for the role; without WithScope, the lookup of the scope
+//     comes first;
 //   - for an attribute of role that cannot be JSON, such as a value that is a channel: an error
 //     that matches ErrInvalidConfig, and no request for the role;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -178,7 +179,7 @@ func (s *ResourceRolesService) Create(ctx context.Context, resourceKey string,
 // Update returns an error, and no role:
 //
 //   - for a scope without an environment, or a resourceKey or a roleKey that is empty, . or .., or
-//     holds a /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     holds a /, a ?, a #, a %, a backslash or an ASCII control character: an error that matches
 //     [ErrInvalidConfig], and no request for the role; without WithScope, the lookup of the scope
 //     comes first;
 //   - for an attribute of update that cannot be JSON, such as a value that is a function: an
@@ -213,7 +214,7 @@ func (s *ResourceRolesService) Update(ctx context.Context, resourceKey, roleKey 
 // Delete returns an error:
 //
 //   - for a scope without an environment, or a resourceKey or a roleKey that is empty, . or .., or
-//     holds a /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     holds a /, a ?, a #, a %, a backslash or an ASCII control character: an error that matches
 //     [ErrInvalidConfig], and no request for the role; without WithScope, the lookup of the scope
 //     comes first;
 //   - for a reply with an error status other than 404: an [Error] with the status and the body
@@ -248,7 +249,7 @@ func (s *ResourceRolesService) Delete(ctx context.Context, resourceKey, roleKey 
 // AssignPermissions returns an error, and no role:
 //
 //   - for a scope without an environment, or a resourceKey or a roleKey that is empty, . or .., or
-//     holds a /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     holds a /, a ?, a #, a %, a backslash or an ASCII control character: an error that matches
 //     [ErrInvalidConfig], and no request for the role; without WithScope, the lookup of the scope
 //     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -285,7 +286,7 @@ func (s *ResourceRolesService) AssignPermissions(ctx context.Context, resourceKe
 // RemovePermissions returns an error, and no role:
 //
 //   - for a scope without an environment, or a resourceKey or a roleKey that is empty, . or .., or
-//     holds a /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     holds a /, a ?, a #, a %, a backslash or an ASCII control character: an error that matches
 //     [ErrInvalidConfig], and no request for the role; without WithScope, the lookup of the scope
 //     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -319,7 +320,7 @@ func (s *ResourceRolesService) RemovePermissions(ctx context.Context, resourceKe
 // Ancestors returns an error, and no roles:
 //
 //   - for a scope without an environment, or a resourceKey or a roleKey that is empty, . or .., or
-//     holds a /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     holds a /, a ?, a #, a %, a backslash or an ASCII control character: an error that matches
 //     [ErrInvalidConfig], and no request for the roles; without WithScope, the lookup of the scope
 //     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -348,7 +349,7 @@ func (s *ResourceRolesService) Ancestors(ctx context.Context, resourceKey, roleK
 // Descendants returns an error, and no roles:
 //
 //   - for a scope without an environment, or a resourceKey or a roleKey that is empty, . or .., or
-//     holds a /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     holds a /, a ?, a #, a %, a backslash or an ASCII control character: an error that matches
 //     [ErrInvalidConfig], and no request for the roles; without WithScope, the lookup of the scope
 //     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,

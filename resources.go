@@ -21,8 +21,8 @@ const (
 // ResourcesService lists, reads, creates, replaces, changes and deletes the resources of an
 // environment, the types of objects that permissions protect, such as document; [Client.Resources]
 // holds it. A method that acts on one resource takes its key or its ID, such as document, and sends
-// it as one segment of the path, escaped; a key that holds a /, a ?, a #, a %, a backslash or a
-// control character, which no escaping keeps in one segment, is an error that matches
+// it as one segment of the path, escaped; a key that holds a /, a ?, a #, a %, a backslash or an
+// ASCII control character, which no escaping keeps in one segment, is an error that matches
 // [ErrInvalidConfig], and the call sends no request.
 //
 // Its calls act on the environment of the client's scope, whose project and environment fill the
@@ -136,8 +136,9 @@ func (s *ResourcesService) All(ctx context.Context, opts *ResourcesListOptions,
 // Get returns an error, and no resource:
 //
 //   - for a scope without an environment, or a resourceKey that is empty, . or .., or holds a /, a
-//     ?, a #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig],
-//     and no request for the resource; without WithScope, the lookup of the scope comes first;
+//     ?, a #, a %, a backslash or an ASCII control character: an error that matches
+//     [ErrInvalidConfig], and no request for the resource; without WithScope, the lookup of the
+//     scope comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     which matches [ErrNotFound] when the environment has no such resource;
 //   - for a reply in 200-299 that is not a JSON object of a resource: an Error that says so;
@@ -210,8 +211,9 @@ func (s *ResourcesService) Create(ctx context.Context, resource models.ResourceC
 // Replace returns an error, and no resource:
 //
 //   - for a scope without an environment, or a resourceKey that is empty, . or .., or holds a /, a
-//     ?, a #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig],
-//     and no request for the resource; without WithScope, the lookup of the scope comes first;
+//     ?, a #, a %, a backslash or an ASCII control character: an error that matches
+//     [ErrInvalidConfig], and no request for the resource; without WithScope, the lookup of the
+//     scope comes first;
 //   - for a field of resource that cannot be JSON: an error that matches ErrInvalidConfig, and
 //     no request for the resource;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -247,8 +249,9 @@ func (s *ResourcesService) Replace(ctx context.Context, resourceKey string,
 // Update returns an error, and no resource:
 //
 //   - for a scope without an environment, or a resourceKey that is empty, . or .., or holds a /, a
-//     ?, a #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig],
-//     and no request for the resource; without WithScope, the lookup of the scope comes first;
+//     ?, a #, a %, a backslash or an ASCII control character: an error that matches
+//     [ErrInvalidConfig], and no request for the resource; without WithScope, the lookup of the
+//     scope comes first;
 //   - for a field of update that cannot be JSON, such as an attribute of a role whose value is
 //     a function: an error that matches ErrInvalidConfig, and no request for the resource;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -284,8 +287,9 @@ func (s *ResourcesService) Update(ctx context.Context, resourceKey string,
 // Delete returns an error:
 //
 //   - for a scope without an environment, or a resourceKey that is empty, . or .., or holds a /, a
-//     ?, a #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig],
-//     and no request for the resource; without WithScope, the lookup of the scope comes first;
+//     ?, a #, a %, a backslash or an ASCII control character: an error that matches
+//     [ErrInvalidConfig], and no request for the resource; without WithScope, the lookup of the
+//     scope comes first;
 //   - for a reply with an error status other than 404: an [Error] with the status and the body
 //     of the reply, such as one that matches [ErrForbidden] for a key that may not delete the
 //     resource;

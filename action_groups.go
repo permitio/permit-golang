@@ -21,7 +21,7 @@ const (
 // read and write; [Client.ResourceActionGroups] holds it. Each method takes the key or the ID of
 // the resource first, such as document, and a method that acts on one action group takes the
 // group's key or its ID next, such as editing. Each key is sent as one segment of the path,
-// escaped; a key that holds a /, a ?, a #, a %, a backslash or a control character, which no
+// escaped; a key that holds a /, a ?, a #, a %, a backslash or an ASCII control character, which no
 // escaping keeps in one segment, is an error that matches [ErrInvalidConfig], and the call sends no
 // request.
 //
@@ -52,8 +52,8 @@ type ResourceActionGroupsService struct {
 // List returns every failure as an error, and never a page with it:
 //
 //   - a scope without an environment, or a resourceKey that is empty, . or .., or holds a /, a ?, a
-//     #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig], and no
-//     request for the list; without WithScope, the lookup of the scope comes first;
+//     #, a %, a backslash or an ASCII control character: an error that matches [ErrInvalidConfig],
+//     and no request for the list; without WithScope, the lookup of the scope comes first;
 //   - a Page or a PerPage less than zero: an error that matches ErrInvalidConfig, and no request
 //     for the list;
 //   - a reply with an error status, such as 422 for a PerPage above 100: an [Error] with the
@@ -115,9 +115,9 @@ func (s *ResourceActionGroupsService) All(ctx context.Context, resourceKey strin
 // Get returns an error, and no action group:
 //
 //   - for a scope without an environment, or a resourceKey or an actionGroupKey that is empty, . or
-//     .., or holds a /, a ?, a #, a %, a backslash or a control character: an error that matches
-//     [ErrInvalidConfig], and no request for the action group; without WithScope, the lookup of the
-//     scope comes first;
+//     .., or holds a /, a ?, a #, a %, a backslash or an ASCII control character: an error that
+//     matches [ErrInvalidConfig], and no request for the action group; without WithScope, the
+//     lookup of the scope comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     which matches [ErrNotFound] when the environment has no such resource, or the resource no
 //     such action group;
@@ -152,8 +152,9 @@ func (s *ResourceActionGroupsService) Get(ctx context.Context,
 // Create returns an error, and no action group:
 //
 //   - for a scope without an environment, or a resourceKey that is empty, . or .., or holds a /, a
-//     ?, a #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig],
-//     and no request for the action group; without WithScope, the lookup of the scope comes first;
+//     ?, a #, a %, a backslash or an ASCII control character: an error that matches
+//     [ErrInvalidConfig], and no request for the action group; without WithScope, the lookup of the
+//     scope comes first;
 //   - for a field of group that cannot be JSON, such as an attribute whose value is a channel:
 //     an error that matches ErrInvalidConfig, and no request for the action group;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -196,9 +197,9 @@ func (s *ResourceActionGroupsService) Create(ctx context.Context, resourceKey st
 // Update returns an error, and no action group:
 //
 //   - for a scope without an environment, or a resourceKey or an actionGroupKey that is empty, . or
-//     .., or holds a /, a ?, a #, a %, a backslash or a control character: an error that matches
-//     [ErrInvalidConfig], and no request for the action group; without WithScope, the lookup of the
-//     scope comes first;
+//     .., or holds a /, a ?, a #, a %, a backslash or an ASCII control character: an error that
+//     matches [ErrInvalidConfig], and no request for the action group; without WithScope, the
+//     lookup of the scope comes first;
 //   - for a field of update that cannot be JSON, such as an attribute whose value is a function:
 //     an error that matches ErrInvalidConfig, and no request for the action group;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -238,9 +239,9 @@ func (s *ResourceActionGroupsService) Update(ctx context.Context,
 // Delete returns an error:
 //
 //   - for a scope without an environment, or a resourceKey or an actionGroupKey that is empty, . or
-//     .., or holds a /, a ?, a #, a %, a backslash or a control character: an error that matches
-//     [ErrInvalidConfig], and no request for the action group; without WithScope, the lookup of the
-//     scope comes first;
+//     .., or holds a /, a ?, a #, a %, a backslash or an ASCII control character: an error that
+//     matches [ErrInvalidConfig], and no request for the action group; without WithScope, the
+//     lookup of the scope comes first;
 //   - for a reply with an error status other than 404: an [Error] with the status and the body
 //     of the reply, such as one that matches [ErrForbidden] for a key that may not delete the
 //     action group;

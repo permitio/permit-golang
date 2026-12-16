@@ -305,7 +305,7 @@ func WithRetry(policy RetryPolicy) Option {
 // without WithScope, the client may first look up the scope of its API key. Give an empty
 // environment to a client that acts on a project only. New returns an error that matches
 // ErrInvalidConfig for an environment without a project, an empty project, and a project or an
-// environment that is . or .., or that holds a /, a ?, a #, a %, a backslash or a control
+// environment that is . or .., or that holds a /, a ?, a #, a %, a backslash or an ASCII control
 // character, which would change the route of every call.
 func WithScope(project, environment string) Option {
 	shown := strconv.Quote(redact.ScrubString(nil, project)) + ", " +

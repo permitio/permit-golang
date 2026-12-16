@@ -154,8 +154,8 @@ func (s *PDPsService) Refresh(ctx context.Context, refresh models.PDPDataRefresh
 // RefreshPDP returns an error, and no reply:
 //
 //   - for a scope without an environment, or a pdpID that is empty, . or .., or holds a /, a ?, a
-//     #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig], and no
-//     request for the refresh; without WithScope, the lookup of the scope comes first;
+//     #, a %, a backslash or an ASCII control character: an error that matches [ErrInvalidConfig],
+//     and no request for the refresh; without WithScope, the lookup of the scope comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrNotFound] when the environment has no such PDP, or one whose
 //     Detail names each field that the API rejects for a 422, such as a pdpID that is not a UUID;

@@ -164,7 +164,7 @@ func TestPathRejectsUnsendableCharacters(t *testing.T) {
 			t.Errorf("Path(%q) returned the path %q with its error, want none", tc.values, got)
 		}
 	}
-	for c := range rune(0x80) {
+	for c := range rune(0xa0) {
 		value := "a" + string(c) + "b"
 		_, err := Path(userRoute, "p", "e", value)
 		pathErr, rejected := errors.AsType[*PathError](err)
@@ -262,7 +262,7 @@ func FuzzPath(f *testing.F) {
 
 // firstRejected reports whether Path rejects one of the values a and b, which fill {a_id} and
 // {b_id}, and names the placeholder of the first such value: one that is empty, . or .., or holds
-// a /, a ?, a #, a %, a backslash or a control character.
+// a /, a ?, a #, a %, a backslash or an ASCII control character.
 func firstRejected(a, b string) (bool, string) {
 	for _, v := range []struct{ value, placeholder string }{{a, "a_id"}, {b, "b_id"}} {
 		if v.value == "" || v.value == "." || v.value == ".." ||

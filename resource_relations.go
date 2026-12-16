@@ -24,9 +24,9 @@ const (
 //
 // Each method takes the key or the ID of the object first, such as document, and a method that acts
 // on one relation takes the relation's key or its ID next, such as parent. Each key is sent as one
-// segment of the path, escaped; a key that holds a /, a ?, a #, a %, a backslash or a control
-// character, which no escaping keeps in one segment, is an error that matches [ErrInvalidConfig],
-// and the call sends no request.
+// segment of the path, escaped; a key that holds a /, a ?, a #, a %, a backslash or an ASCII
+// control character, which no escaping keeps in one segment, is an error that matches
+// [ErrInvalidConfig], and the call sends no request.
 //
 // Its calls act on the environment of the client's scope, whose project and environment fill the
 // route: those that [WithScope] gives, or else those of the client's API key, which the first call
@@ -55,8 +55,8 @@ type ResourceRelationsService struct {
 // List returns every failure as an error, and never a page with it:
 //
 //   - a scope without an environment, or a resourceKey that is empty, . or .., or holds a /, a ?, a
-//     #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig], and no
-//     request for the list; without WithScope, the lookup of the scope comes first;
+//     #, a %, a backslash or an ASCII control character: an error that matches [ErrInvalidConfig],
+//     and no request for the list; without WithScope, the lookup of the scope comes first;
 //   - a Page or a PerPage less than zero: an error that matches ErrInvalidConfig, and no request
 //     for the list;
 //   - a reply with an error status, such as 422 for a PerPage above 100: an [Error] with the
@@ -116,7 +116,7 @@ func (s *ResourceRelationsService) All(ctx context.Context, resourceKey string,
 // Get returns an error, and no relation:
 //
 //   - for a scope without an environment, or a resourceKey or a relationKey that is empty, . or ..,
-//     or holds a /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     or holds a /, a ?, a #, a %, a backslash or an ASCII control character: an error that matches
 //     [ErrInvalidConfig], and no request for the relation; without WithScope, the lookup of the
 //     scope comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -152,8 +152,9 @@ func (s *ResourceRelationsService) Get(ctx context.Context, resourceKey, relatio
 // Create returns an error, and no relation:
 //
 //   - for a scope without an environment, or a resourceKey that is empty, . or .., or holds a /, a
-//     ?, a #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig],
-//     and no request for the relation; without WithScope, the lookup of the scope comes first;
+//     ?, a #, a %, a backslash or an ASCII control character: an error that matches
+//     [ErrInvalidConfig], and no request for the relation; without WithScope, the lookup of the
+//     scope comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     which matches [ErrNotFound] when the environment has no such resource and [ErrConflict]
 //     when the resource has a relation with the key already, and whose Detail names each field
@@ -190,7 +191,7 @@ func (s *ResourceRelationsService) Create(ctx context.Context, resourceKey strin
 // Delete returns an error:
 //
 //   - for a scope without an environment, or a resourceKey or a relationKey that is empty, . or ..,
-//     or holds a /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     or holds a /, a ?, a #, a %, a backslash or an ASCII control character: an error that matches
 //     [ErrInvalidConfig], and no request for the relation; without WithScope, the lookup of the
 //     scope comes first;
 //   - for a reply with an error status other than 404: an [Error] with the status and the body

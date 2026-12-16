@@ -71,7 +71,7 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   act on, by key or by ID, and the client then sends no request for the scope of its API key.
   `New` returns an error that matches `ErrInvalidConfig` for an environment without a project, an
   empty project, and a project or an environment that is `.` or `..`, or that holds a `/`, a `?`, a
-  `#`, a `%`, a backslash or a control character.
+  `#`, a `%`, a backslash or an ASCII control character.
 - `Client.Scope(ctx)` returns the `permit.Scope`, the project and the environment, that the
   client's calls act on: those that `WithScope` gave, or else those of the API key, which the
   client looks up once with `GET /v2/api-key/scope`. The calls that need the scope while the
@@ -1349,8 +1349,8 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   and `return_deleted`, are never sent.
 - Each path parameter is escaped on its own, such as `a%20b` for the key `a b`. An empty path
   parameter, or one that is `.` or `..`, fails with an error that matches `ErrInvalidConfig`
-  before any request is sent. So does one that holds a `/`, a `?`, a `#`, a `%`, a backslash or a
-  control character, with the rule `path.segment.unsendable`, as no escaping keeps it in one
+  before any request is sent. So does one that holds a `/`, a `?`, a `#`, a `%`, a backslash or an
+  ASCII control character, with the rule `path.segment.unsendable`, as no escaping keeps it in one
   segment on the way to the API: the API decodes an escaped `/` before it routes a request, and
   the PDP container, with `WithFactsViaPDP`, forwards the path that it decoded, so that an escaped
   `?`, `#` or `%` cuts or splits it. Pass a key or an ID as the API returns it, not

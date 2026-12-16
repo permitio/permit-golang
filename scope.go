@@ -85,9 +85,9 @@ func (c *Client) Scope(ctx context.Context) (Scope, error) {
 //
 // WithScope returns an error that matches [ErrInvalidConfig], and no Client, for a scope that
 // the option WithScope rejects: an environment without a project, an empty project, and a
-// project or an environment that is . or .., or that holds a /, a ?, a #, a %, a backslash or a
-// control character; the error names Client.WithScope. After Close of c, or of the Client that
-// New built and that c comes from, it returns an error that matches ErrClosed.
+// project or an environment that is . or .., or that holds a /, a ?, a #, a %, a backslash or an
+// ASCII control character; the error names Client.WithScope. After Close of c, or of the Client
+// that New built and that c comes from, it returns an error that matches ErrClosed.
 func (c *Client) WithScope(project, environment string) (*Client, error) {
 	if err := c.checkOpen(); err != nil {
 		return nil, err

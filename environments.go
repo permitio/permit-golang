@@ -24,8 +24,8 @@ const (
 // project, and reads their statistics; [Client.Environments] holds it. Each method takes the key or
 // the ID of the project, such as my-project, and a method that acts on one environment takes its
 // key or its ID too, such as production. It sends each as one segment of the path, escaped; a key
-// that holds a /, a ?, a #, a %, a backslash or a control character, which no escaping keeps in one
-// segment, is an error that matches [ErrInvalidConfig], and the call sends no request.
+// that holds a /, a ?, a #, a %, a backslash or an ASCII control character, which no escaping keeps
+// in one segment, is an error that matches [ErrInvalidConfig], and the call sends no request.
 //
 // Its calls need no scope: they send no lookup of the scope of the API key, and fill in no
 // project and no environment from [WithScope], so they act on the project that they name, also
@@ -49,8 +49,8 @@ type EnvironmentsService struct {
 //
 // List returns every failure as an error, and never a page with it:
 //
-//   - a projectKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or a control
-//     character: an error that matches [ErrInvalidConfig], and no request;
+//   - a projectKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or an ASCII
+//     control character: an error that matches [ErrInvalidConfig], and no request;
 //   - a Page or a PerPage less than zero: an error that matches ErrInvalidConfig, and no
 //     request;
 //   - a reply with an error status, such as 422 for a PerPage above 100: an [Error] with the
@@ -101,7 +101,8 @@ func (s *EnvironmentsService) All(ctx context.Context, projectKey string, opts *
 // Get returns an error, and no environment:
 //
 //   - for a projectKey or an environmentKey that is empty, . or .., or holds a /, a ?, a #, a %, a
-//     backslash or a control character: an error that matches [ErrInvalidConfig], and no request;
+//     backslash or an ASCII control character: an error that matches [ErrInvalidConfig], and no
+//     request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     which matches [ErrNotFound] when the project has no such environment;
 //   - for a reply in 200-299 that is not a JSON object of an environment: an Error that says so;
@@ -129,7 +130,7 @@ func (s *EnvironmentsService) Get(ctx context.Context, projectKey, environmentKe
 //
 // Create returns an error, and no environment:
 //
-//   - for a projectKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or a
+//   - for a projectKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or an ASCII
 //     control character: an error that matches [ErrInvalidConfig], and no request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     which matches [ErrConflict] when the project has an environment with the key already, and
@@ -162,7 +163,8 @@ func (s *EnvironmentsService) Create(ctx context.Context, projectKey string,
 // Update returns an error, and no environment:
 //
 //   - for a projectKey or an environmentKey that is empty, . or .., or holds a /, a ?, a #, a %, a
-//     backslash or a control character: an error that matches [ErrInvalidConfig], and no request;
+//     backslash or an ASCII control character: an error that matches [ErrInvalidConfig], and no
+//     request;
 //   - for a field of update that cannot be JSON, such as a [models.Some] of nil settings: an
 //     error that matches ErrInvalidConfig, and no request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -194,7 +196,8 @@ func (s *EnvironmentsService) Update(ctx context.Context, projectKey, environmen
 // Delete returns an error:
 //
 //   - for a projectKey or an environmentKey that is empty, . or .., or holds a /, a ?, a #, a %, a
-//     backslash or a control character: an error that matches [ErrInvalidConfig], and no request;
+//     backslash or an ASCII control character: an error that matches [ErrInvalidConfig], and no
+//     request;
 //   - for a reply with an error status other than 404: an [Error] with the status and the body
 //     of the reply, such as one that matches [ErrForbidden] for a key that may not delete the
 //     environment;
@@ -223,7 +226,8 @@ func (s *EnvironmentsService) Delete(ctx context.Context, projectKey, environmen
 // Stats returns an error, and no statistics:
 //
 //   - for a projectKey or an environmentKey that is empty, . or .., or holds a /, a ?, a #, a %, a
-//     backslash or a control character: an error that matches [ErrInvalidConfig], and no request;
+//     backslash or an ASCII control character: an error that matches [ErrInvalidConfig], and no
+//     request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     which matches [ErrNotFound] when the project has no such environment;
 //   - for a reply in 200-299 that is not a JSON object of the statistics of an environment: an
@@ -256,7 +260,8 @@ func (s *EnvironmentsService) Stats(ctx context.Context, projectKey, environment
 // Copy returns an error, and no environment:
 //
 //   - for a projectKey or an environmentKey that is empty, . or .., or holds a /, a ?, a #, a %, a
-//     backslash or a control character: an error that matches [ErrInvalidConfig], and no request;
+//     backslash or an ASCII control character: an error that matches [ErrInvalidConfig], and no
+//     request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     which matches [ErrNotFound] when the project has no such environment, and whose Detail
 //     names each field that the API rejects for a 422;
@@ -293,7 +298,8 @@ func (s *EnvironmentsService) Copy(ctx context.Context, projectKey, environmentK
 // CopyAsync returns an error, and no task:
 //
 //   - for a projectKey or an environmentKey that is empty, . or .., or holds a /, a ?, a #, a %, a
-//     backslash or a control character: an error that matches [ErrInvalidConfig], and no request;
+//     backslash or an ASCII control character: an error that matches [ErrInvalidConfig], and no
+//     request;
 //   - for a Wait of opts less than zero: an error that matches ErrInvalidConfig, and no request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     which matches [ErrNotFound] when the project has no such environment, and whose Detail
@@ -333,8 +339,8 @@ func (s *EnvironmentsService) CopyAsync(ctx context.Context, projectKey, environ
 // CopyResult returns an error, and no task:
 //
 //   - for a projectKey, an environmentKey or a taskID that is empty, . or .., or holds a /, a ?, a
-//     #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig], and no
-//     request;
+//     #, a %, a backslash or an ASCII control character: an error that matches [ErrInvalidConfig],
+//     and no request;
 //   - for a Wait of opts less than zero: an error that matches ErrInvalidConfig, and no request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     which matches [ErrNotFound] for a 404;

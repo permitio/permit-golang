@@ -30,8 +30,8 @@ const detailedInstanceID = "detailed"
 // deletes, instances in bulk; [Client.ResourceInstances] holds it. A method that acts on one
 // instance takes the instance as <resource>:<key>, such as document:doc-1, or its ID, and sends it
 // as it is given, as one segment of the path, escaped, with its : as it is; an identifier that
-// holds a /, a ?, a #, a %, a backslash or a control character, which no escaping keeps in one
-// segment, is an error that matches [ErrInvalidConfig], and the call sends no request.
+// holds a /, a ?, a #, a %, a backslash or an ASCII control character, which no escaping keeps in
+// one segment, is an error that matches [ErrInvalidConfig], and the call sends no request.
 //
 // Its calls are calls of the facts API. By default they go to the Permit API, under
 // /v2/facts/{proj_id}/{env_id}/resource_instances, or
@@ -267,8 +267,8 @@ func (s *ResourceInstancesService) AllDetailed(ctx context.Context,
 //
 // Get returns an error, and no instance:
 //
-//   - for an instance that is empty, . or .., that holds a /, a ?, a #, a %, a backslash or a
-//     control character, or that is detailed, which names the route of
+//   - for an instance that is empty, . or .., that holds a /, a ?, a #, a %, a backslash or an
+//     ASCII control character, or that is detailed, which names the route of
 //     [ResourceInstancesService.ListDetailed]: an error that matches [ErrInvalidConfig], and no
 //     request for the instance;
 //   - through a copy of [ResourceInstancesService.WaitForSync]: an error that matches
@@ -367,8 +367,8 @@ func (s *ResourceInstancesService) Create(ctx context.Context,
 //
 // Update returns an error, and no instance:
 //
-//   - for an instance that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or a control
-//     character: an error that matches [ErrInvalidConfig], and no request for the instance;
+//   - for an instance that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or an ASCII
+//     control character: an error that matches [ErrInvalidConfig], and no request for the instance;
 //   - for a wait that the call cannot make, as [ResourceInstancesService.WaitForSync] says: an
 //     error that matches ErrInvalidConfig, and no request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -406,8 +406,8 @@ func (s *ResourceInstancesService) Update(ctx context.Context, instance string,
 //
 // Delete returns an error:
 //
-//   - for an instance that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or a control
-//     character: an error that matches [ErrInvalidConfig], and no request for the instance;
+//   - for an instance that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or an ASCII
+//     control character: an error that matches [ErrInvalidConfig], and no request for the instance;
 //   - through a copy of [ResourceInstancesService.WaitForSync]: an error that matches
 //     ErrInvalidConfig, and no request, as the PDP container answers a delete without waiting;
 //   - for a reply with an error status other than 404: an [Error] with the status and the body

@@ -23,8 +23,8 @@ const (
 // proxy adds to the requests that it sends on to a backend service, its secret, and the mapping
 // rules that map a URL and an HTTP method to a resource and an action, which [Client.CheckURL]
 // decides on. A method that acts on one config takes its key or its ID, such as payments, and sends
-// it as one segment of the path, escaped; a key that holds a /, a ?, a #, a %, a backslash or a
-// control character, which no escaping keeps in one segment, is an error that matches
+// it as one segment of the path, escaped; a key that holds a /, a ?, a #, a %, a backslash or an
+// ASCII control character, which no escaping keeps in one segment, is an error that matches
 // [ErrInvalidConfig], and the call sends no request.
 //
 // The secret is a [models.ProxySecret]: a Basic credential, a Bearer token or a set of headers,
@@ -226,8 +226,9 @@ func (s *ProxyConfigsService) All(ctx context.Context, opts *ListOptions,
 // Get returns an error, and no config:
 //
 //   - for a scope without an environment, or a proxyConfigKey that is empty, . or .., or holds a /,
-//     a ?, a #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig],
-//     and no request for the config; without WithScope, the lookup of the scope comes first;
+//     a ?, a #, a %, a backslash or an ASCII control character: an error that matches
+//     [ErrInvalidConfig], and no request for the config; without WithScope, the lookup of the scope
+//     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     with the marker in place of each credential, such as one that matches [ErrNotFound] when
 //     the environment has no such config;
@@ -314,8 +315,9 @@ func (s *ProxyConfigsService) Create(ctx context.Context, config models.ProxyCon
 //     error that matches [ErrInvalidConfig], and no request at all, not even the lookup of the
 //     scope;
 //   - for a scope without an environment, or a proxyConfigKey that is empty, . or .., or holds a /,
-//     a ?, a #, a %, a backslash or a control character: an error that matches ErrInvalidConfig,
-//     and no request for the config; without WithScope, the lookup of the scope comes first;
+//     a ?, a #, a %, a backslash or an ASCII control character: an error that matches
+//     ErrInvalidConfig, and no request for the config; without WithScope, the lookup of the scope
+//     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     with the marker in place of each credential, also where the body echoes the secret, such
 //     as one that matches [ErrNotFound] when the environment has no such config, or one whose
@@ -356,8 +358,9 @@ func (s *ProxyConfigsService) Update(ctx context.Context, proxyConfigKey string,
 // Delete returns an error:
 //
 //   - for a scope without an environment, or a proxyConfigKey that is empty, . or .., or holds a /,
-//     a ?, a #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig],
-//     and no request for the config; without WithScope, the lookup of the scope comes first;
+//     a ?, a #, a %, a backslash or an ASCII control character: an error that matches
+//     [ErrInvalidConfig], and no request for the config; without WithScope, the lookup of the scope
+//     comes first;
 //   - for a reply with an error status other than 404: an [Error] with the status and the body
 //     of the reply, such as one that matches [ErrForbidden] for a key that may not delete the
 //     config;

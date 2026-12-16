@@ -53,11 +53,11 @@ const unassignNotFoundBody = `{"error_code":"NOT_FOUND","title":"Not Found",` +
 	`"message":"the user does not have the role in the tenant"}`
 
 // TestUserBodies checks, byte for byte against golden files, the bodies that the wire cases do not
-// send: a user with the key only, which leaves every other field out; one with the empty
-// attributes {} and an empty list of roles, which it sends as [], not nil; the zero update, which
-// changes nothing; an update that sends null for each field; one that sets each field, the
-// attributes to {}; the zero assignment, which holds the role alone, empty; and the zero
-// unassignment, which holds the role and the tenant, empty.
+// send: the zero user, which sends the key, empty, and leaves the others out; one with the empty
+// attributes {} and an empty list of roles, which it sends as [], not nil; an update whose fields
+// are unset, null and empty, each of which the API reads as another change; the zero assignment,
+// which holds the role alone, empty; and the zero unassignment, which holds the role and the
+// tenant, empty.
 func TestUserBodies(t *testing.T) {
 	create := func(user models.UserCreate) goldenCall {
 		return func(ctx context.Context, c *Client) error {
@@ -72,7 +72,7 @@ func TestUserBodies(t *testing.T) {
 		}
 	}
 	checkGoldenBodies(t, map[string]goldenCall{
-		"create_user.required": create(models.UserCreate{Key: "alice"}),
+		"create_user.zero": create(models.UserCreate{}),
 		"create_user.empty": create(models.UserCreate{
 			Key: "alice", Attributes: models.Attributes{},
 			RoleAssignments: []models.UserRoleCreate{},
@@ -82,9 +82,9 @@ func TestUserBodies(t *testing.T) {
 			Email: models.Null[string](), FirstName: models.Null[string](),
 			LastName: models.Null[string](), Attributes: models.Null[models.Attributes](),
 		}),
-		"update_user.values": update(models.UserUpdate{
-			Email: models.Some("alice@example.com"), FirstName: models.Some("Alice"),
-			LastName: models.Some(""), Attributes: models.Some(models.Attributes{}),
+		"update_user.empty": update(models.UserUpdate{
+			Email: models.Some(""), FirstName: models.Some(""), LastName: models.Some(""),
+			Attributes: models.Some(models.Attributes{}),
 		}),
 		"assign_role_to_user.empty": func(ctx context.Context, c *Client) error {
 			_, err := c.Users.AssignRole(ctx, "alice", models.UserRoleCreate{})

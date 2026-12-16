@@ -97,10 +97,9 @@ func TestTenantsRejectAnInvalidFilter(t *testing.T) {
 }
 
 // TestTenantBodies checks, byte for byte against golden files, the bodies of Create and Update that
-// the wire cases do not send: a tenant without a description and attributes, which it leaves out;
-// one with the empty attributes {}, which it sends; the zero update, which changes nothing; an
-// update that sends {}, which removes every attribute; and one that sends null for the
-// description.
+// the wire cases do not send: the zero tenant, which sends the key and the name, empty, and leaves
+// the others out; one with the empty attributes {}, which it sends; and an update whose Optional
+// fields are unset, null and empty, each of which the API reads as another change.
 func TestTenantBodies(t *testing.T) {
 	create := func(tenant models.TenantCreate) goldenCall {
 		return func(ctx context.Context, c *Client) error {
@@ -115,17 +114,16 @@ func TestTenantBodies(t *testing.T) {
 		}
 	}
 	checkGoldenBodies(t, map[string]goldenCall{
-		"create_tenant.required": create(models.TenantCreate{Key: "tenant-a", Name: "Tenant A"}),
+		"create_tenant.zero": create(models.TenantCreate{}),
 		"create_tenant.empty-attributes": create(models.TenantCreate{
 			Key: "tenant-a", Name: "Tenant A", Attributes: models.Attributes{},
 		}),
 		"update_tenant.unset": update(models.TenantUpdate{}),
-		"update_tenant.empty": update(models.TenantUpdate{
-			Attributes: models.Some(models.Attributes{}),
+		"update_tenant.null": update(models.TenantUpdate{
+			Description: models.Null[string](), Attributes: models.Null[models.Attributes](),
 		}),
-		"update_tenant.values": update(models.TenantUpdate{
-			Name: "Tenant A", Description: models.Null[string](),
-			Attributes: models.Some(models.Attributes{"tier": "gold"}),
+		"update_tenant.empty": update(models.TenantUpdate{
+			Description: models.Some(""), Attributes: models.Some(models.Attributes{}),
 		}),
 	})
 }

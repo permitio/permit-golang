@@ -190,7 +190,7 @@ func userCases() []wireCase {
 			Modes:  both,
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
 				return c.Users.Create(ctx, models.UserCreate{
-					Key: "carol", Email: "carol@example.com", FirstName: "Carol",
+					Key: "carol", Email: "carol@example.com", FirstName: "Carol", LastName: "Jones",
 					Attributes:      models.Attributes{"department": "sales"},
 					RoleAssignments: []models.UserRoleCreate{{Role: "editor", Tenant: "tenant-a"}},
 				})
@@ -198,7 +198,7 @@ func userCases() []wireCase {
 			Request: wireRequest{
 				RawPath: "/v2/facts/p/e/users",
 				Body: `{"key":"carol","email":"carol@example.com","first_name":"Carol",` +
-					`"attributes":{"department":"sales"},` +
+					`"last_name":"Jones","attributes":{"department":"sales"},` +
 					`"role_assignments":[{"role":"editor","tenant":"tenant-a"}]}`,
 			},
 			Reply:      mockpermit.Reply{Body: replyFixture("create_user.200.json")},
@@ -363,7 +363,7 @@ func instanceRoleAssignment() *models.RoleAssignmentRead {
 // create in its tenant.
 func createdUser() *models.UserRead {
 	user := userAt("carol", userCarolID, "2026-10-15T11:00:00Z")
-	user.Email, user.FirstName = "carol@example.com", "Carol"
+	user.Email, user.FirstName, user.LastName = "carol@example.com", "Carol", "Jones"
 	user.Attributes = models.Attributes{"department": "sales"}
 	user.AssociatedTenants = []models.UserInTenant{{
 		Tenant: "tenant-a", Roles: []string{"editor"}, Status: models.UserStatusActive,

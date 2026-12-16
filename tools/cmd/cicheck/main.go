@@ -424,7 +424,6 @@ type workflowStep struct{ path, job, step string }
 // check and the tag watchdog. Each may run notify under if: always() and with more
 // than maxRunLines command lines. Take a step out when a Slack script replaces it.
 var goNotifySteps = []workflowStep{
-	{path: ".github/workflows/ci.yml", job: "spec-drift", step: "Post the result"},
 	{path: ".github/workflows/ci.yml", job: "bench", step: "Post the result"},
 	{path: ".github/workflows/release.yml", job: "verify", step: "Post the result"},
 	{path: ".github/workflows/tag-watchdog.yml", job: "watchdog", step: "Post the result"},

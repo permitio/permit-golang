@@ -1,0 +1,44 @@
+{
+  "message": "spec-drift",
+  "case": "worst-case",
+  "channel": "rnd",
+  "when": "A test of the limits, not a real run: a long branch name, and checks that print special characters at length.",
+  "payload": {
+    "text": ":rotating_light: permitio/permit-golang: spec drift found.",
+    "blocks": [
+      {
+        "type": "header",
+        "text": {
+          "type": "plain_text",
+          "text": ":rotating_light: Spec drift found: permitio/permit-golang",
+          "emoji": true
+        }
+      },
+      {
+        "type": "section",
+        "text": {
+          "type": "mrkdwn",
+          "text": ":x: *Specs*: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp;…\n:x: *Models*: no result: a test did not run: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀."
+        }
+      },
+      {
+        "type": "section",
+        "text": {
+          "type": "mrkdwn",
+          "text": "The owner, @permitio/r-d, must refresh `tools/specs` in a pull request by *2026-12-21*."
+        }
+      },
+      {
+        "type": "context",
+        "elements": [
+          {
+            "type": "mrkdwn",
+            "text": "Branch `feature/a-very-long-branch-name-a-very-long-branch-name-a-very-long-branch-name-a-very-long-branch-n…` · Commit <https://github.com/permitio/permit-golang/commit/0123456789abcdef0123456789abcdef01234567|0123456> · <https://github.com/permitio/permit-golang/actions/runs/42|View the run>"
+          }
+        ]
+      }
+    ],
+    "unfurl_links": false,
+    "unfurl_media": false
+  }
+}

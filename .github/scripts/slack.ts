@@ -4,6 +4,8 @@
 //   notify-gate-failure job.
 // - mutation-slack.ts: the weekly mutation tests' efficacy by module, in ci.yml's
 //   mutation-weekly-notify job.
+// - spec-drift-slack.ts: the weekly spec and model drift check's result, in ci.yml's
+//   spec-drift-notify job.
 // slack-previews.ts runs each of them over its cases. The one post not made here is the last
 // step of each job that posts, in bash, which says the run failed when the script's post did
 // not succeed; run-failed-step.ts runs it for the tests and the previews. Node 24 runs those

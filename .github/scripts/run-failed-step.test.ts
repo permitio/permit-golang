@@ -23,6 +23,12 @@ const POSTING_JOBS = [
     resultOf: "The mutation (weekly) job",
     result: "MUTATION_RESULT",
   },
+  {
+    posting: { file: "ci.yml", job: "spec-drift-notify" },
+    secret: "PERMITIO_RND_SLACK_WEBHOOK_URL",
+    resultOf: "The spec-drift job",
+    result: "SPEC_DRIFT_RESULT",
+  },
 ] as const;
 
 const BASE_ENV = {

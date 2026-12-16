@@ -17,6 +17,7 @@ import { join } from "node:path";
 
 import { main as ciFailureMain, SECRET_NAME as CI_FAILURE_SECRET } from "./ci-failure-slack.ts";
 import { main as mutationMain, SECRET_NAME as MUTATION_SECRET } from "./mutation-slack.ts";
+import { main as specDriftMain, SECRET_NAME as SPEC_DRIFT_SECRET } from "./spec-drift-slack.ts";
 import { runFailedStep } from "./run-failed-step.ts";
 import { type Io, type SlackPayload, validatePayload } from "./slack.ts";
 import { posted, recordingIo, RUNNER_ENV, WEBHOOK } from "./slack-testing.ts";
@@ -101,6 +102,25 @@ function mutantsDetected(detected: number, ran: number, percent: string): string
 
 const MUTATION_ROOT = mutationModule(".", "PASS", mutantsDetected(412, 448, "91.96"));
 const MUTATION_TOOLS = mutationModule("tools", "PASS", mutantsDetected(1873, 1990, "94.12"));
+// What specsnap -check-live and the drift tests print.
+const SPECS_LINES =
+  "control-plane: PASS: the live spec matches the snapshot\n" +
+  "pdp-cloud: PASS: the live spec matches the snapshot\n" +
+  "pdp-container: PASS: Docker Hub's latest permitio/pdp-v2 is permitio/pdp-v2:0.9.16\n";
+const SPECS_PASSED = `${SPECS_LINES}PASS: the 3 live specs and images match lock.json\n`;
+const SPECS_DRIFT =
+  "control-plane: FAIL: the live spec changed: its snapshot has sha256 0123abcd, the live " +
+  "spec 4567ef01\npdp-cloud: PASS: the live spec matches the snapshot\n" +
+  "FAIL: drift in control-plane\n";
+const MODELS_PASSED = "ok  \tgithub.com/permitio/permit-golang/v2/tools/drift\t2.481s\n";
+const MODELS_DRIFT =
+  "--- FAIL: TestModelsMatchSpecs (0.04s)\n" +
+  "    --- FAIL: TestModelsMatchSpecs/UserRead (0.00s)\n" +
+  "        drift_test.go:131: UserRead.email: the spec has no such property\n" +
+  "FAIL\nFAIL\tgithub.com/permitio/permit-golang/v2/tools/drift\t2.517s\n";
+// The Monday of a weekly run, from which the day to fix drift by is counted.
+const SPEC_DRIFT_NOW = new Date("2026-12-14T06:41:00Z");
+
 const MUTATION_PASSED =
   MUTATION_ROOT +
   MUTATION_TOOLS +
@@ -216,6 +236,100 @@ export const MESSAGES: readonly PreviewMessage[] = [
           "the job's last step posts this with bash, jq and curl.",
         env: { MUTATION_RESULT: "failure" },
         main: runFailedStep({ file: "ci.yml", job: "mutation-weekly-notify" }),
+      },
+    ],
+  },
+  {
+    message: "spec-drift",
+    channel: "rnd",
+    secretName: SPEC_DRIFT_SECRET,
+    main: (io) => specDriftMain(io, SPEC_DRIFT_NOW),
+    env: {
+      GITHUB_EVENT_NAME: "schedule",
+      SPEC_DRIFT_RESULT: "success",
+      SPECS_OUTCOME: "success",
+      MODELS_OUTCOME: "success",
+    },
+    cases: [
+      {
+        case: "passed",
+        when: "The live specs match the snapshots, and the models match the live specs.",
+        files: { SPECS_REPORT: SPECS_PASSED, MODELS_REPORT: MODELS_PASSED },
+      },
+      {
+        case: "specs-drift",
+        when: "A published spec no longer matches its snapshot in tools/specs.",
+        env: { SPEC_DRIFT_RESULT: "failure", SPECS_OUTCOME: "failure" },
+        files: { SPECS_REPORT: SPECS_DRIFT, MODELS_REPORT: MODELS_PASSED },
+      },
+      {
+        case: "models-drift",
+        when: "The specs match their snapshots, but a model no longer matches the live specs.",
+        env: { SPEC_DRIFT_RESULT: "failure", MODELS_OUTCOME: "failure" },
+        files: { SPECS_REPORT: SPECS_PASSED, MODELS_REPORT: MODELS_DRIFT },
+      },
+      {
+        case: "both-drift",
+        when: "A published spec changed, and a model no longer matches it.",
+        env: { SPEC_DRIFT_RESULT: "failure", SPECS_OUTCOME: "failure", MODELS_OUTCOME: "failure" },
+        files: { SPECS_REPORT: SPECS_DRIFT, MODELS_REPORT: MODELS_DRIFT },
+      },
+      {
+        case: "specs-did-not-run",
+        when: "specsnap could not fetch the cloud PDP's spec, so the specs have no result.",
+        env: { SPEC_DRIFT_RESULT: "failure", SPECS_OUTCOME: "failure" },
+        files: {
+          SPECS_REPORT:
+            "pdp-cloud: DID NOT RUN: fetching https://pdp-api.example/openapi.json: 503\n" +
+            "DID NOT RUN: did not complete for pdp-cloud\n",
+          MODELS_REPORT: MODELS_PASSED,
+        },
+      },
+      {
+        case: "models-did-not-run",
+        when: "A drift test could not run, here for a schema keyword that tools/drift lacks.",
+        env: { SPEC_DRIFT_RESULT: "failure", MODELS_OUTCOME: "failure" },
+        files: {
+          SPECS_REPORT: SPECS_PASSED,
+          MODELS_REPORT:
+            "--- FAIL: TestModelsMatchSpecs (0.01s)\n" +
+            "    drift_test.go:118: DID NOT RUN: UserRead: the keyword patternProperties\nFAIL\n",
+        },
+      },
+      {
+        case: "cancelled",
+        when: "The run was cancelled before the checks ran, so the job left no report.",
+        env: {
+          SPEC_DRIFT_RESULT: "cancelled",
+          SPECS_OUTCOME: "",
+          MODELS_OUTCOME: "",
+          SPECS_REPORT: NO_FILE,
+          MODELS_REPORT: NO_FILE,
+        },
+      },
+      {
+        case: "worst-case",
+        when:
+          "A test of the limits, not a real run: a long branch name, and checks that print " +
+          "special characters at length.",
+        env: {
+          SPEC_DRIFT_RESULT: "failure",
+          SPECS_OUTCOME: "failure",
+          MODELS_OUTCOME: "failure",
+          GITHUB_REF_NAME: LONG_BRANCH,
+        },
+        files: {
+          SPECS_REPORT: `FAIL: ${`${SPECIAL.replaceAll("\n", " ")} `.repeat(20)}\n`,
+          MODELS_REPORT: `    x_test.go:1: DID NOT RUN: ${SPECIAL.replaceAll("\n", " ")}\n`,
+        },
+      },
+      {
+        case: "fallback",
+        when:
+          "The spec drift post did not succeed, here because Node could not be set up, so the " +
+          "job's last step posts this with bash, jq and curl.",
+        env: { SPEC_DRIFT_RESULT: "failure" },
+        main: runFailedStep({ file: "ci.yml", job: "spec-drift-notify" }),
       },
     ],
   },

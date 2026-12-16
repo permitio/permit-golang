@@ -693,7 +693,8 @@ requires: it fails unless every job it needs succeeded, or was not selected for 
 | `security-scan` | Twice a week: the scheduled security scan, posted to Slack; see [Scheduled scans and alerts](#scheduled-scans-and-alerts). |
 | `tag-watchdog` | Twice a week: calls `.github/workflows/tag-watchdog.yml`, which checks that the release rules published every version tag, and posts a finding to Slack; see [Tags created by hand](#tags-created-by-hand). |
 | `digest` | Weekly: the security digest, posted to Slack; see [Scheduled scans and alerts](#scheduled-scans-and-alerts). |
-| `spec-drift` | Weekly: compares the published specs and the container PDP's latest image with the snapshots in `tools/specs`, checks the models against the published specs, and posts the result to Slack; it also reports the API coverage against the published specs. See [Spec snapshots](#spec-snapshots) and [Model drift](#model-drift). |
+| `spec-drift` | Weekly: compares the published specs and the container PDP's latest image with the snapshots in `tools/specs`, checks the models against the published specs, and uploads what both checks printed as the artifact `spec-drift-report`; it also reports the API coverage against the published specs. See [Spec snapshots](#spec-snapshots) and [Model drift](#model-drift). |
+| `spec-drift-notify` | After `spec-drift`, whatever its result: posts its result to Slack with `.github/scripts/spec-drift-slack.ts`; see [Spec snapshots](#spec-snapshots). |
 | `bench` | On a push to `master` and weekly: runs the benchmarks of the decision calls, compares them with the previous result on `master`, writes the report to the job summary and posts a regression, or a run that did not complete, to Slack. Advisory: it never fails CI. See [Benchmarks](#benchmarks). |
 | `e2e` | On a push to `master`, in the mode `e2e` and in a release: the end-to-end scenarios against Permit in a scratch environment, with the container PDP pinned by digest, then the [upgrade test](#the-upgrade-test) in the same environment. See [Against Permit](#against-permit). |
 | `e2e-latest` | When `e2e` runs: the same scenarios with the candidate release of the container PDP, pinned by digest, and its spec compared with the snapshot of the pinned image. Advisory: it never fails CI. See [Against Permit](#against-permit). |
@@ -1074,7 +1075,7 @@ scan](#vulnerability-scan) checks the dependencies of both modules.
 ## Scheduled scans and alerts
 
 These jobs of `ci.yml` post to Slack. `@permitio/r-d`, the owner of every file in
-`.github/CODEOWNERS`, owns them and acts on what they post. When `spec-drift` finds drift, its
+`.github/CODEOWNERS`, owns them and acts on what they post. When `spec-drift` finds drift, the
 post names the owner and the day, 7 days on, by which a pull request must fix it, as
 [Spec snapshots](#spec-snapshots) says.
 
@@ -1084,12 +1085,12 @@ post names the owner and the day, 7 days on, by which a pull request must fix it
 | `tag-watchdog` | A push of a tag `v*`, Mondays and Thursdays, and in the mode `security`, when a tag was not published by the release rules or the check did not run | `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` |
 | `digest` | Mondays (`WEEKLY_CRON`), and in the mode `weekly` | `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` |
 | `mutation-weekly-notify` | After `mutation (weekly)`: Mondays, and in the mode `weekly` | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
-| `spec-drift` | Mondays, and in the mode `weekly` | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
+| `spec-drift-notify` | After `spec-drift`: Mondays, and in the mode `weekly` | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 | `bench` | A push to `master`, Mondays and the mode `weekly`, when the benchmarks regressed or their report did not complete | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 | `notify-gate-failure` | After `CI`, when it did not pass on a push to `master`, such as when `e2e` failed or the run was cancelled; in a release, the `notify-failure` job of `release.yml` posts the failure instead | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 
-`notify-gate-failure` and `mutation-weekly-notify` post with a Slack script, as
-[Slack messages](#slack-messages) says. Each other post starts with one line,
+`notify-gate-failure`, `mutation-weekly-notify` and `spec-drift-notify` post with a Slack
+script, as [Slack messages](#slack-messages) says. Each other post starts with one line,
 `<repo> <check>: <result>. <details>. <run URL>`, which `tools/cmd/notify` writes and posts; the
 security scan and the digest put their report under it. notify escapes the line for Slack, and does not follow a redirect or print the webhook.
 Without the webhook secret it prints a warning and exits 0; when Slack does not accept the post,
@@ -1213,6 +1214,7 @@ The scripts in `.github/scripts` whose names end in `-slack.ts` word and post Sl
 | --- | --- | --- |
 | `ci-failure-slack.ts` | `notify-gate-failure` | That `CI` failed, was cancelled or did not run on a push to `master`. |
 | `mutation-slack.ts` | `mutation-weekly-notify` | Each module's efficacy and count of mutants that lived, from the report of `mutation (weekly)`; or that the tests did not complete, and why. |
+| `spec-drift-slack.ts` | `spec-drift-notify` | That the specs and the models match; or the drift, with the owner and the day, 7 days on, by which to fix it; or which check did not complete, and why. |
 
 A job that posts the result of another job needs that job, runs whatever its result, and reads
 that job's report from an artifact it uploads, or from its outputs. It downloads the artifact
@@ -1324,11 +1326,11 @@ The `spec-drift` job of `ci.yml` runs every Monday (`WEEKLY_CRON`) and in the mo
 runs `specsnap -check-live`, which fetches the control plane's and the cloud PDP's specs, makes
 their snapshots as `-refresh` does, and compares them with the committed ones, and compares the
 digest of Docker Hub's `latest` `permitio/pdp-v2` with the image of `pdp-container.json`. It
-uploads the live snapshots as the `spec-snapshots` artifact, and posts the result to
-`PERMITIO_RND_SLACK_WEBHOOK_URL`. When something drifted, the post names the owner,
-`@permitio/r-d`, and the
-day, 7 days on, by which a pull request must refresh `tools/specs`; when specsnap exits 2, it
-says the check did not complete. The job fails in both cases. A step after the check runs the
+uploads the live snapshots as the `spec-snapshots` artifact, and `spec-drift-notify` posts the
+result to `PERMITIO_RND_SLACK_WEBHOOK_URL` with `.github/scripts/spec-drift-slack.ts`. When
+something drifted, the post names the owner, `@permitio/r-d`, and the day, 7 days on, by which a
+pull request must refresh `tools/specs`; when specsnap exits 2, it says the check did not
+complete. The job fails in both cases. A step after the check runs the
 [API coverage](#api-coverage) report with `-live`, against the live snapshots, and adds it to
 the job summary without changing the job's result, so that an operation the published specs add
 shows there before the snapshots are refreshed. Another step runs the [model drift](#model-drift)

@@ -77,10 +77,12 @@ models:
       environment_id: {required: false, null_policy: n/a}
   # The blocks of a resource: those that a create, a replace and an update of a resource send in
   # its actions, attributes and roles, and those that the API returns in its actions,
-  # attributes, relations and roles. A block that a request holds reads null for an optional
-  # field as the field left out, as a create does, and rejects null for a required one and for a
-  # field with a default. These null policies are not measured yet: the phase api.resources of
-  # the local harness confirms them.
+  # attributes, relations and roles. Null for the description of an action or an attribute that
+  # the resource has already clears it, in an update and in a replace of the resource, and one
+  # that is left out keeps it: the phase api.resources of the local harness checks both. A block
+  # that a request holds reads null for another optional field as the field left out, as a create
+  # does, and rejects null for a required one and for a field with a default; these null policies
+  # are not measured yet: the same phase confirms them.
   ActionBlockEditable:
     schema: ActionBlockEditable
     left_out:
@@ -88,7 +90,7 @@ models:
       v1compat_name: the API's documentation hides it and v1 never sent it
     fields:
       name: {required: false, null_policy: ignores}
-      description: {required: false, null_policy: ignores}
+      description: {required: false, null_policy: accepts}
       attributes: {required: false, null_policy: ignores}
   ActionBlockRead:
     schema: ActionBlockRead
@@ -104,7 +106,7 @@ models:
     schema: AttributeBlockEditable
     fields:
       type: {required: true, null_policy: rejects}
-      description: {required: false, null_policy: ignores}
+      description: {required: false, null_policy: accepts}
   AttributeBlockRead:
     schema: AttributeBlockRead
     fields:

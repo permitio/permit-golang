@@ -239,7 +239,9 @@ func (s *ResourcesService) Replace(ctx context.Context, resourceKey string,
 // it. The request holds only the fields of update that are set, as [models.ResourceUpdate] says:
 // each map, such as the actions, as it is given, as a whole; nil leaves the map out, an empty map
 // that is not nil sends {}, and the SDK never sends null for a map. The API's documentation says
-// that "Fields that will be provided will be completely overwritten".
+// that "Fields that will be provided will be completely overwritten". To clear the description of
+// an action or an attribute of the resource, send null for it, the Description of [models.Null]
+// of its entry, in a map with an entry for each action or attribute to keep.
 //
 // Update is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [ResourcesService] says. Sending the same update twice sets the same fields,

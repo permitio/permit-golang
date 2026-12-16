@@ -1674,6 +1674,22 @@ sends `{}`, and a map with some entries sends those entries only; the SDK never 
 map. An update is sent again after a 500, 502, 503 or 504 reply or a failed connection, as
 sending it twice sets the same fields.
 
+`Description` of `models.ActionBlockEditable` and `models.AttributeBlockEditable`, the entries of
+`Actions` and `Attributes`, is a `models.Optional[string]` too, in a create and a replace as in an
+update: `models.Some("...")` takes the place of v1's pointer to a string, unset leaves it out, so
+that an action or an attribute that the resource has already keeps its description, and
+`models.Null[string]()` sends null, which clears it and which v1 could not send. This clears the
+description of `read` and keeps the action `write` as it is:
+
+```go
+_, err := client.Resources.Update(ctx, "document", models.ResourceUpdate{
+	Actions: map[string]models.ActionBlockEditable{
+		"read":  {Description: models.Null[string]()},
+		"write": {},
+	},
+})
+```
+
 <a id="M-resources-8"></a>
 ### M-resources-8: Resources.Delete of a resource that is gone returns nil
 

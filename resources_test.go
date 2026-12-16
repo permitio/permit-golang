@@ -446,17 +446,34 @@ func TestNotFoundOfOtherResourceCalls(t *testing.T) {
 	}
 }
 
+// resourceBlockDescriptions returns actions and attributes of a resource whose descriptions are in
+// each state: null, the empty string and left out.
+func resourceBlockDescriptions() (map[string]models.ActionBlockEditable,
+	map[string]models.AttributeBlockEditable,
+) {
+	null, empty := models.Null[string](), models.Some("")
+	actions := map[string]models.ActionBlockEditable{
+		"read": {Description: null}, "share": {}, "write": {Description: empty},
+	}
+	attributes := map[string]models.AttributeBlockEditable{
+		"owner":  {Type: models.AttributeTypeString, Description: null},
+		"public": {Type: models.AttributeTypeBool},
+		"size":   {Type: models.AttributeTypeNumber, Description: empty},
+	}
+	return actions, attributes
+}
+
 // everyResourceField returns the maps of a resource with an entry each, every field of each entry
 // set, and values that an encoder may change: 2^53+1, a line separator and <, > and &.
 func everyResourceField() (map[string]models.ActionBlockEditable,
 	map[string]models.AttributeBlockEditable, map[string]models.RoleBlockEditable,
 ) {
 	actions := map[string]models.ActionBlockEditable{"read": {
-		Name: "<R> & S", Description: "a" + fixtures.LineSeparator + "b",
+		Name: "<R> & S", Description: models.Some("a" + fixtures.LineSeparator + "b"),
 		Attributes: models.Attributes{"n": fixtures.TwoPow53Plus1},
 	}}
 	attributes := map[string]models.AttributeBlockEditable{
-		"owner": {Type: models.AttributeTypeString, Description: "d"},
+		"owner": {Type: models.AttributeTypeString, Description: models.Some("d")},
 		"later": {Type: "added_later"},
 	}
 	roles := map[string]models.RoleBlockEditable{"editor": {
@@ -478,9 +495,12 @@ func everyResourceField() (map[string]models.ActionBlockEditable,
 // always send the actions, {} for an empty map and null for a nil one, and with every field; the
 // zero update, which sends {}; an update that sends null for the description; one with each map
 // nil, which sends none; one with each map empty, which sends {} for each; one with a partial map
-// of actions, which sends that map as it is; and one that sets every field.
+// of actions, which sends that map as it is; one that sets every field; and a replace and an
+// update whose actions and attributes send null and the empty string for a description, and leave
+// it out.
 func TestResourceBodies(t *testing.T) {
 	actions, attributes, roles := everyResourceField()
+	describedActions, describedAttributes := resourceBlockDescriptions()
 	create := func(resource models.ResourceCreate) func(c *Client) error {
 		return func(c *Client) error {
 			_, err := c.Resources.Create(t.Context(), resource)
@@ -534,6 +554,12 @@ func TestResourceBodies(t *testing.T) {
 				Relations: map[string]string{"parent": "folder"},
 			}),
 		},
+		{
+			"replace_resource.block-descriptions.golden", replaceResourceRoute,
+			replace(models.ResourceReplace{
+				Name: "R", Actions: describedActions, Attributes: describedAttributes,
+			}),
+		},
 		{"update_resource.unset.golden", updateResourceRoute, update(models.ResourceUpdate{})},
 		{
 			"update_resource.null.golden", updateResourceRoute,
@@ -551,6 +577,12 @@ func TestResourceBodies(t *testing.T) {
 			"update_resource.partial-map.golden", updateResourceRoute,
 			update(models.ResourceUpdate{
 				Actions: map[string]models.ActionBlockEditable{"read": {}},
+			}),
+		},
+		{
+			"update_resource.block-descriptions.golden", updateResourceRoute,
+			update(models.ResourceUpdate{
+				Actions: describedActions, Attributes: describedAttributes,
 			}),
 		},
 		{

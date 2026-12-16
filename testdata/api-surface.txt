@@ -234,7 +234,7 @@ models: type AccessRequestUserCreate struct, Details AccessRequestCreateDetails
 models: type AccessRequestUserCreate struct, Reason string
 models: type ActionBlockEditable struct
 models: type ActionBlockEditable struct, Attributes Attributes
-models: type ActionBlockEditable struct, Description string
+models: type ActionBlockEditable struct, Description Optional[string]
 models: type ActionBlockEditable struct, Name string
 models: type ActionBlockRead struct
 models: type ActionBlockRead struct, Attributes Attributes
@@ -253,7 +253,7 @@ models: type ActionObj struct, UpdatedAt Time
 models: type AddRolePermissions struct
 models: type AddRolePermissions struct, Permissions []string
 models: type AttributeBlockEditable struct
-models: type AttributeBlockEditable struct, Description string
+models: type AttributeBlockEditable struct, Description Optional[string]
 models: type AttributeBlockEditable struct, Type AttributeType
 models: type AttributeBlockRead struct
 models: type AttributeBlockRead struct, Description string

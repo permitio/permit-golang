@@ -397,6 +397,9 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   null for it; each map, such as `Actions`, is sent as it is given, as a whole: nil leaves it
   out, an empty map that is not nil sends `{}`, and the SDK never sends null for a map. A create
   and a replace always send their actions, `{}` for an empty map and null for a nil one.
+- In `models.ActionBlockEditable` and `models.AttributeBlockEditable`, `Description` is a
+  `models.Optional[string]`, so an update and a replace of a resource can send null for the
+  description of an action or an attribute of the resource, which clears it.
 - A key of a resource is sent as one segment of the path, escaped; an empty key, `.` or `..` is
   an error that matches `ErrInvalidConfig`, and no request for the call is sent. `Delete`
   returns nil when the API answers 404, as the resource is gone already. `Create` is sent again

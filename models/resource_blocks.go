@@ -34,8 +34,10 @@ type ActionBlockEditable struct {
 	// Name is the action's name. Empty leaves it out.
 	Name string `json:"name,omitzero"`
 
-	// Description is the action's description. Empty leaves it out.
-	Description string `json:"description,omitzero"`
+	// Description is the action's description: unset, the zero value, leaves it out, and an
+	// action that the resource has already keeps its description; [Null] sends null, which
+	// clears it, and [Some] sends the value.
+	Description Optional[string] `json:"description,omitzero"`
 
 	// Attributes are the action's attributes. Nil leaves them out.
 	Attributes Attributes `json:"attributes,omitzero"`
@@ -64,8 +66,10 @@ type AttributeBlockEditable struct {
 	// Type is the type of the attribute's values, such as [AttributeTypeString].
 	Type AttributeType `json:"type"`
 
-	// Description is the attribute's description. Empty leaves it out.
-	Description string `json:"description,omitzero"`
+	// Description is the attribute's description: unset, the zero value, leaves it out, and an
+	// attribute that the resource has already keeps its description; [Null] sends null, which
+	// clears it, and [Some] sends the value.
+	Description Optional[string] `json:"description,omitzero"`
 }
 
 // RelationBlockRead is a relation of a resource to another resource, as the API returns it in

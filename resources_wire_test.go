@@ -281,12 +281,15 @@ func newResource() models.ResourceCreate {
 		Description: "A report",
 		Actions: map[string]models.ActionBlockEditable{
 			"read": {
-				Name: "Read", Description: "Read a report", Attributes: models.Attributes{},
+				Name: "Read", Description: models.Some("Read a report"),
+				Attributes: models.Attributes{},
 			},
 		},
 		TypeAttributes: models.Attributes{"limit": 10},
 		Attributes: map[string]models.AttributeBlockEditable{
-			"owner": {Type: models.AttributeTypeString, Description: "Who owns it"},
+			"owner": {
+				Type: models.AttributeTypeString, Description: models.Some("Who owns it"),
+			},
 		},
 		Roles: map[string]models.RoleBlockEditable{"reader": {
 			Name: "Reader", Description: "Reads reports", Permissions: []string{"read"},

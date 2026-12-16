@@ -21,13 +21,16 @@ type assigned struct {
 	onInstance         bool
 }
 
-// sortedAssignments returns the assigned of each of list, which key gives, sorted by role.
+// sortedAssignments returns the assigned of each of list, which key gives, sorted by role, and
+// then by user.
 func sortedAssignments[T any](list []T, key func(T) assigned) []assigned {
 	got := make([]assigned, len(list))
 	for i, a := range list {
 		got[i] = key(a)
 	}
-	slices.SortFunc(got, func(a, b assigned) int { return cmp.Compare(a.role, b.role) })
+	slices.SortFunc(got, func(a, b assigned) int {
+		return cmp.Or(cmp.Compare(a.role, b.role), cmp.Compare(a.user, b.user))
+	})
 	return got
 }
 

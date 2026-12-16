@@ -5,7 +5,8 @@ package models
 // instance, of a resource, in a tenant. Tenant and Resource are required, and the request always
 // holds them; ResourceInstance is left out when it is empty.
 type OperationApprovalCreateDetails struct {
-	// Tenant is the key or the ID of the tenant of the resource instance.
+	// Tenant is the key or the ID of the tenant of the resource instance: the tenant of the login
+	// that files the approval.
 	Tenant string `json:"tenant"`
 
 	// Resource is the key or the ID of the resource of the instance, such as document.

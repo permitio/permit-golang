@@ -504,10 +504,11 @@ func TestOperationApprovalCreates(t *testing.T) {
 
 // TestOperationApprovalLists checks the list of the operation approvals: it answers the approvals
 // of the tenant of the login that the filters keep, with only those of the page that the user may
-// review in data, each with the email address and the name of the user who filed it and the keys
-// of its resource and of its instance, and all that the filters keep in total_count; the filters
-// status, resource and resource_instance keep theirs, by a key or an ID, and none for a resource or
-// an instance that the environment does not have.
+// review in data, none on a page of approvals that the user may not review, each with the email
+// address and the name of the user who filed it and the keys of its resource and of its instance,
+// and all that the filters keep in total_count; the filters status, resource and resource_instance
+// keep theirs, by a key or an ID, and none for a resource or an instance that the environment does
+// not have.
 func TestOperationApprovalLists(t *testing.T) {
 	w := newApprovalWorld(t)
 	readme := w.fileAs("alice", "acme", "doc", "readme")
@@ -538,6 +539,7 @@ func TestOperationApprovalLists(t *testing.T) {
 		"?resource_instance=" + text(w.instances["f1"], "id"): {[]object{f1}, 1},
 		"?resource_instance=nothing":                          {[]object{}, 0},
 		"?per_page=2":                                         {[]object{readme}, 3},
+		"?per_page=1&page=2":                                  {[]object{}, 3},
 		"?resource=doc&resource_instance=other":               {[]object{}, 1},
 	} {
 		w.expectPage(approvals+query, w.tokens["bob"], tc.data, tc.total)

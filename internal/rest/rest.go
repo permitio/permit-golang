@@ -132,6 +132,12 @@ type Op struct {
 	// that is not a list.
 	MaxPerPage int
 
+	// CountsUnlisted says that the total_count of a reply of the list counts items that the
+	// API leaves off its pages after it cut them, such as the operation approvals that the
+	// user of a login may not review, so that a page inside the count can hold fewer items
+	// than it asked for, or none. Only a list, an operation with a MaxPerPage, can have it.
+	CountsUnlisted bool
+
 	// RequestModel is the name of the type of package models that the request body holds, such
 	// as UserCreate, or of the root package for an operation of the PDP, such as CheckRequest; []
 	// and the name, such as []CheckRequest, when the body is a JSON array of the type; or empty
@@ -172,6 +178,9 @@ func (op Op) check() error {
 	if op.MaxPerPage < 0 {
 		return fmt.Errorf("MaxPerPage is %d; give the largest per_page of a list, or 0",
 			op.MaxPerPage)
+	}
+	if op.CountsUnlisted && op.MaxPerPage == 0 {
+		return errors.New("CountsUnlisted is set without MaxPerPage; only a list has pages")
 	}
 	if op.DeleteSelf && op.Method != http.MethodDelete {
 		return fmt.Errorf("DeleteSelf is set on a %s; only a DELETE deletes its object", op.Method)

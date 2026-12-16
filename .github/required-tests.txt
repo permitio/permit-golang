@@ -1569,6 +1569,7 @@ github.com/permitio/permit-golang/v2 TestElementsSessionKeysWithOtherCharacters
 github.com/permitio/permit-golang/v2 TestElementsSessionsUseTheScope
 github.com/permitio/permit-golang/v2 TestElementsSessionListFilters
 github.com/permitio/permit-golang/v2 TestElementsSessionPagesAndAll
+github.com/permitio/permit-golang/v2 TestElementsSessionAllReadsPastEmptyPages
 github.com/permitio/permit-golang/v2 TestElementsSessionApproveRole
 github.com/permitio/permit-golang/v2 TestElementsSessionsAfterClose
 github.com/permitio/permit-golang/v2 TestElementsSessionRetries

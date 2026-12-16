@@ -1151,8 +1151,8 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   attribute, is not replaced in that call's errors and log lines.
 - `EmbeddedLoginRequestOutput.Content`, in early access, returns the body that the login route of
   an application returns to Permit Elements for a login of a bearer token or of a header, as the
-  other Permit SDKs return it: the JSON object `{"url": ...}` with the `RedirectURL`, whose `&`,
-  `<` and `>` stay as they are, in a `models.Secret`.
+  other Permit SDKs return it: the JSON object `{"url": ...}` with the `RedirectURL`, as
+  `encoding/json` writes it, in a `models.Secret`.
 
 ### Elements configs (early access)
 
@@ -1258,6 +1258,9 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   are sent again after a 500, 502, 503 or 504 reply or a failed connection too. The key of the
   config and each ID is sent as one segment of the path, escaped, with the rules of
   `client.AccessRequests` for its characters.
+- `AllOperationApprovals` reads on past a page without approvals, up to the page that the
+  `total_count` of the reply shows to be the last: at the time of this release, the API leaves the
+  approvals that the user may not review out of a page after it counted them and cut the pages.
 
 ### Errors
 
@@ -1371,12 +1374,13 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   `range` loop. It asks for the largest page that the route accepts, unless `PerPage` is set,
   and starts at `Page`. It reads until a page has no items, or, when it started at the first
   page, until the `total_count` of a reply is reached, and never stops because a page holds fewer
-  items than it asked for. It yields nothing from a page that holds the same items as the page
-  before it, and it stops at the second such page in a row, which is how a route that ignores the
-  page number answers, rather than reading such a route forever; a list that gains a page of
-  items between two requests repeats one page, and the loop reads on past it. A request that
-  fails ends the loop with its error, yielded once. A loop that stops early sends no other
-  request. Each page is a call of its own, with its own timeout and retries.
+  items than it asked for; `AllOperationApprovals` reads on past a page without items, as its
+  entry under Elements logins says. It yields nothing from a page that holds the same items as the
+  page before it, and it stops at the second such page in a row, which is how a route that ignores
+  the page number answers, rather than reading such a route forever; a list that gains a page of
+  items between two requests repeats one page, and the loop reads on past it. A request that fails
+  ends the loop with its error, yielded once. A loop that stops early sends no other request. Each
+  page is a call of its own, with its own timeout and retries.
 - `Page.PageCount` holds the `page_count` of the reply as the API sends it; the SDK does not use
   it to tell where a list ends.
 - The client sends `per_page` as given, with no limit of its own, also above the route's limit,

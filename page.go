@@ -193,16 +193,18 @@ func readPage[T any](ctx context.Context, c *Client, r request, shape listShape,
 // the loop started at the first page, after the page whose reply reports a total_count equal to
 // the number of items that the loop has read up to the end of that page. A loop that started at
 // a later page cannot tell how many items the pages before it hold, so it reads on to the page
-// without items, as does a loop whose reply reports a total_count below the items read. It yields
-// nothing from a page whose items are the same JSON text as those of the page before it, as their
-// SHA-256 sums tell, and it stops at the second such page in a row. A route that ignores the page
-// number, as the API's ancestors and descendants of a condition set do, answers every page alike,
-// and without that stop the loop would read it until a call fails or ctx ends; a list that gains a
-// page of items ahead of the loop between two requests, such as the newest-first audit logs,
-// repeats one page, and the loop reads on past it. It never stops because a page holds fewer items
-// than it asked for, as the API may give fewer than that on every page, nor because of a
-// page_count. It asks for the next page only when the loop wants an item past the last item of a
-// page, so a loop that stops early sends no other request.
+// without items, as does a loop whose reply reports a total_count below the items read. For an
+// operation that is CountsUnlisted, whose reply reports a total_count, it stops instead after the
+// page whose number times its size reaches that count, from any first page, and reads on past a
+// page without items before it. It yields nothing from a page whose items are the same JSON text as
+// those of the page before it, as their SHA-256 sums tell, and it stops at the second such page in
+// a row. A route that ignores the page number, as the API's ancestors and descendants of a
+// condition set do, answers every page alike, and without that stop the loop would read it until a
+// call fails or ctx ends; a list that gains a page of items ahead of the loop between two requests,
+// such as the newest-first audit logs, repeats one page, and the loop reads on past it. It never
+// stops because a page holds fewer items than it asked for, as the API may give fewer than that on
+// every page, nor because of a page_count. It asks for the next page only when the loop wants an
+// item past the last item of a page, so a loop that stops early sends no other request.
 //
 // Each page is a call of readPage under ctx, with its own timeout, retries and Debug lines. When
 // a call fails, such as when ctx ends, the iterator yields its error once, with the zero T, and
@@ -225,10 +227,15 @@ func all[T any](ctx context.Context, c *Client, r request, shape listShape,
 				yield(zero, err)
 				return
 			}
-			if len(page.Data) == 0 {
+			counted := op.CountsUnlisted && page.TotalCount != nil
+			last := counted && (*page.TotalCount+next.PerPage-1)/next.PerPage <= next.Page
+			if len(page.Data) == 0 && (!counted || last) {
 				return
 			}
 			next.Page++
+			if len(page.Data) == 0 {
+				continue
+			}
 			sum := sha256.Sum256(raw)
 			if read > 0 && sum == previousSum {
 				repeats++
@@ -244,7 +251,7 @@ func all[T any](ctx context.Context, c *Client, r request, shape listShape,
 				}
 			}
 			read += len(page.Data)
-			if fromFirst && page.TotalCount != nil && *page.TotalCount == read {
+			if last || fromFirst && page.TotalCount != nil && *page.TotalCount == read {
 				return
 			}
 		}

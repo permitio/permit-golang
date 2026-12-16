@@ -169,15 +169,20 @@ func sessionPage[T any](ctx context.Context, c *Client, r request, page ListOpti
 }
 
 // sessionAll returns the iterator over the items of the pages of the list of r, a request of
-// sessionRequest, from the page of page, as allInScope reads them; or an iterator that yields
-// built, the error of the request, once, when it is not nil.
+// sessionRequest, from the page of page, as allInScope reads them; or, when built, the error of
+// the request, is not nil, an iterator that yields once the error of the client after Close, and
+// else built.
 func sessionAll[T any](ctx context.Context, c *Client, r request, page ListOptions,
 	built error,
 ) iter.Seq2[T, error] {
 	if built != nil {
 		return func(yield func(T, error) bool) {
 			var zero T
-			yield(zero, built)
+			err := c.checkOpen()
+			if err == nil {
+				err = built
+			}
+			yield(zero, err)
 		}
 	}
 	return allInScope[T](ctx, c, r, pageShape, page)

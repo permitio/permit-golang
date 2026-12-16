@@ -61,6 +61,7 @@ func TestCheckAcceptsValidOps(t *testing.T) {
 		"project level":            func(op *Op) { op.KeyLevel = ProjectLevel },
 		"organization level":       func(op *Op) { op.KeyLevel = OrganizationLevel },
 		"a list":                   func(op *Op) { op.MaxPerPage = 100 },
+		"a list that counts more":  func(op *Op) { op.MaxPerPage, op.CountsUnlisted = 100, true },
 		"a self delete":            func(op *Op) { op.Method, op.DeleteSelf = "DELETE", true },
 		"idempotent":               func(op *Op) { op.Idempotent = true },
 		"no retry":                 func(op *Op) { op.NoRetry = true },
@@ -121,6 +122,10 @@ func TestCheckRejectsInvalidOps(t *testing.T) {
 		{
 			"a negative page size", func(op *Op) { op.MaxPerPage = -1 },
 			"MaxPerPage is -1; give the largest per_page of a list, or 0",
+		},
+		{
+			"CountsUnlisted without MaxPerPage", func(op *Op) { op.CountsUnlisted = true },
+			"CountsUnlisted is set without MaxPerPage; only a list has pages",
 		},
 		{
 			"DeleteSelf on a GET", func(op *Op) { op.DeleteSelf = true },

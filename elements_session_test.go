@@ -542,6 +542,94 @@ func TestElementsSessionPagesAndAll(t *testing.T) {
 	}
 }
 
+// TestElementsSessionAllReadsPastEmptyPages checks where AllOperationApprovals stops, as the API
+// counts in total_count the approvals that it leaves off its pages: it reads on past a page
+// without approvals inside the count, and stops after the page whose number times its size
+// reaches the count, from the first page or a later one, while a page without approvals and
+// without a total_count ends the loop; and that AllAccessRequests stops at the first page without
+// requests, whatever its total_count.
+func TestElementsSessionAllReadsPastEmptyPages(t *testing.T) {
+	approval := func(id string) []models.OperationApprovalList {
+		return []models.OperationApprovalList{{
+			OperationApprovalRead: models.OperationApprovalRead{ID: id},
+		}}
+	}
+	none := []models.OperationApprovalList{}
+	tests := []struct {
+		name          string
+		page, perPage int
+		replies       []mockpermit.Reply
+		want          []models.OperationApprovalList
+		queries       []string
+	}{
+		{
+			name: "an empty page, an approval and an empty page of 3", perPage: 1,
+			replies: []mockpermit.Reply{
+				pageOf(t, none, `,"total_count":3`), pageOf(t, approval("a2"), `,"total_count":3`),
+				pageOf(t, none, `,"total_count":3`),
+			},
+			want:    approval("a2"),
+			queries: []string{"page=1&per_page=1", "page=2&per_page=1", "page=3&per_page=1"},
+		},
+		{
+			name: "two pages of one approval of 2", perPage: 1,
+			replies: []mockpermit.Reply{
+				pageOf(t, approval("a1"), `,"total_count":2`),
+				pageOf(t, approval("a2"), `,"total_count":2`),
+			},
+			want:    append(approval("a1"), approval("a2")...),
+			queries: []string{"page=1&per_page=1", "page=2&per_page=1"},
+		},
+		{
+			name: "an empty first page without a count", perPage: 1,
+			replies: []mockpermit.Reply{pageOf(t, none, ``)},
+			queries: []string{"page=1&per_page=1"},
+		},
+		{
+			name: "from page 2 of 3", page: 2, perPage: 1,
+			replies: []mockpermit.Reply{
+				pageOf(t, approval("a2"), `,"total_count":3`),
+				pageOf(t, approval("a3"), `,"total_count":3`),
+			},
+			want:    append(approval("a2"), approval("a3")...),
+			queries: []string{"page=2&per_page=1", "page=3&per_page=1"},
+		},
+		{
+			name: "from page 2 of 3, two to a page", page: 2, perPage: 2,
+			replies: []mockpermit.Reply{pageOf(t, approval("a3"), `,"total_count":3`)},
+			want:    approval("a3"),
+			queries: []string{"page=2&per_page=2"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			api := mockpermit.NewAPI(t)
+			api.HandleAs(sessionToken, "GET "+sessionApprovalsPath, tc.replies...)
+			opts := &OperationApprovalsListOptions{
+				ListOptions: ListOptions{Page: tc.page, PerPage: tc.perPage},
+			}
+			items, errs := collect(t, resourceClient(t, api).Elements.AllOperationApprovals(
+				t.Context(), sessionUser, opts))
+			if diff := cmp.Diff(tc.want, items); diff != "" || errs != nil {
+				t.Errorf("AllOperationApprovals yielded %v and items that differ "+
+					"(-want +got):\n%s", errs, diff)
+			}
+			if diff := cmp.Diff(tc.queries, queries(api)); diff != "" {
+				t.Errorf("the queries differ (-want +got):\n%s", diff)
+			}
+		})
+	}
+	api := mockpermit.NewAPI(t)
+	api.HandleAs(sessionToken, "GET "+sessionRequestsPath,
+		pageOf(t, []models.AccessRequestList{}, `,"total_count":3`))
+	items, errs := collect(t, resourceClient(t, api).Elements.AllAccessRequests(t.Context(),
+		sessionUser, &ElementsAccessRequestsListOptions{ListOptions: ListOptions{PerPage: 1}}))
+	if len(items) != 0 || errs != nil || len(api.Requests()) != 1 {
+		t.Errorf("AllAccessRequests of an empty page of 3 yielded %v and %v in %d requests, "+
+			"want nothing in one", items, errs, len(api.Requests()))
+	}
+}
+
 // TestElementsSessionApproveRole checks that ApproveAccessRequest with a review that names a role
 // is an error that matches ErrInvalidConfig with the message of its rule, and sends no request,
 // not even the lookup of the scope; that a token that the session does not allow comes first;
@@ -591,9 +679,6 @@ func TestElementsSessionsAfterClose(t *testing.T) {
 	for _, m := range sessionCalls() {
 		if err := m.call(t.Context(), c, sessionUser, "r1"); !errors.Is(err, ErrClosed) {
 			t.Errorf("%s after Close returned %v, want ErrClosed", m.name, err)
-		}
-		if strings.HasPrefix(m.name, "All") {
-			continue
 		}
 		if err := m.call(t.Context(), c, bad, "a/b"); !errors.Is(err, ErrClosed) {
 			t.Errorf("%s of a bad session after Close returned %v, want ErrClosed", m.name, err)

@@ -10,13 +10,13 @@ import (
 )
 
 // TestEmbeddedLoginContent checks the body that Content returns: the JSON object with the URL of
-// the login under url, whose & < and > stay as they are, and whose quote and backslash JSON
-// escapes, which decodes to the URL; {"url":""} for a login without one; and that it prints the
-// marker in place of the body.
+// the login under url, as encoding/json writes it, with & < and > written as \u0026, \u003c and
+// \u003e, and its quote and backslash escaped, which decodes to the URL; {"url":""} for a login
+// without one; and that it prints the marker in place of the body.
 func TestEmbeddedLoginContent(t *testing.T) {
 	for url, want := range map[string]string{
 		"https://api.example.com/v2/auth/login_elements?token=t0k&x=<y>": `{"url":"https://api.` +
-			`example.com/v2/auth/login_elements?token=t0k&x=<y>"}`,
+			`example.com/v2/auth/login_elements?token=t0k\u0026x=\u003cy\u003e"}`,
 		`https://example.com/a"b\c`: `{"url":"https://example.com/a\"b\\c"}`,
 		"":                          `{"url":""}`,
 	} {

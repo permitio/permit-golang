@@ -74,15 +74,21 @@ func operationApprovalParam(id string) param {
 // session that its user may review, those that match each filter of opts, in the order of the
 // API's reply, with GET {config}/operation_approval. A user may review an approval of an
 // operation on a resource instance when the user has the role _Reviewer_ of its resource on the
-// instance, and that role grants the action review of the resource: the API sets up both when it
-// creates a config of the type [models.ElementsTypeOperationApproval] whose settings name the
-// resource. Each approval holds the email address and the names of its requester and the keys of
-// its resource and of its resource instance. The API counts in total_count the approvals of the
-// tenant that match the filters, those that the user may not review too, so the page can hold
-// fewer than the count says. A nil opts, like the zero OperationApprovalsListOptions, asks for the
-// first page, with the API's default of 30 approvals on it; the API gives at most 100 on a page.
-// The page holds the counts that the reply reports. [ElementsService.AllOperationApprovals] reads
-// every page. The route is in early access, as [ElementsService] says.
+// instance, and that role grants the action review of the resource. When the API creates a config
+// of the type [models.ElementsTypeOperationApproval] whose settings name the resource, it adds the
+// actions operate, review, approve and deny that the resource lacks, and the roles _Reviewer_ and
+// _Approved_ of the resource. At the time of this release it adds a role only when no resource of
+// the environment has a role with that key yet, so create the two roles of a second resource
+// yourself: _Reviewer_ with the actions review, approve and deny, and _Approved_ with the action
+// operate. Each approval holds the email address and the names of its requester and the keys of its
+// resource and of its resource instance. At the time of this release, the API counts in total_count
+// the approvals of the tenant that match the filters, cuts them into pages, and only then leaves
+// out of each page those that the user may not review: a page can hold fewer approvals than it
+// asked for, or none, while a later page holds more. A nil opts, like the zero
+// OperationApprovalsListOptions, asks for the first page, with the API's default of 30 approvals on
+// it; the API gives at most 100 on a page. The page holds the counts that the reply reports.
+// [ElementsService.AllOperationApprovals] reads every page. The route is in early access, as
+// [ElementsService] says.
 //
 // ListOperationApprovals is sent with the token of session, in place of the API key; its client
 // has an environment-level API key of the environment of the login, or a key of a wider level and
@@ -117,18 +123,18 @@ func (s *ElementsService) ListOperationApprovals(ctx context.Context, session El
 // login of session that its user may review, those that match each filter of opts, for a range
 // loop. It reads the pages in turn, as [ElementsService.ListOperationApprovals] reads one, from
 // the page of opts.Page on, or the first, each of opts.PerPage approvals, or else of 100, the most
-// that the API gives on a page. It stops after the first page without approvals, or, when the loop
-// started at the first page, after the page that the total_count of its reply shows to be the
-// last, and never because a page holds fewer approvals than it asked for; as total_count counts
-// the approvals that the user may not review too, a loop may read one page more. It yields nothing
-// from a page that holds the same items as the page before it, and it stops at the second such
-// page in a row, which is how a route that ignores the page number answers. It asks for the next
-// page only when the loop wants an approval past the last of a page, so a loop that stops early
-// sends no other request. It reads session and opts when it is called: a later change to opts
-// does not change the iterator. Each loop over the iterator reads the approvals again, from the
-// first page that opts asks for. The pages are requests of their own, so an approval filed or
-// reviewed during a loop can move the others from one page to the next. The route is in early
-// access, as [ElementsService] says.
+// that the API gives on a page. It stops after the page whose number times its size reaches the
+// total_count of its reply, and reads on past a page without approvals before it, as
+// ListOperationApprovals says that such a page can be inside the count; for a reply without a
+// total_count it stops after the first page without approvals. It never stops because a page holds
+// fewer approvals than it asked for. It yields nothing from a page that holds the same items as the
+// page before it, and it stops at the second such page in a row, which is how a route that ignores
+// the page number answers. It asks for the next page only when the loop wants an approval past the
+// last of a page, so a loop that stops early sends no other request. It reads session and opts when
+// it is called: a later change to opts does not change the iterator. Each loop over the iterator
+// reads the approvals again, from the first page that opts asks for. The pages are requests of
+// their own, so an approval filed or reviewed during a loop can move the others from one page to
+// the next. The route is in early access, as [ElementsService] says.
 //
 // AllOperationApprovals is sent with the token of session, as ListOperationApprovals is, with an
 // environment-level API key of the environment of the login, or a key of a wider level and
@@ -136,7 +142,8 @@ func (s *ElementsService) ListOperationApprovals(ctx context.Context, session El
 // first page. Each page is a call of its own, with its own timeout and retries. When session, the
 // scope or a page fails, with one of the errors that ListOperationApprovals returns, the iterator
 // yields its error once, with the zero OperationApprovalList, and stops. The iterator holds the
-// token until it is no longer used.
+// token until it is no longer used. After [Client.Close], it yields an error that matches
+// [ErrClosed] and sends no request.
 func (s *ElementsService) AllOperationApprovals(ctx context.Context, session ElementsSession,
 	opts *OperationApprovalsListOptions,
 ) iter.Seq2[models.OperationApprovalList, error] {
@@ -184,8 +191,9 @@ func (s *ElementsService) GetOperationApproval(ctx context.Context, session Elem
 // ID. The request holds the details of create, and its reason when it is set, as
 // [models.OperationApprovalUserCreate] says: the API finds the resource instance of the details
 // by its key or its ID in the resource, and creates it in the tenant of the details when the
-// resource has no such instance, with a key of its own when the details name none. The route is in
-// early access, as [ElementsService] says.
+// resource has no such instance, with a key of its own when the details name none. Give the tenant
+// of the login as the Tenant of the details: an approval is listed to the logins of its tenant, and
+// decided by them. The route is in early access, as [ElementsService] says.
 //
 // CreateOperationApproval is sent with the token of session, in place of the API key; its client
 // has an environment-level API key of the environment of the login, or a key of a wider level and

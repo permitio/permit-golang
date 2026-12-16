@@ -47,7 +47,7 @@ type ElementsAccessRequestsListOptions struct {
 	Status models.RequestStatus
 
 	// Tenant keeps the requests for a role in the tenant with this key or ID, sent in the query
-	// parameter tenant. Empty keeps the requests of every tenant.
+	// parameter tenant. Give the tenant of the login. Empty sends no tenant filter.
 	Tenant string
 
 	// Role keeps the requests for the role with this key or ID, sent in the query parameter
@@ -97,14 +97,14 @@ func accessRequestParam(id string) param {
 // ListAccessRequests returns one page of the access requests of the environment that the user of
 // session may see, those that match each filter of opts, in the order of the API's reply, with GET
 // {config}/access_requests. The permission level of the user's roles in the config of session
-// decides which requests the user sees: a user at LEVEL_1 or LEVEL_2, who may review requests,
-// sees the requests of every config and tenant of the environment, and a user at LEVEL_3 sees the
-// requests that the user filed. Unlike [AccessRequestsService.List], the list is not limited to
-// the requests filed through the config, so pass the filters of opts to narrow it. A nil opts,
-// like the zero ElementsAccessRequestsListOptions, asks for the first page of the requests, with
-// the API's default of 30 requests on it; the API gives at most 100 on a page. The page holds the
-// counts that the reply reports. [ElementsService.AllAccessRequests] reads every page. The route
-// is in early access, as [ElementsService] says.
+// decides which requests the user sees: a user at LEVEL_1 or LEVEL_2, who may review requests, sees
+// the requests that any user filed, and a user at LEVEL_3 sees the requests that the user filed.
+// Unlike [AccessRequestsService.List], the list is not limited to the requests filed through the
+// config of session, so pass the filters of opts to narrow it, the Tenant of the login first. A nil
+// opts, like the zero ElementsAccessRequestsListOptions, asks for the first page of the requests,
+// with the API's default of 30 requests on it; the API gives at most 100 on a page. The page holds
+// the counts that the reply reports. [ElementsService.AllAccessRequests] reads every page. The
+// route is in early access, as [ElementsService] says.
 //
 // ListAccessRequests is sent with the token of session, in place of the API key; its client has
 // an environment-level API key of the environment of the login, or a key of a wider level and
@@ -157,7 +157,8 @@ func (s *ElementsService) ListAccessRequests(ctx context.Context, session Elemen
 // first page. Each page is a call of its own, with its own timeout and retries. When session, the
 // scope or a page fails, with one of the errors that ListAccessRequests returns, the iterator
 // yields its error once, with the zero AccessRequestList, and stops. The iterator holds the token
-// until it is no longer used.
+// until it is no longer used. After [Client.Close], it yields an error that matches [ErrClosed] and
+// sends no request.
 func (s *ElementsService) AllAccessRequests(ctx context.Context, session ElementsSession,
 	opts *ElementsAccessRequestsListOptions,
 ) iter.Seq2[models.AccessRequestList, error] {
@@ -168,9 +169,9 @@ func (s *ElementsService) AllAccessRequests(ctx context.Context, session Element
 // GetAccessRequest returns the access request whose ID is accessRequestID to the user of session
 // when the user may review it, with GET {config}/access_requests/{access_request_id}: the API
 // answers 403 to any other user, the user who filed the request too. A user may review a request
-// for a role that the config gives a permission level other than HIDDEN, when the user is at
-// LEVEL_1, or at LEVEL_2 and the role is not at LEVEL_1. The route is in early access, as
-// [ElementsService] says.
+// for a role that the config lists under one of LEVEL_1 to LEVEL_4, when the user is at LEVEL_1, or
+// at LEVEL_2 and the role is not at LEVEL_1. The route is in early access, as [ElementsService]
+// says.
 //
 // GetAccessRequest is sent with the token of session, in place of the API key; its client has an
 // environment-level API key of the environment of the login, or a key of a wider level and
@@ -347,8 +348,12 @@ func (s *ElementsService) CancelAccessRequest(ctx context.Context, session Eleme
 // {config}/access_requests/{access_request_id}/reviewer, and returns it as the API stores it,
 // still pending: the role that it asks for becomes the role of review when Role is set, and its
 // reviewer's comment becomes that of review. The request holds the fields of review that are set,
-// and {} for the zero [models.AccessRequestReview]. The user must be able to review the request
-// for its role and for the role of review. The route is in early access, as [ElementsService] says.
+// and {} for the zero [models.AccessRequestReview]. The user must be able to review the request for
+// its role and for the role of review. At the time of this release, a change of the role leaves the
+// request without the config that it was filed through: the ElementConfigID of the reply is empty,
+// and [AccessRequestsService.List], which lists the requests filed through a config, no longer
+// lists the request, while [ElementsService.ListAccessRequests] still does. The route is in early
+// access, as [ElementsService] says.
 //
 // UpdateAccessRequestReviewer is sent with the token of session, in place of the API key; its
 // client has an environment-level API key of the environment of the login, or a key of a wider

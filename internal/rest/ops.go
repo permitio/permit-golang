@@ -1367,7 +1367,7 @@ var defaultOps = []Op{
 	{
 		ID: "list_operation_approvals", Method: http.MethodGet,
 		Route:      sessionApprovals,
-		Idempotent: true, KeyLevel: EnvironmentLevel, MaxPerPage: 100,
+		Idempotent: true, KeyLevel: EnvironmentLevel, MaxPerPage: 100, CountsUnlisted: true,
 		ResponseModel: "OperationApprovalList",
 	},
 	{

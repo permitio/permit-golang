@@ -456,6 +456,10 @@ type suite struct {
 	// takes as long as the scenarios.
 	environments, ledger *framework.Ledger
 
+	// reports creates the objects of the world reports at its first call, and returns the error of
+	// that call at each one. seedReports calls it.
+	reports func() error
+
 	// logs holds what the suite's clients log at Debug, and logger writes to it.
 	logs   *lockedBuffer
 	logger *slog.Logger
@@ -517,6 +521,7 @@ func startSuite(t *testing.T, cfg config, record *testhook.File) *suite {
 		t.FailNow()
 	}
 	s.api, s.environments = api, newLedger(t.Name())
+	s.reports = sync.OnceValue(func() error { return s.create(t.Context(), reports) })
 	t.Cleanup(func() {
 		tearDownRun(t, s.environments, f, s.env.ID,
 			func(reason string) { markBroken(t, "%s", reason) })

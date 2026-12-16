@@ -31,24 +31,15 @@ var factsWriteMethods = []string{
 // seconds, the first Check after it allows what the new role grants, without polling, and once
 // Unassign returns, through the same copy, the first Check after it denies it. The seed goes to
 // the Permit API, which does not wait, so the scenario first polls, for a bounded time, a decision
-// that only its seed allows: that of a second user, whose role the seed assigns.
+// that only its seed allows: that of a second user, who has the role in the same tenant.
 func factsWaitForSync(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
-		const resource, role, tenant = "facts-sheet", "facts-sheet-reader", "facts-1"
-		const user, witness = "facts-user", "facts-witness"
-		s.seed(t, world{
-			resources: []seed.Resource{{Key: resource, Actions: []string{"read"}}},
-			roles:     []seed.Role{{Key: role, Permissions: []string{resource + ":read"}}},
-			tenants:   []string{tenant},
-			users:     []string{user, witness},
-			assignments: []seed.RoleAssignment{
-				{User: witness, Role: role, Tenant: tenant},
-			},
-		})
+		const user, role, tenant = reportNewcomer, "report-reader", tenantA
+		s.seedReports(t)
 		c := s.client(t, s.env.APIKey(), permit.WithFactsViaPDP())
-		sheet := permit.Resource{Type: resource, Tenant: tenant}
-		await(t, s, "Check of "+witness, true, func(ctx context.Context) (bool, error) {
-			return c.Check(ctx, permit.User{Key: witness}, "read", sheet)
+		report := permit.Resource{Type: "report", Tenant: tenant}
+		await(t, s, "Check of "+reportMember, true, func(ctx context.Context) (bool, error) {
+			return c.Check(ctx, permit.User{Key: reportMember}, "read", report)
 		})
 		ctx := s.ctx(t)
 		waiting := c.RoleAssignments.WaitForSync(factsWait)
@@ -61,7 +52,7 @@ func factsWaitForSync(s *suite) func(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("Assign through the PDP container with a wait of %s: %v", factsWait, err)
 		}
-		if allowed, err := c.Check(ctx, permit.User{Key: user}, "read", sheet); err != nil ||
+		if allowed, err := c.Check(ctx, permit.User{Key: user}, "read", report); err != nil ||
 			!allowed {
 			t.Errorf("the first Check after Assign returned %t, %v; want an allow, without "+
 				"polling, as Assign waited for sync", allowed, err)
@@ -71,7 +62,7 @@ func factsWaitForSync(s *suite) func(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("Unassign through the PDP container with a wait of %s: %v", factsWait, err)
 		}
-		if allowed, err := c.Check(ctx, permit.User{Key: user}, "read", sheet); err != nil ||
+		if allowed, err := c.Check(ctx, permit.User{Key: user}, "read", report); err != nil ||
 			allowed {
 			t.Errorf("the first Check after Unassign returned %t, %v; want a denial, without "+
 				"polling, as Unassign waited for sync", allowed, err)
@@ -211,34 +202,31 @@ func (s *suite) factsContainers() []factsContainer {
 
 // factsListOfTwoKeys checks a list of the role assignments with two keys of one filter, Users,
 // through the PDP container with WithFactsViaPDP, which sends the query parameter user once for
-// each key. Its seed has three users, each with a role of its own in a tenant, all of its own;
-// the list of the first two holds the role assignments of both from the Permit API, with a client
-// without WithFactsViaPDP. Each request of the lists through the container carries both keys. A
-// container that sends on every value, as the container does from 0.9.17 on, lists the role
-// assignments of both too, with List, All, ListDetailed and AllDetailed. One that sends on only
-// the last value, as an older release does, lists those of the second user alone, and each call
-// returns no error: the subtest of such a container, which only a dry run has, asserts that
-// result, a known difference of those releases, and logs it.
+// each key. Its seed has three users of its own, each with the role report-reader in a tenant of
+// its own; the list of the first two holds the role assignments of both from the Permit API, with a
+// client without WithFactsViaPDP. Each request of the lists through the container carries both
+// keys. A container that sends on every value, as the container does from 0.9.17 on, lists the role
+// assignments of both too, with List, All, ListDetailed and AllDetailed. One that sends on only the
+// last value, as an older release does, lists those of the second user alone, and each call returns
+// no error: the subtest of such a container, which only a dry run has, asserts that result, a known
+// difference of those releases, and logs it.
 func factsListOfTwoKeys(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
+		const role = "report-reader"
 		tenant := s.cfg.prefix.Key("facts-keys-tenant")
 		var users []string
-		var roles []seed.Role
 		var assignments []seed.RoleAssignment
 		var both []assigned
 		for _, name := range []string{"a", "b", "c"} {
 			user := s.cfg.prefix.Key("facts-keys-user-" + name)
-			role := s.cfg.prefix.Key("facts-keys-role-" + name)
 			users = append(users, user)
-			roles = append(roles, seed.Role{Key: role})
 			assignments = append(assignments, seed.RoleAssignment{
 				User: user, Role: role, Tenant: tenant,
 			})
 			both = append(both, assigned{user: user, role: role, tenant: tenant})
 		}
-		s.seed(t, world{
-			roles: roles, tenants: []string{tenant}, users: users, assignments: assignments,
-		})
+		s.seedReports(t)
+		s.seed(t, world{tenants: []string{tenant}, users: users, assignments: assignments})
 		opts := &permit.RoleAssignmentsListOptions{Users: users[:2]}
 		both = both[:2]
 		listAssignments(s.ctx(t), t, s.client(t, s.env.APIKey()), opts, both)

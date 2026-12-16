@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	permit "github.com/permitio/permit-golang/v2"
-	"github.com/permitio/permit-golang/v2/tools/e2e/framework/seed"
 )
 
 // roleOnOneInstance checks the decisions on two instances of a resource, of which a user has a
@@ -19,28 +18,12 @@ import (
 // FilterObjects, of values of a type of the scenario's own, keeps the value of the first only.
 func roleOnOneInstance(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
-		const tenant, user = "instance-tenant", "instance-user"
-		s.seed(t, world{
-			resources: []seed.Resource{{Key: "report", Actions: []string{"read"}}},
-			resourceRoles: []seed.ResourceRole{
-				{Resource: "report", Key: "report-reader", Permissions: []string{"read"}},
-			},
-			tenants: []string{tenant},
-			users:   []string{user},
-			instances: []seed.Instance{
-				{Resource: "report", Key: "doc-1", Tenant: tenant},
-				{Resource: "report", Key: "doc-2", Tenant: tenant},
-			},
-			assignments: []seed.RoleAssignment{{
-				User: user, Role: "report-reader", Tenant: tenant,
-				ResourceInstance: "report:doc-1",
-			}},
-		})
+		s.seedReports(t)
 		c := s.client(t, s.env.APIKey())
 		ctx := s.ctx(t)
-		who := permit.User{Key: user}
-		doc1 := permit.Resource{Type: "report", Key: "doc-1", Tenant: tenant}
-		doc2 := permit.Resource{Type: "report", Key: "doc-2", Tenant: tenant}
+		who := permit.User{Key: reportOwner}
+		doc1 := permit.Resource{Type: "report", Key: "doc-1", Tenant: tenantA}
+		doc2 := permit.Resource{Type: "report", Key: "doc-2", Tenant: tenantA}
 
 		await(t, s, "Check of doc-1, on which the user has the role", true,
 			func(ctx context.Context) (bool, error) { return c.Check(ctx, who, "read", doc1) })
@@ -111,36 +94,21 @@ func decisionContext(s *suite) func(t *testing.T) {
 // checks share a context, which each check sends with its own context merged over it.
 func twoTenantsBulk(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
-		const user = "bulk-user"
-		s.seed(t, world{
-			resources: []seed.Resource{
-				{Key: "ledger", Actions: []string{"read", "write", "delete"}},
-			},
-			roles: []seed.Role{
-				{Key: "ledger-reader", Permissions: []string{"ledger:read"}},
-				{Key: "ledger-writer", Permissions: []string{"ledger:read", "ledger:write"}},
-			},
-			tenants: []string{"bulk-tenant-a", "bulk-tenant-b"},
-			users:   []string{user},
-			assignments: []seed.RoleAssignment{
-				{User: user, Role: "ledger-reader", Tenant: "bulk-tenant-a"},
-				{User: user, Role: "ledger-writer", Tenant: "bulk-tenant-b"},
-			},
-		})
+		s.seedReports(t)
 		log := &requestLog{}
 		c := s.client(t, s.env.APIKey(), permit.WithHTTPClient(&http.Client{Transport: log}))
 		check := func(action, tenant string) permit.CheckRequest {
 			return permit.CheckRequest{
-				User: permit.User{Key: user}, Action: action,
-				Resource: permit.Resource{Type: "ledger", Tenant: tenant},
+				User: permit.User{Key: reportMember}, Action: action,
+				Resource: permit.Resource{Type: "report", Tenant: tenant},
 			}
 		}
 		checks := []permit.CheckRequest{
-			check("read", "bulk-tenant-a"), check("write", "bulk-tenant-a"),
-			check("read", "bulk-tenant-b"), check("write", "bulk-tenant-b"),
-			check("delete", "bulk-tenant-a"), check("delete", "bulk-tenant-b"),
+			check("read", tenantA), check("write", tenantA),
+			check("read", tenantB), check("write", tenantB),
+			check("delete", tenantA), check("delete", tenantB),
 		}
-		checks[1].Context = map[string]any{"request": map[string]any{"path": "/ledger"}}
+		checks[1].Context = map[string]any{"request": map[string]any{"path": "/reports"}}
 		checks[4].Context = map[string]any{"source": "check"}
 		shared := permit.WithDecisionContext(map[string]any{
 			"source": "e2e", "request": map[string]any{"ip": "192.0.2.1"},
@@ -153,7 +121,7 @@ func twoTenantsBulk(s *suite) func(t *testing.T) {
 		sharedOnly := map[string]any{"source": "e2e", "request": map[string]any{"ip": "192.0.2.1"}}
 		want := []map[string]any{
 			sharedOnly,
-			{"source": "e2e", "request": map[string]any{"ip": "192.0.2.1", "path": "/ledger"}},
+			{"source": "e2e", "request": map[string]any{"ip": "192.0.2.1", "path": "/reports"}},
 			sharedOnly, sharedOnly,
 			{"source": "check", "request": map[string]any{"ip": "192.0.2.1"}},
 			sharedOnly,

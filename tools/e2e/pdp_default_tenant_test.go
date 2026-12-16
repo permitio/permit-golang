@@ -12,48 +12,36 @@ import (
 	"testing"
 
 	permit "github.com/permitio/permit-golang/v2"
-	"github.com/permitio/permit-golang/v2/tools/e2e/framework/seed"
 )
 
-// defaultTenant checks the default tenant of a client's decisions, for a user who has a role in
-// one tenant only, and a resource without a tenant. A client whose WithDefaultTenant names that
-// tenant allows the check, keeps the tenant of a resource that has one, and finds the user among
-// the AuthorizedUsers of the resource, in that tenant. A client without the option checks the
-// resource in the tenant default, where the user has no role. A client with WithoutDefaultTenant
-// sends the resource without a tenant, and without one in its context, and the PDP denies the
-// check, as the user's only role is in a tenant. For a second user, whose role is in the tenant
-// default, which each environment has, the PDPs differ on such a check: the PDP container gives
-// the user no role of a tenant and denies it, and the cloud PDP decides it in the tenant default
-// and allows it. The PDP container reads the roles of a user for a check and for AuthorizedUsers
-// from two copies of the role assignments, which reach it in separate updates, so the scenario
-// awaits AuthorizedUsers too, after the check that its seed allows.
+// defaultTenant checks the default tenant of a client's decisions, for a user who has no role in
+// the tenant default, and a resource without a tenant. A client whose WithDefaultTenant names a
+// tenant in which the user has a role allows the check, keeps the tenant of a resource that has
+// one, and finds the user among the AuthorizedUsers of the resource, in that tenant. A client
+// without the option checks the resource in the tenant default. A client with
+// WithoutDefaultTenant sends the resource without a tenant, and without one in its context, and
+// the PDP denies the check, as the user's roles are in tenants. For a second user, whose only role
+// is in the tenant default, the PDPs differ on such a check: the PDP container gives the user no
+// role of a tenant and denies it, and the cloud PDP decides it in the tenant default and allows
+// it. The PDP container reads the roles of a user for a check and for AuthorizedUsers from two
+// copies of the role assignments, which reach it in separate updates, so the scenario awaits
+// AuthorizedUsers too, after the check that its seed allows.
 func defaultTenant(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
-		const tenant, user, role = "dt-tenant", "dt-reader", "dt-sheet-reader"
-		const inDefaultUser = "dt-default-reader"
-		s.seed(t, world{
-			resources: []seed.Resource{{Key: "dt-sheet", Actions: []string{"read"}}},
-			roles:     []seed.Role{{Key: role, Permissions: []string{"dt-sheet:read"}}},
-			tenants:   []string{tenant},
-			users:     []string{user, inDefaultUser},
-			assignments: []seed.RoleAssignment{
-				{User: user, Role: role, Tenant: tenant},
-				{User: inDefaultUser, Role: role, Tenant: "default"},
-			},
-		})
-		who := permit.User{Key: user}
-		sheet := permit.Resource{Type: "dt-sheet"}
-		inTenant := s.client(t, s.env.APIKey(), permit.WithDefaultTenant(tenant))
+		s.seedReports(t)
+		who := permit.User{Key: reportMember}
+		report := permit.Resource{Type: "report"}
+		inTenant := s.client(t, s.env.APIKey(), permit.WithDefaultTenant(tenantB))
 
-		await(t, s, "Check of a resource without a tenant, with the default tenant "+tenant,
+		await(t, s, "Check of a resource without a tenant, with the default tenant "+tenantB,
 			true, func(ctx context.Context) (bool, error) {
-				return inTenant.Check(ctx, who, "read", sheet)
+				return inTenant.Check(ctx, who, "read", report)
 			})
 
 		ctx := s.ctx(t)
-		inDefault := permit.Resource{Type: "dt-sheet", Tenant: "default"}
+		inDefault := permit.Resource{Type: "report", Tenant: "default"}
 		decisions, err := inTenant.BulkCheck(ctx, []permit.CheckRequest{
-			{User: who, Action: "read", Resource: sheet},
+			{User: who, Action: "read", Resource: report},
 			{User: who, Action: "read", Resource: inDefault},
 		})
 		if err != nil || !reflect.DeepEqual(decisions, []bool{true, false}) {
@@ -62,18 +50,18 @@ func defaultTenant(s *suite) func(t *testing.T) {
 		}
 		var result permit.AuthorizedUsersResult
 		await(t, s, "the users of AuthorizedUsers of the resource without a tenant",
-			[]string{user}, func(ctx context.Context) ([]string, error) {
+			[]string{reportEditor, reportMember}, func(ctx context.Context) ([]string, error) {
 				var err error
-				result, err = inTenant.AuthorizedUsers(ctx, "read", sheet)
+				result, err = inTenant.AuthorizedUsers(ctx, "read", report)
 				return slices.Sorted(maps.Keys(result.Users)), err
 			})
-		if result.Tenant != tenant {
+		if result.Tenant != tenantB {
 			t.Errorf("AuthorizedUsers of the resource without a tenant is in %q, want %q",
-				result.Tenant, tenant)
+				result.Tenant, tenantB)
 		}
 
 		plain := s.client(t, s.env.APIKey())
-		if allowed, err := plain.Check(ctx, who, "read", sheet); err != nil || allowed {
+		if allowed, err := plain.Check(ctx, who, "read", report); err != nil || allowed {
 			t.Errorf("Check without WithDefaultTenant, in the tenant default = %t, %v; want "+
 				"false", allowed, err)
 		}
@@ -81,7 +69,7 @@ func defaultTenant(s *suite) func(t *testing.T) {
 		log := &requestLog{}
 		none := s.client(t, s.env.APIKey(), permit.WithoutDefaultTenant(),
 			permit.WithHTTPClient(&http.Client{Transport: log}))
-		if allowed, err := none.Check(ctx, who, "read", sheet); err != nil || allowed {
+		if allowed, err := none.Check(ctx, who, "read", report); err != nil || allowed {
 			t.Errorf("Check with WithoutDefaultTenant = %t, %v; want false", allowed, err)
 		}
 		checks := log.to("/allowed")
@@ -102,16 +90,16 @@ func defaultTenant(s *suite) func(t *testing.T) {
 			t.Errorf("the check with WithoutDefaultTenant sent a context: %s", checks[0].body)
 		}
 
-		inDefaultWho := permit.User{Key: inDefaultUser}
-		await(t, s, "Check of "+inDefaultUser+" in the tenant default", true,
+		visitor := permit.User{Key: reportVisitor}
+		await(t, s, "Check of "+reportVisitor+" in the tenant default", true,
 			func(ctx context.Context) (bool, error) {
-				return plain.Check(ctx, inDefaultWho, "read", sheet)
+				return plain.Check(ctx, visitor, "read", report)
 			})
 		want := s.pdp == cloudPDP
-		if allowed, err := none.Check(ctx, inDefaultWho, "read", sheet); err != nil ||
+		if allowed, err := none.Check(ctx, visitor, "read", report); err != nil ||
 			allowed != want {
 			t.Errorf("Check of %s, whose role is in the tenant default, with "+
-				"WithoutDefaultTenant against the %s PDP = %t, %v; want %t", inDefaultUser, s.pdp,
+				"WithoutDefaultTenant against the %s PDP = %t, %v; want %t", reportVisitor, s.pdp,
 				allowed, err, want)
 		}
 	}

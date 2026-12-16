@@ -446,21 +446,38 @@ func TestNotFoundOfOtherResourceCalls(t *testing.T) {
 	}
 }
 
-// resourceBlockDescriptions returns actions and attributes of a resource whose descriptions are in
-// each state: null, the empty string and left out.
-func resourceBlockDescriptions() (map[string]models.ActionBlockEditable,
-	map[string]models.AttributeBlockEditable,
+// resourceBlocksInEachState returns the actions, the attributes and the roles of a resource whose
+// Optional fields are in each state: null, an empty value and left out.
+func resourceBlocksInEachState() (map[string]models.ActionBlockEditable,
+	map[string]models.AttributeBlockEditable, map[string]models.RoleBlockEditable,
 ) {
 	null, empty := models.Null[string](), models.Some("")
+	noAttributes := models.Null[models.Attributes]()
+	emptyAttributes := models.Some(models.Attributes{})
 	actions := map[string]models.ActionBlockEditable{
-		"read": {Description: null}, "share": {}, "write": {Description: empty},
+		"read":  {Description: null, Attributes: noAttributes},
+		"share": {},
+		"write": {Description: empty, Attributes: emptyAttributes},
 	}
 	attributes := map[string]models.AttributeBlockEditable{
 		"owner":  {Type: models.AttributeTypeString, Description: null},
 		"public": {Type: models.AttributeTypeBool},
 		"size":   {Type: models.AttributeTypeNumber, Description: empty},
 	}
-	return actions, attributes
+	roles := map[string]models.RoleBlockEditable{
+		"editor": {
+			Name: "E", Description: null, Attributes: noAttributes,
+			GrantedTo: models.Null[models.DerivedRoleBlockEdit](),
+		},
+		"reader": {Name: "R"},
+		"writer": {
+			Name: "W", Description: empty, Attributes: emptyAttributes,
+			GrantedTo: models.Some(models.DerivedRoleBlockEdit{
+				UsersWithRole: []models.DerivedRoleRuleCreate{},
+			}),
+		},
+	}
+	return actions, attributes, roles
 }
 
 // everyResourceField returns the maps of a resource with an entry each, every field of each entry
@@ -470,37 +487,38 @@ func everyResourceField() (map[string]models.ActionBlockEditable,
 ) {
 	actions := map[string]models.ActionBlockEditable{"read": {
 		Name: "<R> & S", Description: models.Some("a" + fixtures.LineSeparator + "b"),
-		Attributes: models.Attributes{"n": fixtures.TwoPow53Plus1},
+		Attributes: models.Some(models.Attributes{"n": fixtures.TwoPow53Plus1}),
 	}}
 	attributes := map[string]models.AttributeBlockEditable{
 		"owner": {Type: models.AttributeTypeString, Description: models.Some("d")},
 		"later": {Type: "added_later"},
 	}
 	roles := map[string]models.RoleBlockEditable{"editor": {
-		Name: "E", Description: "d", Permissions: []string{"read"}, Attributes: models.Attributes{},
-		Extends: []string{},
-		GrantedTo: &models.DerivedRoleBlockEdit{
+		Name: "E", Description: models.Some("d"), Permissions: []string{"read"},
+		Attributes: models.Some(models.Attributes{}), Extends: []string{},
+		GrantedTo: models.Some(models.DerivedRoleBlockEdit{
 			UsersWithRole: []models.DerivedRoleRuleCreate{{
 				Role: "admin", OnResource: "folder", LinkedByRelation: "parent",
 				When: &models.DerivationSettings{NoDirectRolesOnObject: true},
 			}},
 			When: &models.DerivationSettings{},
-		},
+		}),
 	}}
 	return actions, attributes, roles
 }
 
 // TestResourceBodies checks the bodies of Create, Replace and Update byte for byte against the
 // golden files in testdata/golden: a create and a replace with the required fields only, which
-// always send the actions, {} for an empty map and null for a nil one, and with every field; the
-// zero update, which sends {}; an update that sends null for the description; one with each map
+// always send the actions, {} for an empty map and null for a nil one, and with every field; a
+// replace that sends null, and one that sends an empty value, for each Optional field; the zero
+// update, which sends {}; an update that sends null for each Optional field; one with each map
 // nil, which sends none; one with each map empty, which sends {} for each; one with a partial map
 // of actions, which sends that map as it is; one that sets every field; and a replace and an
-// update whose actions and attributes send null and the empty string for a description, and leave
-// it out.
+// update whose actions, attributes and roles send null and an empty value for each Optional
+// field, and leave it out.
 func TestResourceBodies(t *testing.T) {
 	actions, attributes, roles := everyResourceField()
-	describedActions, describedAttributes := resourceBlockDescriptions()
+	stateActions, stateAttributes, stateRoles := resourceBlocksInEachState()
 	create := func(resource models.ResourceCreate) func(c *Client) error {
 		return func(c *Client) error {
 			_, err := c.Resources.Create(t.Context(), resource)
@@ -549,26 +567,44 @@ func TestResourceBodies(t *testing.T) {
 		{
 			"replace_resource.every-field.golden", replaceResourceRoute,
 			replace(models.ResourceReplace{
-				Name: "R", URN: "prn:p:e:r", Description: "d", Actions: actions,
-				TypeAttributes: models.Attributes{}, Attributes: attributes, Roles: roles,
+				Name: "R", URN: "prn:p:e:r", Description: models.Some("d"), Actions: actions,
+				TypeAttributes: models.Some(models.Attributes{}),
+				Attributes:     attributes, Roles: roles,
 				Relations: map[string]string{"parent": "folder"},
 			}),
 		},
 		{
-			"replace_resource.block-descriptions.golden", replaceResourceRoute,
+			"replace_resource.null.golden", replaceResourceRoute,
 			replace(models.ResourceReplace{
-				Name: "R", Actions: describedActions, Attributes: describedAttributes,
+				Name: "R", Description: models.Null[string](), Actions: empty,
+				TypeAttributes: models.Null[models.Attributes](),
+			}),
+		},
+		{
+			"replace_resource.empty.golden", replaceResourceRoute,
+			replace(models.ResourceReplace{
+				Name: "R", Description: models.Some(""), Actions: empty,
+				TypeAttributes: models.Some(models.Attributes{}),
+			}),
+		},
+		{
+			"replace_resource.blocks.golden", replaceResourceRoute,
+			replace(models.ResourceReplace{
+				Name: "R", Actions: stateActions, Attributes: stateAttributes, Roles: stateRoles,
 			}),
 		},
 		{"update_resource.unset.golden", updateResourceRoute, update(models.ResourceUpdate{})},
 		{
 			"update_resource.null.golden", updateResourceRoute,
-			update(models.ResourceUpdate{Description: models.Null[string]()}),
+			update(models.ResourceUpdate{
+				Description:    models.Null[string](),
+				TypeAttributes: models.Null[models.Attributes](),
+			}),
 		},
 		{
 			"update_resource.empty-maps.golden", updateResourceRoute,
 			update(models.ResourceUpdate{
-				Actions: empty, TypeAttributes: models.Attributes{},
+				Actions: empty, TypeAttributes: models.Some(models.Attributes{}),
 				Attributes: map[string]models.AttributeBlockEditable{},
 				Roles:      map[string]models.RoleBlockEditable{}, Relations: map[string]string{},
 			}),
@@ -580,16 +616,17 @@ func TestResourceBodies(t *testing.T) {
 			}),
 		},
 		{
-			"update_resource.block-descriptions.golden", updateResourceRoute,
+			"update_resource.blocks.golden", updateResourceRoute,
 			update(models.ResourceUpdate{
-				Actions: describedActions, Attributes: describedAttributes,
+				Actions: stateActions, Attributes: stateAttributes, Roles: stateRoles,
 			}),
 		},
 		{
 			"update_resource.values.golden", updateResourceRoute,
 			update(models.ResourceUpdate{
 				Name: "R", URN: "prn:p:e:r", Description: models.Some(""), Actions: actions,
-				TypeAttributes: models.Attributes{"n": 1}, Attributes: attributes, Roles: roles,
+				TypeAttributes: models.Some(models.Attributes{"n": 1}),
+				Attributes:     attributes, Roles: roles,
 				Relations: map[string]string{"parent": "folder"},
 			}),
 		},
@@ -619,11 +656,11 @@ func TestResourceBodiesThatCannotBeJSON(t *testing.T) {
 		Key: "r", Name: "R", TypeAttributes: models.Attributes{"c": make(chan int)},
 	})
 	_, replaceErr := c.Resources.Replace(t.Context(), "r", models.ResourceReplace{
-		Name: "R", TypeAttributes: models.Attributes{"n": math.NaN()},
+		Name: "R", TypeAttributes: models.Some(models.Attributes{"n": math.NaN()}),
 	})
 	_, updateErr := c.Resources.Update(t.Context(), "r", models.ResourceUpdate{
 		Roles: map[string]models.RoleBlockEditable{"r": {
-			Name: "R", Attributes: models.Attributes{"f": func() {}},
+			Name: "R", Attributes: models.Some(models.Attributes{"f": func() {}}),
 		}},
 	})
 	for op, err := range map[string]error{

@@ -241,7 +241,7 @@ func resourceCases() []wireCase {
 				return c.Resources.Update(ctx, ".hidden", models.ResourceUpdate{
 					Name: "Renamed document", Description: models.Null[string](),
 					Actions:        map[string]models.ActionBlockEditable{},
-					TypeAttributes: models.Attributes{"limit": 10},
+					TypeAttributes: models.Some(models.Attributes{"limit": 10}),
 				})
 			},
 			Request: wireRequest{
@@ -282,7 +282,7 @@ func newResource() models.ResourceCreate {
 		Actions: map[string]models.ActionBlockEditable{
 			"read": {
 				Name: "Read", Description: models.Some("Read a report"),
-				Attributes: models.Attributes{},
+				Attributes: models.Some(models.Attributes{}),
 			},
 		},
 		TypeAttributes: models.Attributes{"limit": 10},
@@ -292,15 +292,16 @@ func newResource() models.ResourceCreate {
 			},
 		},
 		Roles: map[string]models.RoleBlockEditable{"reader": {
-			Name: "Reader", Description: "Reads reports", Permissions: []string{"read"},
-			Attributes: models.Attributes{"level": 1}, Extends: []string{},
-			GrantedTo: &models.DerivedRoleBlockEdit{
+			Name: "Reader", Description: models.Some("Reads reports"),
+			Permissions: []string{"read"},
+			Attributes:  models.Some(models.Attributes{"level": 1}), Extends: []string{},
+			GrantedTo: models.Some(models.DerivedRoleBlockEdit{
 				UsersWithRole: []models.DerivedRoleRuleCreate{{
 					Role: "admin", OnResource: "folder", LinkedByRelation: "parent",
 					When: &models.DerivationSettings{NoDirectRolesOnObject: true},
 				}},
 				When: &models.DerivationSettings{},
-			},
+			}),
 		}},
 		Relations: map[string]string{"parent": "folder"},
 	}
@@ -335,7 +336,7 @@ func createdResource() *models.ResourceRead {
 // its description and two actions, one of them new.
 func replacement() models.ResourceReplace {
 	return models.ResourceReplace{
-		Name: "Document", Description: "Replaced",
+		Name: "Document", Description: models.Some("Replaced"),
 		Actions: map[string]models.ActionBlockEditable{"read": {}, "archive": {Name: "Archive"}},
 	}
 }

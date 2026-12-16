@@ -77,21 +77,22 @@ models:
       environment_id: {required: false, null_policy: n/a}
   # The blocks of a resource: those that a create, a replace and an update of a resource send in
   # its actions, attributes and roles, and those that the API returns in its actions,
-  # attributes, relations and roles. Null for the description of an action or an attribute that
-  # the resource has already clears it, in an update and in a replace of the resource, and one
-  # that is left out keeps it: the phase api.resources of the local harness checks both. A block
-  # that a request holds reads null for another optional field as the field left out, as a create
-  # does, and rejects null for a required one and for a field with a default; these null policies
-  # are not measured yet: the same phase confirms them.
+  # attributes, relations and roles. In an update and in a replace of the resource, null clears
+  # the description of an action, an attribute or a role that the resource has already, the
+  # attributes of an action or a role and the granted_to of a role, and one that is left out is
+  # kept: the phase api.resources of the local harness checks both. A run of the phase also
+  # measured that the API rejects null for the name of an action, and reads null for the
+  # permissions of a role as the field left out. The null policies of the type of an attribute and
+  # of the name and the extends of a role are not measured yet.
   ActionBlockEditable:
     schema: ActionBlockEditable
     left_out:
       v1compat_path: the API's documentation hides it and v1 never sent it
       v1compat_name: the API's documentation hides it and v1 never sent it
     fields:
-      name: {required: false, null_policy: ignores}
+      name: {required: false, null_policy: rejects}
       description: {required: false, null_policy: accepts}
-      attributes: {required: false, null_policy: ignores}
+      attributes: {required: false, null_policy: accepts}
   ActionBlockRead:
     schema: ActionBlockRead
     fields:
@@ -1126,12 +1127,15 @@ models:
       attributes: {required: false, null_policy: rejects}
       actions: {required: false, null_policy: rejects}
   # A resource of an environment, as a create, a replace and an update send it and as the API
-  # returns it. A create and a replace read null for a field that the schema does not require
-  # as the field left out, as every create does, and reject null for a required one. An update
-  # rejects null for each map, actions, type_attributes, attributes, roles and relations, and
-  # the SDK sends a map that it is given as a whole, {} for an empty one; it stores null for the
-  # description, which clears it, and rejects null for the other fields. These null policies
-  # are not measured yet: the phase api.resources of the local harness confirms them.
+  # returns it. A create reads null for a field that the schema does not require as the field
+  # left out, as every create does, and rejects null for a required one. A run of the local
+  # harness against the API measured the null policies of the update: null clears the description
+  # and the type_attributes, the API rejects null for the name and the actions, and it reads null
+  # for the urn, the attributes, the roles and the relations as the field left out. In a replace,
+  # null clears the description and the type_attributes of a resource that exists, and the API
+  # reads it as the field left out when the replace creates the resource: the phase api.resources
+  # checks both. The other null policies of the replace are not measured yet. The SDK sends a map
+  # that it is given as a whole, {} for an empty one.
   ResourceCreate:
     schema: ResourceCreate
     left_out:
@@ -1179,9 +1183,9 @@ models:
     fields:
       name: {required: true, null_policy: rejects}
       urn: {required: false, null_policy: ignores}
-      description: {required: false, null_policy: ignores}
+      description: {required: false, null_policy: accepts}
       actions: {required: true, null_policy: rejects}
-      type_attributes: {required: false, null_policy: ignores}
+      type_attributes: {required: false, null_policy: accepts}
       attributes: {required: false, null_policy: ignores}
       roles: {required: false, null_policy: ignores}
       relations: {required: false, null_policy: ignores}
@@ -1211,13 +1215,13 @@ models:
       v1compat_name: the API's documentation hides it and v1 never sent it
     fields:
       name: {required: false, null_policy: rejects}
-      urn: {required: false, null_policy: rejects}
+      urn: {required: false, null_policy: ignores}
       description: {required: false, null_policy: accepts}
       actions: {required: false, null_policy: rejects}
-      type_attributes: {required: false, null_policy: rejects}
-      attributes: {required: false, null_policy: rejects}
-      roles: {required: false, null_policy: rejects}
-      relations: {required: false, null_policy: rejects}
+      type_attributes: {required: false, null_policy: accepts}
+      attributes: {required: false, null_policy: ignores}
+      roles: {required: false, null_policy: ignores}
+      relations: {required: false, null_policy: ignores}
   RoleBlockEditable:
     schema: RoleBlockEditable
     left_out:
@@ -1225,11 +1229,11 @@ models:
       v1compat_attributes: the API's documentation hides it and v1 never sent it
     fields:
       name: {required: true, null_policy: rejects}
-      description: {required: false, null_policy: ignores}
+      description: {required: false, null_policy: accepts}
       permissions: {required: false, null_policy: ignores}
-      attributes: {required: false, null_policy: ignores}
+      attributes: {required: false, null_policy: accepts}
       extends: {required: false, null_policy: ignores}
-      granted_to: {required: false, null_policy: ignores}
+      granted_to: {required: false, null_policy: accepts}
   # A role assignment of an environment, as an assignment and an unassignment send it, one or in a
   # JSON array of a bulk call, and as the API returns it, alone and in a list, also to the
   # assignment of a role with the route of its user, and with its user, its role, its tenant and

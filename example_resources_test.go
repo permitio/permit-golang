@@ -72,7 +72,7 @@ func ExampleResourcesService_Replace() {
 	resource, err := client.Resources.Replace(context.Background(), "document",
 		models.ResourceReplace{
 			Name:        "Document",
-			Description: "Replaced",
+			Description: models.Some("Replaced"),
 			Actions: map[string]models.ActionBlockEditable{
 				"read":    {},
 				"archive": {Name: "Archive"},

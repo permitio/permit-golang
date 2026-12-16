@@ -108,9 +108,9 @@ type ResourceCreate struct {
 
 // ResourceReplace is the definition of a resource, which a replace sends in place of the one that
 // the API stores. Name and Actions are required, and the request always holds them; each other
-// field that is its zero value (nil for a map, empty for a string) is left out of the request. A
-// resource that exists keeps what it has for each field that is left out, but for its URN, which
-// the API replaces with one that it generates.
+// field that is its zero value (nil for a map, empty for a string, unset for an [Optional]) is
+// left out of the request. A resource that exists keeps what it has for each field that is left
+// out, but for its URN, which the API replaces with one that it generates.
 type ResourceReplace struct {
 	// Name is the resource's name.
 	Name string `json:"name"`
@@ -119,18 +119,22 @@ type ResourceReplace struct {
 	// one, also for a resource that has a URN: send that URN to keep it.
 	URN string `json:"urn,omitzero"`
 
-	// Description is the resource's description. Empty leaves it out, and the resource keeps its
-	// description.
-	Description string `json:"description,omitzero"`
+	// Description is the resource's description: unset, the zero value, leaves it out, and a
+	// resource that exists keeps its description; [Null] sends null, which clears it, and
+	// [Some] sends the value. A replace that creates the resource reads null as the field left
+	// out.
+	Description Optional[string] `json:"description,omitzero"`
 
 	// Actions are the actions of the resource, by their keys, which replace the whole set of its
 	// actions. The request always holds them: an empty map that is not nil sends {}, and nil
 	// sends null.
 	Actions map[string]ActionBlockEditable `json:"actions"`
 
-	// TypeAttributes are the resource's own attributes, its metadata. Nil leaves them out, and
-	// the resource keeps its own.
-	TypeAttributes Attributes `json:"type_attributes,omitzero"`
+	// TypeAttributes are the resource's own attributes, its metadata, as a whole: unset leaves
+	// them out, and a resource that exists keeps its own; [Null] sends null, which clears them,
+	// and [Some] sends the map, an empty map as {}. A replace that creates the resource reads
+	// null as the field left out.
+	TypeAttributes Optional[Attributes] `json:"type_attributes,omitzero"`
 
 	// Attributes are the attributes that each instance of the resource has, by their keys. Nil
 	// leaves them out, and the resource keeps its own.
@@ -146,9 +150,9 @@ type ResourceReplace struct {
 }
 
 // ResourceUpdate is a change to a resource: the request holds only the fields that it sets, and
-// the zero ResourceUpdate sends {}. A map field is sent as it is given, as a whole: nil leaves
-// the field out, an empty map that is not nil sends {}, and a map with some entries sends those
-// entries only. The SDK never sends null for a map.
+// the zero ResourceUpdate sends {}. Actions, Attributes, Roles and Relations are each sent as
+// given, as a whole: nil leaves the field out, an empty map that is not nil sends {}, and a map
+// with some entries sends those entries only. The SDK never sends null for them.
 type ResourceUpdate struct {
 	// Name is the resource's new name. Empty leaves it out.
 	Name string `json:"name,omitzero"`
@@ -156,15 +160,18 @@ type ResourceUpdate struct {
 	// URN is the resource's new Uniform Resource Name. Empty leaves it out.
 	URN string `json:"urn,omitzero"`
 
-	// Description is the resource's new description: unset, the zero value, leaves it out;
-	// [Null] sends null, and [Some] sends the value.
+	// Description is the resource's new description: unset, the zero value, leaves it out, and
+	// the resource keeps its description; [Null] sends null, which clears it, and [Some] sends
+	// the value.
 	Description Optional[string] `json:"description,omitzero"`
 
 	// Actions are the actions of the resource, by their keys. Nil leaves them out.
 	Actions map[string]ActionBlockEditable `json:"actions,omitzero"`
 
-	// TypeAttributes are the resource's own attributes, its metadata. Nil leaves them out.
-	TypeAttributes Attributes `json:"type_attributes,omitzero"`
+	// TypeAttributes are the resource's own attributes, its metadata, as a whole: unset leaves
+	// them out, and the resource keeps its own; [Null] sends null, which clears them, and [Some]
+	// sends the map, an empty map as {}.
+	TypeAttributes Optional[Attributes] `json:"type_attributes,omitzero"`
 
 	// Attributes are the attributes that each instance of the resource has, by their keys. Nil
 	// leaves them out.

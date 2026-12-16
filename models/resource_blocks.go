@@ -39,8 +39,10 @@ type ActionBlockEditable struct {
 	// clears it, and [Some] sends the value.
 	Description Optional[string] `json:"description,omitzero"`
 
-	// Attributes are the action's attributes. Nil leaves them out.
-	Attributes Attributes `json:"attributes,omitzero"`
+	// Attributes are the action's attributes, as a whole: unset leaves them out, and an action
+	// that the resource has already keeps its attributes; [Null] sends null, which clears them,
+	// and [Some] sends the map, an empty map as {}.
+	Attributes Optional[Attributes] `json:"attributes,omitzero"`
 }
 
 // AttributeBlockRead is an attribute that each instance of a resource has, as the API returns it
@@ -143,29 +145,34 @@ type ResourceRoleRead struct {
 
 // RoleBlockEditable is a role of a resource, as a create, a replace or an update of the resource
 // sends it, by its key. Name is required, and the request always holds it; each other field that
-// is its zero value (nil for a slice, a map or a pointer, empty for a string) is left out of the
-// request.
+// is its zero value (nil for a slice, unset for an [Optional]) is left out of the request.
 type RoleBlockEditable struct {
 	// Name is the role's name.
 	Name string `json:"name"`
 
-	// Description is the role's description. Empty leaves it out.
-	Description string `json:"description,omitzero"`
+	// Description is the role's description: unset, the zero value, leaves it out, and a role
+	// that the resource has already keeps its description; [Null] sends null, which clears it,
+	// and [Some] sends the value.
+	Description Optional[string] `json:"description,omitzero"`
 
 	// Permissions are the keys of the actions of the resource that the role grants. Nil leaves
-	// them out, and an empty slice that is not nil sends [].
+	// them out, and a role that the resource has already keeps its permissions; an empty slice
+	// that is not nil sends [].
 	Permissions []string `json:"permissions,omitzero"`
 
-	// Attributes are the role's attributes, its metadata. Nil leaves them out.
-	Attributes Attributes `json:"attributes,omitzero"`
+	// Attributes are the role's attributes, its metadata, as a whole: unset leaves them out, and
+	// a role that the resource has already keeps its attributes; [Null] sends null, which clears
+	// them, and [Some] sends the map, an empty map as {}.
+	Attributes Optional[Attributes] `json:"attributes,omitzero"`
 
 	// Extends are the keys of the roles whose permissions the role inherits. Nil leaves them
 	// out, and an empty slice that is not nil sends [].
 	Extends []string `json:"extends,omitzero"`
 
 	// GrantedTo is how users get the role through the roles that they have on related
-	// resources. Nil leaves it out.
-	GrantedTo *DerivedRoleBlockEdit `json:"granted_to,omitzero"`
+	// resources: unset leaves it out, and a role that the resource has already keeps it; [Null]
+	// sends null, which removes it, and [Some] sends the value.
+	GrantedTo Optional[DerivedRoleBlockEdit] `json:"granted_to,omitzero"`
 }
 
 // DerivedRoleBlockRead is how users get a role through the roles that they have on related

@@ -207,8 +207,9 @@ func (s *ResourcesService) Create(ctx context.Context, resource models.ResourceC
 // attributes, the attributes, the roles and the relations that the resource has, and the
 // description of an action or an attribute whose entry leaves it out. The URN is the exception:
 // the API replaces one that is left out with a URN that it generates, so send the URN of the
-// resource to keep it. A key that the environment does not have creates the resource, so a
-// mistyped key creates one too.
+// resource to keep it. To clear the description or the type attributes of the resource, or a
+// field of an action, an attribute or a role, give the field [models.Null]. A key that the
+// environment does not have creates the resource, so a mistyped key creates one too.
 //
 // Replace is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [ResourcesService] says. Sending the same definition twice leaves the resource
@@ -244,11 +245,12 @@ func (s *ResourcesService) Replace(ctx context.Context, resourceKey string,
 // Update changes the resource whose key or ID is resourceKey with
 // PATCH /v2/schema/{proj_id}/{env_id}/resources/{resource_id}, and returns it as the API stores
 // it. The request holds only the fields of update that are set, as [models.ResourceUpdate] says:
-// each map, such as the actions, as it is given, as a whole; nil leaves the map out, an empty map
-// that is not nil sends {}, and the SDK never sends null for a map. The API's documentation says
-// that "Fields that will be provided will be completely overwritten". To clear the description of
-// an action or an attribute of the resource, send null for it, the Description of [models.Null]
-// of its entry, in a map with an entry for each action or attribute to keep.
+// null for a Description or TypeAttributes of [models.Null], which clears it, and the actions, the
+// attributes, the roles and the relations each as given, as a whole; nil leaves the map out, an
+// empty map that is not nil sends {}, and the SDK never sends null for it. The API's documentation
+// says that "Fields that will be provided will be completely overwritten". To clear a field of an
+// action, an attribute or a role of the resource, such as its description, give the field
+// [models.Null] in its entry, in a map with an entry for each action, attribute or role to keep.
 //
 // Update is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [ResourcesService] says. Sending the same update twice sets the same fields,

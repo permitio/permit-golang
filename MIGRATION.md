@@ -1662,8 +1662,10 @@ as sending the same definition twice leaves the resource with it.
 A replace does not clear what the definition leaves out: the API keeps the description, the type
 attributes, the attributes, the roles and the relations that the resource has. The URN is the
 exception: the API replaces one that is left out with a URN that it generates, so send the URN of
-the resource to keep it. A key that the environment does not have creates the resource, so check
-the key before a replace that must not create one.
+the resource to keep it. `Description` is a `models.Optional[string]` and `TypeAttributes` a
+`models.Optional[models.Attributes]`: `models.Null` sends null, which clears the field, and
+`models.Some` sends the value. A key that the environment does not have creates the resource, so
+check the key before a replace that must not create one.
 
 <a id="M-resources-7"></a>
 ### M-resources-7: Resources.Update takes models.ResourceUpdate, which can send a null description
@@ -1673,18 +1675,20 @@ the key before a replace that must not create one.
 
 Build the change as a struct literal of `models.ResourceUpdate`, in place of
 `models.NewResourceUpdate` and its setters. The request holds only the fields that are set.
-`Description` is a `models.Optional[string]`: unset leaves it out, `models.Null[string]()` sends
-null, which v1 could not send, and `models.Some("...")` sends the value. Each map, such as
-`Actions`, is sent as it is given, as a whole: nil leaves it out, an empty map that is not nil
-sends `{}`, and a map with some entries sends those entries only; the SDK never sends null for a
-map. An update is sent again after a 500, 502, 503 or 504 reply or a failed connection, as
-sending it twice sets the same fields.
+`Description` is a `models.Optional[string]` and `TypeAttributes` a
+`models.Optional[models.Attributes]`: unset leaves the field out, `models.Null` sends null, which
+clears it and which v1 could not send, and `models.Some` sends the value. `Actions`, `Attributes`,
+`Roles` and `Relations` are each sent as given, as a whole: nil leaves the map out, an empty map
+that is not nil sends `{}`, and a map with some entries sends those entries only; the SDK never
+sends null for it. An update is sent again after a 500, 502, 503 or 504 reply or a failed
+connection, as sending it twice sets the same fields.
 
-`Description` of `models.ActionBlockEditable` and `models.AttributeBlockEditable`, the entries of
-`Actions` and `Attributes`, is a `models.Optional[string]` too, in a create and a replace as in an
-update: `models.Some("...")` takes the place of v1's pointer to a string, unset leaves it out, so
-that an action or an attribute that the resource has already keeps its description, and
-`models.Null[string]()` sends null, which clears it and which v1 could not send. This clears the
+The entries of `Actions`, `Attributes` and `Roles` have `models.Optional` fields too, in a create
+and a replace as in an update: the `Description` of each, the `Attributes` of a
+`models.ActionBlockEditable` and of a `models.RoleBlockEditable`, and the `GrantedTo` of a
+`models.RoleBlockEditable`. `models.Some("...")` takes the place of v1's pointer to a string. Unset
+leaves the field out, so that an action, an attribute or a role that the resource has already keeps
+it, and `models.Null` sends null, which clears it and which v1 could not send. This clears the
 description of `read` and keeps the action `write` as it is:
 
 ```go

@@ -1,1 +1,0 @@
-{"actions":{"read":{"description":null},"share":{},"write":{"description":""}},"attributes":{"owner":{"type":"string","description":null},"public":{"type":"bool"},"size":{"type":"number","description":""}}}

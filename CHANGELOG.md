@@ -393,13 +393,16 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   such as `models.ActionBlockRead` and `models.ActionBlockEditable`, and the derived roles of a
   role, `models.DerivedRoleBlockRead`, `models.DerivedRoleBlockEdit`, their rules and
   `models.DerivationSettings`, are new types.
-- In `models.ResourceUpdate`, `Description` is a `models.Optional[string]`, so an update can send
-  null for it; each map, such as `Actions`, is sent as it is given, as a whole: nil leaves it
-  out, an empty map that is not nil sends `{}`, and the SDK never sends null for a map. A create
-  and a replace always send their actions, `{}` for an empty map and null for a nil one.
-- In `models.ActionBlockEditable` and `models.AttributeBlockEditable`, `Description` is a
-  `models.Optional[string]`, so an update and a replace of a resource can send null for the
-  description of an action or an attribute of the resource, which clears it.
+- In `models.ResourceUpdate` and `models.ResourceReplace`, `Description` is a
+  `models.Optional[string]` and `TypeAttributes` a `models.Optional[models.Attributes]`, so an
+  update and a replace can send null for them, which clears them. In an update, `Actions`,
+  `Attributes`, `Roles` and `Relations` are each sent as given, as a whole: nil leaves the map
+  out, an empty map that is not nil sends `{}`, and the SDK never sends null for it. A create and
+  a replace always send their actions, `{}` for an empty map and null for a nil one.
+- `Description` of `models.ActionBlockEditable`, `models.AttributeBlockEditable` and
+  `models.RoleBlockEditable`, `Attributes` of an action and of a role, and `GrantedTo` of a role are
+  `models.Optional` fields, so an update and a replace of a resource can send null for them in an
+  action, an attribute or a role of the resource, which clears them.
 - A key of a resource is sent as one segment of the path, escaped; an empty key, `.` or `..` is
   an error that matches `ErrInvalidConfig`, and no request for the call is sent. `Delete`
   returns nil when the API answers 404, as the resource is gone already. `Create` is sent again

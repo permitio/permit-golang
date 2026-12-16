@@ -201,6 +201,15 @@ func TestCheckSlackResultJob(t *testing.T) {
 			},
 		},
 		{
+			name: "a job that posts the result of a scheduled job, or on any push",
+			changes: withResultJob("    needs: weekly\n    if: always() && ("+weeklyIf+") || "+
+				"github.event_name == 'push'\n", both),
+			findings: []wantFinding{
+				{"  notify:", "its if: must be always() && (<their if:>)"},
+				{"    if: always() && (", "job notify is in SCHEDULED_JOBS, so its if: must be"},
+			},
+		},
+		{
 			name: "a job that posts the result of a scheduled job, on a push too",
 			changes: withResultJob("    needs: weekly\n    if: always() && ("+
 				"github.event_name == 'push' || "+weeklyIf+")\n", both),
@@ -240,6 +249,10 @@ func TestCheckInJobPosts(t *testing.T) {
 	}
 	checkRepositories(t, []checkCase{
 		{name: "a job that posts where the secrets are, and a job after it", changes: withScan()},
+		{
+			name:    "a job that only posts, with the name of a step of inJobPosts",
+			changes: withScan(inCI("      - name: Post the failure to Slack\n", postStep)),
+		},
 		{
 			name: "a step that runs after a cancel, hides a refused post and gives no outcome",
 			changes: withScan(

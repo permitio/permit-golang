@@ -410,13 +410,15 @@ func TestCheck(t *testing.T) {
 			changes: []change{
 				{file: ".github/scripts/pdp-up.sh", to: validScript},
 				testSteps("      - if: always()\n        run: .github/scripts/pdp-up.sh up\n",
-					"      - if: always()\n        run: .github/scripts/wrap.sh down\n"),
+					"      - if: always()\n        run: .github/scripts/wrap.sh down\n",
+					stopStep("      - if: always()\n        ", "node .github/scripts/report.ts")),
 				inCI("      - name: Test\n", "      - name: Test\n        if: always()\n"),
 				inCI("    if: "+weeklyIf, "    if: always()"),
 			},
 			findings: []wantFinding{
 				{"- name: Test", "a step under if: always() runs neither a cleanup nor a Slack " +
 					"post, so a cancelled run would still run it; use if: !cancelled() instead"},
+				{"- if: always()", "a step under if: always() runs neither a cleanup"},
 				{"- if: always()", "a step under if: always() runs neither a cleanup"},
 				{"- if: always()", "a step under if: always() runs neither a cleanup"},
 				{"  weekly:", "job weekly runs under if: always(), which only the CI job, a " +
@@ -490,6 +492,16 @@ func TestCheck(t *testing.T) {
 			},
 		},
 		{
+			name: "an advisory periodic job that runs on a push too",
+			changes: []change{
+				inCI(weeklyIf, weeklyIf+" || github.event_name == 'push'"),
+				inCI(`ADVISORY_JOBS: ""`, "ADVISORY_JOBS: weekly"),
+			},
+			findings: []wantFinding{
+				{"    if: (!inputs", "job weekly is in SCHEDULED_JOBS, so its if: must be"},
+			},
+		},
+		{
 			name:    "a periodic job that names another mode",
 			changes: []change{inCI("inputs.mode == 'weekly'", "inputs.mode == 'pr'")},
 			findings: []wantFinding{
@@ -523,7 +535,8 @@ func TestCheck(t *testing.T) {
 			changes: []change{
 				inCI(cron, cron+cron+"    - cron: \"0 0 * * *\"\n"),
 				inCI(weeklyEnv, weeklyEnv+
-					"  E2E_CRON: \"0 1 * * 1\"\n  DRIFT_CRON: \"0 2 * * 4\"\n"),
+					"  E2E_CRON: \"0 1 * * 1\"\n  DRIFT_CRON: \"0 2 * * 4\"\n"+
+					"  DAILY_CRON_OLD: \"0 0 * * *\"\n"),
 			},
 			findings: []wantFinding{
 				{"- cron: \"0 1", "on.schedule lists the cron \"0 1 * * 1\" twice"},
@@ -540,13 +553,15 @@ func TestCheck(t *testing.T) {
 				inCI("checkout@"+checkoutSHA+"  # v7.0.1", "checkout@v7"),
 				inCI("setup-go@"+setupGoSHA, "setup-go@b7ad1da"),
 				pushWorkflow(otherYML,
-					"  call:\n    uses: octo/repo/.github/workflows/w.yml@main\n"),
+					"  call:\n    uses: octo/repo/.github/workflows/w.yml@main\n"+
+						"  tag:\n    uses: octo/repo/.github/workflows/w.yml@"+checkoutSHA+"-v1\n"),
 			},
 			findings: []wantFinding{
 				{"checkout@v7", "uses: actions/checkout@v7 is not pinned to a 40-character " +
 					"commit SHA"},
 				{"setup-go@b7ad1da", "uses: actions/setup-go@b7ad1da is not pinned"},
 				{"w.yml@main", "uses: octo/repo/.github/workflows/w.yml@main is not pinned"},
+				{checkoutSHA + "-v1", checkoutSHA + "-v1 is not pinned"},
 			},
 		},
 		{

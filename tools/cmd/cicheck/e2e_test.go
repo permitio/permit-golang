@@ -291,7 +291,9 @@ func TestCheckSecrets(t *testing.T) {
 					"  all:\n    uses: ./.github/workflows/called.yml\n    secrets: inherit\n"+
 					"  webhook:\n    uses: ./.github/workflows/called.yml\n"+
 					"    secrets:\n      A: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}\n"+
-					"  no-mode:\n    uses: ./.github/workflows/ci.yml\n"+passKey),
+					"  no-mode:\n    uses: ./.github/workflows/ci.yml\n"+passKey+
+					"  weekly:\n    uses: ./.github/workflows/ci.yml\n    with:\n"+
+					"      mode: weekly\n"+passKey),
 			},
 			findings: []wantFinding{
 				{"          A: ", "job x" + notE2E + "E2E_JOBS of the CI workflow names; an " +
@@ -300,6 +302,8 @@ func TestCheckSecrets(t *testing.T) {
 					" to ./.github/workflows/called.yml; only the end-to-end jobs of the CI"},
 				{"  all:", "job all passes secrets: inherit to ./.github/workflows/called.yml, " +
 					"which gives each of its jobs every secret"},
+				{"  weekly:", "job weekly passes the secret " + keyName +
+					" to ./.github/workflows/ci.yml in the mode weekly, which runs no end-to-end"},
 			},
 		},
 		{
@@ -517,7 +521,7 @@ func TestCheckE2ELegs(t *testing.T) {
 		{
 			name: "a spec check before the step that starts the PDP",
 			changes: withE2E(
-				inCI(specCall, "true"),
+				inCI(specCall, `"$RUNNER_TEMP/specsnap" -image "$PDP_IMAGE"`),
 				inCI(pdpStep, stopStep("      - ", specCall)+pdpStep)),
 			findings: []wantFinding{
 				{"  e2e:", noSpecCheck},
@@ -526,7 +530,7 @@ func TestCheckE2ELegs(t *testing.T) {
 		{
 			name: "a scratch environment that no step deletes",
 			changes: withE2E(
-				inCI(`"$RUNNER_TEMP/scratchenvs" delete -leg "$LEG"`, "true")),
+				inCI(`scratchenvs" delete -leg "$LEG"`, `scratchenvs" deleted -leg "$LEG"`)),
 			findings: []wantFinding{
 				{"  e2e:", "job e2e creates a scratch environment with e2e-env.sh create, so " +
 					"its last step deletes it with scratchenvs delete, under if: always()"},

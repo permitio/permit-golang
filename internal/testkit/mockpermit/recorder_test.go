@@ -49,11 +49,13 @@ func readRecord(t *testing.T, path string) []recordLine {
 	return lines
 }
 
+// TestRunRecordedWritesTheRecord checks the record of a run of tests that failed, at the path
+// that PERMIT_API_COVERAGE_RECORD names.
 func TestRunRecordedWritesTheRecord(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "record.jsonl")
+	t.Setenv(RecordEnv, path)
 	ft := faketb.New(t)
-	var stderr bytes.Buffer
-	code := runRecorded(func() int {
+	code := RunRecorded(func() int {
 		client := newClient(t)
 		api := NewAPI(ft)
 		api.Handle("GET /v2/facts/{proj_id}/{env_id}/users/{user_id}", Reply{Body: `{}`})
@@ -82,12 +84,12 @@ func TestRunRecordedWritesTheRecord(t *testing.T) {
 			RecordTest(t)
 			RecordTest(t)
 		})
-		return 0
-	}, path, &stderr)
+		return 3
+	})
 	ft.End()
 	wantFailures(t, ft, "DELETE /v2/nothing: no route")
-	if code != 0 || stderr.Len() > 0 {
-		t.Errorf("runRecorded returned %d and wrote %q, want 0 and nothing", code, stderr.String())
+	if code != 3 {
+		t.Errorf("RunRecorded returned %d, want 3", code)
 	}
 	request := func(target, method, template, path string, status int) recordLine {
 		return recordLine{
@@ -104,7 +106,7 @@ func TestRunRecordedWritesTheRecord(t *testing.T) {
 		request("api", "DELETE", "", "/v2/nothing", 501),
 		request("pdp", "POST", "/allowed", "/allowed", 200),
 		request("pdp", "POST", "", "/allowed/all-tenants", 404),
-		{Type: "session", ExitStatus: new(0), Tests: new(2)},
+		{Type: "session", ExitStatus: new(3), Tests: new(2)},
 	}
 	if diff := cmp.Diff(want, readRecord(t, path)); diff != "" {
 		t.Errorf("the record differs (-want +got):\n%s", diff)
@@ -114,58 +116,17 @@ func TestRunRecordedWritesTheRecord(t *testing.T) {
 	}
 }
 
-// TestRunRecordedReadsTheEnvironment runs a function through RunRecorded, as a TestMain that
-// also runs ExampleServers.Run does, with and without PERMIT_API_COVERAGE_RECORD.
-func TestRunRecordedReadsTheEnvironment(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "record.jsonl")
-	t.Setenv(RecordEnv, path)
-	if code := RunRecorded(func() int { RecordTest(t); return 0 }); code != 0 {
-		t.Errorf("RunRecorded returned %d, want 0", code)
-	}
-	want := []recordLine{
-		{Type: "header", Format: 1},
-		{Type: "session", ExitStatus: new(0), Tests: new(1)},
-	}
-	if diff := cmp.Diff(want, readRecord(t, path)); diff != "" {
-		t.Errorf("the record differs (-want +got):\n%s", diff)
-	}
-	t.Setenv(RecordEnv, "")
-	if code := RunRecorded(func() int { return 3 }); code != 3 {
-		t.Errorf("RunRecorded without a record returned %d, want 3", code)
-	}
-}
-
 func TestRunRecordedWithoutARecord(t *testing.T) {
-	var stderr bytes.Buffer
-	runs := 0
-	code := runRecorded(func() int {
-		runs++
-		ft := faketb.New(t)
-		api := NewAPI(ft)
+	t.Setenv(RecordEnv, "")
+	code := RunRecorded(func() int {
 		RecordTest(t)
-		if api.record != nil || currentRecording() != nil {
+		if NewAPI(t).record != nil {
 			t.Error("a server records without a record file")
 		}
-		ft.End()
 		return 3
-	}, "", &stderr)
-	if code != 3 || runs != 1 || stderr.Len() > 0 {
-		t.Errorf("runRecorded returned %d after %d runs and wrote %q; want 3, 1 run and nothing",
-			code, runs, stderr.String())
-	}
-}
-
-func TestRunRecordedPassesTheExitCode(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "record.jsonl")
-	var stderr bytes.Buffer
-	if code := runRecorded(func() int { RecordTest(t); return 1 }, path,
-		&stderr); code != 1 || stderr.Len() > 0 {
-		t.Errorf("runRecorded returned %d and wrote %q, want 1 and nothing", code, stderr.String())
-	}
-	got := readRecord(t, path)
-	want := recordLine{Type: "session", ExitStatus: new(1), Tests: new(1)}
-	if diff := cmp.Diff(want, got[len(got)-1]); diff != "" {
-		t.Errorf("the trailer differs (-want +got):\n%s", diff)
+	})
+	if code != 3 {
+		t.Errorf("RunRecorded returned %d, want 3", code)
 	}
 }
 

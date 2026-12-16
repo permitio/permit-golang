@@ -292,6 +292,20 @@ func (f *Fake) auditLog(s scope, c check, allow bool) {
 	})
 }
 
+// getAuditLog answers a get of the audit log whose ID is the last of segments, op
+// get_detailed_audit_log, as the Permit API, whose get can lag behind its list: a run against it
+// got 404 for an audit log that the list held. The first get of each audit log of the store
+// answers 404, and a get after it answers the audit log, as item does. The caller holds f.mu.
+func (f *Fake) getAuditLog(rt route, segments []string) (int, any) {
+	id := segments[len(segments)-1]
+	_, stored := find(f.store[collectionOf(segments[:len(segments)-1])], id)
+	if stored && !f.gotLogs[id] {
+		f.gotLogs[id] = true
+		return http.StatusNotFound, errorBody("NOT_FOUND", "no audit log "+id+" yet")
+	}
+	return f.item(rt, segments, nil)
+}
+
 // allowedBulk answers POST /allowed/bulk.
 func (f *Fake) allowedBulk(_ PDPKind, s scope, body []byte, _ url.Values) (int, any) {
 	var checks []check

@@ -1522,6 +1522,7 @@ github.com/permitio/permit-golang/v2/tools/e2e/fake TestConditionSetRelatives
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestResourceRoleRelatives
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestSetRules
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestImplicitGrants
+github.com/permitio/permit-golang/v2/tools/e2e/fake TestImplicitGrantWhen
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestReplaceUser
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestReplaceUserRace
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestUserRoles

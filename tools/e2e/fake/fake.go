@@ -143,6 +143,9 @@ type Fake struct {
 	// create, with f.mu released, as replaceUser says.
 	creates      map[string]*pendingCreate
 	beforeCreate func()
+
+	// gotLogs are the IDs of the audit logs that a get has asked for, as getAuditLog says.
+	gotLogs map[string]bool
 }
 
 // createLatency is how long the PUT of a new user takes between finding no user and creating it,
@@ -212,6 +215,7 @@ func New(tb testing.TB, cfg Config) *Fake {
 		tb: tb, check: cfg.Check, paged: cfg.Paged, keys: map[string]scope{},
 		store: map[string][]object{}, pdps: map[string]string{}, origins: map[string]origin{},
 		creates: map[string]*pendingCreate{}, beforeCreate: func() { time.Sleep(createLatency) },
+		gotLogs: map[string]bool{},
 	}
 	for _, r := range cfg.Routes {
 		f.routes = append(f.routes, route{Route: r, segments: strings.Split(r.Template, "/")})

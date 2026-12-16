@@ -194,7 +194,10 @@ func (s *AuditLogsService) All(ctx context.Context, opts *AuditLogsListOptions,
 // Get returns the audit log whose ID is logID, a UUID, with the decision log of the engine of the
 // PDP and the objects that the decision names, with
 // GET /v2/pdps/{proj_id}/{env_id}/audit_logs/{log_id}. It sends logID as one segment of the path,
-// escaped.
+// escaped. The get can lag behind the list: for a short time after [AuditLogsService.List] or
+// [AuditLogsService.All] returns an audit log, Get of it can return an error that matches
+// [ErrNotFound], which Get does not retry, so a caller that reads an audit log that it has just
+// listed waits and calls Get again.
 //
 // Get is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [AuditLogsService] says. The call changes nothing, so it sends its request

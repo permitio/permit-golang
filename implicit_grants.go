@@ -43,7 +43,11 @@ type ImplicitGrantsService struct {
 // POST /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/roles/{role_id}/implicit_grants, and
 // returns the rule as the API stores it, with the IDs of the role, the resource and the relation
 // that it names. The request holds the role, the resource and the relation of rule always, and
-// its When when it is set, as [models.DerivedRoleRuleCreate] says.
+// its When when it is set, as [models.DerivedRoleRuleCreate] says. The API does not keep that
+// When: a [ResourceRolesService.Get] of the role lists the rule in its GrantedTo with
+// NoDirectRolesOnObject false even when the create sent true. The When of the GrantedTo holds
+// the conditions of the role's implicit grants, which [ImplicitGrantsService.UpdateConditions]
+// sets.
 //
 // Create is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [ImplicitGrantsService] says. It is sent again only after a 429, which the API

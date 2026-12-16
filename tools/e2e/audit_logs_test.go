@@ -21,7 +21,8 @@ const auditLogTimeout = 120 * time.Second
 // answers with a decision. Its subtest in_the_audit_logs polls All, filtered by the user's key,
 // for the audit log of that check for at most auditLogTimeout, as a decision appears in the audit
 // logs only after Permit ingests it; then it finds that audit log in a page of List with the same
-// filter, and reads it with Get, which returns it with the user's key and the action of the check.
+// filter, and waits, as await says, until Get returns it with the user's key and the action of
+// the check, as the get of an audit log can lag behind the list and answer 404 at first.
 func auditLogOfACheck(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		c := s.client(t, s.env.APIKey())
@@ -57,11 +58,14 @@ func auditLogOfACheck(s *suite) func(t *testing.T) {
 				t.Errorf("List of the audit logs of the user %s returned %+v, %v; want the audit "+
 					"log %s", user.Key, page, err, logID)
 			}
-			got, err := c.AuditLogs.Get(ctx, logID)
-			if err != nil || got.ID != logID || got.UserKey != user.Key || got.Action != "read" {
-				t.Errorf("Get of the audit log %s returned %+v, %v; want the check of the user "+
-					"%s", logID, got, err, user.Key)
-			}
+			await(t, s, "Get of the audit log "+logID, [3]string{logID, user.Key, "read"},
+				func(ctx context.Context) ([3]string, error) {
+					got, err := c.AuditLogs.Get(ctx, logID)
+					if err != nil {
+						return [3]string{}, err
+					}
+					return [3]string{got.ID, got.UserKey, got.Action}, nil
+				})
 		})
 	}
 }

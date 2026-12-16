@@ -250,9 +250,9 @@ type read struct {
 	unordered []string
 
 	// writeOnly are the exceptions of the comparison: the members of what v1 wrote that the API
-	// takes as an instruction of the request, does not store and never returns, each with the
-	// reason. The comparison leaves them out, with upgrade.Without, and fails when v1 did not
-	// write one.
+	// takes as an instruction of the request, or does not keep, and so never returns as v1 wrote
+	// them, each with the reason. The comparison leaves them out, with upgrade.Without, and fails
+	// when v1 did not write one.
 	writeOnly map[string]string
 }
 

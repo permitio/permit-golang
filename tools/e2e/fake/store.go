@@ -73,6 +73,7 @@ const (
 	opUpdateEnvironment  = "update_environment"
 	opCreateConditionSet = "create_condition_set"
 	opElementsLoginAs    = "elements_login_as"
+	opGetAuditLog        = "get_detailed_audit_log"
 )
 
 // arrayBodies are the operations whose request body is a JSON array of objects, which the fake
@@ -182,6 +183,8 @@ func (f *Fake) answer(rt route, segments []string, fields object, key scope,
 		return f.refreshPDPs(segments, fields)
 	case opRefreshPDP:
 		return f.refreshPDP(segments)
+	case opGetAuditLog:
+		return f.getAuditLog(rt, segments)
 	}
 	if !isParam(rt.segments[len(rt.segments)-1]) {
 		return f.collection(rt, segments, fields, query)
@@ -919,10 +922,13 @@ func (f *Fake) roleRelatives(op string, segments []string) (int, any) {
 // keeps the rules in the users_with_role of the granted_to of the role, and the conditions in its
 // when, as the Permit API describes a role of a resource. A create finds the resource, its role
 // and the relation of the resource of the path that the rule names, by their keys or IDs, or gets
-// 404, adds the rule with their IDs, and answers it. A delete removes each rule that names the
-// role, the resource and the relation of fields as they are given, and answers 204, or 404 when
-// there is none. A change of the conditions sets them to fields, and answers them. The caller
-// holds f.mu.
+// 404, adds the rule with their IDs, and answers it. The Permit API does not keep the when of the
+// rule that a create sends: a run against it listed the rule in the role's granted_to with
+// no_direct_roles_on_object false after a create that sent true, so the fake keeps the when of
+// such a rule as that default, and answers the rule as it keeps it. A delete removes each rule
+// that names the role, the resource and the relation of fields as they are given, and answers
+// 204, or 404 when there is none. A change of the conditions sets them to fields, and answers
+// them. The caller holds f.mu.
 func (f *Fake) implicitGrant(op string, segments []string, fields object) (int, any) {
 	role, _ := find(f.store[collectionOf(segments[:8])], segments[8])
 	grantedTo, ok := role["granted_to"].(object)
@@ -965,6 +971,9 @@ func (f *Fake) implicitGrant(op string, segments []string, fields object) (int, 
 			text(fields, "linked_by_relation"))
 	}
 	rule := maps.Clone(fields)
+	if _, sent := rule["when"]; sent {
+		rule["when"] = object{"no_direct_roles_on_object": false}
+	}
 	rule["role_id"], rule["resource_id"] = relatedRole["id"], related["id"]
 	rule["relation_id"] = relation["id"]
 	grantedTo["users_with_role"] = append(rules, rule)

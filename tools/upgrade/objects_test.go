@@ -455,9 +455,10 @@ type grantRule struct {
 
 // implicitGrantStep returns the step that writes an implicit grant of the role upgrade-editor of
 // upgrade-doc: a user with the role upgrade-folder-editor on the folder that is the parent of a
-// document gets upgrade-editor on the document, unless the document has a direct role, as
-// no_direct_roles_on_object asks. The API keeps the rules of a role's implicit grants in the
-// role's granted_to, where v2 reads it. The ledger's check that it is gone reads the role.
+// document gets upgrade-editor on the document. v1 sends the rule with a when whose
+// no_direct_roles_on_object is true, which the API does not keep, as the read's writeOnly says.
+// The API keeps the rules of a role's implicit grants in the role's granted_to, where v2 reads
+// it. The ledger's check that it is gone reads the role.
 func implicitGrantStep(r *run) step {
 	role := docPath(r, "/roles/"+editorRole)
 	rule := grantRule{
@@ -504,6 +505,13 @@ func implicitGrantStep(r *run) step {
 						"want 1", editorRole, docResource, got.GrantedTo)
 				}
 				return upgrade.View(got.GrantedTo.UsersWithRole[0])
+			},
+			writeOnly: map[string]string{
+				"when": "v1 sends it, with no_direct_roles_on_object true here; the API does not " +
+					"keep the when of the rule of a create of an implicit grant: a run against " +
+					"the API read the rule in the role's granted_to with " +
+					"no_direct_roles_on_object false. The when of the granted_to holds the " +
+					"conditions of the role's implicit grants, which UpdateConditions sets",
 			},
 		}},
 	}

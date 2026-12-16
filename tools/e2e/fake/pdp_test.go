@@ -189,7 +189,9 @@ func TestPDPDecisions(t *testing.T) {
 // TestPDPAuditLogs checks that a check of the PDP container or of the cloud PDP adds the audit
 // log of its decision to the environment of its API key, as the Permit API ingests the decisions
 // of a PDP, with an ID, the user, the action, the resource type, the tenant and the decision,
-// which the list of the audit logs filtered by the user's key answers.
+// which the list of the audit logs filtered by the user's key answers; and that the first get of
+// an audit log that the list holds answers 404, as the get can lag behind the list at the Permit
+// API, and a get after it answers the audit log.
 func TestPDPAuditLogs(t *testing.T) {
 	h := newPDPHarness(t)
 	h.ask(http.MethodPost, "/allowed", checkBody("u1", "read", "d1", "t1"))
@@ -212,6 +214,17 @@ func TestPDPAuditLogs(t *testing.T) {
 		}
 		if !slices.Equal(got, []string{want}) {
 			t.Errorf("the audit logs of %s are %q, want %q", user, got, want)
+		}
+		listed, _ := logs[0].(map[string]any)
+		log := "/v2/pdps/proj/dev/audit_logs/" + text(listed, "id")
+		missing := h.expect(http.StatusNotFound, http.MethodGet, log, "", projectKey)
+		if missing["error_code"] != "NOT_FOUND" {
+			t.Errorf("the first get of the audit log of %s answered %v, want NOT_FOUND", user,
+				missing)
+		}
+		read := h.expect(http.StatusOK, http.MethodGet, log, "", projectKey)
+		if read["id"] != listed["id"] || read["user_key"] != user {
+			t.Errorf("the get of the audit log of %s answered %v, want %v", user, read, listed)
 		}
 	}
 }

@@ -246,6 +246,7 @@ var routes = []Route{
 	{"GET", "/v2/api-key", "list_api_keys"},
 	{"POST", "/v2/api-key", "create_api_key"},
 	{"GET", "/v2/pdps/{proj_id}/{env_id}/audit_logs", "list_audit_logs"},
+	{"GET", "/v2/pdps/{proj_id}/{env_id}/audit_logs/{log_id}", "get_detailed_audit_log"},
 	{"POST", "/v2/auth/elements_login_as", "elements_login_as"},
 }
 
@@ -1983,6 +1984,35 @@ func TestImplicitGrants(t *testing.T) {
 			t.Errorf("%s %s without a body reported %q, want that the fake does not implement "+
 				"it", tc.method, tc.path, errs)
 		}
+	}
+}
+
+// TestImplicitGrantWhen checks that the fake does not keep the when of the rule that a create of
+// an implicit grant sends, as the Permit API: the create answers the rule, and the granted_to of
+// the role lists it, with no_direct_roles_on_object false, though the create sent true.
+func TestImplicitGrantWhen(t *testing.T) {
+	h := newHarness(t)
+	h.createEnv("dev")
+	schema := "/v2/schema/proj/dev"
+	h.expect(200, "POST", schema+"/resources", `{"key": "folder"}`, projectKey)
+	h.expect(200, "POST", schema+"/resources", `{"key": "doc"}`, projectKey)
+	h.expect(200, "POST", schema+"/resources/doc/relations",
+		`{"key": "parent", "subject_resource": "folder"}`, projectKey)
+	h.expect(200, "POST", schema+"/resources/folder/roles", `{"key": "owner"}`, projectKey)
+	h.expect(200, "POST", schema+"/resources/doc/roles", `{"key": "viewer"}`, projectKey)
+	created := h.expect(200, "POST", schema+"/resources/doc/roles/viewer/implicit_grants",
+		`{"role": "owner", "on_resource": "folder", "linked_by_relation": "parent", `+
+			`"when": {"no_direct_roles_on_object": true}}`, projectKey)
+	viewer := h.expect(200, "GET", schema+"/resources/doc/roles/viewer", "", projectKey)
+	grantedTo, _ := viewer["granted_to"].(map[string]any)
+	rules, _ := grantedTo["users_with_role"].([]any)
+	want := map[string]any{"no_direct_roles_on_object": false}
+	if !reflect.DeepEqual(created["when"], want) {
+		t.Errorf("the create answered the rule with the when %v, want %v", created["when"], want)
+	}
+	if rule, _ := rules[0].(map[string]any); len(rules) != 1 || !reflect.DeepEqual(rule["when"],
+		want) {
+		t.Errorf("viewer has the rules %v, want one with the when %v", rules, want)
 	}
 }
 

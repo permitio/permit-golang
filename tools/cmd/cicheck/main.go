@@ -38,10 +38,10 @@
 //     .github/scripts/e2e-env.sh create, the job's last step runs the delete command of
 //     scratchenvs, built from tools/cmd/scratchenvs, and passes, in its last -leg, "$LEG", ${LEG}
 //     or the leg; each step that runs it has the if: always(), continue-on-error: true and a
-//     timeout-minutes of at least 4, a whole number, and no step runs e2e-env.sh delete, which
-//     scratchenvs replaced. ADVISORY_JOBS does not name e2e, and names each job of the legs
-//     latest and cloudpdp, whose PDP is not the pinned one: the candidate release that the pin
-//     moves to next, and the cloud PDP. Each step that runs .github/scripts/pdp-up.sh up has a
+//     timeout-minutes of at least 4, a whole number. ADVISORY_JOBS does not name e2e, and names
+//     each job of the legs latest and cloudpdp, whose PDP is not the pinned one: the candidate
+//     release that the pin moves to next, and the cloud PDP. Each step that runs
+//     .github/scripts/pdp-up.sh up has a
 //     PDP_IMAGE, its own, its job's or its workflow's, that is <image>:<tag>@sha256:<64 hex
 //     digits> with a tag other than latest, a release by its tag pinned by digest, once each
 //     ${{ env.NAME }} in it is replaced with the job's or the workflow's value. A job of the leg
@@ -429,11 +429,10 @@ var (
 )
 
 // cleanupCalls match the command lines that a step under if: always() may run: the removal of the
-// PDP, and the deletion of a scratch environment, by e2e-env.sh or by scratchenvs, which must run
-// after a cancelled run too. Retarget them when a command changes.
+// PDP, and the deletion of a scratch environment by scratchenvs, which must run after a cancelled
+// run too. Retarget them when a command changes.
 var cleanupCalls = []func(command string) bool{
 	func(command string) bool { return runsScript(command, "pdp-up.sh", "down") },
-	func(command string) bool { return runsScript(command, "e2e-env.sh", "delete") },
 	scratchenvsDeleteCall.MatchString,
 }
 
@@ -1993,8 +1992,7 @@ func (c *checker) jobConds(path string, jobs []pair, after map[string]bool) map[
 // e2eLegs, and pinned in pinnedE2EJob; a step of it runs go test on ./e2e with -e2e.leg and that
 // leg, and the PERMIT_PDP_URL of the leg's PDP; one runs checkgotest with -require-file and the
 // list of required tests of that leg; when one creates a scratch environment with e2e-env.sh
-// create, its last step deletes it with scratchenvs delete, as checkDeleteStep checks, and none
-// runs e2e-env.sh delete;
+// create, its last step deletes it with scratchenvs delete, as checkDeleteStep checks;
 // each step that starts the PDP with pdp-up.sh up gives it a release by its tag, pinned by digest,
 // and a later step checks the PDP's spec; the job of the leg cloudpdp starts no PDP and uploads no
 // artifact; the jobs of the legs latest and cloudpdp are advisory; and an advisory job makes no
@@ -2045,10 +2043,6 @@ func (c *checker) checkE2EJob(path string, job pair, env map[string]envVar, advi
 						"that is not its last, so a step after it could still use the "+
 						"environment, or create what nothing deletes", job.key)
 				}
-			case runsScript(command, "e2e-env.sh", "delete"):
-				c.add(path, step.Line, "job %s deletes its scratch environment with e2e-env.sh "+
-					"delete; run scratchenvs delete -leg \"$LEG\" in its last step, which "+
-					"retries, deletes by ID and by key, and checks that both are gone", job.key)
 			case runsScript(command, "pdp-up.sh", "up"):
 				if leg == cloudPDPLeg {
 					c.add(path, step.Line, "job %s runs the leg %s, whose clients call the cloud "+

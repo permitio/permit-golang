@@ -285,16 +285,17 @@ func TestCheckE2E(t *testing.T) {
 			},
 		},
 		{
-			name: "an e2e job that deletes the environment with e2e-env.sh delete",
+			name: "an e2e job whose delete step runs the removed e2e-env.sh delete",
 			changes: withE2E(deleteStep, "      - name: Delete the scratch environment\n"+
 				"        if: always()\n        run: .github/scripts/e2e-env.sh delete pinned\n"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: " + ciE2E + ":112: job e2e deletes its scratch environment with " +
-					"e2e-env.sh delete; run scratchenvs delete -leg \"$LEG\" in its last step, " +
-					"which retries, deletes by ID and by key, and checks that both are gone\n",
 				"cicheck: " + ciE2E + ":76: job e2e creates a scratch environment with " +
 					"e2e-env.sh create, so its last step deletes it with scratchenvs delete",
+				"cicheck: " + ciE2E + ":112: a step under if: always() runs neither a cleanup " +
+					"nor a Slack post, so a cancelled run would still run it; use if: " +
+					"!cancelled() instead\n",
+				"cicheck: rules that do not hold: 2\n",
 			},
 		},
 		{

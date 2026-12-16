@@ -20,20 +20,18 @@ import (
 // groupMembers is the number of the users that groupLifecycle assigns to its group: more than one
 // page of groupPerPage, so that AllUsers reads past the first page.
 const (
-	groupMembers = 31
-	groupPerPage = 10
+	groupMembers = 3
+	groupPerPage = 2
 )
 
 // groupLifecycle checks the calls of the groups with the environment-level API key of the scratch
 // environment, and no WithScope, so that the client acts on the environment of its key, on a group
-// of its own in a tenant of its seed, whose keys start with the run's prefix. It registers each
-// group with the ledger before it creates it, and the ledger deletes it by its instance key and
-// checks that a get of it answers 404. It creates the group and a second group in another tenant
-// of its seed, gets the first, finds it alone in a page of List and in All with the filter of its
-// tenant, assigns it the 31 users of its seed, reads them all through AllUsers, 10 users to a page,
-// and through a first page of ListUsers, removes one, which AllUsers then no longer yields, deletes
-// the group, waits until a get of it matches ErrNotFound, and deletes it again, which returns nil.
-// The ledger deletes the second group.
+// of its own in a tenant of its seed, whose keys start with the run's prefix. It creates the group
+// and a second group in another tenant of its seed, gets the first, finds it alone in a page of
+// List and in All with the filter of its tenant, assigns it the users of its seed, reads them all
+// through AllUsers, groupPerPage users to a page, and through a first page of ListUsers, removes
+// one, which AllUsers then no longer yields, deletes the group, waits until a get of it matches
+// ErrNotFound, and deletes it again, which returns nil. The ledger deletes the second group.
 func groupLifecycle(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		key, tenant := s.cfg.prefix.Key("sdk-group"), s.cfg.prefix.Key("sdk-group-tenant")
@@ -44,29 +42,11 @@ func groupLifecycle(s *suite) func(t *testing.T) {
 			users[i] = s.cfg.prefix.Key("sdk-group-user-" + strconv.Itoa(i))
 		}
 		s.seed(t, world{tenants: []string{tenant, otherTenant}, users: users})
-		groups := "/v2/schema/" + url.PathEscape(s.env.ProjectID) + "/" +
-			url.PathEscape(s.env.ID) + "/groups/"
 		c := s.client(t, s.env.APIKey())
 		ctx := s.ctx(t)
-		for _, g := range []models.GroupCreate{
-			{GroupInstanceKey: key, GroupTenant: tenant},
-			{GroupInstanceKey: otherKey, GroupTenant: otherTenant},
-		} {
-			s.ledger.Register("group "+g.GroupInstanceKey,
-				s.api.Remover(groups+url.PathEscape(g.GroupInstanceKey)),
-				s.api.Absence(groups+"direct/"+url.PathEscape(g.GroupInstanceKey),
-					framework.AbsenceTimeout))
-			created, err := c.Groups.Create(ctx, g)
-			if err != nil {
-				t.Fatalf("Create of the group %s: %v", g.GroupInstanceKey, err)
-			}
-			if created.GroupInstanceKey != g.GroupInstanceKey ||
-				created.GroupTenant != g.GroupTenant {
-				t.Fatalf("Create returned the group %q of the tenant %q, want %s of %s",
-					created.GroupInstanceKey, created.GroupTenant, g.GroupInstanceKey,
-					g.GroupTenant)
-			}
-		}
+		groupCreate(ctx, t, s, c, models.GroupCreate{GroupInstanceKey: key, GroupTenant: tenant})
+		groupCreate(ctx, t, s, c,
+			models.GroupCreate{GroupInstanceKey: otherKey, GroupTenant: otherTenant})
 		got, err := c.Groups.Get(ctx, key)
 		if err != nil {
 			t.Fatalf("Get of the group %s: %v", key, err)
@@ -243,7 +223,7 @@ func groupRolesAndNesting(s *suite) func(t *testing.T) {
 }
 
 // groupCreate registers the group g with the ledger of s, which deletes it by its instance key
-// and checks that a get of it answers 404, and then creates it with c.
+// and checks that a get of it answers 404, and then creates it with c, and checks the reply.
 func groupCreate(ctx context.Context, t *testing.T, s *suite, c *permit.Client,
 	g models.GroupCreate,
 ) {
@@ -254,8 +234,13 @@ func groupCreate(ctx context.Context, t *testing.T, s *suite, c *permit.Client,
 		s.api.Remover(groups+url.PathEscape(g.GroupInstanceKey)),
 		s.api.Absence(groups+"direct/"+url.PathEscape(g.GroupInstanceKey),
 			framework.AbsenceTimeout))
-	if _, err := c.Groups.Create(ctx, g); err != nil {
+	created, err := c.Groups.Create(ctx, g)
+	if err != nil {
 		t.Fatalf("Create of the group %s: %v", g.GroupInstanceKey, err)
+	}
+	if created.GroupInstanceKey != g.GroupInstanceKey || created.GroupTenant != g.GroupTenant {
+		t.Fatalf("Create returned the group %q of the tenant %q, want %s of %s",
+			created.GroupInstanceKey, created.GroupTenant, g.GroupInstanceKey, g.GroupTenant)
 	}
 }
 

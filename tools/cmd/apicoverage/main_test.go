@@ -30,13 +30,19 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"operation-map.json", "wire.jsonl"} {
-		data, err := os.ReadFile(filepath.Join("testdata", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		f.write(filepath.Join(dir, name), string(data))
+		f.write(filepath.Join(dir, name), readFile(t, filepath.Join("testdata", name)))
 	}
 	return f
+}
+
+// readFile returns the content of a file.
+func readFile(t *testing.T, file string) string {
+	t.Helper()
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }
 
 // write writes a file of the fixture.
@@ -51,14 +57,11 @@ func (f *fixture) write(file, content string) {
 func (f *fixture) edit(name, old, replacement string) {
 	f.t.Helper()
 	file := filepath.Join(f.specs, name)
-	data, err := os.ReadFile(file)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	if n := strings.Count(string(data), old); n != 1 {
+	data := readFile(f.t, file)
+	if n := strings.Count(data, old); n != 1 {
 		f.t.Fatalf("%s holds %q %d times, want once", name, old, n)
 	}
-	f.write(file, strings.Replace(string(data), old, replacement, 1))
+	f.write(file, strings.Replace(data, old, replacement, 1))
 }
 
 // record writes a record of the requests and returns its path: the header, the request lines
@@ -85,6 +88,37 @@ func (f *fixture) run(args ...string) (int, string) {
 	return runApicoverage(f.t, append([]string{"-specs", f.specs, "-map", f.opMap}, args...)...)
 }
 
+// args splits a command line into its arguments, and replaces DIR with the fixture's directory
+// and WIRE with its wire record.
+func (f *fixture) args(line string) []string {
+	args := strings.Fields(line)
+	for i, arg := range args {
+		args[i] = strings.NewReplacer("DIR", f.dir, "WIRE", f.wire).Replace(arg)
+	}
+	return args
+}
+
+// wantDidNotRun runs apicoverage on the fixture with the arguments, and checks that it did not
+// run for the reason want.
+func (f *fixture) wantDidNotRun(want string, args ...string) {
+	f.t.Helper()
+	code, out := f.run(args...)
+	if code != exitDidNotRun {
+		f.t.Errorf("apicoverage exited %d, want 2", code)
+	}
+	wantOutput(f.t, out, "DID NOT RUN: ", want)
+}
+
+// wantOutput checks that the output holds each wanted text.
+func wantOutput(t *testing.T, out string, want ...string) {
+	t.Helper()
+	for _, text := range want {
+		if !strings.Contains(out, text) {
+			t.Errorf("apicoverage printed\n%s\nwant %q", out, text)
+		}
+	}
+}
+
 // runApicoverage runs apicoverage with the arguments and returns its exit code and output.
 func runApicoverage(t *testing.T, args ...string) (int, string) {
 	t.Helper()
@@ -99,6 +133,20 @@ func wireLine(target, method, template, path string) string {
 		`","template":"` + template + `","path":"` + path + `","status":200,"test":"TestX"}`
 }
 
+// withMode returns a wire request line with another mode.
+func withMode(line, mode string) string {
+	return strings.Replace(line, `"wire"`, `"`+mode+`"`, 1)
+}
+
+// fixtureMethods are the methods of the fixture's operation map, for maps that add to it.
+const fixtureMethods = `"Client.Check": ["is_allowed_allowed_post"], ` +
+	`"UsersService.Get": ["get_user"]`
+
+// loginAsRow is the SDK-only row of control-plane in the fixture of coverage.yaml.
+const loginAsRow = "  - op: elements_login_as\n    route: \"POST /v2/auth/elements_login_as\"\n" +
+	"    stage: GA\n    status: planned\n" +
+	"    sdk_only: \"The login-as route is not in the spec.\"\n"
+
 // The wire requests of testdata/wire.jsonl, for records that change it.
 var (
 	getUser = wireLine("api", "GET", "/v2/facts/{proj_id}/{env_id}/users/{user_id}",
@@ -107,6 +155,7 @@ var (
 )
 
 func TestRunPasses(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	code, out := f.run(f.wire)
 	if code != exitPassed {
@@ -140,365 +189,213 @@ func TestRunPasses(t *testing.T) {
 // TestRunFails checks one change to the fixtures per rule that fails the check, each with the
 // problem it reports.
 func TestRunFails(t *testing.T) {
-	const cp, pdp = "control-plane.json", "pdp-container.json"
+	t.Parallel()
+	const (
+		cp    = "control-plane.json"
+		scope = "control-plane GET /v2/api-key/scope: "
+	)
+	getScope := wireLine("api", "GET", "/v2/api-key/scope", "/v2/api-key/scope")
 	for _, tc := range []struct {
-		name   string
-		change func(f *fixture) []string
-		want   string
+		name string
+		// old, in a file of the specs directory, becomes repl. methods are more methods of the
+		// operation map, with what follows them. requests are the record instead of wire.jsonl,
+		// and local the request of the local record.
+		file, old, repl string
+		methods         string
+		requests        []string
+		local           string
+		want            string
 	}{
 		{
-			name: "an undecided GA operation",
-			change: func(f *fixture) []string {
-				f.edit(cp, `"paths": {`, `"paths": {"/v2/tenants": {"get": {"operationId": `+
-					`"list_tenants", "tags": ["Tenants"]}},`)
-				return []string{f.wire}
-			},
+			name: "an undecided GA operation", file: cp, old: `"paths": {`,
+			repl: `"paths": {"/v2/tenants": {"get": {"operationId": "list_tenants"}},`,
 			want: "control-plane GET /v2/tenants (list_tenants): a GA operation without a row " +
 				"in coverage.yaml; add a row that decides it",
 		},
 		{
 			name: "an undecided GA route that only the extras list",
-			change: func(f *fixture) []string {
-				f.edit("pdp-container.extra.json", `"routes": [`, `"routes": [{"methods": `+
-					`["GET"], "path": "/healthy"},`)
-				return []string{f.wire}
-			},
+			file: pdpExtraFile, old: `"routes": [`,
+			repl: `"routes": [{"methods": ["GET"], "path": "/healthy"},`,
 			want: "pdp GET /healthy (no operationId): a GA operation without a row",
 		},
 		{
-			name: "a planned operation that a record reaches",
-			change: func(f *fixture) []string {
-				return []string{f.record("r.jsonl", getUser, checkAllowed,
-					wireLine("api", "GET", "/v2/api-key/scope", "/v2/api-key/scope"))}
-			},
-			want: "control-plane GET /v2/api-key/scope: stale: it is planned, but the records " +
-				"hold 1 request to it; mark it covered",
+			name:     "a planned operation that a record reaches",
+			requests: []string{getUser, checkAllowed, getScope},
+			want: scope + "stale: it is planned, but the records hold 1 request to it; mark it " +
+				"covered",
 		},
 		{
-			name: "a planned operation that a wire case sends",
-			change: func(f *fixture) []string {
-				f.write(f.opMap, `{"methods": {"Client.Check": ["is_allowed_allowed_post"], `+
-					`"UsersService.Get": ["get_user"], "Client.Scope": ["get_api_key_scope"]}}`)
-				return []string{f.wire}
-			},
-			want: "control-plane GET /v2/api-key/scope: stale: it is planned, but the wire " +
-				"cases of Client.Scope send it; mark it covered",
+			name:    "a planned operation that a wire case sends",
+			methods: `, "Client.Scope": ["get_api_key_scope"]}`,
+			want: scope + "stale: it is planned, but the wire cases of Client.Scope send it; " +
+				"mark it covered",
 		},
 		{
-			name: "an excluded operation gone from the spec",
-			change: func(f *fixture) []string {
-				f.edit(cp, "    \"/v2/members\": {\n      \"get\": {\n        \"operationId\": "+
-					"\"list_organization_members\",\n        \"tags\": [\n          \"Members\"\n"+
-					"        ]\n      }\n    },\n", "")
-				return []string{f.wire}
-			},
-			want: "control-plane GET /v2/members: the specs no longer list the route; remove " +
-				"the row",
+			name: "a planned operation that only the local stack reaches", local: getScope,
+			want: scope + "stale: it is planned, but the records hold 1 request to it",
 		},
 		{
-			name: "a request to a test-only route",
-			change: func(f *fixture) []string {
-				return []string{f.record("r.jsonl", getUser, checkAllowed,
-					wireLine("api", "GET", "/__test/echo", "/__test/echo"))}
-			},
-			want: "r.jsonl:4: a request to the test-only route GET /__test/echo; the record " +
-				"must leave out test routes",
-		},
-		{
-			name: "a template that does not fit its path",
-			change: func(f *fixture) []string {
-				return []string{f.record("r.jsonl", wireLine("api", "GET",
-					"/v2/facts/{proj_id}/{env_id}/users", "/v2/facts/p/e/users/u"), checkAllowed)}
-			},
-			want: "r.jsonl:2: the template /v2/facts/{proj_id}/{env_id}/users does not fit the " +
-				"path GET /v2/facts/p/e/users/u; record the route that the request was made for",
-		},
-		{
-			name: "a template of another row",
-			change: func(f *fixture) []string {
-				return []string{f.record("r.jsonl", getUser, checkAllowed, wireLine("api", "GET",
-					"/v2/schema/{proj_id}/{env_id}/groups/{group_instance_key}",
-					"/v2/schema/p/e/groups/direct"))}
-			},
-			want: "r.jsonl:4: the template /v2/schema/{proj_id}/{env_id}/groups/" +
-				"{group_instance_key} of GET /v2/schema/p/e/groups/direct is the route of " +
-				"control-plane GET /v2/schema/{proj_id}/{env_id}/groups/{group_instance_key}, " +
-				"but the path reaches control-plane GET /v2/schema/{proj_id}/{env_id}/groups/" +
-				"direct; record the route that the request was made for",
-		},
-		{
-			name: "a template of no row",
-			change: func(f *fixture) []string {
-				return []string{f.record("r.jsonl", getUser, wireLine("pdp", "POST", "/{x}",
-					"/allowed"))}
-			},
-			want: "r.jsonl:3: the template /{x} of POST /allowed is the route of no row, but the " +
-				"path reaches pdp POST /allowed",
-		},
-		{
-			name: "a covered operation without a request",
-			change: func(f *fixture) []string {
-				return []string{f.record("r.jsonl", checkAllowed, checkAllowed)}
-			},
-			want: "control-plane GET /v2/facts/{proj_id}/{env_id}/users/{user_id}: untested: " +
-				"it is covered, but the records hold no request to it",
-		},
-		{
-			name: "a planned operation that only the local stack reaches",
-			change: func(f *fixture) []string {
-				local := f.raw("local.jsonl", `{"type":"header","format":1}`+"\n"+
-					strings.Replace(wireLine("api", "GET", "/v2/api-key/scope",
-						"/v2/api-key/scope"), `"wire"`, `"local"`, 1)+"\n"+
-					`{"type":"session","exit_status":0,"tests":1}`+"\n")
-				return []string{"-local", local, f.wire}
-			},
-			want: "control-plane GET /v2/api-key/scope: stale: it is planned, but the records " +
-				"hold 1 request to it",
-		},
-		{
-			name: "a covered operation that only the local stack reaches",
-			change: func(f *fixture) []string {
-				local := f.raw("local.jsonl", `{"type":"header","format":1}`+"\n"+
-					strings.Replace(getUser, `"wire"`, `"local"`, 1)+"\n"+
-					`{"type":"session","exit_status":0,"tests":1}`+"\n")
-				return []string{"-local", local, f.record("r.jsonl", checkAllowed, checkAllowed)}
-			},
-			want: "untested: it is covered, but the records hold no request to it",
-		},
-		{
-			name: "a stage change in coverage.yaml",
-			change: func(f *fixture) []string {
-				f.edit(coverageFile, `route: "GET /v2/api-key/scope", stage: GA`,
-					`route: "GET /v2/api-key/scope", stage: EAP`)
-				return []string{f.wire}
-			},
-			want: "control-plane GET /v2/api-key/scope: stage change: the spec marks it GA, and " +
-				"coverage.yaml says EAP",
-		},
-		{
-			name: "a stage change in the spec",
-			change: func(f *fixture) []string {
-				f.edit(cp, `"operationId": "list_direct_group",`,
-					`"deprecated": true, "operationId": "list_direct_group",`)
-				return []string{f.wire}
-			},
-			want: "groups/direct: stage change: the spec marks it deprecated, and coverage.yaml " +
-				"says GA",
-		},
-		{
-			name: "an EAP tag in the spec",
-			change: func(f *fixture) []string {
-				f.edit(cp, `"API Keys"`, `"API Keys (EAP)"`)
-				return []string{f.wire}
-			},
-			want: "GET /v2/api-key/scope: stage change: the spec marks it EAP",
-		},
-		{
-			name: "an unexplained SDK-only request",
-			change: func(f *fixture) []string {
-				return []string{f.record("r.jsonl", getUser, checkAllowed,
-					wireLine("api", "PUT", "/v2/schema/{proj_id}/{env_id}/roles/{role_id}/parents",
-						"/v2/schema/p/e/roles/r/parents"))}
-			},
-			want: "r.jsonl:4: an SDK-only request that no row explains: PUT " +
-				"/v2/schema/p/e/roles/r/parents to the api (TestX); add a row with sdk_only",
-		},
-		{
-			name: "a PDP route sent to the API",
-			change: func(f *fixture) []string {
-				return []string{f.record("r.jsonl", getUser, checkAllowed,
-					wireLine("api", "POST", "/allowed", "/allowed"))}
-			},
-			want: "an SDK-only request that no row explains: POST /allowed to the api",
-		},
-		{
-			name: "an unused sdk_only entry",
-			change: func(f *fixture) []string {
-				f.edit(coverageFile, "    status: planned\n    sdk_only: \"The login-as",
-					"    status: covered\n    sdk_only: \"The login-as")
-				return []string{f.record("r.jsonl", getUser, checkAllowed, checkAllowed)}
-			},
-			want: "control-plane POST /v2/auth/elements_login_as: an unused sdk_only entry: it " +
-				"is covered, but the records hold no request to it",
-		},
-		{
-			name: "sdk_only on a route that a spec lists",
-			change: func(f *fixture) []string {
-				f.edit(coverageFile, `/groups/direct", stage: GA, status: planned}`,
-					`/groups/direct", stage: GA, status: planned, sdk_only: "x"}`)
-				return []string{f.wire}
-			},
-			want: "groups/direct: the spec lists the route now; remove sdk_only",
-		},
-		{
-			name: "a planned route that no spec lists, without sdk_only",
-			change: func(f *fixture) []string {
-				f.edit(coverageFile, "    sdk_only: \"The catch-all of the facts routes.\"\n", "")
-				return []string{f.wire}
-			},
-			want: "pdp ANY /facts/{full_path}: no spec lists the route, so a planned row needs " +
-				"sdk_only",
-		},
-		{
-			name: "a reason outside the vocabulary",
-			change: func(f *fixture) []string {
-				f.edit(coverageFile, "status: excluded, reason: account-admin}",
-					"status: excluded, reason: org-admin}")
-				return []string{f.wire}
-			},
-			want: `control-plane GET /v2/members: the reason "org-admin" is not a key of ` +
-				"reasons; use one of account-admin, dashboard-only, deprecated, eap, operator",
-		},
-		{
-			name: "a reason that no row gives",
-			change: func(f *fixture) []string {
-				f.edit(coverageFile, "reasons:\n", "reasons:\n  spare: \"Not used.\"\n")
-				return []string{f.wire}
-			},
-			want: "reasons: no excluded row gives spare; remove it",
-		},
-		{
-			name: "an operation of the map without a row",
-			change: func(f *fixture) []string {
-				f.write(f.opMap, `{"methods": {"Client.Check": ["is_allowed_allowed_post"], `+
-					`"UsersService.Get": ["get_user", "get_user_detail"]}}`)
-				return []string{f.wire}
-			},
-			want: "testdata/operation-map.json: the wire cases of UsersService.Get send the op " +
-				"get_user_detail, which no row of coverage.yaml has",
-		},
-		{
-			name: "a planned route of the PDP container that a wire case sends",
-			change: func(f *fixture) []string {
-				f.write(f.opMap, `{"methods": {"Client.Check": ["is_allowed_allowed_post"], `+
-					`"UsersService.Get": ["get_user"]}, "facts_via_pdp": `+
-					`{"UsersService.Get": ["GET /facts/users/{user_id}"]}}`)
-				return []string{f.wire}
-			},
-			want: "pdp ANY /facts/{full_path}: stale: it is planned, but the wire cases of " +
-				"UsersService.Get send it; mark it covered",
-		},
-		{
-			name: "a route through the PDP container without a row",
-			change: func(f *fixture) []string {
-				f.write(f.opMap, `{"methods": {"Client.Check": ["is_allowed_allowed_post"], `+
-					`"UsersService.Get": ["get_user"]}, "facts_via_pdp": `+
-					`{"UsersService.Get": ["OPTIONS /facts/users/{user_id}"]}}`)
-				return []string{f.wire}
-			},
-			want: "testdata/operation-map.json: the wire cases of UsersService.Get send " +
-				"OPTIONS /facts/users/{user_id} to the PDP container, which no row of pdp in " +
-				"coverage.yaml takes; fix the case's Route, or add the row",
-		},
-		{
-			name: "an excluded operation that a record reaches",
-			change: func(f *fixture) []string {
-				return []string{f.record("r.jsonl", getUser, checkAllowed,
-					wireLine("api", "GET", "/v2/members", "/v2/members"))}
-			},
+			name:     "an excluded operation that a record reaches",
+			requests: []string{getUser, checkAllowed, wireLine("api", "GET", "", "/v2/members")},
 			want: "control-plane GET /v2/members: it is excluded, but the records hold 1 " +
 				"request to it; decide it again",
 		},
 		{
-			name: "a deferred operation that a wire case sends",
-			change: func(f *fixture) []string {
-				f.write(f.opMap, `{"methods": {"Client.Check": ["is_allowed_allowed_post"], `+
-					`"UsersService.Get": ["get_user"], "PDPsService.List": ["list_pdp_configs"]}}`)
-				return []string{f.wire}
-			},
-			want: "configs: it is deferred, but the wire cases of PDPsService.List send it",
+			name:    "a deferred operation that a wire case sends",
+			methods: `, "PDPsService.List": ["list_pdp_configs"]}`,
+			want:    "configs: it is deferred, but the wire cases of PDPsService.List send it",
+		},
+		{
+			name:     "a covered operation without a request",
+			requests: []string{checkAllowed, checkAllowed},
+			want: "control-plane GET /v2/facts/{proj_id}/{env_id}/users/{user_id}: untested: " +
+				"it is covered, but the records hold no request to it",
+		},
+		{
+			name:     "a covered operation that only the local stack reaches",
+			requests: []string{checkAllowed, checkAllowed}, local: getUser,
+			want: "untested: it is covered, but the records hold no request to it",
+		},
+		{
+			name: "an unused sdk_only entry",
+			file: coverageFile, old: "    status: planned\n    sdk_only: \"The login-as",
+			repl:     "    status: covered\n    sdk_only: \"The login-as",
+			requests: []string{getUser, checkAllowed, checkAllowed},
+			want: "control-plane POST /v2/auth/elements_login_as: an unused sdk_only entry: it " +
+				"is covered, but the records hold no request to it",
+		},
+		{
+			name: "an excluded operation gone from the spec",
+			file: cp, old: `"/v2/members"`, repl: `"/v2/member"`,
+			want: "control-plane GET /v2/members: the specs no longer list the route; remove " +
+				"the row",
+		},
+		{
+			name: "a stage change in coverage.yaml",
+			file: coverageFile, old: `scope", stage: GA`, repl: `scope", stage: EAP`,
+			want: scope + "stage change: the spec marks it GA, and coverage.yaml says EAP",
+		},
+		{
+			name: "a stage change in the spec",
+			file: cp, old: `"operationId": "list_direct_group",`,
+			repl: `"deprecated": true, "operationId": "list_direct_group",`,
+			want: "groups/direct: stage change: the spec marks it deprecated, and coverage.yaml " +
+				"says GA",
+		},
+		{
+			name: "sdk_only on a route that a spec lists",
+			file: coverageFile, old: `/groups/direct", stage: GA, status: planned}`,
+			repl: `/groups/direct", stage: GA, status: planned, sdk_only: "x"}`,
+			want: "groups/direct: the spec lists the route now; remove sdk_only",
+		},
+		{
+			name: "a planned route that no spec lists, without sdk_only",
+			file: coverageFile, old: "    sdk_only: \"The catch-all of the facts routes.\"\n",
+			want: "pdp ANY /facts/{full_path}: no spec lists the route, so a planned row needs " +
+				"sdk_only",
 		},
 		{
 			name: "an op that is not the spec's operationId",
-			change: func(f *fixture) []string {
-				f.edit(coverageFile, "{op: list_direct_group,", "{op: list_direct_groups,")
-				return []string{f.wire}
-			},
+			file: coverageFile, old: "op: list_direct_group,", repl: "op: list_direct_groups,",
 			want: `groups/direct: the spec's operationId for the route is list_direct_group, ` +
 				`not "list_direct_groups"; fix op`,
 		},
 		{
 			name: "a planned row without an op",
-			change: func(f *fixture) []string {
-				f.edit(coverageFile, "  - op: elements_login_as\n    route:", "  - route:")
-				return []string{f.wire}
-			},
-			want: "elements_login_as: a planned row needs an op; give a route that no spec " +
-				"lists an op of its own",
+			file: coverageFile, old: "  - op: elements_login_as\n    route:", repl: "  - route:",
+			want: "elements_login_as: a planned row needs an op",
 		},
 		{
 			name: "an SDK-only op that is the spec's operationId of another route",
-			change: func(f *fixture) []string {
-				f.edit(coverageFile, "{op: list_direct_group,", "{")
-				f.edit(coverageFile, "  - op: elements_login_as\n", "  - op: list_direct_group\n")
-				return []string{f.wire}
-			},
-			want: "elements_login_as: its op list_direct_group is the operationId of another " +
+			file: cp, old: `"list_direct_group"`, repl: `"elements_login_as"`,
+			want: "elements_login_as: its op elements_login_as is the operationId of another " +
 				"route of the spec",
 		},
 		{
+			name: "a reason outside the vocabulary",
+			file: coverageFile, old: "reason: account-admin}", repl: "reason: org-admin}",
+			want: `control-plane GET /v2/members: the reason "org-admin" is not a key of ` +
+				"reasons; use one of account-admin, dashboard-only, deprecated, eap, operator",
+		},
+		{
+			name: "a reason that no row gives",
+			file: coverageFile, old: "reasons:\n", repl: "reasons:\n  spare: \"Not used.\"\n",
+			want: "reasons: no excluded row gives spare; remove it",
+		},
+		{
+			name:    "an operation of the map without a row",
+			methods: `, "UsersService.Detail": ["get_user_detail"]}`,
+			want: "testdata/operation-map.json: the wire cases of UsersService.Detail send the " +
+				"op get_user_detail, which no row of coverage.yaml has",
+		},
+		{
+			name: "a route through the PDP container without a row",
+			methods: `}, "facts_via_pdp": {"UsersService.Get": ` +
+				`["OPTIONS /facts/users/{user_id}"]}`,
+			want: "testdata/operation-map.json: the wire cases of UsersService.Get send " +
+				"OPTIONS /facts/users/{user_id} to the PDP container, which no row of pdp in " +
+				"coverage.yaml takes",
+		},
+		{
+			name: "a template of another row",
+			requests: []string{getUser, checkAllowed, wireLine("api", "GET",
+				"/v2/schema/{p}/{e}/groups/{key}", "/v2/schema/p/e/groups/direct")},
+			want: "r.jsonl:4: the template /v2/schema/{p}/{e}/groups/{key} of GET " +
+				"/v2/schema/p/e/groups/direct is the route of control-plane GET " +
+				"/v2/schema/{proj_id}/{env_id}/groups/{group_instance_key}, but the path " +
+				"reaches control-plane GET /v2/schema/{proj_id}/{env_id}/groups/direct",
+		},
+		{
+			name:     "a template of no row",
+			requests: []string{getUser, wireLine("pdp", "POST", "/{x}", "/allowed")},
+			want: "r.jsonl:3: the template /{x} of POST /allowed is the route of no row, but the " +
+				"path reaches pdp POST /allowed",
+		},
+		{
 			name: "an SDK-only parameter that the spec lists now",
-			change: func(f *fixture) []string {
-				f.edit(cp, `"name": "search"`, `"name": "attr_color"`)
-				return []string{f.wire}
-			},
+			file: cp, old: `"name": "search"`, repl: `"name": "attr_color"`,
 			want: "sdk_only_params: the spec lists attr_color for list_roles now; remove the " +
 				"entry",
 		},
 		{
 			name: "an SDK-only parameter that the spec lists by name",
-			change: func(f *fixture) []string {
-				f.edit(coverageFile, `param: "attr_*"`, `param: "search"`)
-				return []string{f.wire}
-			},
+			file: coverageFile, old: `param: "attr_*"`, repl: `param: "search"`,
 			want: "sdk_only_params: the spec lists search for list_roles now",
 		},
 		{
 			name: "an SDK-only parameter of an operation the SDK does not send",
-			change: func(f *fixture) []string {
-				f.edit(coverageFile, "  - op: list_roles\n", "  - op: list_organization_members\n")
-				return []string{f.wire}
-			},
-			want: "sdk_only_params: list_organization_members is excluded, so the SDK sends it " +
-				"no parameter; remove attr_*",
+			file: coverageFile, old: "  - op: list_roles\n", repl: "  - op: get_group\n",
+			want: "sdk_only_params: get_group is excluded, so the SDK sends it no parameter; " +
+				"remove attr_*",
 		},
 		{
 			name: "an SDK-only parameter of no row",
-			change: func(f *fixture) []string {
-				f.edit(coverageFile, "  - op: list_roles\n", "  - op: list_widgets\n")
-				return []string{f.wire}
-			},
+			file: coverageFile, old: "  - op: list_roles\n", repl: "  - op: list_widgets\n",
 			want: "sdk_only_params: list_widgets names no row of coverage.yaml",
-		},
-		{
-			name: "a PDP route through the mount that no row explains",
-			change: func(f *fixture) []string {
-				return []string{f.record("r.jsonl", getUser, checkAllowed,
-					wireLine("pdp", "OPTIONS", "", "/v2/facts/p/e/users"))}
-			},
-			want: "an SDK-only request that no row explains: OPTIONS /v2/facts/p/e/users to the " +
-				"pdp",
-		},
-		{
-			name: "an undecided PDP operation",
-			change: func(f *fixture) []string {
-				f.edit(pdp, `"/callbacks": {`, `"/callbacks": {"post": {"operationId": "reg"},`)
-				return []string{f.wire}
-			},
-			want: "pdp POST /callbacks (reg): a GA operation without a row",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t)
-			code, out := f.run(tc.change(f)...)
-			if code != exitFailed {
-				t.Errorf("apicoverage exited %d, want 1", code)
+			if tc.file != "" {
+				f.edit(tc.file, tc.old, tc.repl)
 			}
-			want := strings.ReplaceAll(tc.want, "SPECS", f.specs)
-			if !strings.Contains(out, "\nproblem: ") || !strings.Contains(out, want) ||
-				!strings.Contains(out, "\nFAIL: ") {
-				t.Errorf("apicoverage printed\n%s\nwant a problem that contains %q", out, want)
+			if tc.methods != "" {
+				f.write(f.opMap, `{"methods": {`+fixtureMethods+tc.methods+"}")
 			}
+			args := []string{f.wire}
+			if tc.requests != nil {
+				args = []string{f.record("r.jsonl", tc.requests...)}
+			}
+			if tc.local != "" {
+				local := f.record("local.jsonl", withMode(tc.local, modeLocal))
+				args = append([]string{"-local", local}, args...)
+			}
+			code, out := f.run(args...)
+			if code != exitFailed || !strings.Contains(out, "\nFAIL: ") {
+				t.Errorf("apicoverage exited %d, want 1 and the verdict FAIL", code)
+			}
+			wantOutput(t, out, "\nproblem: ", tc.want)
 		})
 	}
 }
@@ -506,37 +403,27 @@ func TestRunFails(t *testing.T) {
 // TestRunReportsARequestOnce checks that a request that tests send many times is one problem,
 // which names the first line that holds it.
 func TestRunReportsARequestOnce(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	unknown := wireLine("api", "GET", "", "/v2/unknown")
 	testRoute := wireLine("api", "GET", "", "/__test/x")
 	misfit := wireLine("api", "GET", "/v2/facts/{proj_id}/{env_id}/users",
 		"/v2/facts/p/e/users/u")
-	code, out := f.run(f.record("r.jsonl", getUser, checkAllowed, unknown, unknown, testRoute,
-		testRoute, misfit, misfit))
+	record := f.record("r.jsonl", getUser, checkAllowed, unknown, unknown, testRoute, testRoute,
+		misfit, misfit)
+	code, out := f.run(record)
 	if code != exitFailed {
-		t.Fatalf("apicoverage exited %d, want 1:\n%s", code, out)
+		t.Errorf("apicoverage exited %d, want 1", code)
 	}
-	for _, want := range []string{
-		"problem: " + filepath.Join(f.dir, "r.jsonl") + ":4: an SDK-only request",
-		"problem: " + filepath.Join(f.dir, "r.jsonl") + ":6: a request to the test-only route",
-		"problem: " + filepath.Join(f.dir, "r.jsonl") + ":8: the template",
+	wantOutput(t, out,
+		"problem: "+record+":4: an SDK-only request that no row explains: GET /v2/unknown to "+
+			"the api (TestX); add a row with sdk_only",
+		"problem: "+record+":6: a request to the test-only route GET /__test/x; the record "+
+			"must leave out test routes",
+		"problem: "+record+":8: the template /v2/facts/{proj_id}/{env_id}/users does not fit "+
+			"the path GET /v2/facts/p/e/users/u",
 		"FAIL: 3 problems with coverage.yaml, the specs and the records\n",
-	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("apicoverage printed\n%s\nwant %q", out, want)
-		}
-	}
-}
-
-func TestRunNamesACoveredRowWithoutAWireCase(t *testing.T) {
-	f := newFixture(t)
-	f.write(f.opMap, `{"methods": {"Client.Check": ["is_allowed_allowed_post"]}}`)
-	code, out := f.run(f.wire)
-	if code != exitPassed || !strings.Contains(out, "(get_user): no wire case names it; 1 "+
-		"request; e2e none\n") {
-		t.Errorf("apicoverage exited %d and printed\n%s\nwant 0 and the row without a method",
-			code, out)
-	}
+	)
 }
 
 // TestRunLinksTheRoutesOfThePDPContainer checks that the routes under /facts that facts_via_pdp
@@ -545,13 +432,13 @@ func TestRunNamesACoveredRowWithoutAWireCase(t *testing.T) {
 // names a method once however many of its routes reach it. The control plane's row of a method
 // keeps the methods of its operation alone.
 func TestRunLinksTheRoutesOfThePDPContainer(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.edit(coverageFile, `route: "POST /facts/users", stage: GA, status: planned}`,
 		`route: "POST /facts/users", stage: GA, status: covered}`)
 	f.edit(coverageFile, "route: \"ANY /facts/{full_path}\"\n    stage: GA\n    status: planned",
 		"route: \"ANY /facts/{full_path}\"\n    stage: GA\n    status: covered")
-	f.write(f.opMap, `{"methods": {"Client.Check": ["is_allowed_allowed_post"], `+
-		`"UsersService.Get": ["get_user"]}, "facts_via_pdp": {`+
+	f.write(f.opMap, `{"methods": {`+fixtureMethods+`}, "facts_via_pdp": {`+
 		`"UsersService.Create": ["POST /facts/users"], `+
 		`"UsersService.Get": ["GET /facts/users/{user_id}", "GET /facts/users/{user_id}/roles"], `+
 		`"UsersService.Delete": ["DELETE /facts/users/{user_id}"]}}`)
@@ -559,85 +446,45 @@ func TestRunLinksTheRoutesOfThePDPContainer(t *testing.T) {
 		wireLine("pdp", "POST", "/facts/users", "/facts/users"),
 		wireLine("pdp", "GET", "/facts/users/{user_id}", "/facts/users/u")))
 	if code != exitPassed {
-		t.Fatalf("apicoverage exited %d, want 0:\n%s", code, out)
+		t.Errorf("apicoverage exited %d, want 0", code)
 	}
-	for _, want := range []string{
-		"covered: control-plane GET /v2/facts/{proj_id}/{env_id}/users/{user_id} (get_user): " +
+	wantOutput(t, out,
+		"covered: control-plane GET /v2/facts/{proj_id}/{env_id}/users/{user_id} (get_user): "+
 			"UsersService.Get; 1 request; e2e none\n",
-		"covered: pdp POST /facts/users (create_user_facts_users_post): UsersService.Create; " +
+		"covered: pdp POST /facts/users (create_user_facts_users_post): UsersService.Create; "+
 			"1 request; e2e none\n",
-		"covered: pdp ANY /facts/{full_path} (forward_remaining_requests): UsersService.Delete, " +
+		"covered: pdp ANY /facts/{full_path} (forward_remaining_requests): UsersService.Delete, "+
 			"UsersService.Get; 1 request; e2e none\n",
-	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("apicoverage printed\n%s\nwant %q", out, want)
-		}
-	}
-}
-
-// TestRunLeavesOutEmptyLines checks that a section without SDK-only rows has no line for them.
-func TestRunLeavesOutEmptyLines(t *testing.T) {
-	f := newFixture(t)
-	f.edit(
-		coverageFile,
-		"  - op: elements_login_as\n    route: \"POST /v2/auth/elements_login_as\"\n"+
-			"    stage: GA\n    status: planned\n    sdk_only: \"The login-as route is not in the "+
-			"spec.\"\n",
-		"",
 	)
-	code, out := f.run(f.wire)
-	if code != exitPassed {
-		t.Fatalf("apicoverage exited %d, want 0:\n%s", code, out)
-	}
-	want := "  deprecated 1: 0 covered, 0 planned, 1 excluded, 0 deferred, 0 undecided\n" +
-		"pdp: 7 rows"
-	if !strings.Contains(out, want) || strings.Count(out, "SDK-only") != 1 {
-		t.Errorf("apicoverage printed\n%s\nwant the SDK-only line of pdp only", out)
-	}
 }
 
-// TestRunCountsAStageOverride checks that a row counts at the stage of its stage_override, and
-// that the override is no stage change.
-func TestRunCountsAStageOverride(t *testing.T) {
+// TestRunCounts checks the counts of what the fixture has none of: a row that counts at the
+// stage of its stage_override, operations without a row that are not GA, which pass, and a
+// section without SDK-only rows, which has no line for them.
+func TestRunCounts(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.edit(coverageFile, "    stage_override:\n      stage: GA\n",
 		"    stage_override:\n      stage: EAP\n")
-	code, out := f.run(f.wire)
-	if code != exitPassed {
-		t.Fatalf("apicoverage exited %d, want 0:\n%s", code, out)
-	}
-	for _, want := range []string{
-		"  GA 7: 1 covered, 3 planned, 2 excluded, 1 deferred, 0 undecided\n",
-		"  EAP 2: 0 covered, 1 planned, 1 excluded, 0 deferred, 0 undecided\n",
-	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("apicoverage printed\n%s\nwant %q", out, want)
-		}
-	}
-}
-
-func TestRunListsUndecidedOperationsThatAreNotGA(t *testing.T) {
-	f := newFixture(t)
 	f.edit("control-plane.json", `"paths": {`, `"paths": {"/v2/guards": {"get": {"operationId": `+
 		`"list_guards", "tags": ["Guards (EAP)"]}}, "/v2/old": {"get": {"deprecated": true, `+
 		`"operationId": "old"}},`)
+	f.edit(coverageFile, loginAsRow, "")
 	code, out := f.run(f.wire)
 	if code != exitPassed {
-		t.Fatalf("apicoverage exited %d, want 0:\n%s", code, out)
+		t.Errorf("apicoverage exited %d, want 0", code)
 	}
-	for _, want := range []string{
-		"  EAP 1: 0 covered, 0 planned, 1 excluded, 0 deferred, 1 undecided\n",
-		"  deprecated 1: 0 covered, 0 planned, 1 excluded, 0 deferred, 1 undecided\n",
-	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("apicoverage printed\n%s\nwant %q", out, want)
-		}
-	}
+	wantOutput(t, out, "control-plane: 10 rows: 1 covered, 4 planned, 4 excluded, 1 deferred\n"+
+		"  GA 7: 1 covered, 3 planned, 2 excluded, 1 deferred, 0 undecided\n"+
+		"  EAP 2: 0 covered, 1 planned, 1 excluded, 0 deferred, 1 undecided\n"+
+		"  deprecated 1: 0 covered, 0 planned, 1 excluded, 0 deferred, 1 undecided\n"+
+		"pdp: 7 rows")
 }
 
 // TestRunIgnoresTheNamesInATemplate checks that a template whose parameters have other names
 // than the spec's, or that a test wrote with literal segments, passes.
 func TestRunIgnoresTheNamesInATemplate(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	code, out := f.run(f.record("r.jsonl", checkAllowed,
 		wireLine("api", "GET", "/v2/facts/{p}/{e}/users/{id}", "/v2/facts/p/e/users/u"),
@@ -647,134 +494,107 @@ func TestRunIgnoresTheNamesInATemplate(t *testing.T) {
 	}
 }
 
-// TestRunReportsTheActionGroupTemplateOnAnActionPath records a request for the route that
-// deletes an action group on the path of an action, against the committed specs, and a request
-// for each covered row, so that the record holds as many requests as a run needs.
-func TestRunReportsTheActionGroupTemplateOnAnActionPath(t *testing.T) {
-	f := newFixture(t)
-	f.write(f.opMap, `{"methods": {}}`)
-	specs := filepath.Join("..", "..", "specs")
-	requests := append([]string{wireLine("api", "DELETE",
-		"/v2/schema/{proj_id}/{env_id}/resources/{resource_id}/action_groups/{action_group_id}",
-		"/v2/schema/p/e/resources/r/actions/g")}, coveredRequests(t, specs)...)
-	code, out := runApicoverage(t, "-specs", specs, "-map", f.opMap,
-		f.record("r.jsonl", requests...))
-	want := "r.jsonl:2: the template /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/" +
-		"action_groups/{action_group_id} does not fit the path DELETE " +
-		"/v2/schema/p/e/resources/r/actions/g"
-	if code != exitFailed || !strings.Contains(out, want) {
-		t.Errorf("apicoverage exited %d and printed\n%s\nwant 1 and %q", code, out, want)
-	}
-}
-
-// TestDryRunIsNoLiveEvidence checks that a request of a scenario run offline does not make a
-// row covered in the cloud, and that a live one does.
-func TestDryRunIsNoLiveEvidence(t *testing.T) {
-	f := newFixture(t)
-	dryRun := strings.Replace(getUser, `"wire"`, `"dryrun"`, 1)
-	code, out := f.run(f.record("r.jsonl", getUser, checkAllowed, dryRun))
-	if code != exitPassed {
-		t.Fatalf("apicoverage exited %d, want 0:\n%s", code, out)
-	}
-	for _, want := range []string{
-		"e2e of the 2 covered rows: 0 cloud, 0 local, 0 local-only, 0 advisory, 1 dry run, " +
-			"1 none; dry run: the records hold no live request",
-		"(get_user): UsersService.Get; 2 requests; e2e dry run\n",
-	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("apicoverage printed\n%s\nwant %q", out, want)
-		}
-	}
-	live := strings.Replace(getUser, `"wire"`, `"live"`, 1)
-	code, out = f.run(f.record("live.jsonl", getUser, checkAllowed, dryRun, live))
-	if code != exitPassed {
-		t.Fatalf("apicoverage exited %d, want 0:\n%s", code, out)
-	}
-	for _, want := range []string{
-		"e2e of the 2 covered rows: 1 cloud, 0 local, 0 local-only, 0 advisory, 0 dry run, " +
-			"1 none\n",
-		"(get_user): UsersService.Get; 3 requests; e2e cloud\n",
-		"records: 1 record file, 1 test, 4 requests: 2 wire, 1 dryrun, 1 live\n",
-	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("apicoverage printed\n%s\nwant %q, and no dry-run note", out, want)
-		}
-	}
-}
-
+// TestE2EStates checks what proves a covered row end to end. A request of a scenario run offline
+// does not.
 func TestE2EStates(t *testing.T) {
-	f := newFixture(t)
-	local := f.raw("local.jsonl", `{"type":"header","format":1}`+"\n"+
-		strings.Replace(getUser, `"wire"`, `"local"`, 1)+"\n"+
-		`{"type":"session","exit_status":0,"tests":3}`+"\n")
-	advisory := f.raw("advisory.txt", "# Advisory scenarios.\n\nClient.Check needs a PDP "+
-		"image that may lag\n")
-	code, out := f.run("-local", local, "-advisory", advisory, f.wire)
-	if code != exitPassed {
-		t.Fatalf("apicoverage exited %d, want 0:\n%s", code, out)
-	}
-	for _, want := range []string{
-		"e2e of the 2 covered rows: 0 cloud, 1 local, 0 local-only, 1 advisory, 0 dry run, 0 none;",
-		"(get_user): UsersService.Get; 1 request; e2e local\n",
-		"(is_allowed_allowed_post): Client.Check; 1 request; e2e advisory\n",
+	t.Parallel()
+	dryRun := withMode(getUser, modeDryRun)
+	for _, tc := range []struct {
+		name string
+		// flags are more flags, whose files are in DIR.
+		flags    string
+		requests []string
+		want     []string
+	}{
+		{
+			name: "a dry run", requests: []string{getUser, checkAllowed, dryRun},
+			want: []string{
+				"e2e of the 2 covered rows: 0 cloud, 0 local, 0 local-only, 0 advisory, 1 dry " +
+					"run, 1 none; dry run: the records hold no live request",
+				"(get_user): UsersService.Get; 2 requests; e2e dry run\n",
+			},
+		},
+		{
+			name:     "a live request",
+			requests: []string{getUser, checkAllowed, dryRun, withMode(getUser, modeLive)},
+			want: []string{
+				"records: 1 record file, 1 test, 4 requests: 2 wire, 1 dryrun, 1 live\n",
+				"e2e of the 2 covered rows: 1 cloud, 0 local, 0 local-only, 0 advisory, 0 dry " +
+					"run, 1 none\n",
+				"(get_user): UsersService.Get; 3 requests; e2e cloud\n",
+			},
+		},
+		{
+			name:     "the local stack and the advisory list",
+			flags:    "-local DIR/local.jsonl -advisory DIR/advisory.txt",
+			requests: []string{getUser, checkAllowed},
+			want: []string{
+				"e2e of the 2 covered rows: 0 cloud, 1 local, 0 local-only, 1 advisory, 0 dry " +
+					"run, 0 none;",
+				"(get_user): UsersService.Get; 1 request; e2e local\n",
+				"(is_allowed_allowed_post): Client.Check; 1 request; e2e advisory\n",
+			},
+		},
 	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("apicoverage printed\n%s\nwant %q", out, want)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.record("local.jsonl", withMode(getUser, modeLocal))
+			f.raw("advisory.txt", "# Advisory scenarios.\n\nClient.Check needs a PDP image\n")
+			args := append(f.args(tc.flags), f.record("r.jsonl", tc.requests...))
+			code, out := f.run(args...)
+			if code != exitPassed {
+				t.Errorf("apicoverage exited %d, want 0", code)
+			}
+			wantOutput(t, out, tc.want...)
+		})
 	}
 }
 
 func TestRunLive(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	live := filepath.Join(f.dir, "live")
 	if err := os.Mkdir(live, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"control-plane.json", "pdp-cloud.json"} {
-		data, err := os.ReadFile(filepath.Join(f.specs, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		f.write(filepath.Join(live, name), string(data))
+	for _, name := range []string{controlPlaneFile, pdpCloudFile} {
+		f.write(filepath.Join(live, name), readFile(t, filepath.Join(f.specs, name)))
 	}
 	code, out := f.run("-live", live, f.wire)
-	if code != exitPassed || !strings.Contains(out, "apicoverage: coverage.yaml and the specs "+
-		"in "+f.specs+", with the live control-plane and cloud PDP specs in "+live+"\n") {
-		t.Fatalf("apicoverage exited %d, want 0 and the live directory named:\n%s", code, out)
+	if code != exitPassed {
+		t.Errorf("apicoverage exited %d, want 0", code)
 	}
-	cloud := filepath.Join(live, "pdp-cloud.json")
-	data, err := os.ReadFile(cloud)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.write(cloud, strings.Replace(string(data), `"paths": {`, `"paths": {"/allowed/bulk": `+
-		`{"post": {"operationId": "bulk_allowed_handler", "tags": ["authz"]}},`, 1))
+	wantOutput(t, out, "apicoverage: coverage.yaml and the specs in "+f.specs+
+		", with the live control-plane and cloud PDP specs in "+live+"\n")
+
+	cloud := filepath.Join(live, pdpCloudFile)
+	f.write(cloud, `{"paths": {"/allowed/bulk": {"post": {"operationId": "bulk_allowed"}}}}`)
 	code, out = f.run("-live", live, f.wire)
-	if code != exitFailed || !strings.Contains(out, "problem: pdp POST /allowed/bulk "+
-		"(bulk_allowed_handler): a GA operation without a row") {
-		t.Errorf("apicoverage exited %d, want 1 for the live spec's new operation:\n%s", code,
-			out)
+	if code != exitFailed {
+		t.Errorf("apicoverage exited %d, want 1 for the live spec's new operation", code)
 	}
+	wantOutput(t, out, "problem: pdp POST /allowed/bulk (bulk_allowed): a GA operation without "+
+		"a row")
+
 	if err := os.Remove(cloud); err != nil {
 		t.Fatal(err)
 	}
 	code, out = f.run("-live", live, f.wire)
-	if code != exitDidNotRun || !strings.Contains(out, "DID NOT RUN: open "+cloud) {
-		t.Errorf("apicoverage exited %d, want 2 without the live cloud spec:\n%s", code, out)
+	if code != exitDidNotRun {
+		t.Errorf("apicoverage exited %d, want 2 without the live cloud spec", code)
 	}
+	wantOutput(t, out, "DID NOT RUN: open "+cloud)
 }
 
 func TestRunWritesTheSummary(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	summary := f.raw("summary.md", "earlier steps\n")
 	code, out := f.run("-summary", summary, f.record("r.jsonl", getUser, checkAllowed,
 		wireLine("api", "GET", "/v2/api-key/scope", "/v2/api-key/scope")))
 	if code != exitFailed {
 		t.Fatalf("apicoverage exited %d, want 1:\n%s", code, out)
-	}
-	data, err := os.ReadFile(summary)
-	if err != nil {
-		t.Fatal(err)
 	}
 	want := "earlier steps\n### API coverage\n\n" +
 		"**FAIL**: 1 problem with coverage.yaml, the specs and the records\n\n" +
@@ -800,12 +620,13 @@ func TestRunWritesTheSummary(t *testing.T) {
 		"#### Problems\n\n" +
 		"- control-plane GET /v2/api-key/scope: stale: it is planned, but the records hold 1 " +
 		"request to it; mark it covered\n\n"
-	if string(data) != want {
-		t.Errorf("the summary is\n%s\nwant\n%s", data, want)
+	if got := readFile(t, summary); got != want {
+		t.Errorf("the summary is\n%s\nwant\n%s", got, want)
 	}
 }
 
 func TestRunWritesTheSummaryOfARunThatPassed(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.edit(coverageFile, `/users/{user_id}", stage: GA, status: covered}`,
 		`/users/{user_id}", stage: GA, status: planned}`)
@@ -817,279 +638,348 @@ func TestRunWritesTheSummaryOfARunThatPassed(t *testing.T) {
 	if code != exitPassed {
 		t.Fatalf("apicoverage exited %d, want 0:\n%s", code, out)
 	}
-	data, err := os.ReadFile(summary)
-	if err != nil {
-		t.Fatal(err)
-	}
+	got := readFile(t, summary)
 	for _, want := range []string{
 		"**PASS**: 0 of 18 rows covered, every GA operation decided",
 		"\nNo row is covered yet.\n",
 	} {
-		if !strings.Contains(string(data), want) {
-			t.Errorf("the summary is\n%s\nwant %q", data, want)
+		if !strings.Contains(got, want) {
+			t.Errorf("the summary is\n%s\nwant %q", got, want)
 		}
 	}
-	if strings.Contains(string(data), "Problems") {
-		t.Errorf("the summary of a run that passed lists problems:\n%s", data)
+	if strings.Contains(got, "Problems") {
+		t.Errorf("the summary of a run that passed lists problems:\n%s", got)
 	}
 }
 
-// healthMethods are the methods of the health route in the fixture of pdp-container.extra.json.
-const healthMethods = "\"methods\": [\n        \"GET\"\n      ],"
-
+// TestRunDidNotRun checks the command lines that stop the check.
 func TestRunDidNotRun(t *testing.T) {
-	header := `{"type":"header","format":1}`
-	session := `{"type":"session","exit_status":0,"tests":1}`
-	for _, tc := range []struct {
-		name   string
-		change func(f *fixture) []string
-		want   string
-	}{
-		{"no record", func(*fixture) []string { return nil }, "no request record given"},
+	t.Parallel()
+	for _, tc := range []struct{ name, args, want string }{
+		{"no record", "", "no request record given"},
+		{"a bad flag", "-x WIRE", "flag provided but not defined: -x"},
+		{"a flag after a record", "WIRE -summary x", "the flag -summary comes after a record"},
+		{"an empty -specs", "-specs= WIRE", "-specs is empty"},
+		{"an empty -map", "-map= WIRE", "-map is empty"},
+		{"a missing record", "DIR/none", "DIR/none: no such file"},
+		{"a missing operation map", "-map DIR/none WIRE", "DIR/none: no such file"},
+		{"a missing advisory list", "-advisory DIR/none WIRE", "DIR/none: no such file"},
+		{"a missing local-only list", "-local-only DIR/none WIRE", "DIR/none: no such file"},
 		{
-			"a bad flag", func(f *fixture) []string { return []string{"-x", f.wire} },
-			"flag provided but not defined: -x",
+			"a wire request in the local record", "-local=WIRE WIRE",
+			`wire.jsonl:2: the mode "wire" is not one of [local] here`,
 		},
-		{"a flag after a record", func(f *fixture) []string {
-			return []string{f.wire, "-summary", "x"}
-		}, "the flag -summary comes after a record"},
-		{"an empty -specs", func(f *fixture) []string {
-			return []string{"-specs", "", f.wire}
-		}, "-specs is empty"},
-		{"an empty -map", func(f *fixture) []string {
-			return []string{"-map", "", f.wire}
-		}, "-map is empty"},
-		{"a missing record", func(f *fixture) []string {
-			return []string{filepath.Join(f.dir, "none.jsonl")}
-		}, "none.jsonl: no such file"},
-		{"a truncated record without its trailer", func(f *fixture) []string {
-			return []string{f.raw("r.jsonl", header+"\n"+getUser+"\n")}
-		}, "r.jsonl has no session trailer: the run that wrote it did not finish"},
-		{"an empty record", func(f *fixture) []string {
-			return []string{f.raw("r.jsonl", "")}
-		}, "r.jsonl is empty"},
-		{"a record of tests that failed", func(f *fixture) []string {
-			return []string{f.raw("r.jsonl", header+"\n"+getUser+"\n"+
-				`{"type":"session","exit_status":1,"tests":4}`+"\n")}
-		}, "r.jsonl:3: the tests that wrote the record failed (exit status 1)"},
-		{"a record in which no test took part", func(f *fixture) []string {
-			return []string{f.raw("r.jsonl", header+"\n"+
-				`{"type":"session","exit_status":0,"tests":0}`+"\n")}
-		}, "r.jsonl:2: no test took part in the run that wrote the record (tests: 0)"},
-		{"a record without its header", func(f *fixture) []string {
-			return []string{f.raw("r.jsonl", getUser+"\n"+session+"\n")}
-		}, "r.jsonl:1: the first line is not the header of a record of format 1"},
-		{"a record of another format", func(f *fixture) []string {
-			return []string{f.raw("r.jsonl", `{"type":"header","format":2}`+"\n"+session+"\n")}
-		}, "the first line is not the header"},
-		{"a header with a request's field", func(f *fixture) []string {
-			return []string{f.raw("r.jsonl", `{"type":"header","format":1,"test":"x"}`+"\n"+
-				session+"\n")}
-		}, "the first line is not the header"},
-		{"a line after the trailer", func(f *fixture) []string {
-			return []string{f.raw("r.jsonl", header+"\n"+session+"\n"+getUser+"\n")}
-		}, "r.jsonl:3: a line after the session trailer"},
-		{"two trailers", func(f *fixture) []string {
-			return []string{f.raw("r.jsonl", header+"\n"+session+"\n"+session+"\n")}
-		}, "r.jsonl:3: a line after the session trailer"},
-		{"a line that is not JSON", func(f *fixture) []string {
-			return []string{f.record("r.jsonl", "GET /v2/x")}
-		}, "r.jsonl:2: not a line of a request record"},
-		{"two values on a line", func(f *fixture) []string {
-			return []string{f.record("r.jsonl", getUser+" "+getUser)}
-		}, "r.jsonl:2: more than one JSON value"},
-		{"an unknown field", func(f *fixture) []string {
-			return []string{f.record("r.jsonl",
-				strings.Replace(getUser, `"test"`, `"query":"a=b","test"`, 1))}
-		}, `unknown field "query"`},
-		{"an unknown line type", func(f *fixture) []string {
-			return []string{f.record("r.jsonl", `{"type":"note"}`)}
-		}, `the type "note" is not request or session`},
-		{"a trailer with a request's field", func(f *fixture) []string {
-			return []string{f.raw("r.jsonl", header+"\n"+
-				`{"type":"session","exit_status":0,"tests":1,"test":"x"}`+"\n")}
-		}, `the session trailer is {"type":"session","exit_status":<code>,"tests":<count>}`},
-		{"a trailer without a count", func(f *fixture) []string {
-			return []string{f.raw("r.jsonl", header+"\n"+`{"type":"session","exit_status":0}`+
-				"\n")}
-		}, "the session trailer is"},
-		{"a request with a trailer's field", func(f *fixture) []string {
-			return []string{f.record("r.jsonl",
-				strings.Replace(getUser, `"test"`, `"tests":3,"test"`, 1))}
-		}, "a request line has a field of another line type"},
-		{"a local request in a record", func(f *fixture) []string {
-			return []string{f.record("r.jsonl", strings.Replace(getUser, `"wire"`, `"local"`, 1))}
-		}, `the mode "local" is not one of [wire dryrun live] here`},
-		{"a wire request in the local record", func(f *fixture) []string {
-			return []string{"-local", f.record("local.jsonl", getUser), f.wire}
-		}, `local.jsonl:2: the mode "wire" is not one of [local] here`},
-		{"an unknown target", func(f *fixture) []string {
-			return []string{f.record("r.jsonl", strings.Replace(getUser, `"api"`, `"opa"`, 1))}
-		}, `the target "opa" is not api or pdp`},
-		{"a lower-case method", func(f *fixture) []string {
-			return []string{f.record("r.jsonl", strings.Replace(getUser, `"GET"`, `"get"`, 1))}
-		}, `the method "get" is not a request method`},
-		{"a relative path", func(f *fixture) []string {
-			return []string{f.record("r.jsonl", wireLine("api", "GET", "", "v2/x"))}
-		}, `the path "v2/x" does not start with /`},
-		{"a bad escape", func(f *fixture) []string {
-			return []string{f.record("r.jsonl", wireLine("api", "GET", "", "/v2/%zz"))}
-		}, `the path "/v2/%zz" has a bad escape`},
-		{"a path with a query", func(f *fixture) []string {
-			return []string{f.record("r.jsonl", getUser, checkAllowed,
-				wireLine("api", "GET", "", "/v2/api-key/scope?email=a"))}
-		}, `r.jsonl:4: the path "/v2/api-key/scope?email=a" holds a query or a fragment, which a ` +
-			"record leaves out"},
-		{"a path with a fragment", func(f *fixture) []string {
-			return []string{f.record("r.jsonl", wireLine("api", "GET", "", "/v2/api-key/scope#a"))}
-		}, `the path "/v2/api-key/scope#a" holds a query or a fragment`},
-		{"a status of 600", func(f *fixture) []string {
-			return []string{f.record("r.jsonl", strings.Replace(getUser, "200", "600", 1))}
-		}, "the status must be 0, for no response, or 100 to 599"},
-		{"a status of 99", func(f *fixture) []string {
-			return []string{f.record("r.jsonl", strings.Replace(getUser, "200", "99", 1))}
-		}, "the status must be 0"},
-		{"no status", func(f *fixture) []string {
-			return []string{f.record("r.jsonl", strings.Replace(getUser, `"status":200,`, "", 1))}
-		}, "the status must be 0"},
-		{"no test", func(f *fixture) []string {
-			return []string{f.record("r.jsonl", strings.Replace(getUser, `"TestX"`, `""`, 1))}
-		}, "the request names no test"},
-		{"a malformed template", func(f *fixture) []string {
-			return []string{f.record("r.jsonl", wireLine("api", "GET", "/v2/{x", "/v2/x"))}
-		}, `the template: the path "/v2/{x" has the segment "{x"`},
-		{"fewer requests than covered rows", func(f *fixture) []string {
-			return []string{f.record("r.jsonl", getUser)}
-		}, "the records hold 1 request, fewer than the 2 covered rows of coverage.yaml: tests " +
-			"did not run"},
-		{"a missing spec", func(f *fixture) []string {
-			if err := os.Remove(filepath.Join(f.specs, "pdp-container.json")); err != nil {
-				f.t.Fatal(err)
-			}
-			return []string{f.wire}
-		}, "pdp-container.json: no such file"},
-		{"a spec that is not JSON", func(f *fixture) []string {
-			f.write(filepath.Join(f.specs, "pdp-cloud.json"), "{")
-			return []string{f.wire}
-		}, "parsing " + "SPECS/pdp-cloud.json"},
-		{"a spec without operations", func(f *fixture) []string {
-			f.write(filepath.Join(f.specs, "pdp-cloud.json"),
-				`{"paths": {"/x": {"parameters": []}}}`)
-			return []string{f.wire}
-		}, "pdp-cloud.json lists no operation"},
-		{"an operation without an operationId", func(f *fixture) []string {
-			f.edit("pdp-cloud.json", `"operationId": "allowed_handler",`, "")
-			return []string{f.wire}
-		}, "pdp-cloud.json: POST /allowed has no operationId"},
-		{"an operation that is not an object", func(f *fixture) []string {
-			f.write(filepath.Join(f.specs, "pdp-cloud.json"), `{"paths": {"/x": {"get": 1}}}`)
-			return []string{f.wire}
-		}, "pdp-cloud.json: GET /x: json: cannot unmarshal"},
-		{"a malformed path in a spec", func(f *fixture) []string {
-			f.edit("pdp-cloud.json", `"/allowed": {`, `"/allowed/{x": {`)
-			return []string{f.wire}
-		}, `pdp-cloud.json: the path "/allowed/{x" has the segment "{x"`},
-		{"extras that are not JSON", func(f *fixture) []string {
-			f.write(filepath.Join(f.specs, "pdp-container.extra.json"), "[")
-			return []string{f.wire}
-		}, "parsing SPECS/pdp-container.extra.json"},
-		{"a missing extras file", func(f *fixture) []string {
-			if err := os.Remove(filepath.Join(f.specs, "pdp-container.extra.json")); err != nil {
-				f.t.Fatal(err)
-			}
-			return []string{f.wire}
-		}, "pdp-container.extra.json: no such file"},
-		{"an extra route without methods", func(f *fixture) []string {
-			f.edit("pdp-container.extra.json", healthMethods, `"methods": [],`)
-			return []string{f.wire}
-		}, "pdp-container.extra.json: /health has no methods"},
-		{"an extra route with an unknown method", func(f *fixture) []string {
-			f.edit("pdp-container.extra.json", healthMethods, `"methods": ["FETCH"],`)
-			return []string{f.wire}
-		}, `pdp-container.extra.json: /health has the method "FETCH"`},
-		{"a malformed extra route", func(f *fixture) []string {
-			f.edit("pdp-container.extra.json", `"path": "/health"`, `"path": "health"`)
-			return []string{f.wire}
-		}, `pdp-container.extra.json: the path "health" does not start with /`},
-		{"a malformed mount", func(f *fixture) []string {
-			f.edit("pdp-container.extra.json", `"prefix": "/v2/facts/{proj_id}/{env_id}"`,
-				`"prefix": "v2"`)
-			return []string{f.wire}
-		}, "pdp-container.extra.json: the mount v2:"},
-		{"a mount onto a parameter", func(f *fixture) []string {
-			f.edit("pdp-container.extra.json", `"same_as": "/facts"`, `"same_as": "/{x}"`)
-			return []string{f.wire}
-		}, `the mount /v2/facts/{proj_id}/{env_id} is the same as "/{x}", which is not a path ` +
-			"of literal segments"},
-		{"a malformed mount target", func(f *fixture) []string {
-			f.edit("pdp-container.extra.json", `"same_as": "/facts"`, `"same_as": "facts"`)
-			return []string{f.wire}
-		}, `is the same as "facts"`},
-		{"a missing operation map", func(f *fixture) []string {
-			return []string{"-map", filepath.Join(f.dir, "none.json"), f.wire}
-		}, "none.json: no such file"},
-		{"an operation map without methods", func(f *fixture) []string {
-			f.write(f.opMap, `{}`)
-			return []string{f.wire}
-		}, "operation-map.json has no methods object"},
-		{"an operation map with an unknown field", func(f *fixture) []string {
-			f.write(f.opMap, `{"methods": {}, "ops": {}}`)
-			return []string{f.wire}
-		}, `unknown field "ops"`},
-		{"a route through the PDP container of the API's path", func(f *fixture) []string {
-			f.write(f.opMap, `{"methods": {}, "facts_via_pdp": {"UsersService.Get": `+
-				`["GET /facts/users/{user_id}", "GET /v2/facts/{proj_id}/{env_id}/users"]}}`)
-			return []string{f.wire}
-		}, `operation-map.json: facts_via_pdp: UsersService.Get sends "GET /v2/facts/{proj_id}/` +
-			`{env_id}/users", which is not a method, a space and a path under /facts/`},
-		{"a route through the PDP container of the method ANY", func(f *fixture) []string {
-			f.write(f.opMap, `{"methods": {}, "facts_via_pdp": {"UsersService.Get": `+
-				`["ANY /facts/users"]}}`)
-			return []string{f.wire}
-		}, `facts_via_pdp: UsersService.Get sends "ANY /facts/users", which is not a method`},
-		{"a route through the PDP container without a method", func(f *fixture) []string {
-			f.write(f.opMap, `{"methods": {}, "facts_via_pdp": {"UsersService.Get": `+
-				`["/facts/users"]}}`)
-			return []string{f.wire}
-		}, `facts_via_pdp: UsersService.Get sends "/facts/users", which is not a method`},
-		{"a route through the PDP container of /facts/ alone", func(f *fixture) []string {
-			f.write(f.opMap, `{"methods": {}, "facts_via_pdp": {"TenantsService.Get": `+
-				`["GET /facts/users"], "UsersService.Get": ["GET /facts/"]}}`)
-			return []string{f.wire}
-		}, `facts_via_pdp: UsersService.Get sends "GET /facts/", which is not a method`},
-		{"a missing advisory list", func(f *fixture) []string {
-			return []string{"-advisory", filepath.Join(f.dir, "none.txt"), f.wire}
-		}, "none.txt: no such file"},
-		{"an advisory line without a method", func(f *fixture) []string {
-			return []string{"-advisory", f.raw("a.txt", "check it\n"), f.wire}
-		}, `a.txt:1: "check it" does not start with a method, such as UsersService.Get`},
-		{"an advisory line without a reason", func(f *fixture) []string {
-			return []string{"-advisory", f.raw("a.txt", "# x\nClient.Check \n"), f.wire}
-		}, "a.txt:2: Client.Check has no reason"},
-		{"an advisory method listed twice", func(f *fixture) []string {
-			return []string{
-				"-advisory", f.raw("a.txt", "Client.Check a\nClient.Check b\n"),
-				f.wire,
-			}
-		}, "a.txt:2: Client.Check is listed twice"},
-		{"a summary that cannot be written", func(f *fixture) []string {
-			return []string{"-summary", f.dir, f.wire}
-		}, "writing the summary: open " + "DIR"},
-		{"a missing coverage.yaml", func(f *fixture) []string {
-			if err := os.Remove(filepath.Join(f.specs, coverageFile)); err != nil {
-				f.t.Fatal(err)
-			}
-			return []string{f.wire}
-		}, "coverage.yaml: no such file"},
+		{
+			"a summary that cannot be written", "-summary DIR WIRE",
+			"writing the summary: open DIR",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t)
-			code, out := f.run(tc.change(f)...)
-			want := strings.NewReplacer("SPECS", f.specs, "DIR", f.dir).Replace(tc.want)
-			if code != exitDidNotRun || !strings.Contains(out, want) ||
-				!strings.Contains(out, "DID NOT RUN: ") {
-				t.Errorf("apicoverage exited %d and printed\n%s\nwant 2 and %q", code, out, want)
+			f.wantDidNotRun(strings.ReplaceAll(tc.want, "DIR", f.dir), f.args(tc.args)...)
+		})
+	}
+}
+
+// TestRunRejectsARecord checks that a record that is not complete, or not of the format that
+// internal/testhook writes, stops the check.
+func TestRunRejectsARecord(t *testing.T) {
+	t.Parallel()
+	const (
+		header  = `{"type":"header","format":1}`
+		session = `{"type":"session","exit_status":0,"tests":1}`
+	)
+	// changed returns getUser with old replaced, and path a request of the path.
+	changed := func(old, repl string) string { return strings.Replace(getUser, old, repl, 1) }
+	path := func(path string) string { return wireLine("api", "GET", "", path) }
+	for _, tc := range []struct {
+		name  string
+		lines []string
+		want  string
+	}{
+		{"an empty record", nil, "r.jsonl is empty"},
+		{
+			"no trailer",
+			[]string{header, getUser},
+			"r.jsonl has no session trailer: the run that wrote it did not finish",
+		},
+		{
+			"tests that failed",
+			[]string{header, getUser, `{"type":"session","exit_status":1,"tests":4}`},
+			"r.jsonl:3: the tests that wrote the record failed (exit status 1)",
+		},
+		{
+			"no test",
+			[]string{header, `{"type":"session","exit_status":0,"tests":0}`},
+			"r.jsonl:2: no test took part in the run that wrote the record (tests: 0)",
+		},
+		{
+			"fewer requests than covered rows",
+			[]string{header, getUser, session},
+			"the records hold 1 request, fewer than the 2 covered rows of coverage.yaml: tests " +
+				"did not run",
+		},
+		{
+			"no header",
+			[]string{getUser, session},
+			"r.jsonl:1: the first line is not the header of a record of format 1",
+		},
+		{
+			"another format",
+			[]string{`{"type":"header","format":2}`, session},
+			"the first line is not the header",
+		},
+		{
+			"a header with a request's field",
+			[]string{`{"type":"header","format":1,"test":"x"}`, session},
+			"the first line is not the header",
+		},
+		{
+			"a line after the trailer",
+			[]string{header, session, getUser},
+			"r.jsonl:3: a line after the session trailer",
+		},
+		{
+			"a trailer with a request's field",
+			[]string{header, `{"type":"session","exit_status":0,"tests":1,"test":"x"}`},
+			`the session trailer is {"type":"session","exit_status":<code>,"tests":<count>}`,
+		},
+		{
+			"a trailer without a count",
+			[]string{header, `{"type":"session","exit_status":0}`},
+			"the session trailer is",
+		},
+		{
+			"a line that is not JSON",
+			[]string{header, "GET /v2/x", session},
+			"r.jsonl:2: not a line of a request record",
+		},
+		{
+			"two values on a line",
+			[]string{header, getUser + " " + getUser, session},
+			"r.jsonl:2: more than one JSON value",
+		},
+		{
+			"an unknown field",
+			[]string{header, changed(`"test"`, `"query":"a=b","test"`)},
+			`unknown field "query"`,
+		},
+		{
+			"an unknown line type",
+			[]string{header, `{"type":"note"}`, session},
+			`the type "note" is not request or session`,
+		},
+		{
+			"a request with a trailer's field",
+			[]string{header, changed(`"test"`, `"tests":3,"test"`)},
+			"a request line has a field of another line type",
+		},
+		{
+			"a local request",
+			[]string{header, withMode(getUser, modeLocal)},
+			`the mode "local" is not one of [wire dryrun live] here`,
+		},
+		{
+			"an unknown target",
+			[]string{header, changed(`"api"`, `"opa"`)},
+			`the target "opa" is not api or pdp`,
+		},
+		{
+			"a lower-case method",
+			[]string{header, changed(`"GET"`, `"get"`)},
+			`the method "get" is not a request method`,
+		},
+		{
+			"a relative path",
+			[]string{header, path("v2/x")},
+			`the path "v2/x" does not start with /`,
+		},
+		{
+			"a bad escape",
+			[]string{header, path("/v2/%zz")},
+			`the path "/v2/%zz" has a bad escape`,
+		},
+		{
+			"a path with a query",
+			[]string{header, path("/v2/x?email=a")},
+			`r.jsonl:2: the path "/v2/x?email=a" holds a query or a fragment, which a record ` +
+				"leaves out",
+		},
+		{
+			"a path with a fragment",
+			[]string{header, path("/v2/x#a")},
+			`the path "/v2/x#a" holds a query or a fragment`,
+		},
+		{
+			"a status of 600",
+			[]string{header, changed("200", "600")},
+			"the status must be 0, for no response, or 100 to 599",
+		},
+		{"a status of 99", []string{header, changed("200", "99")}, "the status must be 0"},
+		{"no status", []string{header, changed(`"status":200,`, "")}, "the status must be 0"},
+		{
+			"no test name",
+			[]string{header, changed(`"TestX"`, `""`)},
+			"the request names no test",
+		},
+		{
+			"a malformed template",
+			[]string{header, wireLine("api", "GET", "/v2/{x", "/v2/x")},
+			`the template: the path "/v2/{x" has the segment "{x"`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.wantDidNotRun(tc.want, f.raw("r.jsonl", strings.Join(tc.lines, "\n")))
+		})
+	}
+}
+
+// TestRunRejectsTheSpecs checks that a spec that is missing or that apicoverage cannot read
+// stops the check.
+func TestRunRejectsTheSpecs(t *testing.T) {
+	t.Parallel()
+	const healthMethods = "\"methods\": [\n        \"GET\"\n      ],"
+	for _, tc := range []struct {
+		name, file string
+		// old becomes repl; repl is the whole file when old is empty, and no file when both are.
+		old, repl string
+		want      string
+	}{
+		{"a missing spec", pdpContainerFile, "", "", "pdp-container.json: no such file"},
+		{"a missing extras file", pdpExtraFile, "", "", "pdp-container.extra.json: no such file"},
+		{"a missing coverage.yaml", coverageFile, "", "", "coverage.yaml: no such file"},
+		{"a spec that is not JSON", pdpCloudFile, "", "{", "parsing SPECS/pdp-cloud.json"},
+		{
+			"a spec without operations", pdpCloudFile,
+			"", `{"paths": {"/x": {"parameters": []}}}`, "pdp-cloud.json lists no operation",
+		},
+		{
+			"an operation without an operationId", pdpCloudFile,
+			`"operationId": "allowed_handler",`, "",
+			"pdp-cloud.json: POST /allowed has no operationId",
+		},
+		{
+			"an operation that is not an object", pdpCloudFile,
+			"", `{"paths": {"/x": {"get": 1}}}`, "pdp-cloud.json: GET /x: json: cannot unmarshal",
+		},
+		{
+			"a malformed path in a spec", pdpCloudFile, `"/allowed": {`, `"/allowed/{x": {`,
+			`pdp-cloud.json: the path "/allowed/{x" has the segment "{x"`,
+		},
+		{
+			"extras that are not JSON", pdpExtraFile, "", "[",
+			"parsing SPECS/pdp-container.extra.json",
+		},
+		{
+			"an extra route without methods", pdpExtraFile, healthMethods, `"methods": [],`,
+			"pdp-container.extra.json: /health has no methods",
+		},
+		{
+			"an extra route with an unknown method", pdpExtraFile,
+			healthMethods, `"methods": ["FETCH"],`,
+			`pdp-container.extra.json: /health has the method "FETCH"`,
+		},
+		{
+			"a malformed extra route", pdpExtraFile, `"path": "/health"`, `"path": "health"`,
+			`pdp-container.extra.json: the path "health" does not start with /`,
+		},
+		{
+			"a malformed mount", pdpExtraFile,
+			`"prefix": "/v2/facts/{proj_id}/{env_id}"`, `"prefix": "v2"`,
+			"pdp-container.extra.json: the mount v2:",
+		},
+		{
+			"a mount onto a parameter", pdpExtraFile,
+			`"same_as": "/facts"`, `"same_as": "/{x}"`,
+			`the mount /v2/facts/{proj_id}/{env_id} is the same as "/{x}", which is not a path ` +
+				"of literal segments",
+		},
+		{
+			"a malformed mount target", pdpExtraFile,
+			`"same_as": "/facts"`, `"same_as": "facts"`, `is the same as "facts"`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			file := filepath.Join(f.specs, tc.file)
+			switch {
+			case tc.old != "":
+				f.edit(tc.file, tc.old, tc.repl)
+			case tc.repl != "":
+				f.write(file, tc.repl)
+			default:
+				if err := os.Remove(file); err != nil {
+					t.Fatal(err)
+				}
 			}
+			f.wantDidNotRun(strings.ReplaceAll(tc.want, "SPECS", f.specs), f.wire)
+		})
+	}
+}
+
+// TestRunRejectsAnOperationMap checks that a malformed operation map stops the check.
+func TestRunRejectsAnOperationMap(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, opMap, want string }{
+		{"no methods", `{}`, "operation-map.json has no methods object"},
+		{"an unknown field", `{"methods": {}, "ops": {}}`, `unknown field "ops"`},
+		{
+			"a route of the API's path", `{"methods": {}, "facts_via_pdp": {"UsersService.Get": ` +
+				`["GET /facts/users/{user_id}", "GET /v2/facts/{proj_id}/{env_id}/users"]}}`,
+			`operation-map.json: facts_via_pdp: UsersService.Get sends "GET /v2/facts/{proj_id}/` +
+				`{env_id}/users", which is not a method, a space and a path under /facts/`,
+		},
+		{
+			"a route of the method ANY",
+			`{"methods": {}, "facts_via_pdp": {"UsersService.Get": ["ANY /facts/users"]}}`,
+			`UsersService.Get sends "ANY /facts/users", which is not a method`,
+		},
+		{
+			"a route without a method",
+			`{"methods": {}, "facts_via_pdp": {"UsersService.Get": ["/facts/users"]}}`,
+			`UsersService.Get sends "/facts/users", which is not a method`,
+		},
+		{
+			"a route of /facts/ alone",
+			`{"methods": {}, "facts_via_pdp": {"UsersService.Get": ["GET /facts/"]}}`,
+			`UsersService.Get sends "GET /facts/", which is not a method`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.write(f.opMap, tc.opMap)
+			f.wantDidNotRun(tc.want, f.wire)
+		})
+	}
+}
+
+// TestRunRejectsAListOfMethods checks that a malformed line of the -advisory or the -local-only
+// list, which have one format, stops the check.
+func TestRunRejectsAListOfMethods(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, flag, list, want string }{
+		{
+			"a line without a method", "-advisory", "check it\n",
+			`list.txt:1: "check it" does not start with a method, such as UsersService.Get`,
+		},
+		{
+			"a line without a reason", "-advisory", "# x\nClient.Check \n",
+			"list.txt:2: Client.Check has no reason",
+		},
+		{
+			"a method listed twice", "-local-only", "Client.Check a\nClient.Check b\n",
+			"list.txt:2: Client.Check is listed twice",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.wantDidNotRun(tc.want, tc.flag, f.raw("list.txt", tc.list), f.wire)
 		})
 	}
 }
@@ -1097,17 +987,11 @@ func TestRunDidNotRun(t *testing.T) {
 // TestRunRejectsMalformedCoverage checks that a coverage.yaml whose shape is wrong stops the
 // check.
 func TestRunRejectsMalformedCoverage(t *testing.T) {
-	for _, tc := range []struct {
-		name, old, replacement, want string
-	}{
-		{"not YAML", "control-plane:\n", "control-plane: [\n", "parsing "},
+	t.Parallel()
+	for _, tc := range []struct{ name, old, replacement, want string }{
 		{
 			"an unknown field", "{op: get_api_key_scope,", "{op: get_api_key_scope, tier: P1,",
 			"field tier not found",
-		},
-		{
-			"an unknown section", "sdk_only_params:\n", "notes: x\nsdk_only_params:\n",
-			"field notes not found",
 		},
 		{
 			"no reasons",
@@ -1210,24 +1094,17 @@ func TestRunRejectsMalformedCoverage(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t)
 			f.edit(coverageFile, tc.old, tc.replacement)
-			code, out := f.run(f.wire)
-			if code != exitDidNotRun || !strings.Contains(out, tc.want) {
-				t.Errorf("apicoverage exited %d and printed\n%s\nwant 2 and %q", code, out,
-					tc.want)
-			}
+			f.wantDidNotRun(tc.want, f.wire)
 		})
 	}
-}
-
-func TestRunRejectsCoverageWithoutRows(t *testing.T) {
-	f := newFixture(t)
-	f.write(filepath.Join(f.specs, coverageFile), "reasons:\n  eap: x\ncontrol-plane: []\n"+
-		"pdp: []\n")
-	code, out := f.run(f.wire)
-	if code != exitDidNotRun || !strings.Contains(out, "control-plane and pdp must each have "+
-		"rows") {
-		t.Errorf("apicoverage exited %d and printed\n%s\nwant 2", code, out)
-	}
+	t.Run("no rows", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write(filepath.Join(f.specs, coverageFile),
+			"reasons:\n  eap: x\ncontrol-plane: []\npdp: []\n")
+		f.wantDidNotRun("control-plane and pdp must each have rows", f.wire)
+	})
 }

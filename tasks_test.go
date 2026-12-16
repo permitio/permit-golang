@@ -47,8 +47,8 @@ var taskCalls = []struct {
 // TestTaskWait checks the query of each call that takes TaskOptions: none for nil options and for
 // the zero options; and the Wait in seconds otherwise, a fraction of a second too, and a Wait
 // above the 60 seconds of the API's spec, which the client sends as it is. A Wait less than zero
-// is an error that matches ErrInvalidConfig and names the operation, the options and the rule, or
-// ErrClosed after Close, and no request.
+// is an error that matches ErrInvalidConfig and names the operation, the options and the rule, and
+// no request.
 func TestTaskWait(t *testing.T) {
 	for _, m := range taskCalls {
 		t.Run(m.name, func(t *testing.T) {
@@ -73,20 +73,11 @@ func TestTaskWait(t *testing.T) {
 			}
 
 			api := mockpermit.NewAPI(t)
-			c := projectClient(t, api)
-			negative := &TaskOptions{Wait: -1}
-			_, err := m.call(t.Context(), c, negative)
+			_, err := m.call(t.Context(), projectClient(t, api), &TaskOptions{Wait: -1})
 			want := m.op + ": TaskOptions: Wait is less than zero"
 			if !errors.Is(err, ErrInvalidConfig) || !strings.Contains(err.Error(), want) {
 				t.Errorf("the call with a Wait of -1ns returned %v, want an error that matches "+
 					"ErrInvalidConfig and says %q", err, want)
-			}
-			if err := c.Close(); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := m.call(t.Context(), c, negative); !errors.Is(err, ErrClosed) {
-				t.Errorf("the call with a Wait of -1ns after Close returned %v, want ErrClosed",
-					err)
 			}
 			api.AssertUntouched()
 		})

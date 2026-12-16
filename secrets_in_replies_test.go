@@ -131,7 +131,7 @@ var credentialCalls = []credentialCall{
 		credentials: []string{replyValue},
 		call: func(ctx context.Context, c *Client) (any, []string, error) {
 			return bearerToken(c.ProxyConfigs.Create(ctx, models.ProxyConfigCreate{
-				Key: "payments", Name: "payments", Secret: bearerSecret(proxyBearerValue),
+				Key: "payments", Name: "payments", Secret: bearerSecret,
 			}))
 		},
 	},
@@ -141,7 +141,7 @@ var credentialCalls = []credentialCall{
 		credentials: []string{replyValue},
 		call: func(ctx context.Context, c *Client) (any, []string, error) {
 			return bearerToken(c.ProxyConfigs.Update(ctx, "payments",
-				models.ProxyConfigUpdate{Secret: bearerSecret(proxyBearerValue)}))
+				models.ProxyConfigUpdate{Secret: bearerSecret}))
 		},
 	},
 	{

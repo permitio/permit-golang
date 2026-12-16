@@ -28,9 +28,10 @@ import (
 // the run's prefix, so that no run uses it again, and which it registers with the ledger before it
 // creates it. It creates the environment with settings and the configuration of its JSON Web Key
 // Sets, with a public key that it makes, as the API refuses a configuration with neither a URL nor
-// a key, gets it by its key and by its ID, lists a page of one environment, finds it with All,
-// changes its name, description and settings, deletes it, waits until a get of its ID matches
-// ErrNotFound, and deletes it again, which returns nil.
+// a key, and email as the claim of the user key, gets it by its key and by its ID, lists a page of
+// one environment, finds it with All, changes its name, description and settings, and checks the
+// claims of its JWKS configuration, as checkJWKSUpdates says, deletes it, waits until a get of its
+// ID matches ErrNotFound, and deletes it again, which returns nil.
 //
 // A get by key is not trusted to answer 404 right after a delete, as the API may find a deleted
 // environment by its key for a while. So the scenario waits on a get by ID, and its teardown
@@ -50,9 +51,10 @@ func environmentLifecycle(s *suite) func(t *testing.T) {
 		c := s.client(t, s.cfg.projectKey)
 		ctx := s.ctx(t)
 		jwks := &models.JwksConfig{
-			Audience: models.Some(models.StringList("gosdk-e2e", "gosdk-e2e-admin")),
-			Issuer:   models.Some(models.OneString("https://issuer.example.com")),
-			JWKS:     &models.JwksObj{Keys: []models.Attributes{publicJWK(t)}},
+			Audience:     models.Some(models.StringList("gosdk-e2e", "gosdk-e2e-admin")),
+			Issuer:       models.Some(models.OneString("https://issuer.example.com")),
+			JWKS:         &models.JwksObj{Keys: []models.Attributes{publicJWK(t)}},
+			UserKeyClaim: models.Some("email"),
 		}
 		created, err := c.Environments.Create(ctx, s.cfg.project, models.EnvironmentCreate{
 			Key: key, Name: key, Description: "An environment of the Go SDK's tests",
@@ -98,6 +100,7 @@ func environmentLifecycle(s *suite) func(t *testing.T) {
 				"want %s-renamed, none and updated true", updated.Name, updated.Description,
 				updated.Settings, key)
 		}
+		checkJWKSUpdates(ctx, t, s, c, key, jwks)
 		if err := c.Environments.Delete(ctx, s.cfg.project, key); err != nil {
 			t.Fatalf("Delete of the environment %s: %v", key, err)
 		}
@@ -120,8 +123,7 @@ func environmentLifecycle(s *suite) func(t *testing.T) {
 }
 
 // checkEnvironment checks that got, the environment that call returned, has the key, the
-// settings that the scenario created it with, and the audience and the issuer of jwks, each set
-// to the same strings, in either form.
+// settings that the scenario created it with, and the claims of jwks, as checkClaims says.
 func checkEnvironment(t *testing.T, call string, got *models.EnvironmentRead, key string,
 	jwks *models.JwksConfig,
 ) {
@@ -130,7 +132,47 @@ func checkEnvironment(t *testing.T, call string, got *models.EnvironmentRead, ke
 		t.Errorf("%s returned the environment %q with the settings %v, want %s with the "+
 			"settings run %s", call, got.Key, got.Settings, key, key)
 	}
-	if got.JWKS == nil {
+	checkClaims(t, call, got.JWKS, jwks)
+}
+
+// checkJWKSUpdates updates the JWKS configuration of the environment key, which the scenario
+// created with jwks, twice, each time with the key set of jwks alone and the claims as follows,
+// and checks the claims of each reply, as checkClaims says: an update that leaves out the
+// audience, the issuer and the claim of the user key keeps each; and one that sends null for the
+// audience and the claim clears both, and keeps the issuer, which it leaves out.
+func checkJWKSUpdates(ctx context.Context, t *testing.T, s *suite, c *permit.Client, key string,
+	jwks *models.JwksConfig,
+) {
+	t.Helper()
+	keys := models.JwksConfig{JWKS: jwks.JWKS}
+	kept, err := c.Environments.Update(ctx, s.cfg.project, key, models.EnvironmentUpdate{
+		JWKS: models.Some(keys),
+	})
+	if err != nil {
+		t.Fatalf("Update of the JWKS configuration of %s without the claims: %v", key, err)
+	}
+	checkClaims(t, "Update without the claims", kept.JWKS, jwks)
+
+	nulls := keys
+	nulls.Audience, nulls.UserKeyClaim = models.Null[models.StringOrList](), models.Null[string]()
+	cleared, err := c.Environments.Update(ctx, s.cfg.project, key, models.EnvironmentUpdate{
+		JWKS: models.Some(nulls),
+	})
+	if err != nil {
+		t.Fatalf("Update of the JWKS configuration of %s with a null audience and claim: %v",
+			key, err)
+	}
+	checkClaims(t, "Update with a null audience and claim", cleared.JWKS,
+		&models.JwksConfig{Issuer: jwks.Issuer})
+}
+
+// checkClaims checks that got, the JWKS configuration that call returned, has the claims of
+// want: the audience and the issuer that want sets, each with the same strings, in either form,
+// and the claim of the user key that want sets; and none of each that want leaves unset, which
+// got may hold null or leave out.
+func checkClaims(t *testing.T, call string, got, want *models.JwksConfig) {
+	t.Helper()
+	if got == nil {
 		t.Errorf("%s returned no JWKS configuration", call)
 		return
 	}
@@ -138,15 +180,21 @@ func checkEnvironment(t *testing.T, call string, got *models.EnvironmentRead, ke
 		name      string
 		got, want models.Optional[models.StringOrList]
 	}{
-		{"audience", got.JWKS.Audience, jwks.Audience},
-		{"issuer", got.JWKS.Issuer, jwks.Issuer},
+		{"audience", got.Audience, want.Audience},
+		{"issuer", got.Issuer, want.Issuer},
 	} {
-		gotValue, set := claim.got.Get()
-		wantValue, _ := claim.want.Get()
-		if !set || !slices.Equal(gotValue.Values(), wantValue.Values()) {
-			t.Errorf("%s returned the %s %q (set %t), want %q", call, claim.name,
-				gotValue.Values(), set, wantValue.Values())
+		gotValue, gotSet := claim.got.Get()
+		wantValue, wantSet := claim.want.Get()
+		if gotSet != wantSet || !slices.Equal(gotValue.Values(), wantValue.Values()) {
+			t.Errorf("%s returned the %s %q (set %t), want %q (set %t)", call, claim.name,
+				gotValue.Values(), gotSet, wantValue.Values(), wantSet)
 		}
+	}
+	gotClaim, gotSet := got.UserKeyClaim.Get()
+	wantClaim, wantSet := want.UserKeyClaim.Get()
+	if gotSet != wantSet || gotClaim != wantClaim {
+		t.Errorf("%s returned the claim of the user key %q (set %t), want %q (set %t)", call,
+			gotClaim, gotSet, wantClaim, wantSet)
 	}
 }
 

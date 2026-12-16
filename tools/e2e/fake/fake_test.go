@@ -492,6 +492,50 @@ func TestRefusedBodies(t *testing.T) {
 		projectKey)
 }
 
+// TestEnvironmentJWKSClaims checks that an update of an environment whose JWKS configuration
+// leaves out the audience, the issuer or the claim of the user key keeps the stored one, as the
+// API does, while the configuration replaces the rest of the stored one; that null clears each,
+// and that a later update that leaves a cleared one out keeps it cleared; that a JWKS
+// configuration of null removes the configuration; and that an update of an environment that
+// the project does not have gets 404.
+func TestEnvironmentJWKSClaims(t *testing.T) {
+	h := newHarness(t)
+	const envs = "/v2/projects/proj/envs"
+	keys := `"jwks": {"keys": [{"kty": "RSA"}]}`
+	h.expect(200, "POST", envs, `{"key": "dev", "jwks": {`+keys+`, "ttl": 60, `+
+		`"audience": ["app", "admin"], "issuer": "https://issuer.example.com", `+
+		`"user_key_claim": "email"}}`, projectKey)
+	expectJWKS := func(call string, got object, want object) {
+		t.Helper()
+		jwks, _ := got["jwks"].(object)
+		for field, value := range want {
+			if held, ok := jwks[field]; !ok && value != nil || !reflect.DeepEqual(held, value) {
+				t.Errorf("%s answered the JWKS configuration %v, want %s %v", call, jwks, field,
+					value)
+			}
+		}
+	}
+	kept := h.expect(200, "PATCH", envs+"/dev", `{"jwks": {`+keys+`}}`, projectKey)
+	expectJWKS("the update without the claims", kept, object{
+		"audience": []any{"app", "admin"}, "issuer": "https://issuer.example.com",
+		"user_key_claim": "email", "ttl": nil,
+	})
+	cleared := h.expect(200, "PATCH", envs+"/dev",
+		`{"jwks": {`+keys+`, "audience": null, "user_key_claim": null}}`, projectKey)
+	expectJWKS("the update with a null audience and claim", cleared, object{
+		"audience": nil, "issuer": "https://issuer.example.com", "user_key_claim": nil,
+	})
+	again := h.expect(200, "PATCH", envs+"/dev", `{"jwks": {`+keys+`}}`, projectKey)
+	expectJWKS("the update after the clear", again, object{
+		"audience": nil, "issuer": "https://issuer.example.com", "user_key_claim": nil,
+	})
+	if got := h.expect(200, "PATCH", envs+"/dev", `{"jwks": null}`, projectKey); got["jwks"] !=
+		nil {
+		t.Errorf("the update with a JWKS configuration of null answered %v, want none", got)
+	}
+	h.expect(404, "PATCH", envs+"/missing", `{"jwks": {`+keys+`}}`, projectKey)
+}
+
 // TestActionGroupKeys checks that the fake refuses an action group whose key is the key of an
 // action of its resource as the API does, with 409 and a body without an error code: an action
 // that the resource was created with, by the resource's key or its ID, and one created on its

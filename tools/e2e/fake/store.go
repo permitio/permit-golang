@@ -110,6 +110,9 @@ func (f *Fake) answer(rt route, segments []string, fields object, key scope,
 	if rt.Op == opCreateActionGroup && fields != nil && f.isActionKey(segments, fields) {
 		return http.StatusConflict, nil
 	}
+	if rt.Op == opUpdateEnvironment {
+		f.keepJWKSClaims(segments, fields)
+	}
 	switch rt.Op {
 	case opElementsLoginAs:
 		if fields != nil {
@@ -227,6 +230,29 @@ func refusedBody(op string, fields object) (int, any, bool) {
 			"conditions"), true
 	}
 	return 0, nil, false
+}
+
+// jwksClaims are the fields of the JWKS configuration of an environment that an update keeps
+// when its configuration leaves them out, as keepJWKSClaims says.
+var jwksClaims = []string{"issuer", "audience", "user_key_claim"}
+
+// keepJWKSClaims fills in each field of jwksClaims that the JWKS configuration of fields, the
+// body of an update of the environment of the path of segments, with IDs in place of keys, leaves
+// out, from the stored configuration of the environment, when it holds a value that is not null,
+// as the API does: the configuration of an update replaces the stored one as a whole but for
+// these fields, and null clears one. The caller holds f.mu.
+func (f *Fake) keepJWKSClaims(segments []string, fields object) {
+	jwks, sent := fields["jwks"].(object)
+	if !sent {
+		return
+	}
+	env, _ := find(f.store[collectionOf(segments[:len(segments)-1])], segments[len(segments)-1])
+	stored, _ := env["jwks"].(object)
+	for _, claim := range jwksClaims {
+		if _, held := jwks[claim]; !held && stored[claim] != nil {
+			jwks[claim] = stored[claim]
+		}
+	}
 }
 
 // isActionKey reports whether fields, the body of a create of an action group of the resource of

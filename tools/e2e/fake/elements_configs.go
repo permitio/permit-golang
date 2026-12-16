@@ -2,9 +2,12 @@ package fake
 
 import (
 	"maps"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
+	"unicode"
 )
 
 // The operations of the configs of Permit Elements of an environment, which elementsConfig
@@ -34,12 +37,13 @@ var elementsConfigOps = []string{
 //   - a create adds a config as a POST to a collection adds an object, active, without email
 //     notifications when fields leaves them out, with the roles of each level of roles_to_levels,
 //     as levels says, and its webhook, as webhookOf says; a role that the environment does not
-//     have gets 404;
+//     have gets 404, and a webhook URL that webhookURLRefusal refuses 400;
 //   - a get answers the config, and a delete deletes it and answers 204; a config that the
 //     environment does not have gets 404;
 //   - an update sets each field that fields holds and keeps the others, gives each role of its
 //     roles_to_levels the level that it lists it under and keeps the level of each other role,
-//     and replaces the URL of the webhook, or adds one; a webhook without a URL gets 422.
+//     and replaces the URL of the webhook, or adds one; a webhook without a URL gets 422, and a
+//     URL that webhookURLRefusal refuses 400.
 //
 // The fake keeps no bearer token of a webhook, which no reply holds. The caller holds f.mu.
 func (f *Fake) elementsConfig(rt route, segments []string, fields object, query url.Values,
@@ -77,6 +81,11 @@ func (f *Fake) elementsConfig(rt route, segments []string, fields object, query 
 // createElementsConfig answers a create of a config to rt, whose path has segments, with IDs in
 // place of keys, and whose body holds fields, as elementsConfig says. The caller holds f.mu.
 func (f *Fake) createElementsConfig(rt route, segments []string, fields object) (int, any) {
+	if hook, ok := fields["webhook"].(object); ok && text(hook, "url") != "" {
+		if why := webhookURLRefusal(text(hook, "url")); why != "" {
+			return http.StatusBadRequest, webhookURLError(why)
+		}
+	}
 	roles, missing := f.levels(segments, object{}, fields)
 	if missing != "" {
 		return http.StatusNotFound, errorBody("NOT_FOUND", "no role "+missing)
@@ -104,6 +113,11 @@ func (f *Fake) updateElementsConfig(segments []string, config, fields object) (i
 	if hasHook && text(hook, "url") == "" {
 		return http.StatusUnprocessableEntity, errorBody("VALIDATION_ERROR",
 			"body.webhook.url: field required")
+	}
+	if hasHook {
+		if why := webhookURLRefusal(text(hook, "url")); why != "" {
+			return http.StatusBadRequest, webhookURLError(why)
+		}
 	}
 	current, _ := config["roles_to_levels"].(object)
 	roles, missing := f.levels(segments, current, fields)
@@ -178,4 +192,37 @@ func (f *Fake) webhookOf(segments []string, old, hook object) object {
 		"type": "elements", "id": f.newID(), "organization_id": f.org,
 		"project_id": segments[3], "environment_id": segments[4], "url": hook["url"],
 	}
+}
+
+// webhookHostMax is the most characters that the API takes in the host of a webhook URL.
+const webhookHostMax = 253
+
+// webhookURLRefusal returns why the API refuses raw as the URL of a webhook, or "" when the fake
+// takes it. The API takes a URL that uses https, names a host of at most 253 characters by a
+// name, not an IP address, and carries no user name or password, and whose host resolves to
+// public internet addresses only. The fake resolves no name, so it takes every such host name.
+func webhookURLRefusal(raw string) string {
+	malformed := strings.ContainsFunc(raw, func(r rune) bool {
+		return unicode.IsSpace(r) || !unicode.IsPrint(r)
+	})
+	u, err := url.Parse(raw)
+	switch {
+	case malformed || err != nil:
+		return "the webhook URL is malformed"
+	case u.Scheme != "https":
+		return "the webhook URL must use https"
+	case u.Hostname() == "" || len(u.Hostname()) > webhookHostMax:
+		return "the webhook URL must name a host of at most 253 characters"
+	case u.User != nil:
+		return "the webhook URL must not carry a user name or password"
+	case net.ParseIP(u.Hostname()) != nil:
+		return "the webhook URL must name a host, not an IP address"
+	}
+	return ""
+}
+
+// webhookURLError is the body of the API's reply that refuses the URL of a webhook for why.
+func webhookURLError(why string) object {
+	return errorBody("INVALID_INPUT", why+". Check the webhook URL: it must be https, name a "+
+		"host and carry no user name or password.")
 }

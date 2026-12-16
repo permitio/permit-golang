@@ -1589,6 +1589,7 @@ github.com/permitio/permit-golang/v2/tools/e2e/fake TestPDPRefresh
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestGroupRolesAndNesting
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestUserInvites
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestElementsConfigs
+github.com/permitio/permit-golang/v2/tools/e2e/fake TestElementsConfigWebhookURL
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestNewChecksConfig
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestPDPDecisions
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestPDPTenants

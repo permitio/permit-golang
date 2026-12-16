@@ -26,6 +26,12 @@ func (s *suite) registerElementsConfig(key string) {
 		s.api.Absence(scope+"/config/"+url.PathEscape(key), framework.AbsenceTimeout))
 }
 
+// elementsHookURL is the URL of the webhook of the scenario's config. The API takes a webhook URL
+// only when its host resolves to public internet addresses, and example.com, a name reserved for
+// documentation, does, and serves no webhook; a name under it, such as hooks.example.com, does
+// not resolve. The scenario sends no event to the webhook.
+const elementsHookURL = "https://example.com/elements"
+
 // roleKeysAt returns the keys of the roles that config lists at level.
 func roleKeysAt(config *models.ElementsConfigRead, level models.ElementsPermissionLevel,
 ) []string {
@@ -65,7 +71,7 @@ func elementsConfigLifecycle(s *suite) func(t *testing.T) {
 				models.ElementsPermissionLevel1: {role},
 			},
 			Webhook: &models.WebhookCreateWithElements{
-				URL: "https://hooks.example.com/elements", BearerToken: models.NewSecret(token),
+				URL: elementsHookURL, BearerToken: models.NewSecret(token),
 			},
 		})
 		if err != nil {
@@ -75,7 +81,7 @@ func elementsConfigLifecycle(s *suite) func(t *testing.T) {
 			created.ElementsType != models.ElementsTypeUserManagement ||
 			!slices.Contains(roleKeysAt(created, models.ElementsPermissionLevel1), role) ||
 			!created.EmailNotifications || created.Webhook == nil ||
-			created.Webhook.URL != "https://hooks.example.com/elements" {
+			created.Webhook.URL != elementsHookURL {
 			t.Fatalf("Create returned %+v, want the config %s of %s with an ID, the role %s at "+
 				"LEVEL_1, email notifications and the webhook that it sent", created, key, s.env,
 				role)

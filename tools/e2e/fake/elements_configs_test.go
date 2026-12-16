@@ -87,6 +87,51 @@ func TestElementsConfigs(t *testing.T) {
 	}
 }
 
+// TestElementsConfigWebhookURL checks the URL of the webhook of a config of Permit Elements as
+// the API checks it on a create and on an update: a URL that is not https, names no host or a
+// host longer than 253 characters, names its host by an IP address, carries a user name or a
+// password, or is malformed gets 400 INVALID_INPUT, and the create adds no config and the update
+// keeps the URL; an https URL with a host name passes.
+func TestElementsConfigWebhookURL(t *testing.T) {
+	h := newHarness(t)
+	h.createEnv("dev")
+	const configs = "/v2/elements/proj/dev/config"
+	createWith := func(key, url string) string {
+		return `{"key":"` + key + `","name":"N","elements_type":"user_management",` +
+			`"settings":{},"roles_to_levels":{},"webhook":{"url":"` + url + `"}}`
+	}
+	refused := []string{
+		"http://example.com/hook", "https:///hook", "https://user:pass@example.com/hook",
+		"https://user@example.com/hook", "https://@example.com/hook", "https://192.0.2.7/hook",
+		"https://[2001:db8::7]/hook", "https://exa mple.com/hook", "example.com/hook",
+		"https://" + strings.Repeat("a", 254) + "/hook",
+	}
+	for _, url := range refused {
+		got := h.expect(400, "POST", configs, createWith("refused", url), projectKey)
+		if text(got, "error_code") != "INVALID_INPUT" ||
+			!strings.Contains(text(got, "message"), "webhook URL") {
+			t.Errorf("a create with the webhook URL %q answered %v, want INVALID_INPUT about "+
+				"the webhook URL", url, got)
+		}
+		h.expect(404, "GET", configs+"/refused", "", projectKey)
+	}
+	const good = "https://example.com/hook"
+	created := h.expect(200, "POST", configs, createWith("users", good), projectKey)
+	if hook, _ := created["webhook"].(object); text(hook, "url") != good {
+		t.Errorf("a create with the webhook URL %s answered %v, want that URL", good, created)
+	}
+	for _, url := range refused {
+		h.expect(400, "PATCH", configs+"/users", `{"roles_to_levels":{},`+
+			`"webhook":{"url":"`+url+`"}}`, projectKey)
+	}
+	kept := h.expect(200, "PATCH", configs+"/users", `{"roles_to_levels":{},`+
+		`"webhook":{"url":"`+good+`"}}`, projectKey)
+	if hook, _ := kept["webhook"].(object); text(hook, "url") != good {
+		t.Errorf("the refused updates left the webhook %v, want the URL %s", kept["webhook"],
+			good)
+	}
+}
+
 // levelKeys returns the keys of the roles of config, a config of Permit Elements as the fake
 // answers it, at level.
 func levelKeys(config object, level string) []string {

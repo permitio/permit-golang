@@ -229,7 +229,11 @@ type PermissionLevelRoleRead struct {
 // bearer token that it sends with them. The request holds the URL, and the bearer token when it
 // is not empty.
 type WebhookCreateWithElements struct {
-	// URL is the URL that Permit sends the events to with POST.
+	// URL is the URL that Permit sends the events to with POST. The API takes only a URL that
+	// uses https, names its host by a name of at most 253 characters, not by an IP address, and
+	// carries no user name or password, and whose host resolves to public internet addresses only
+	// when the API looks it up. It answers any other URL, also one whose host does not resolve,
+	// with status 400 and the error code INVALID_INPUT.
 	URL string `json:"url"`
 
 	// BearerToken is the token that Permit sends with each event, which the server of URL can
@@ -244,7 +248,8 @@ type WebhookCreateWithElements struct {
 // webhook without a URL with an error.
 type WebhookUpdate struct {
 	// URL is the URL that Permit sends the events to with POST. Empty leaves it out, which the
-	// API answers with an error.
+	// API answers with an error. A URL other than the webhook's own must meet the rule that the
+	// API applies to the URL of [WebhookCreateWithElements].
 	URL string `json:"url,omitzero"`
 
 	// BearerToken is the token that Permit sends with each event, a [Secret], as for

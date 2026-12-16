@@ -10,6 +10,7 @@
 //   in ci.yml's bench-notify job.
 // - security-slack.ts: the security scan's results, in ci.yml's security-notify job, and where
 //   the secrets are, from inside its security-scan job.
+// - release-slack.ts: a release's announcement, or that it failed, in release.yml's notify job.
 // slack-previews.ts runs each of them over its cases. The one post not made here is the last
 // step of each job that posts, in bash, which says the run failed when the script's post did
 // not succeed; run-failed-step.ts runs it for the tests and the previews. Node 24 runs those
@@ -482,6 +483,12 @@ export function jobResult(env: Env, name: string): JobResult {
     throw new InputError(`${name} is "${value}", not one of ${JOB_RESULTS.join(", ")}.`);
   }
   return result;
+}
+
+/** A step's outcome that a job gave as an output: null when the job gave none. */
+export function stepOutcome(env: Env, name: string): JobResult | null {
+  const value = env[name] ?? "";
+  return value === "" ? null : jobResult(env, name);
 }
 
 /** A count a job gave as an output: null when the job did not set it. */

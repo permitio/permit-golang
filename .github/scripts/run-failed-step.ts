@@ -29,11 +29,13 @@ const RUN_FAILED_STEP = "Post that the run failed";
 const EXPRESSIONS: Readonly<Record<string, string>> = {
   "github.repository": "GITHUB_REPOSITORY",
   "github.ref_name": "GITHUB_REF_NAME",
+  "inputs.version": "TAG",
   "needs.ci.result": "CI_RESULT",
   "needs.mutation-weekly.result": "MUTATION_RESULT",
   "needs.spec-drift.result": "SPEC_DRIFT_RESULT",
   "needs.bench.result": "BENCH_RESULT",
   "needs.security-scan.result": "SCAN_RESULT",
+  "needs.publish.result": "PUBLISH_RESULT",
   "secrets.PERMITIO_RND_SLACK_WEBHOOK_URL": "PERMITIO_RND_SLACK_WEBHOOK_URL",
   "secrets.PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL":
     "PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL",

@@ -702,7 +702,7 @@ requires: it fails unless every job it needs succeeded, or was not selected for 
 | `e2e-latest` | When `e2e` runs: the same scenarios with the candidate release of the container PDP, pinned by digest, and its spec compared with the snapshot of the pinned image. Advisory: it never fails CI. See [Against Permit](#against-permit). |
 | `e2e-cloudpdp` | When `e2e` runs: the scenarios of the cloud PDP's leg, against the cloud PDP. Advisory: it never fails CI. See [Against Permit](#against-permit). |
 | `CI` | Decides the result with `.github/scripts/ci-aggregate.sh`. |
-| `notify-gate-failure` | After `CI`, on a push to `master` when `CI` did not pass, the run cancelled included: posts to Slack that `CI` failed, was cancelled or did not run, with `.github/scripts/ci-failure-slack.ts`; see [Slack messages](#slack-messages). A release skips it, and the `notify-failure` job of `release.yml` posts the failure. `CI` does not need it. |
+| `notify-gate-failure` | After `CI`, on a push to `master` when `CI` did not pass, the run cancelled included: posts to Slack that `CI` failed, was cancelled or did not run, with `.github/scripts/ci-failure-slack.ts`; see [Slack messages](#slack-messages). A release skips it, and the `notify` job of `release.yml` posts the release's result. `CI` does not need it. |
 
 Which jobs a run selects depends on its mode:
 
@@ -1092,7 +1092,7 @@ post names the owner and the day, 7 days on, by which a pull request must fix it
 | `mutation-weekly-notify` | After `mutation (weekly)`: Mondays, and in the mode `weekly` | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 | `spec-drift-notify` | After `spec-drift`: Mondays, and in the mode `weekly` | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 | `bench-notify` | After `bench`: a push to `master`, Mondays and the mode `weekly`, when the benchmarks regressed or their report did not complete | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
-| `notify-gate-failure` | After `CI`, when it did not pass on a push to `master`, such as when `e2e` failed or the run was cancelled; in a release, the `notify-failure` job of `release.yml` posts the failure instead | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
+| `notify-gate-failure` | After `CI`, when it did not pass on a push to `master`, such as when `e2e` failed or the run was cancelled; in a release, the `notify` job of `release.yml` posts the release's result instead | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 
 `notify-gate-failure`, `mutation-weekly-notify`, `spec-drift-notify`, `bench-notify`,
 `security-notify` and `security-scan` post with a Slack script, as
@@ -1241,13 +1241,14 @@ command line or body is wrong. `go -C tools doc ./cmd/notify` describes it.
 
 The scripts in `.github/scripts` whose names end in `-slack.ts` word and post Slack messages:
 
-| Script | Job of `ci.yml` that runs it | What it posts |
+| Script | Job that runs it | What it posts |
 | --- | --- | --- |
 | `ci-failure-slack.ts` | `notify-gate-failure` | That `CI` failed, was cancelled or did not run on a push to `master`. |
 | `mutation-slack.ts` | `mutation-weekly-notify` | Each module's efficacy and count of mutants that lived, from the report of `mutation (weekly)`; or that the tests did not complete, and why. |
 | `spec-drift-slack.ts` | `spec-drift-notify` | That the specs and the models match; or the drift, with the owner and the day, 7 days on, by which to fix it; or which check did not complete, and why. |
 | `bench-slack.ts` | `bench-notify` | Each regression that benchreport lists, from the report of `bench`; or that the report did not complete, and why. A report without a regression posts nothing. |
 | `security-slack.ts` | `security-notify`, and `security-scan` from inside the job | The security scan's results: an alert, a notice, or nothing when every part ran and found nothing; and, when `security-scan` fails, where each verified secret and new finding in the history is. |
+| `release-slack.ts` | `notify` of `release.yml` | The release, with its links and whether it is the Latest release or a release candidate, when every job passed; otherwise that it failed, how each job ended, and why `verify` did not pass. |
 
 A job that posts the result of another job needs that job, runs whatever its result, and reads
 that job's report from an artifact it uploads, or from its outputs. It downloads the artifact
@@ -1909,7 +1910,7 @@ fake of the API with a fake clock.
 Runs of the job do not wait for each other: each works in a scratch environment of its own, and
 the daily sweep picks only environments older than 6 hours. A failure of `e2e` on a push to
 `master` or in a release fails `CI`, which is posted to Slack: on `master` by
-`notify-gate-failure`; in a release by the `notify-failure` job of `release.yml`.
+`notify-gate-failure`; in a release by the `notify` job of `release.yml`.
 
 The job runs in the GitHub environment `integration`, which deploys from `master`, from pull
 requests (`refs/pull/*/merge`) and from `release/*` branches: a manual run from another branch fails
@@ -2117,7 +2118,7 @@ committed, until `go -C tools/upgrade mod tidy` is run and its change pushed.
 | --- | --- | --- | --- | --- |
 | Offline | Every pull request and push to `master` | The tests of both modules, the end-to-end dry run, the dry run of the upgrade test and the tests of the migration skill's scanner, with no network | Yes: `CI` | The pull request's `CI` check |
 | Local full stack | Before a release | A maintainer-run local full-stack suite | For a [release](#releases) | The release's harness evidence, which the release workflow checks |
-| Production scratch | A push to `master`, a manual run with the mode `e2e`, a release, and a pull request from a branch of this repository | The `e2e` job above, in a scratch environment of Permit's production API | Yes on `master`, in a release and in a manual run; on a pull request into `master`, through the deployment rule | On `master`, `notify-gate-failure`; in a release, the `notify-failure` job of `release.yml`; on a pull request, the lane's `CI` check and its `integration` deployment |
+| Production scratch | A push to `master`, a manual run with the mode `e2e`, a release, and a pull request from a branch of this repository | The `e2e` job above, in a scratch environment of Permit's production API | Yes on `master`, in a release and in a manual run; on a pull request into `master`, through the deployment rule | On `master`, `notify-gate-failure`; in a release, the `notify` job of `release.yml`; on a pull request, the lane's `CI` check and its `integration` deployment |
 | Production scratch, advisory | Whenever the `e2e` job runs | The [advisory legs](#the-advisory-legs): the scenarios with the candidate release of the container PDP, `e2e-latest`, and against the cloud PDP, `e2e-cloudpdp`, each in a scratch environment of its own | No: they never fail `CI`, and make no deployment | A warning of `CI`, and the failed job in the run |
 | Post-release smoke | After a release *(added in a later commit on this branch)* | The scenarios against the released module | No | *(Added in a later commit on this branch.)* |
 
@@ -2549,7 +2550,8 @@ request, and the tag watchdog reports a tag created outside the workflow; see
    member of the team approves each job, the one who ran the workflow included.
 
 Its jobs run in order, and each stops the release when it fails, except `gates`, whose result
-`coverage` decides from `CI` and the `e2e` job. Nothing in it is cached.
+`coverage` decides from `CI` and the `e2e` job, and `notify`, which posts the result. Nothing in
+it is cached.
 
 | Job | What it does |
 | --- | --- |
@@ -2558,8 +2560,8 @@ Its jobs run in order, and each stops the release when it fails, except `gates`,
 | `coverage` | `releasecheck e2e`, below; `apicoverage -release` with the record of the `e2e` job, which fails on a planned row and on a covered row without end-to-end evidence (see [API coverage](#api-coverage)); the [vulnerability scan](#vulnerability-scan), whose report the release keeps; and the CycloneDX SBOM of `go.mod`, `permit-golang-<tag>.cdx.json`, which `.github/scripts/trivy.sh sbom` writes with the Trivy that `tools/binaries.lock` pins. Trivy runs here, with a read-only token, and not in `draft`, which can sign. |
 | `draft` | Builds the module zip of the commit for the tag with `zipcheck -version -out`, which checks it and prints its `h1:` hash; writes the notes from the version's section of `CHANGELOG.md`, and `SHA256SUMS` of the zip and of the SBOM and the vulnerability report that `coverage` wrote; attests with `actions/attest` the build provenance of the zip and the SBOM, and the SBOM of the zip; and creates a draft release at the commit with these assets, through `.github/scripts/release-github.sh draft`. An attestation that fails fails `draft`, so `publish` never runs and nothing is public. A draft creates no tag, and its assets can be checked before publishing locks them. |
 | `publish` | Publishes the draft with the token of the release GitHub App, through `release-github.sh publish`, which creates the tag at the commit: a release candidate as a prerelease that is never the latest release, any other version as the latest. |
-| `verify` | Checks the version as an application gets it, through `.github/scripts/release-verify.sh`; checks the build provenance and the SBOM attestations of the release's zip with `gh attestation verify`, as a user does but by the exact signer identity, `release.yml` at `refs/heads/master`, and for the run's commit; and posts the result to Slack: a version that does not verify, which must be retracted, or a check that did not run, such as when `sum.golang.org` does not answer, after which the `verify` job is run again. The tag watchdog checks a v2 tag by the provenance attestation of its zip; see [Tags created by hand](#tags-created-by-hand). |
-| `notify-failure` | When a job before `verify` failed, `coverage` on a failure of `CI` or the `e2e` job included: posts the failure to Slack, which the `notify-gate-failure` job of the called CI, which runs on a push only, does not. |
+| `verify` | Checks the version as an application gets it, through `.github/scripts/release-verify.sh`; checks the build provenance and the SBOM attestations of the release's zip with `gh attestation verify`, as a user does but by the exact signer identity, `release.yml` at `refs/heads/master`, and for the run's commit; and gives the exit code of `release-verify.sh` and the outcome of the check of the attestations as outputs, for `notify`. The tag watchdog checks a v2 tag by the provenance attestation of its zip; see [Tags created by hand](#tags-created-by-hand). |
+| `notify` | Once every other job has ended, whatever their results, the run cancelled included: `.github/scripts/release-slack.ts` posts the release's result to Slack, which the `notify-gate-failure` job of the called CI, which runs on a push only, does not. When every job passed, it announces the tag, its release, its page on `pkg.go.dev`, and whether it is the Latest release or a release candidate. Otherwise it says that the release failed and how each job ended, and, when `verify` did not pass, why: a version that does not verify, which must be retracted in the next patch release; a check that did not run, such as when `sum.golang.org` does not answer, after which the `verify` job is run again; or attestations that did not verify. A failed `gates` alone is no failure. No job needs it, so it cannot stop a release; see [Slack messages](#slack-messages). |
 
 The workflow reads these settings by name: the `release` environment, which deploys only from
 the branch `master`, so `draft` and `publish` run from no other ref, and whose reviewers,

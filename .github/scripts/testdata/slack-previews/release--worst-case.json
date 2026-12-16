@@ -1,0 +1,46 @@
+{
+  "message": "release",
+  "case": "worst-case",
+  "channel": "rnd",
+  "when": "A test of the limits, not a real run: a tag that validate refused, with special characters, and a long branch name.",
+  "payload": {
+    "text": ":x: Release failed: permitio/permit-golang `&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀`: validate failed.",
+    "blocks": [
+      {
+        "type": "header",
+        "text": {
+          "type": "plain_text",
+          "text": ":x: Release failed: permitio/permit-golang",
+          "emoji": true
+        }
+      },
+      {
+        "type": "section",
+        "text": {
+          "type": "mrkdwn",
+          "text": "*The release of `&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀` failed*: validate failed. The run's log says why."
+        }
+      },
+      {
+        "type": "section",
+        "fields": [
+          {
+            "type": "mrkdwn",
+            "text": "*Jobs*\n:x: validate failed\n:warning: gates did not run (advisory)\n:x: coverage did not run\n:x: draft did not run\n:x: publish did not run\n:x: verify did not run"
+          }
+        ]
+      },
+      {
+        "type": "context",
+        "elements": [
+          {
+            "type": "mrkdwn",
+            "text": "Branch `feature/a-very-long-branch-name-a-very-long-branch-name-a-very-long-branch-name-a-very-long-branch-n…` · Commit <https://github.com/permitio/permit-golang/commit/0123456789abcdef0123456789abcdef01234567|0123456> · <https://github.com/permitio/permit-golang/actions/runs/42|View the run>"
+          }
+        ]
+      }
+    ],
+    "unfurl_links": false,
+    "unfurl_media": false
+  }
+}

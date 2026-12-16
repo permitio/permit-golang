@@ -40,9 +40,7 @@ import {
   type Env,
   escapeMrkdwn,
   header,
-  InputError,
   type Io,
-  JOB_RESULTS,
   type JobResult,
   jobResult,
   type Message,
@@ -53,6 +51,7 @@ import {
   runStep,
   section,
   type SlackPayload,
+  stepOutcome,
 } from "./slack.ts";
 
 export const SECRET_NAME = "PERMITIO_RND_SLACK_WEBHOOK_URL";
@@ -215,25 +214,15 @@ export function buildSpecDriftMessage(run: SpecDriftRun): {
   return { level: "alert", payload };
 }
 
-/** A step's outcome that the job gave as an output: null when it gave none. */
-function outcome(env: Env, name: string): JobResult | null {
-  const value = env[name] ?? "";
-  if (value === "") {
-    return null;
-  }
-  const result = JOB_RESULTS.find((known) => known === value);
-  if (result === undefined) {
-    throw new InputError(`${name} is "${value}", not one of ${JOB_RESULTS.join(", ")}.`);
-  }
-  return result;
-}
-
 export async function readSpecDriftRun(env: Env, now: Date): Promise<SpecDriftRun> {
   return {
     context: runContext(env),
     job: jobResult(env, "SPEC_DRIFT_RESULT"),
-    specs: specsCheck(outcome(env, "SPECS_OUTCOME"), await readReport(env, "SPECS_REPORT")),
-    models: modelsCheck(outcome(env, "MODELS_OUTCOME"), await readReport(env, "MODELS_REPORT")),
+    specs: specsCheck(stepOutcome(env, "SPECS_OUTCOME"), await readReport(env, "SPECS_REPORT")),
+    models: modelsCheck(
+      stepOutcome(env, "MODELS_OUTCOME"),
+      await readReport(env, "MODELS_REPORT"),
+    ),
     now,
   };
 }

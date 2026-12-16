@@ -41,6 +41,12 @@ const POSTING_JOBS = [
     resultOf: "The security-scan job",
     result: "SCAN_RESULT",
   },
+  {
+    posting: { file: "release.yml", job: "notify" },
+    secret: "PERMITIO_RND_SLACK_WEBHOOK_URL",
+    resultOf: "The publish job",
+    result: "PUBLISH_RESULT",
+  },
 ] as const;
 
 const BASE_ENV = {
@@ -187,6 +193,36 @@ describe("the post that the run failed", () => {
       assert.ok(!lines.join("\n").includes(WEBHOOK), lines.join("\n"));
     });
   }
+
+  it("release.yml notify: names the tag, and whether publish passed", async () => {
+    const posting = { file: "release.yml", job: "notify" };
+    const env = {
+      PERMITIO_RND_SLACK_WEBHOOK_URL: WEBHOOK,
+      TAG: "v2.1.0",
+      PUBLISH_RESULT: "success",
+    };
+    const { status, payloads, lines } = await runStep(posting, env);
+
+    assert.equal(status, 0, lines.join("\n"));
+    assert.ok(payloads[0] !== undefined);
+    assert.equal(
+      sectionText(payloads[0]),
+      "The release run of v2.1.0 (master) could not post its result. The publish job passed.",
+    );
+  });
+
+  it("release.yml notify: keeps a tag that tries to ping, link or format inert", async () => {
+    const posting = { file: "release.yml", job: "notify" };
+    const env = { PERMITIO_RND_SLACK_WEBHOOK_URL: WEBHOOK, TAG: SPECIAL };
+    const { status, payloads, lines } = await runStep(posting, env);
+
+    assert.equal(status, 0, lines.join("\n"));
+    const [payload] = payloads;
+    assert.ok(payload !== undefined);
+    assert.deepEqual(validatePayload(payload), payload);
+    assert.match(sectionText(payload), /^The release run of &lt;!channel&gt; @​here &amp; /);
+    assert.doesNotMatch(sectionText(payload), /[\n\t\u0007‮]/u);
+  });
 
   it("throws when Slack refuses the post, which the stand-in curl cannot show", async () => {
     const { io } = recordingIo({ ...BASE_ENV, PERMITIO_RND_SLACK_WEBHOOK_URL: WEBHOOK }, [

@@ -1,6 +1,7 @@
 # The one way to publish a version of v2. A maintainer runs it from master with the tag and the
 # harness evidence, as Releases in CONTRIBUTING.md says. Its jobs run in order, and each stops
-# the release when it fails, except gates, whose result coverage decides from CI and the e2e job:
+# the release when it fails, except gates, whose result coverage decides from CI and the e2e job,
+# and notify, which posts the result:
 #
 #   validate  checks the tag, the commit, CI, the changelog, the end-to-end states and the
 #             harness evidence with tools/cmd/releasecheck, and the version with gorelease
@@ -15,8 +16,8 @@
 #             SBOM, the vulnerability report and SHA256SUMS; a draft creates no tag;
 #   publish   publishes the draft with the token of the release GitHub App, which creates the tag;
 #   verify    checks the version as an application gets it, from the module proxy and the
-#             checksum database, verifies the attestations of the release's zip, and posts the
-#             result.
+#             checksum database, and verifies the attestations of the release's zip;
+#   notify    posts the release's result to Slack, whatever the other jobs did.
 #
 # draft and publish run in the release environment, whose reviewer approves each: draft after
 # confirming the harness evidence's report_sha256, which validate prints, against the report;
@@ -118,7 +119,7 @@ jobs:
   # workflow gets only the secrets that its caller passes, so this job passes the key of the
   # end-to-end jobs, the organization secret PERMITIO_SDK_CI_PROJECT_API_KEY, by name, and no
   # webhook. The called notify-gate-failure runs on a push only, so a release skips it, and
-  # notify-failure below posts instead.
+  # notify below posts the release's result.
   gates:
     needs: validate
     # The workflow of the release's own commit, by its path, which cicheck and actionlint read.
@@ -328,11 +329,11 @@ jobs:
   # checks it against sum.golang.org, and checks that the zip's hash is the one draft built, and
   # the zip with zipcheck. As a user checks the release, but stricter: gh attestation verify checks
   # the build provenance and the SBOM attestations of the release's zip asset, signed by this
-  # workflow, by its exact identity at refs/heads/master, for this run's commit. The result goes to
-  # the R&D channel, PERMITIO_RND_SLACK_WEBHOOK_URL, from the script's exit code: a version that
-  # does not verify, exit 1, cannot change, and must be retracted in the next patch release; a
-  # check that did not run, exit 2, such as when sum.golang.org does not answer, says nothing of
-  # the version, and verify is run again.
+  # workflow, by its exact identity at refs/heads/master, for this run's commit. Its outputs are
+  # the script's exit code and the outcome of the attestations' check, from which notify words the
+  # result: a version that does not verify, exit 1, cannot change, and must be retracted in the
+  # next patch release; a check that did not run, exit 2, such as when sum.golang.org does not
+  # answer, says nothing of the version, and verify is run again.
   verify:
     name: verify
     needs: [draft, publish]
@@ -342,6 +343,9 @@ jobs:
     permissions:
       contents: read  # the release's zip
       attestations: read  # the attestations of the zip
+    outputs:
+      code: ${{ steps.verify.outputs.code }}
+      attest: ${{ steps.attestations.outcome }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -350,13 +354,12 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Build zipcheck and notify
+      - name: Build zipcheck
         run: |
           token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
           echo "::stop-commands::$token"
           trap 'echo "::$token::"' EXIT
           go -C tools build -o ../bin/zipcheck ./cmd/zipcheck
-          go -C tools build -o ../bin/notify ./cmd/notify
       - name: Verify the version from the module proxy
         id: verify
         env:
@@ -391,81 +394,138 @@ jobs:
               --cert-identity "$identity" --source-ref refs/heads/master \
               --source-digest "$GITHUB_SHA" --predicate-type "$predicate"
           done
-      - name: Post the result
-        if: always()
-        env:
-          SLACK_WEBHOOK_URL: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
-          VERIFIED: ${{ steps.verify.outcome }}
-          VERIFY_EXIT: ${{ steps.verify.outputs.code }}
-          ATTESTED: ${{ steps.attestations.outcome }}
-        run: |
-          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-          echo "::stop-commands::$token"
-          trap 'echo "::$token::"' EXIT
-          result=PASS
-          details="$TAG is published, the module proxy serves the zip built from the tagged"
-          details="$details commit, sum.golang.org has its hash, and the zip's provenance and SBOM"
-          details="$details attestations verify"
-          if [[ $VERIFIED != success && $VERIFY_EXIT == 1 ]]; then
-            result=FAIL
-            details="$TAG is published but did not verify; a published version cannot change:"
-            details="$details retract it in the next patch release, as Releases in"
-            details="$details CONTRIBUTING.md says"
-          elif [[ $VERIFIED != success ]]; then
-            result=FAIL
-            details="$TAG is published, but its verification did not run ($VERIFIED, exit"
-            details="$details ${VERIFY_EXIT:-none}), which says nothing of the version: re-run"
-            details="$details the verify job"
-          elif [[ $ATTESTED != success ]]; then
-            result=FAIL
-            details="$TAG verifies, but the attestations of its zip did not verify ($ATTESTED):"
-            details="$details see the verify job's log"
-          fi
-          echo "::$token::"
-          trap - EXIT
-          bin/notify -channel ops -repo "$GITHUB_REPOSITORY" -check release -result "$result" \
-            -details "$details" \
-            -run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          [[ $result == PASS ]]
 
-  # When a job before verify failed: posts one line to the R&D channel,
-  # PERMITIO_RND_SLACK_WEBHOOK_URL. Until publish succeeds nothing is public, and the draft of a
-  # failed run stays a draft. verify posts its own result. A failed gates alone is no failure of
-  # the release: an advisory job fails the called run, and coverage, which runs whatever gates did,
-  # fails when CI or the e2e job did.
-  notify-failure:
-    name: notify-failure
-    needs: [validate, gates, coverage, draft, publish]
-    if: >-
-      ${{ !cancelled() && (needs.validate.result == 'failure'
-      || needs.coverage.result == 'failure' || needs.draft.result == 'failure'
-      || needs.publish.result == 'failure') }}
+  # Once every other job has ended, whatever their results, the run cancelled included:
+  # .github/scripts/release-slack.ts posts the release's result to the R&D channel,
+  # PERMITIO_RND_SLACK_WEBHOOK_URL. When every job passed, it announces the release, with its
+  # links and whether it is the Latest release or a release candidate. Otherwise it says that the
+  # release failed and how each job ended, and, when verify did not pass, why, from verify's
+  # outputs. A failed gates alone is no failure: an advisory job fails the called run, and
+  # coverage, which runs whatever gates did, fails when CI or the e2e job did. Until publish
+  # succeeds nothing is public, and the draft of a failed run stays a draft. Each step's if:
+  # starts with always(); when the post does not succeed, the last step posts that the run failed.
+  # No job needs this one, so it cannot stop a release.
+  notify:
+    name: notify
+    needs: [validate, gates, coverage, draft, publish, verify]
+    if: ${{ always() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Checkout
+        if: ${{ always() }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7.0.0
+      # Node runs the script as it is; it needs no package (.github/scripts/slack.ts).
+      - name: Set up Node
+        if: ${{ always() }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
-          go-version-file: go.mod
-          cache: false
-      - name: Post the failure
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      # The script prints workflow commands of its own, its notices and errors, so the run
+      # resumes them before it starts the script, which prints no tool output.
+      - name: Post the release to Slack
+        id: post
+        if: ${{ always() }}
         env:
-          SLACK_WEBHOOK_URL: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
-          RESULTS: >-
-            validate ${{ needs.validate.result }}, gates ${{ needs.gates.result }}, coverage
-            ${{ needs.coverage.result }}, draft ${{ needs.draft.result }}, publish
-            ${{ needs.publish.result }}
+          VALIDATE_RESULT: ${{ needs.validate.result }}
+          GATES_RESULT: ${{ needs.gates.result }}
+          COVERAGE_RESULT: ${{ needs.coverage.result }}
+          DRAFT_RESULT: ${{ needs.draft.result }}
+          PUBLISH_RESULT: ${{ needs.publish.result }}
+          VERIFY_RESULT: ${{ needs.verify.result }}
+          VERIFY_EXIT: ${{ needs.verify.outputs.code }}
+          ATTEST_OUTCOME: ${{ needs.verify.outputs.attest }}
+          TAG: ${{ inputs.version }}
+          PERMITIO_RND_SLACK_WEBHOOK_URL: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
         run: |
           token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
           echo "::stop-commands::$token"
           trap 'echo "::$token::"' EXIT
-          go -C tools build -o "$RUNNER_TEMP/notify" ./cmd/notify
           echo "::$token::"
           trap - EXIT
-          "$RUNNER_TEMP/notify" -channel ops -repo "$GITHUB_REPOSITORY" -check release \
-            -result FAIL -details "the release of $TAG did not complete: $RESULTS" \
-            -run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          node .github/scripts/release-slack.ts
+      # The post above did not succeed. This posts that the run failed, with the bash of every
+      # job that posts; see notify-gate-failure in ci.yml. The publish job's result says whether
+      # the version is public.
+      - name: Post that the run failed
+        if: ${{ always() && steps.post.outcome != 'success' }}
+        shell: bash
+        env:
+          WEBHOOK: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
+          SECRET_NAME: PERMITIO_RND_SLACK_WEBHOOK_URL
+          TITLE: ":x: Release alert: the release workflow failed"
+          DETAIL: >-
+            The release run of ${{ inputs.version }} (${{ github.ref_name }}) could not post its
+            result.
+          RESULT_OF: The publish job
+          RESULT: ${{ needs.publish.result }}
+        run: |
+          set -euo pipefail
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          webhook=""
+          read -r webhook <<<"${WEBHOOK}" || true
+          not_set="${SECRET_NAME} is not set, so Slack was not told that this run failed."
+          if [[ -z ${webhook} ]]; then
+            if [[ ${GITHUB_REPOSITORY} == "permitio/permit-golang" &&
+              ${GITHUB_EVENT_NAME} != pull_request* ]]; then
+              echo "::error title=Slack not configured::${not_set}"
+              exit 1
+            fi
+            echo "::notice title=Slack not configured::${not_set}"
+            exit 0
+          fi
+          if [[ ! ${webhook} =~ ^https://hooks\.slack\.com/services/[A-Za-z0-9_/-]+$ ]]; then
+            not_slack="${SECRET_NAME} is not an https://hooks.slack.com/services/ URL."
+            echo "::error title=Slack post failed::${not_slack}"
+            exit 1
+          fi
+          payload="${RUNNER_TEMP}/slack-run-failed.json"
+          detail=${DETAIL}
+          # RESULT_OF names a job or a step whose result, RESULT, the message gives in words.
+          if [[ -n ${RESULT_OF:-} ]]; then
+            case ${RESULT:-} in
+              success) ended="passed" ;;
+              failure) ended="failed" ;;
+              cancelled) ended="was cancelled" ;;
+              skipped) ended="did not run" ;;
+              *) ended="has no result" ;;
+            esac
+            detail="${detail} ${RESULT_OF} ${ended}."
+          fi
+          # DETAIL can hold a branch name. As escapeMrkdwn in slack.ts does, it is kept on one
+          # line, and can neither ping, link nor format itself. It is cut after escaping, to 1400
+          # characters, so it fits in Slack's 3000 even when each character is an emoji, which
+          # counts as two.
+          jq -n --arg title "${TITLE}" --arg detail "${detail}" --arg run "${run_url}" '
+            def inert:
+              gsub("[\t\n\r\u000b\u000c]+"; " ") | gsub("[[:cntrl:]]|\\p{Cf}"; "")
+              | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;")
+              | gsub("@(?<m>channel|here|everyone)"; "@" + ([8203] | implode) + .m; "i")
+              | gsub("`"; [8217] | implode) | gsub("\\*"; [8727] | implode)
+              | gsub("_"; [65343] | implode) | gsub("~"; [65374] | implode);
+            def fit:
+              if length > 1400 then (.[:1399] | sub("&[a-z]*$"; "")) + ([8230] | implode)
+              else . end;
+            {
+              text: $title,
+              blocks: [
+                {type: "header", text: {type: "plain_text", text: $title, emoji: true}},
+                {type: "section", text: {type: "mrkdwn", text: ($detail | inert | fit)}},
+                {type: "context", elements: [{type: "mrkdwn", text: "<\($run)|View the run>"}]}
+              ],
+              unfurl_links: false,
+              unfurl_media: false
+            }' >"${payload}"
+          if ! curl --silent --show-error --fail --proto '=https' --max-time 10 --retry 2 \
+            --header 'Content-Type: application/json' --data-binary "@${payload}" \
+            "${webhook}" >/dev/null; then
+            refused="Slack did not take the message that this run failed."
+            echo "::error title=Slack post failed::${refused} Check the ${SECRET_NAME} secret."
+            exit 1
+          fi
+          echo "Posted that the run failed to Slack."

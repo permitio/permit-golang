@@ -54,10 +54,10 @@ func withSlackJob(from, to string) []change {
 // not post.
 func TestCheckSlackPosts(t *testing.T) {
 	const (
-		release    = ".github/workflows/release.yml"
-		goNotify   = "          \"$RUNNER_TEMP/notify\" -channel ops -result PASS\n"
-		slackNotes = "on: push\njobs:\n  verify:\n    runs-on: ubuntu-24.04\n" +
-			"    timeout-minutes: 5\n    steps:\n"
+		release     = ".github/workflows/release.yml"
+		tagWatchdog = ".github/workflows/tag-watchdog.yml"
+		goNotify    = "          \"$RUNNER_TEMP/notify\" -channel ops -result PASS\n"
+		jobSteps    = "    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n"
 	)
 	tests := []checkCase{
 		{
@@ -306,11 +306,25 @@ func TestCheckSlackPosts(t *testing.T) {
 		{
 			name: "a step that goNotifySteps names, under always() and over eight lines",
 			changes: []change{{
-				file: release,
-				to: slackNotes + strings.Replace(alwaysSlackStep, goNotify,
-					strings.Repeat("          true\n", 8)+goNotify, 1),
+				file: tagWatchdog,
+				to: "on: push\njobs:\n  watchdog:\n" + jobSteps + strings.Replace(alwaysSlackStep,
+					goNotify, strings.Repeat("          true\n", 8)+goNotify, 1),
 			}},
 			wantExit: exitPassed,
+		},
+		{
+			// release.yml posts with release-slack.ts, so no step of it may post with notify.
+			name: "a step of release.yml under always() and over eight lines that runs notify",
+			changes: []change{{
+				file: release,
+				to: "on: push\njobs:\n  verify:\n" + jobSteps + strings.Replace(alwaysSlackStep,
+					goNotify, strings.Repeat("          true\n", 8)+goNotify, 1),
+			}},
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"a step under if: always() runs neither a cleanup nor a Slack post",
+				"run: has 9 command lines after its stop lines, more than 8",
+			},
 		},
 	}
 	for _, tt := range tests {

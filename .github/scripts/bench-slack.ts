@@ -41,9 +41,7 @@ import {
   escapeMrkdwn,
   fitLines,
   header,
-  InputError,
   type Io,
-  JOB_RESULTS,
   type JobResult,
   jobResult,
   type Message,
@@ -55,6 +53,7 @@ import {
   runStep,
   section,
   type SlackPayload,
+  stepOutcome,
 } from "./slack.ts";
 
 export const SECRET_NAME = "PERMITIO_RND_SLACK_WEBHOOK_URL";
@@ -187,24 +186,14 @@ export function buildBenchAlert(run: BenchRun<BenchAlert>): SlackPayload {
   };
 }
 
-/** A step's outcome that the job gave as an output: null when it gave none. */
-function outcome(env: Env, name: string): JobResult | null {
-  const value = env[name] ?? "";
-  if (value === "") {
-    return null;
-  }
-  const result = JOB_RESULTS.find((known) => known === value);
-  if (result === undefined) {
-    throw new InputError(`${name} is "${value}", not one of ${JOB_RESULTS.join(", ")}.`);
-  }
-  return result;
-}
-
 export async function readBenchRun(env: Env): Promise<BenchRun> {
   return {
     context: runContext(env),
     job: jobResult(env, "BENCH_RESULT"),
-    report: benchReport(outcome(env, "REPORT_OUTCOME"), await readReport(env, "BENCH_REPORT")),
+    report: benchReport(
+      stepOutcome(env, "REPORT_OUTCOME"),
+      await readReport(env, "BENCH_REPORT"),
+    ),
   };
 }
 

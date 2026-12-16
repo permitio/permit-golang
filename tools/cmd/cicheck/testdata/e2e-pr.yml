@@ -1,0 +1,27 @@
+name: e2e (pull request)
+on:
+  pull_request:
+permissions: {}
+concurrency:
+  group: e2e-pr-${{ github.event.pull_request.number }}
+jobs:
+  e2e:
+    name: e2e
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'
+    uses: ./.github/workflows/ci.yml
+    with:
+      mode: e2e
+    secrets:
+      PERMITIO_SDK_CI_PROJECT_API_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
+  skipped:
+    if: >-
+      github.event.pull_request.head.repo.full_name != github.repository ||
+      github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: .github/scripts/wrap.sh
+        env:
+          A: ${{ vars.A }}

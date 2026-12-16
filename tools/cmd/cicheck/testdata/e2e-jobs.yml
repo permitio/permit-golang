@@ -1,0 +1,128 @@
+  # The job of each leg, in the forms that the rules allow: e2e in the plain ones, e2e-latest with
+  # values from the job's and the workflow's env, flags joined with = and go run, and a step that
+  # reports a difference of the PDP's spec and passes, as that leg may.
+  e2e:
+    if: >-
+      (!inputs.mode && github.event_name == 'push') || inputs.mode == 'e2e'
+      || inputs.mode == 'release'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      LEG: pinned
+    steps:
+      - name: Create the scratch environment
+        env:
+          PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
+        run: .github/scripts/e2e-env.sh create pinned
+      - name: Start the PDP
+        id: pdp
+        env:
+          PDP_IMAGE: permitio/pdp-v2:0.9.16@sha256:0000000000000000000000000000000000000000000000000000000000000000
+        run: .github/scripts/pdp-up.sh up
+      - name: Run the end-to-end tests
+        env:
+          PERMIT_PDP_URL: http://127.0.0.1:7766
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          go -C tools test -json -tags e2e ./e2e -args -e2e.leg "$LEG" >e2e.json
+          "$RUNNER_TEMP/checkgotest" -require-file tools/e2e/required.txt \
+            -allow-skips tools/e2e/allowed-skips.txt "$RUNNER_TEMP/e2e.json"
+      - name: Check the PDP's spec
+        if: ${{ !cancelled() && steps.pdp.outcome == 'success' }}
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          "$RUNNER_TEMP/specsnap" -check-pdp http://127.0.0.1:7766 -image "$PDP_IMAGE"
+      - name: Delete the scratch environment
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          "$RUNNER_TEMP/scratchenvs" delete -leg "$LEG"
+  e2e-latest:
+    if: >-
+      (!inputs.mode && github.event_name == 'push') || inputs.mode == 'e2e'
+      || inputs.mode == 'release'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      LEG: latest
+      PDP_DIGEST: sha256:1111111111111111111111111111111111111111111111111111111111111111
+      PERMIT_PDP_URL: http://127.0.0.1:7766
+    steps:
+      - name: Create the scratch environment
+        env:
+          PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
+        run: .github/scripts/e2e-env.sh create "$LEG"
+      - name: Print the usage of the script that starts the PDP
+        run: .github/scripts/pdp-up.sh
+      - name: Start the PDP
+        id: candidate
+        env:
+          PDP_IMAGE: ${{ env.PDP_TAG }}@${{env.PDP_DIGEST}}
+        run: .github/scripts/pdp-up.sh up
+      - name: Run the end-to-end tests
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          go -C tools test -json -tags e2e ./e2e -args -e2e.leg=latest >e2e.json
+          "$RUNNER_TEMP/checkgotest" -require-file "tools/e2e/required.txt" e2e.json
+      - name: Check the PDP's spec
+        if: ${{ !cancelled() && steps.candidate.outcome == 'success' }}
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          "$RUNNER_TEMP/specsnap" -check-pdp http://127.0.0.1:7766 >spec.txt || code=$?
+      - name: Upload the request record
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: e2e-record
+          path: e2e-record.jsonl
+      - name: Delete the scratch environment
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 4
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          go -C tools run ./cmd/scratchenvs delete -leg=latest -summary s
+  e2e-cloudpdp:
+    if: >-
+      (!inputs.mode && github.event_name == 'push') || inputs.mode == 'e2e'
+      || inputs.mode == 'release'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      LEG: cloudpdp
+    steps:
+      - name: Create the scratch environment
+        env:
+          PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
+        run: .github/scripts/e2e-env.sh create "$LEG"
+      - name: Run the end-to-end tests
+        env:
+          PERMIT_PDP_URL: https://cloudpdp.api.permit.io
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          go test -json -tags e2e ./tools/e2e -args -e2e.leg ${LEG} >e2e.json
+          "$RUNNER_TEMP/checkgotest" -require-file tools/e2e/required-cloudpdp.txt e2e.json
+      - name: Delete the scratch environment
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          "$RUNNER_TEMP/scratchenvs" delete -leg ${LEG}

@@ -8,17 +8,17 @@ import (
 // TestCheckPullRequestChecks checks PULL_REQUEST_CHECKS: each job that no pull request runs has one
 // entry, which names a job that pull requests run.
 func TestCheckPullRequestChecks(t *testing.T) {
+	t.Parallel()
 	const (
-		list    = "PULL_REQUEST_CHECKS: weekly:test"
-		at      = "cicheck: .github/workflows/ci.yml:70: "
-		missing = " does not run on pull requests, so PULL_REQUEST_CHECKS must name the job that " +
-			"checks the same on a pull request, does a dry run of it or runs its tests, as "
+		list      = "PULL_REQUEST_CHECKS: "
+		at        = "EXPECTED_JOBS: "
+		missing   = " does not run on pull requests, so PULL_REQUEST_CHECKS must name the job that"
 		reportJob = "  weekly-report:\n" +
 			"    if: \"!inputs.mode && github.event_name == 'pull_request'\"\n" +
 			"    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n" +
 			"      - run: .github/scripts/wrap.sh\n"
 	)
-	tests := []checkCase{
+	checkRepositories(t, []checkCase{
 		{
 			name: "a check that runs on pull requests only",
 			changes: []change{
@@ -29,97 +29,46 @@ func TestCheckPullRequestChecks(t *testing.T) {
 				inCI("needs: [test, weekly]", "needs: [test, weekly, weekly-report]"),
 				inCI("EXPECTED_JOBS: 2", "EXPECTED_JOBS: 3"),
 				inCI(`PULL_REQUEST_JOBS: ""`, "PULL_REQUEST_JOBS: weekly-report"),
-				inCI(list, "PULL_REQUEST_CHECKS: weekly:weekly-report"),
-			},
-			wantExit: exitPassed,
-		},
-		{
-			name:       "a periodic job without an entry",
-			changes:    []change{inCI(list, `PULL_REQUEST_CHECKS: ""`)},
-			wantExit:   exitFailed,
-			wantStdout: []string{at + "job weekly" + missing + "weekly:<job>\n"},
-		},
-		{
-			name:       "no PULL_REQUEST_CHECKS",
-			changes:    []change{inCI("          "+list+"\n", "")},
-			wantExit:   exitFailed,
-			wantStdout: []string{at + "job weekly" + missing + "weekly:<job>\n"},
-		},
-		{
-			name: "an end-to-end job without an entry",
-			changes: append(withE2E("", ""),
-				inCI("PULL_REQUEST_CHECKS: weekly:test e2e:test", list)),
-			wantExit:   exitFailed,
-			wantStdout: []string{at + "job e2e" + missing + "e2e:<job>\n"},
-		},
-		{
-			name:     "a check that no pull request runs",
-			changes:  []change{inCI(list, "PULL_REQUEST_CHECKS: weekly:weekly")},
-			wantExit: exitFailed,
-			wantStdout: []string{
-				at + "PULL_REQUEST_CHECKS gives job weekly the check weekly, which no pull " +
-					"request runs\n",
+				inCI(checks, list+"weekly:weekly-report"),
 			},
 		},
 		{
-			name:     "a check that is no job of CI",
-			changes:  []change{inCI(list, "PULL_REQUEST_CHECKS: weekly:lint")},
-			wantExit: exitFailed,
-			wantStdout: []string{
-				at + "PULL_REQUEST_CHECKS gives job weekly the check lint, which CI does not " +
-					"need\n",
+			name:    "a periodic job and end-to-end jobs without an entry",
+			changes: withE2E(inCI(list, "OTHER: ")),
+			findings: []wantFinding{
+				{at, "job e2e" + missing},
+				{at, "job e2e-cloudpdp" + missing},
+				{at, "job e2e-latest" + missing},
+				{at, "job weekly" + missing},
 			},
 		},
 		{
-			name:     "an entry for a job that pull requests run",
-			changes:  []change{inCI(list, "PULL_REQUEST_CHECKS: weekly:test test:test")},
-			wantExit: exitFailed,
-			wantStdout: []string{
-				at + "PULL_REQUEST_CHECKS names test, which is in neither SCHEDULED_JOBS nor " +
-					"E2E_JOBS\n",
+			name: "checks that no pull request runs",
+			changes: withE2E(
+				inCI(checks+" e2e:test", list+"weekly:weekly e2e:e2e-latest")),
+			findings: []wantFinding{
+				{at, "PULL_REQUEST_CHECKS gives job weekly the check weekly, which no " +
+					"pull request runs"},
+				{at, "PULL_REQUEST_CHECKS gives job e2e the check e2e-latest, which no " +
+					"pull request runs"},
 			},
 		},
 		{
-			name:     "two entries for a job",
-			changes:  []change{inCI(list, "PULL_REQUEST_CHECKS: weekly:test weekly:lint")},
-			wantExit: exitFailed,
-			wantStdout: []string{
-				at + "PULL_REQUEST_CHECKS names weekly twice\n",
+			name: "entries that are not job:check, and for jobs that need none",
+			changes: []change{
+				inCI(checks, list+
+					`"weekly:lint weekly:test test:test weekly weekly: :test"`),
+			},
+			findings: []wantFinding{
+				{at, "PULL_REQUEST_CHECKS gives job weekly the check lint, which CI " +
+					"does not need"},
+				{at, "PULL_REQUEST_CHECKS names weekly twice"},
+				{at, "PULL_REQUEST_CHECKS names test, which is in neither " +
+					"SCHEDULED_JOBS nor E2E_JOBS"},
+				{at, "PULL_REQUEST_CHECKS entry \"weekly\" is not job:check"},
+				{at, "PULL_REQUEST_CHECKS entry \"weekly:\" is not job:check"},
+				{at, "PULL_REQUEST_CHECKS entry \":test\" is not job:check"},
 			},
 		},
-		{
-			name:       "an entry without a check",
-			changes:    []change{inCI(list, "PULL_REQUEST_CHECKS: weekly")},
-			wantExit:   exitFailed,
-			wantStdout: []string{at + "PULL_REQUEST_CHECKS entry \"weekly\" is not job:check\n"},
-		},
-		{
-			name:       "an entry with an empty check",
-			changes:    []change{inCI(list, `PULL_REQUEST_CHECKS: "weekly:"`)},
-			wantExit:   exitFailed,
-			wantStdout: []string{at + "PULL_REQUEST_CHECKS entry \"weekly:\" is not job:check\n"},
-		},
-		{
-			name:       "an entry without a job",
-			changes:    []change{inCI(list, `PULL_REQUEST_CHECKS: "weekly:test :test"`)},
-			wantExit:   exitFailed,
-			wantStdout: []string{at + "PULL_REQUEST_CHECKS entry \":test\" is not job:check\n"},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			workflows := writeRepository(t, withChanges(t, tt.changes))
-
-			exit, stdout, _ := runCicheck(t, "-workflows", workflows)
-
-			if exit != tt.wantExit {
-				t.Errorf("exit = %d, want %d; stdout:\n%s", exit, tt.wantExit, stdout)
-			}
-			for _, want := range tt.wantStdout {
-				if !strings.Contains(stdout, want) {
-					t.Errorf("stdout does not contain %q:\n%s", want, stdout)
-				}
-			}
-		})
-	}
+	})
 }

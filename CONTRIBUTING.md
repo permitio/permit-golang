@@ -714,6 +714,9 @@ Which jobs a run selects depends on its mode:
 - Two crons start the periodic modes: `SECURITY_CRON` twice a week and `WEEKLY_CRON` once a week.
   Each cron is listed in `on.schedule` and set once more in the workflow's `env`, as
   `<MODE>_CRON`, which cicheck and ci-aggregate.sh read.
+- `.github/workflows/scratch-env-sweep.yml`, outside CI, lists once a day the scratch environments
+  that the end-to-end jobs left behind, and deletes them once an admin turns that on; see
+  [Leftover scratch environments](#leftover-scratch-environments).
 
 The `CI` job fails when a job it needs failed or was cancelled, or was skipped in a run that
 selects it, and passes a job that the run does not select. Four lists in its step change that:
@@ -1813,18 +1816,12 @@ merges such a pull request once the lane has run on a branch of this repository 
 commits. An outside contributor runs the offline tests and the end-to-end dry run, which CI
 runs on their pull request too.
 
-The job runs these scripts, which `tools/scripts` tests offline against a fake of the Permit
-API and a stub `docker`, for its leg, `pinned`:
+The job runs these steps for its leg, `pinned`. `tools/scripts` tests the scripts offline against
+a fake of the Permit API and a stub `docker`, and `tools/cmd/scratchenvs` tests itself against a
+fake of the API with a fake clock.
 
-- `.github/scripts/sweep-envs.sh`, first, as the lane has no scheduled run: deletes the
-  environments of the key's project whose key is a run prefix, `gosdk-ci-<run>-<attempt>-<leg>`,
-  or a run prefix and a suffix, `gosdk-ci-<run>-<attempt>-<leg>-<name>`, as a scenario names an
-  environment that it creates, and that are older than 24 hours, such as one that a leg failed to
-  delete. It deletes no other environment, at any age, and fails on a key that is not
-  project-level or that the API refuses. A delete that fails, or a scope or a list that it cannot
-  read for another reason, is a warning, and the job goes on: the sweep of a later run tries again.
 - `.github/scripts/e2e-env.sh create <leg>`: reads the key's project from its scope,
-  `GET /v2/api-key/scope`, as the sweep does, and fails on a key whose scope is not a project,
+  `GET /v2/api-key/scope`, as scratchenvs does, and fails on a key whose scope is not a project,
   such as an environment-level or an organization-level key; creates the leg's scratch
   environment in that project, reads its API key, masks it with `::add-mask::` before anything
   else, and then exports it with the environment's ID and its project's ID. Without
@@ -1847,12 +1844,15 @@ API and a stub `docker`, for its leg, `pinned`:
   an image other than the one that `lock.json` records for it. cicheck checks that the step
   comes after the one that starts the PDP, under
   `if: always() && steps.<id>.outcome == 'success'` with that step's `id`.
-- `.github/scripts/e2e-env.sh delete <leg>`: reads the project from the key's scope again,
-  deletes the environment, and warns that it leaked when the scope or the delete fails; a later
-  sweep deletes it.
+- `scratchenvs delete -leg <leg>`, built from `tools/cmd/scratchenvs`, in the job's last step,
+  whatever the steps before it did: deletes the environment whose key `e2e-env.sh create` wrote
+  to `GITHUB_ENV` as `PERMIT_E2E_ENV_KEY` before it sent the create, by its ID and by its key, and
+  checks that both are gone. An environment that may still exist is a warning, a line in the job
+  summary and a failed step that does not fail the job; see
+  [Leftover scratch environments](#leftover-scratch-environments).
 
 Runs of the job do not wait for each other: each works in a scratch environment of its own, and
-the sweep deletes only environments older than 24 hours. A failure of `e2e` on a push to
+the daily sweep picks only environments older than 6 hours. A failure of `e2e` on a push to
 `master` or in a release fails `CI`, which is posted to Slack: on `master` by
 `notify-gate-failure`; in a release by the `notify-failure` job of `release.yml`.
 
@@ -1876,16 +1876,16 @@ secret of the same name in the `integration` environment would take precedence o
 organization's, so the environment holds no secret of that name.
 
 An organization secret reaches every job of the repository, so cicheck checks that only an
-end-to-end job, in the `integration` environment, reads `PERMITIO_SDK_CI_PROJECT_API_KEY`, and only
-in the `env:` of a step, so that only the steps that call the API get it; that such a job reads no
-other secret; that a call of `ci.yml` passes only that secret, by name, in the modes `e2e` and
-`release`, and that no call passes `secrets: inherit`; and that no workflow reads a retired setting:
-`PERMIT_API_KEY` or `PERMIT_ENV`, the v1 lane's, the secret `PERMIT_E2E_PROJECT_KEY`, the variable
-`PERMIT_PROJECT`, or the webhooks `SLACK_WEBHOOK_URL` and `SECURITY_SLACK_WEBHOOK_URL`. GitHub
-matches the names of secrets and variables in any case, and so does cicheck. To run a leg from your
-machine with such a key, against Permit, or against a local stack at `PERMIT_E2E_API_URL` that the
-PDP container reaches too, such as one at `host.docker.internal`, as `pdp-up.sh` gives the container
-that URL:
+end-to-end job, in the `integration` environment, and the job `sweep` of `scratch-env-sweep.yml`
+read `PERMITIO_SDK_CI_PROJECT_API_KEY`, and only in the `env:` of a step, so that only the steps
+that call the API get it; that such a job reads no other secret; that a call of `ci.yml` passes only
+that secret, by name, in the modes `e2e` and `release`, and that no call passes `secrets: inherit`;
+and that no workflow reads a retired setting: `PERMIT_API_KEY` or `PERMIT_ENV`, the v1 lane's, the
+secret `PERMIT_E2E_PROJECT_KEY`, the variable `PERMIT_PROJECT`, or the webhooks `SLACK_WEBHOOK_URL`
+and `SECURITY_SLACK_WEBHOOK_URL`. GitHub matches the names of secrets and variables in any case, and
+so does cicheck. To run a leg from your machine with such a key, against Permit, or against a local
+stack at `PERMIT_E2E_API_URL` that the PDP container reaches too, such as one at
+`host.docker.internal`, as `pdp-up.sh` gives the container that URL:
 
 ```sh
 export PERMIT_E2E_PROJECT_KEY=... PERMIT_E2E_API_URL=https://api.permit.io
@@ -1895,15 +1895,14 @@ set -a && . "$GITHUB_ENV" && set +a
 PDP_IMAGE=permitio/pdp-v2:<tag> .github/scripts/pdp-up.sh up
 go -C tools test -count=1 -tags e2e ./e2e -args -e2e.leg local
 .github/scripts/pdp-up.sh down
-.github/scripts/e2e-env.sh delete local
+go -C tools run ./cmd/scratchenvs delete -leg local
 ```
 
 ### The advisory legs
 
 Two more jobs run whenever `e2e` runs, with the same scripts, the same rule for a missing secret
 and the same allowed skips, each in a scratch environment of its own,
-`gosdk-ci-<run>-<attempt>-<leg>`. They sweep nothing: the `e2e` job of the same run sweeps the old
-environments of every leg.
+`gosdk-ci-<run>-<attempt>-<leg>`, which they delete as `e2e` does.
 
 - `e2e-latest`, the leg `latest`, starts the candidate release of the container PDP, the one the
   pin moves to next: `PDP_IMAGE_CANDIDATE_TAG` pinned by `PDP_IMAGE_CANDIDATE_DIGEST` in the
@@ -1935,16 +1934,78 @@ the way of the successful deployment to `integration` that a pull request into `
 which the `e2e` job makes.
 
 cicheck checks the rules of the legs. Each end-to-end job sets its own leg in its `env` as `LEG`,
-one of `pinned`, `latest` and `cloudpdp`, and `e2e` sets `pinned`, as `e2e-env.sh` names the
-scratch environment by the leg. It runs `go test` on `./e2e` with `-e2e.leg "$LEG"` and a
-`PERMIT_PDP_URL` of its leg's PDP: `http://127.0.0.1:7766`, the container that `pdp-up.sh` starts,
-or on the leg `cloudpdp` the origin of the URL of the `pdp-cloud` entry of
-`tools/specs/lock.json`. It checks the list of required tests of its leg, deletes its environment
-under `if: always()`, reads the key only in `integration`, and checks the spec of the PDP
-container that it starts. The legs `latest` and `cloudpdp` are in `ADVISORY_JOBS`, and an advisory
-leg sets `deployment: false`; every leg that starts the PDP container starts a release by its
-tag, pinned by digest, `<image>:<tag>@sha256:<digest>`, with a tag other than `latest`; and the
-leg `cloudpdp` starts no container and uploads no artifact.
+one of `pinned`, `latest` and `cloudpdp`, and `e2e` sets `pinned`, as `e2e-env.sh` names the scratch
+environment by the leg. It runs `go test` on `./e2e` with `-e2e.leg "$LEG"` and a `PERMIT_PDP_URL`
+of its leg's PDP: `http://127.0.0.1:7766`, the container that `pdp-up.sh` starts, or on the leg
+`cloudpdp` the origin of the URL of the `pdp-cloud` entry of `tools/specs/lock.json`. It checks the
+list of required tests of its leg, deletes its environment in its last step with
+`scratchenvs delete -leg "$LEG"`, under `if: always()`, with `continue-on-error: true` and a
+`timeout-minutes` of at least 4, reads the key only in `integration`, and checks the spec of the PDP
+container that it starts. The legs `latest` and `cloudpdp` are in `ADVISORY_JOBS`, and an advisory leg sets
+`deployment: false`; every leg that starts the PDP container starts a release by its tag, pinned by
+digest, `<image>:<tag>@sha256:<digest>`, with a tag other than `latest`; and the leg `cloudpdp`
+starts no container and uploads no artifact.
+
+### Leftover scratch environments
+
+Each end-to-end job deletes its scratch environment in its last step, under `if: always()`, with
+`continue-on-error: true` and `timeout-minutes: 5`: it builds `tools/cmd/scratchenvs` and runs
+`scratchenvs delete -leg "$LEG"`. `e2e-env.sh create` writes the environment's key,
+`gosdk-ci-<run>-<attempt>-<leg>`, to `GITHUB_ENV` as `PERMIT_E2E_ENV_KEY` before it sends the
+create, so that the step deletes the environment even when the reply to the create was lost or a
+step after it failed; without that key, or without `PERMIT_E2E_PROJECT_KEY`, the leg created
+nothing, and the step does nothing. scratchenvs deletes the environment by the ID in
+`PERMIT_E2E_ENV_ID` once a get of that ID shows its key, and by its key when there is no such ID
+or the ID answers 404. The environment is gone only when a get of its ID and a get of its key both
+answer 404, as the API may find a deleted environment by its key for a while; while either finds
+it, scratchenvs deletes it again. A request that gets no reply, or a reply of 408, 429, 500, 502,
+503 or 504, is sent again after the wait that its `Retry-After` asks for, at most a minute, and
+never sooner than a backoff that doubles from 2 to 30 seconds, for at most 3 minutes an
+environment. An environment that may still exist is a warning annotation with what the API
+answered, a line in the job summary and a failed step, which does not fail the job. The scenarios
+of `tools/e2e` delete the environments that they create in the same way, by ID and by key.
+
+`.github/workflows/scratch-env-sweep.yml` sweeps up what the jobs left behind, every day at 05:17
+UTC and on a manual run. `scratchenvs sweep` lists the environments of the CI project, page by
+page, and picks those whose key matches this pattern and that are older than 6 hours, past the
+longest job that creates one and GitHub's limit of 6 hours on a job:
+
+```text
+^gosdk-ci-[0-9]{1,20}-[0-9]{1,20}-[a-z][a-z0-9]{0,15}(?:-[a-z0-9][a-z0-9-]{0,63})?$
+```
+
+That is the key of a leg, `gosdk-ci-<run>-<attempt>-<leg>`, or the key of an environment that a
+scenario creates, the same followed by `-<name>`. The CI project is shared with the CI of other
+repositories, so the sweep never touches another key: `TestSweepKey` fails when the pattern grows by
+one character, and `TestRepositorySweepKeyCoversCI` checks that it covers every key that `ci.yml`
+and `tools/e2e` make. The job summary lists each environment that the sweep picked, with its ID, its
+creation time and what became of it, and the job sets the outputs `mode`, `found`, `deleted`,
+`failed` and `exit`. scratchenvs exits 0 when it listed the environments or deleted them all, 1 when
+one may still exist, and 2 when it did not run.
+
+The sweep only lists, unless the repository variable `SCRATCH_ENV_SWEEP` is `delete`: then the
+scheduled run, and a manual run with the input `delete` ticked, delete what it picks, each one as
+the jobs do. The step passes `-delete` only then, and scratchenvs reads the variable too, so no
+other run deletes. An admin turns deletes on once a list-mode run's summary names only this
+repository's environments, and turns them off by deleting the variable:
+
+```sh
+gh api --method POST repos/permitio/permit-golang/actions/variables \
+  -f name=SCRATCH_ENV_SWEEP -f value=delete
+gh api --method DELETE repos/permitio/permit-golang/actions/variables/SCRATCH_ENV_SWEEP
+```
+
+cicheck checks that the workflow runs on its schedule and on a manual run whose input `delete` is
+a boolean that defaults to `false`, that its one call of `scratchenvs sweep` passes
+`-older-than-hours` of at least 6 and `-delete="$DELETE"`, that the step's `DELETE` is true only
+when `SCRATCH_ENV_SWEEP` is `delete`, and that its job `sweep` reads the key, in the `env:` of the
+step, and no other secret. To list the leftovers from your machine, with a project-level key of
+the project:
+
+```sh
+PERMIT_E2E_PROJECT_KEY=... PERMIT_E2E_API_URL=https://api.permit.io \
+  go -C tools run ./cmd/scratchenvs sweep -older-than-hours 6
+```
 
 ### The upgrade test
 

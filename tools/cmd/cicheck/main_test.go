@@ -53,6 +53,15 @@ const (
 		"          \"$RUNNER_TEMP/notify\" -channel ops -result PASS\n"
 )
 
+// longRunStep is a step whose run: block has the stop-commands lines and n more command lines.
+func longRunStep(n int) string {
+	return "      - name: Long\n        run: |\n" +
+		"          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \\n')\n" +
+		"          echo \"::stop-commands::$token\"\n" +
+		"          trap 'echo \"::$token::\"' EXIT\n" +
+		strings.Repeat("          true\n", n)
+}
+
 const validLock = `# The lock.
 [fake-tool]
 version = 1.2.3
@@ -318,6 +327,29 @@ func TestCheck(t *testing.T) {
 			name: "a step under always() that posts to Slack",
 			changes: []change{inCI("          go test ./...\n  weekly:\n",
 				"          go test ./...\n"+alwaysSlackStep+"  weekly:\n")},
+			wantExit: exitPassed,
+		},
+		{
+			name: "a run block with more than eight command lines after its stop lines",
+			changes: []change{inCI("          go test ./...\n  weekly:\n",
+				"          go test ./...\n"+longRunStep(9)+"  weekly:\n")},
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"run: has 9 command lines after its stop lines, more than 8; move them into a " +
+					"script in .github/scripts with a test",
+			},
+		},
+		{
+			name: "a run block with eight command lines after its stop lines",
+			changes: []change{inCI("          go test ./...\n  weekly:\n",
+				"          go test ./...\n"+longRunStep(8)+"  weekly:\n")},
+			wantExit: exitPassed,
+		},
+		{
+			name: "a run block over eight command lines that posts to Slack",
+			changes: []change{inCI("          go test ./...\n  weekly:\n",
+				"          go test ./...\n"+longRunStep(8)+
+					"          \"$RUNNER_TEMP/notify\" -channel ops -result PASS\n  weekly:\n")},
 			wantExit: exitPassed,
 		},
 		{

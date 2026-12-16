@@ -261,26 +261,7 @@ jobs:
           path: ${{ runner.temp }}/surface
       - name: Build the module zip and the notes
         id: zip
-        run: |
-          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-          echo "::stop-commands::$token"
-          trap 'echo "::$token::"' EXIT
-          go -C tools build -o ../bin/zipcheck ./cmd/zipcheck
-          go -C tools build -o ../bin/releasecheck ./cmd/releasecheck
-          dist=$RUNNER_TEMP/dist
-          bin/zipcheck -version "$TAG" -out "$dist/permit-golang-$TAG.zip" |
-            tee "$RUNNER_TEMP/zipcheck.txt"
-          h1=$(sed -n "1s|^zipcheck: $MODULE@$TAG \(h1:[A-Za-z0-9+/=]*\)\$|\1|p" \
-            "$RUNNER_TEMP/zipcheck.txt")
-          if [[ -z $h1 ]]; then
-            echo "zipcheck printed no h1: hash of $MODULE@$TAG"
-            exit 1
-          fi
-          echo "h1=$h1" >>"$GITHUB_OUTPUT"
-          bin/releasecheck notes -tag "$TAG" -surface "$RUNNER_TEMP/surface/surface.txt" \
-            >"$RUNNER_TEMP/notes.md"
-          (cd "$dist" && sha256sum -- * >SHA256SUMS)
-          cat "$dist/SHA256SUMS"
+        run: .github/scripts/module-artifacts.sh
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
         with:
           subject-path: |

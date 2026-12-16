@@ -1481,7 +1481,11 @@ func (c *checker) checkStopCommands(path string, line int, script string,
 	scripts map[string]string,
 ) {
 	commands := commandLines(script)
-	if len(commands) == 0 || stopsCommands(commands) {
+	if len(commands) == 0 {
+		return
+	}
+	if stopsCommands(commands) {
+		c.checkRunLength(path, line, commands[stopLineCount:])
 		return
 	}
 	for _, command := range commands {
@@ -1503,11 +1507,34 @@ func (c *checker) checkStopCommands(path string, line int, script string,
 	}
 }
 
+// checkRunLength reports a run: block with more than maxRunLines command lines after its stop
+// lines, unless one of them posts to Slack. Such a block moves into a script of .github/scripts
+// with a test.
+func (c *checker) checkRunLength(path string, line int, body []string) {
+	if len(body) <= maxRunLines {
+		return
+	}
+	for _, command := range body {
+		if matchesAny(command, slackCalls) {
+			return
+		}
+	}
+	c.add(path, line, "run: has %d command lines after its stop lines, more than %d; move them "+
+		"into a script in .github/scripts with a test", len(body), maxRunLines)
+}
+
+// stopLineCount is the number of lines that start a run: block and stop workflow commands.
+const stopLineCount = 3
+
+// maxRunLines is the most command lines a run: block may hold after its stop lines, unless it posts
+// to Slack. Longer logic moves into a script of .github/scripts with a test.
+const maxRunLines = 8
+
 // stopsCommands reports whether the command lines of a run: start with the three lines that stop
 // workflow commands until the step ends: a random token in a variable, the stop-commands line
 // with that token, and a trap that resumes the commands with it on exit.
 func stopsCommands(commands []string) bool {
-	if len(commands) < 3 {
+	if len(commands) < stopLineCount {
 		return false
 	}
 	m := stopToken.FindStringSubmatch(commands[0])

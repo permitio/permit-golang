@@ -195,74 +195,13 @@ jobs:
         with:
           go-version: ${{ env[matrix.go] }}
           cache: false
-      # checkgotest exits 1 when a test failed or skipped, and 2 when a required test or a
-      # module's tests did not run. go test's own exit code is reported after it, and then
-      # whether the tests of tools/scripts kept within SCRIPTS_TEST_SECONDS.
+      # .github/scripts/test-leg.sh runs the leg: checkgotest exits 1 when a test failed or
+      # skipped, and 2 when a required test or a module's tests did not run.
       - name: Test
         env:
           GO_VERSION: ${{ env[matrix.go] }}
           DEPS: ${{ matrix.deps }}
-        run: |
-          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-          echo "::stop-commands::$token"
-          trap 'echo "::$token::"' EXIT
-          have=$(go env GOVERSION)
-          echo "Go: $have, dependencies: $DEPS"
-          if [[ $have != "go$GO_VERSION" ]]; then
-            echo "This leg must run go$GO_VERSION, but go env GOVERSION is $have."
-            exit 2
-          fi
-          if [[ $DEPS == ceiling ]]; then
-            go get -u -t ./...
-            go mod tidy
-            go -C tools mod tidy
-            go -C tools/upgrade mod tidy
-            git diff --stat
-          fi
-          go mod download
-          go -C tools mod download
-          go -C tools/upgrade mod download
-          .github/scripts/fetch-tool.sh gitleaks
-          go -C tools build -o "$RUNNER_TEMP/checkgotest" ./cmd/checkgotest
-          export HTTP_PROXY=$OFFLINE_PROXY HTTPS_PROXY=$OFFLINE_PROXY
-          root=0 tools=0 e2e=0 upgrade=0 skill=0
-          go test -race -shuffle=on -count=1 -json ./... >"$RUNNER_TEMP/root.json" || root=$?
-          go -C tools test -race -shuffle=on -count=1 -json ./... >"$RUNNER_TEMP/tools.json" ||
-            tools=$?
-          go -C tools test -race -shuffle=on -count=1 -json -tags e2e ./e2e -args -e2e.dryrun \
-            >"$RUNNER_TEMP/e2e.json" || e2e=$?
-          go -C tools/upgrade test -race -shuffle=on -count=1 -json ./... -args -upgrade.dryrun \
-            >"$RUNNER_TEMP/upgrade.json" || upgrade=$?
-          go -C skills/permit-golang-v2-migration test -race -shuffle=on -count=1 -json ./... \
-            >"$RUNNER_TEMP/skill.json" || skill=$?
-          "$RUNNER_TEMP/checkgotest" -require-file .github/required-tests.txt \
-            -allow-skips .github/allowed-skips.txt \
-            "$RUNNER_TEMP/root.json" "$RUNNER_TEMP/tools.json" "$RUNNER_TEMP/e2e.json" \
-            "$RUNNER_TEMP/upgrade.json" "$RUNNER_TEMP/skill.json"
-          "$RUNNER_TEMP/checkgotest" -require-file tools/upgrade/required.txt \
-            "$RUNNER_TEMP/upgrade.json"
-          if [[ $root -ne 0 || $tools -ne 0 || $e2e -ne 0 || $upgrade -ne 0 || $skill -ne 0 ]]; then
-            echo "go test exited $root in the root module, $tools in tools/, $e2e in the" \
-              "end-to-end dry run, $upgrade in the dry run of the upgrade test and $skill in" \
-              "skills/permit-golang-v2-migration."
-            exit 1
-          fi
-          scripts=$(jq -r 'select(.Action == "pass" and .Test == null and
-            .Package == "github.com/permitio/permit-golang/v2/tools/scripts") | .Elapsed' \
-            "$RUNNER_TEMP/tools.json")
-          if ! [[ $scripts =~ ^[0-9]+([.][0-9]+)?$ ]]; then
-            echo "go test reported no single time for the tests of tools/scripts: '$scripts'."
-            exit 2
-          fi
-          echo "The tests of tools/scripts took ${scripts}s, of at most ${SCRIPTS_TEST_SECONDS}s."
-          awk -v took="$scripts" -v most="$SCRIPTS_TEST_SECONDS" \
-            'BEGIN { exit !(took + 0 <= most + 0) }' || {
-            echo "The tests of tools/scripts took longer than $SCRIPTS_TEST_SECONDS seconds: run" \
-              "them in parallel, and link the scripts and stubs that they run, as linkScripts" \
-              "in tools/scripts/run_test.go says."
-            exit 1
-          }
-          go test -count=1 -run '^$' -bench . -benchtime 100x .
+        run: .github/scripts/test-leg.sh
 
   # Compiles the SDK for every platform that applications commonly build for.
   crossbuild:
@@ -327,25 +266,7 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: Check the consumer module
-        run: |
-          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-          echo "::stop-commands::$token"
-          trap 'echo "::$token::"' EXIT
-          go -C consumer mod download all
-          go -C tools build -o "$RUNNER_TEMP/checkgotest" ./cmd/checkgotest
-          export HTTP_PROXY=$OFFLINE_PROXY HTTPS_PROXY=$OFFLINE_PROXY
-          go -C consumer vet ./...
-          code=0
-          go -C consumer test -count=1 -shuffle=on -json ./... >"$RUNNER_TEMP/consumer.json" ||
-            code=$?
-          "$RUNNER_TEMP/checkgotest" -require 'example.com/consumer TestModuleGraph' \
-            -require 'example.com/consumer TestGoDoc' \
-            -require 'example.com/consumer TestCountDeprecated' \
-            -require 'example.com/consumer TestMustFail' "$RUNNER_TEMP/consumer.json"
-          if [[ $code -ne 0 ]]; then
-            echo "go test exited $code in consumer/."
-            exit 1
-          fi
+        run: .github/scripts/consumer-check.sh
 
   # Checks the API reference, the documentation that pkg.go.dev shows. go vet runs on each package
   # outside internal/, and its tests analyzer checks that every Example names an identifier that
@@ -376,46 +297,7 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: Check the API reference
-        run: |
-          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-          echo "::stop-commands::$token"
-          trap 'echo "::$token::"' EXIT
-          go mod download
-          go -C tools build -o "$RUNNER_TEMP/checkgotest" ./cmd/checkgotest
-          export HTTP_PROXY=$OFFLINE_PROXY HTTPS_PROXY=$OFFLINE_PROXY
-          listed=$(go list ./...)
-          public=()
-          while IFS= read -r pkg; do
-            [[ /$pkg/ != */internal/* ]] || continue
-            public+=("$pkg")
-          done <<<"$listed"
-          if [[ ${#public[@]} -lt 2 ]]; then
-            echo "go list found ${#public[@]} packages outside internal/, want at least permit" \
-              "and models."
-            exit 2
-          fi
-          go vet "${public[@]}"
-          for pkg in "${public[@]}"; do
-            go doc -all "$pkg" >/dev/null
-          done
-          echo "go vet and go doc -all checked ${#public[@]} packages: ${public[*]}"
-          code=0
-          go test -count=1 -shuffle=on -json -run '^Test(Doc|Readme)' . \
-            >"$RUNNER_TEMP/docs.json" || code=$?
-          "$RUNNER_TEMP/checkgotest" -require 'github.com/permitio/permit-golang/v2 TestDocLinks' \
-            -require 'github.com/permitio/permit-golang/v2 TestDocComments' \
-            -require 'github.com/permitio/permit-golang/v2 TestDocExamples' \
-            -require 'github.com/permitio/permit-golang/v2 TestDocRules' \
-            -require 'github.com/permitio/permit-golang/v2 TestDocLLMsTxt' \
-            -require 'github.com/permitio/permit-golang/v2 TestReadmeBlocksCompile' \
-            -require 'github.com/permitio/permit-golang/v2 TestReadmeTables' \
-            -require 'github.com/permitio/permit-golang/v2 TestReadmeQuotesTheScopeError' \
-            -require 'github.com/permitio/permit-golang/v2 TestReadmeGoVersions' \
-            "$RUNNER_TEMP/docs.json"
-          if [[ $code -ne 0 ]]; then
-            echo "go test exited $code."
-            exit 1
-          fi
+        run: .github/scripts/docs-check.sh
       # No go.mod of the repository requires zap, so the zapslog example of WithLogger,
       # internal/logging/testdata/zapslog_example.go.txt, builds in a module of its own outside
       # the checkout: it requires zap and zapslog, at the versions below, and replaces the SDK
@@ -424,22 +306,10 @@ jobs:
       # example then runs offline.
       - name: Check the zapslog example
         env:
+          SDK_VERSION: v2.0.0
           ZAP_VERSION: v1.28.0
           ZAP_EXP_VERSION: v0.3.0
-        run: |
-          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-          echo "::stop-commands::$token"
-          trap 'echo "::$token::"' EXIT
-          dir=$RUNNER_TEMP/zapslog-example
-          mkdir "$dir"
-          cp internal/logging/testdata/zapslog_example.go.txt "$dir/main.go"
-          go -C "$dir" mod init example.com/zapslogexample
-          go -C "$dir" mod edit -require=github.com/permitio/permit-golang/v2@v2.0.0 \
-            -replace=github.com/permitio/permit-golang/v2="$GITHUB_WORKSPACE"
-          go -C "$dir" get "go.uber.org/zap@$ZAP_VERSION" "go.uber.org/zap/exp@$ZAP_EXP_VERSION"
-          go -C "$dir" mod tidy
-          go -C "$dir" build -o "$RUNNER_TEMP/zapslog-example-bin" .
-          HTTP_PROXY=$OFFLINE_PROXY HTTPS_PROXY=$OFFLINE_PROXY "$RUNNER_TEMP/zapslog-example-bin"
+        run: .github/scripts/zapslog-example.sh
 
   # Builds the module zip of the commit with tools/cmd/zipcheck, the way the Go module proxy
   # builds it from the repository, and checks what it holds: only the files on its allow list,
@@ -502,21 +372,7 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: Record the requests of the tests and report the API coverage
-        run: |
-          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-          echo "::stop-commands::$token"
-          trap 'echo "::$token::"' EXIT
-          go mod download
-          go -C tools mod download
-          go -C tools build -o "$RUNNER_TEMP/apicoverage" ./cmd/apicoverage
-          export HTTP_PROXY=$OFFLINE_PROXY HTTPS_PROXY=$OFFLINE_PROXY
-          record=$RUNNER_TEMP/api-coverage.jsonl
-          PERMIT_API_COVERAGE_RECORD=$record go test -count=1 -shuffle=on .
-          dryrun=$RUNNER_TEMP/e2e-dryrun.jsonl
-          go -C tools test -count=1 -tags e2e -run '^TestCloud$' ./e2e -args -e2e.dryrun \
-            -e2e.record "$dryrun"
-          "$RUNNER_TEMP/apicoverage" -advisory tools/e2e/advisory.txt \
-            -summary "$GITHUB_STEP_SUMMARY" "$record" "$dryrun"
+        run: .github/scripts/api-coverage.sh
 
   # Scans for known vulnerabilities with govulncheck and Trivy through .github/scripts/vuln.sh:
   # the SDK's floor (go.mod as committed), its ceiling (every dependency at its newest version)
@@ -1215,27 +1071,11 @@ jobs:
           path: ${{ runner.temp }}/previous
           run-id: ${{ steps.previous.outputs.run-id }}
           github-token: ${{ github.token }}
-      # benchreport exits 1 on a regression, which the next step posts, and 2 when it did not run.
+      # benchreport exits 1 on a regression, which the next step posts. A run that did not
+      # happen fails this step.
       - name: Compare with the previous result
         id: report
-        run: |
-          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-          echo "::stop-commands::$token"
-          trap 'echo "::$token::"' EXIT
-          go -C tools build -o "$RUNNER_TEMP/benchreport" ./cmd/benchreport
-          report=$RUNNER_TEMP/bench-report.txt
-          code=0
-          "$RUNNER_TEMP/benchreport" "$RUNNER_TEMP/previous/bench.txt" \
-            "$RUNNER_TEMP/bench/bench.txt" >"$report" || code=$?
-          cat "$report"
-          {
-            echo "### Decision benchmarks"
-            echo
-            echo '```'
-            cat "$report"
-            echo '```'
-          } >>"$GITHUB_STEP_SUMMARY"
-          [[ $code -le 1 ]]
+        run: .github/scripts/bench-compare.sh
       # Only once benchreport accepted the output, exit 0 or 1, so that output it cannot read
       # never becomes the next run's previous result. overwrite: a re-run of the job replaces the
       # artifact of its first attempt.

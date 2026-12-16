@@ -245,12 +245,11 @@ jobs:
   # Checks the SDK from an application's side with consumer/, a module of its own that requires
   # the SDK and replaces it with the repository root: go vet, then its tests, whose output
   # checkgotest checks. They check that the module graph holds only the SDK and its own
-  # requirements, that go doc resolves the SDK's packages and finds no deprecated identifier, and
-  # that each fixture in consumer/mustfail fails to compile with its expected message. The prek
-  # job lints consumer/ with golangci-lint, staticcheck's SA1019 included. go mod download all
-  # first fetches every module of the graph, which go list -m all reads; without all it fetches
-  # nothing, as the consumer's one requirement is replaced. The checks then run offline. A second
-  # step builds and runs the zapslog example of WithLogger's documentation.
+  # requirements, and that each fixture in consumer/mustfail fails to compile with its expected
+  # message. The prek job lints consumer/ with golangci-lint, staticcheck's SA1019 included. go mod
+  # download all first fetches every module of the graph, which go list -m all reads; without all
+  # it fetches nothing, as the consumer's one requirement is replaced. The checks then run offline.
+  # A second step builds and runs the zapslog example of WithLogger's documentation.
   consumer:
     name: consumer
     if: >-

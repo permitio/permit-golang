@@ -136,12 +136,10 @@ const MODELS_DRIFT =
 // The Monday of a weekly run, from which the day to fix drift by is counted.
 const SPEC_DRIFT_NOW = new Date("2026-12-14T06:41:00Z");
 
-const MUTATION_PASSED =
-  MUTATION_ROOT +
-  MUTATION_TOOLS +
+const MUTATION_SMALL =
   mutationModule("tools/upgrade", "PASS", mutantsDetected(96, 101, "95.05")) +
-  mutationModule("skills/permit-golang-v2-migration", "PASS", mutantsDetected(77, 80, "96.25")) +
-  "mutationgate: PASS\n";
+  mutationModule("skills/permit-golang-v2-migration", "PASS", mutantsDetected(77, 80, "96.25"));
+const MUTATION_PASSED = MUTATION_ROOT + MUTATION_TOOLS + MUTATION_SMALL;
 
 // The summaries security-scan.sh writes, which security-slack.test.ts reads too.
 const SECURITY_TESTDATA = join(TESTDATA, "security-slack");
@@ -361,7 +359,11 @@ export const MESSAGES: readonly PreviewMessage[] = [
     channel: "rnd",
     secretName: MUTATION_SECRET,
     main: mutationMain,
-    env: { GITHUB_EVENT_NAME: "schedule", MUTATION_RESULT: "success" },
+    env: {
+      GITHUB_EVENT_NAME: "schedule",
+      MUTATION_RESULT: "success",
+      MUTATION_MODULES: ". tools tools/upgrade skills/permit-golang-v2-migration",
+    },
     cases: [
       {
         case: "passed",
@@ -369,24 +371,35 @@ export const MESSAGES: readonly PreviewMessage[] = [
         files: { MUTATION_REPORT: MUTATION_PASSED },
       },
       {
-        case: "did-not-run",
-        when: "mutationgate could not measure a module, so the mutation (weekly) job failed.",
+        case: "did-not-complete",
+        when: "The tests of a module reached their time limit, so its job failed.",
         env: { MUTATION_RESULT: "failure" },
         files: {
           MUTATION_REPORT:
             MUTATION_ROOT +
-            mutationModule("tools", "DID NOT RUN", "gremlins left 3 mutants unrun") +
-            "mutationgate: DID NOT RUN\n",
+            mutationModule(
+              "tools",
+              "DID NOT RUN",
+              "The run did not complete: it reached its time limit of 2h10m0s (-time-limit) with " +
+                "12 of the 20 packages of this module tested.",
+            ) +
+            MUTATION_SMALL,
         },
       },
       {
+        case: "module-without-report",
+        when: "The job of a module was cancelled before mutationgate reported its result.",
+        env: { MUTATION_RESULT: "cancelled" },
+        files: { MUTATION_REPORT: MUTATION_ROOT + MUTATION_SMALL },
+      },
+      {
         case: "no-report",
-        when: "The mutation (weekly) job failed before mutationgate ran, so it left no report.",
+        when: "The mutation (weekly) jobs failed before mutationgate ran, so there is no report.",
         env: { MUTATION_RESULT: "failure", MUTATION_REPORT: NO_FILE },
       },
       {
         case: "cancelled",
-        when: "The run was cancelled after mutationgate passed.",
+        when: "The run was cancelled after mutationgate passed in every module.",
         env: { MUTATION_RESULT: "cancelled" },
         files: { MUTATION_REPORT: MUTATION_PASSED },
       },

@@ -1,16 +1,17 @@
 // Tests for mutation-slack.ts: `node --test .github/scripts/mutation-slack.test.ts`.
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { promisify } from "node:util";
 
 import {
   buildMutationMessage,
   main,
   type MutationRun,
-  parseMutationReport,
-  readMutationRun,
+  parseMutationReports,
   SECRET_NAME,
 } from "./mutation-slack.ts";
 import { JOB_RESULTS, runContext, type SlackPayload, validatePayload } from "./slack.ts";
@@ -32,17 +33,36 @@ function detected(detectedCount: number, ran: number, percent: string): string {
   );
 }
 
-/** What mutationgate prints on a weekly run that passed. */
-const PASSED_REPORT =
-  mutationModule(".", "PASS", detected(36, 39, "92.31")) +
-  mutationModule("tools", "PASS", detected(195, 205, "95.12")) +
-  mutationModule("tools/upgrade", "PASS", detected(40, 40, "100.00")) +
-  mutationModule(
-    "skills/permit-golang-v2-migration",
-    "PASS",
-    "gremlins found nothing to mutate " + "in `skills/permit-golang-v2-migration`.",
-  ) +
-  "mutationgate: PASS\n";
+const SKILL = "skills/permit-golang-v2-migration";
+const MODULES = [".", "tools", "tools/upgrade", SKILL];
+
+const ROOT_PASSED = mutationModule(".", "PASS", detected(36, 39, "92.31"));
+const TOOLS_PASSED = mutationModule("tools", "PASS", detected(195, 205, "95.12"));
+const UPGRADE_PASSED = mutationModule("tools/upgrade", "PASS", detected(40, 40, "100.00"));
+const SKILL_EMPTY = mutationModule(
+  SKILL,
+  "PASS",
+  `gremlins found nothing to mutate in \`${SKILL}\`.`,
+);
+const TOOLS_STOPPED = mutationModule(
+  "tools",
+  "DID NOT RUN",
+  "The run did not complete: it reached its time limit of 2h10m0s (-time-limit) with 5 of the " +
+    "17 packages of this module tested.",
+);
+
+const ROOT_LINE = "• the root module: 92.31%, 3 of 39 mutants lived";
+const TOOLS_LINE = "• `tools`: 95.12%, 10 of 205 mutants lived";
+const UPGRADE_LINE = "• `tools/upgrade`: 100.00%, 0 of 40 mutants lived";
+const SKILL_LINE = `• \`${SKILL}\`: gremlins found nothing to mutate in ’${SKILL}’.`;
+
+/** The joined reports: what mutationgate printed for each module, in the order given. */
+function reports(...modules: string[]): string {
+  return modules.map((text) => `Starting...\n${text}mutationgate: ended\n`).join("");
+}
+
+// The jobs end in any order, so the reports are not in the order of the modules.
+const PASSED = reports(UPGRADE_PASSED, SKILL_EMPTY, TOOLS_PASSED, ROOT_PASSED);
 
 const CONTEXT = runContext(RUNNER_ENV);
 const dir = await mkdtemp(join(tmpdir(), "mutation-slack-test-"));
@@ -54,8 +74,8 @@ async function reportFile(text: string): Promise<string> {
   return path;
 }
 
-function run(job: MutationRun["job"], text: string | null): MutationRun {
-  return { context: CONTEXT, job, report: text === null ? null : parseMutationReport(text) };
+function run(job: MutationRun["job"], text: string): MutationRun {
+  return { context: CONTEXT, job, modules: MODULES, results: parseMutationReports(text) };
 }
 
 function texts(payload: SlackPayload): string[] {
@@ -67,146 +87,176 @@ function texts(payload: SlackPayload): string[] {
   });
 }
 
-describe("parseMutationReport", () => {
-  it("reads each module's verdict, notice and efficacy, and mutationgate's verdict", () => {
-    const report = parseMutationReport(PASSED_REPORT);
+describe("parseMutationReports", () => {
+  it("reads each module's verdict, notice and efficacy", () => {
+    const results = parseMutationReports(PASSED);
 
-    assert.equal(report.verdict, "PASS");
-    assert.deepEqual(report.modules[0], {
+    assert.deepEqual(results.at(-1), {
       dir: ".",
       verdict: "PASS",
       notice: detected(36, 39, "92.31"),
       efficacy: { detected: 36, ran: 39, percent: "92.31" },
     });
     assert.deepEqual(
-      report.modules.map((result) => [result.dir, result.efficacy?.percent ?? null]),
+      results.map((result) => [result.dir, result.efficacy?.percent ?? null]),
       [
-        [".", "92.31"],
-        ["tools", "95.12"],
         ["tools/upgrade", "100.00"],
-        ["skills/permit-golang-v2-migration", null],
+        [SKILL, null],
+        ["tools", "95.12"],
+        [".", "92.31"],
       ],
     );
   });
 
-  it("takes mutationgate's last verdict, and none when it printed none", () => {
-    assert.equal(
-      parseMutationReport("mutationgate: PASS\nmutationgate: DID NOT RUN\n").verdict,
-      "DID NOT RUN",
+  it("reads no module from a report that ends before its verdict", () => {
+    const cut = ROOT_PASSED.slice(0, ROOT_PASSED.indexOf("**PASS**"));
+
+    assert.deepEqual(parseMutationReports(`**DID NOT RUN**: no heading\n${cut}`), []);
+    assert.deepEqual(
+      parseMutationReports(cut + TOOLS_PASSED).map((result) => result.dir),
+      ["tools"],
     );
-    assert.deepEqual(parseMutationReport("go: downloading\n"), { modules: [], verdict: null });
-  });
-
-  it("ignores a verdict line that no module heading comes before", () => {
-    const report = parseMutationReport("**DID NOT RUN**: no heading\nmutationgate: DID NOT RUN\n");
-
-    assert.deepEqual(report, { modules: [], verdict: "DID NOT RUN" });
   });
 });
 
 describe("buildMutationMessage", () => {
-  it("posts each module's efficacy and mutants that lived when mutationgate passed", () => {
-    const { level, payload } = buildMutationMessage(run("success", PASSED_REPORT));
+  it("posts each module's efficacy and mutants that lived when every module passed", () => {
+    const { level, payload } = buildMutationMessage(run("success", PASSED));
 
     assert.equal(level, "notice");
     assert.deepEqual(validatePayload(payload), payload);
     assert.equal(
       payload.text,
-      ":white_check_mark: permitio/permit-golang: the weekly mutation " + "tests ran.",
+      ":white_check_mark: permitio/permit-golang: the weekly mutation tests ran.",
     );
     assert.deepEqual(texts(payload), [
       ":white_check_mark: *Weekly mutation tests ran: permitio/permit-golang*. The efficacy by " +
         "module, and the mutants that lived, which the job summary lists:",
-      "• the root module: 92.31%, 3 of 39 mutants lived\n" +
-        "• `tools`: 95.12%, 10 of 205 mutants lived\n" +
-        "• `tools/upgrade`: 100.00%, 0 of 40 mutants lived\n" +
-        "• `skills/permit-golang-v2-migration`: gremlins found nothing to mutate in " +
-        "’skills/permit-golang-v2-migration’.",
+      [ROOT_LINE, TOOLS_LINE, UPGRADE_LINE, SKILL_LINE].join("\n"),
     ]);
   });
 
-  it("alerts, naming no report, when the job left none", () => {
-    const { level, payload } = buildMutationMessage(run("failure", null));
-
-    assert.equal(level, "alert");
-    assert.deepEqual(texts(payload), [
-      ":rotating_light: Weekly mutation tests did not complete: permitio/permit-golang",
-      ":x: *The weekly mutation tests did not complete* (the mutation (weekly) job failed). The " +
-        "job left no report, so there is no result; the job's log says why.",
-    ]);
-  });
-
-  it("alerts with each module's result when mutationgate did not run", () => {
-    const text =
-      mutationModule(".", "PASS", detected(36, 39, "92.31")) +
-      mutationModule("tools", "DID NOT RUN", "gremlins left 3 mutants unrun") +
-      "mutationgate: DID NOT RUN\n";
-    const { level, payload } = buildMutationMessage(run("failure", text));
-
-    assert.equal(level, "alert");
-    assert.deepEqual(texts(payload).slice(1), [
-      ":x: *The weekly mutation tests did not complete* (the mutation (weekly) job failed). " +
-        "mutationgate's verdict is DID NOT RUN. Each module:",
-      "• the root module: 92.31%, 3 of 39 mutants lived\n" +
-        "• `tools`: *did not run*: gremlins left 3 mutants unrun",
-    ]);
-  });
-
-  for (const [what, text, job, why] of [
+  for (const [what, text, job, words, why, lines] of [
     [
-      "mutationgate stopped before it measured a module",
-      "mutationgate: DID NOT RUN\n",
+      "a module reached its time limit",
+      reports(ROOT_PASSED, TOOLS_STOPPED, UPGRADE_PASSED, SKILL_EMPTY),
       "failure",
-      "mutationgate's verdict is DID NOT RUN: it stopped before it measured a module; the " +
-        "job's log says why.",
+      "failed",
+      "1 of the 4 modules did not pass. Each module:",
+      [
+        ROOT_LINE,
+        "• `tools`: *no result*: The run did not complete: it reached its time limit of " +
+          "2h10m0s (-time-limit) with 5 of the 17 packages of this module tested.",
+        UPGRADE_LINE,
+        SKILL_LINE,
+      ],
     ],
     [
-      "mutationgate printed no verdict",
-      mutationModule(".", "PASS", detected(36, 39, "92.31")),
-      "failure",
-      "mutationgate printed no verdict, so there is no result; the job's log says why.",
-    ],
-    [
-      "the job was cancelled after mutationgate passed",
-      PASSED_REPORT,
+      "a module's job left no report",
+      reports(ROOT_PASSED, UPGRADE_PASSED, SKILL_EMPTY),
       "cancelled",
-      "mutationgate passed, and then the job was cancelled; the job's log says why. Each module:",
+      "was cancelled",
+      "1 of the 4 modules did not pass. Each module:",
+      [
+        ROOT_LINE,
+        "• `tools`: *no result*: its job reported none; the job's log says why",
+        UPGRADE_LINE,
+        SKILL_LINE,
+      ],
     ],
     [
-      "mutationgate passed with no efficacy",
-      mutationModule(".", "PASS", "gremlins found nothing to mutate in `.`.") +
-        "mutationgate: PASS\n",
+      // A report that could not be downloaded must not pass either.
+      "a module has no report though the job passed",
+      reports(ROOT_PASSED, TOOLS_PASSED, UPGRADE_PASSED),
       "success",
-      "mutationgate printed no efficacy; the job summary has its report.",
+      "passed",
+      "1 of the 4 modules did not pass. Each module:",
+      [
+        ROOT_LINE,
+        TOOLS_LINE,
+        UPGRADE_LINE,
+        `• \`${SKILL}\`: *no result*: its job reported none; the job's log says why`,
+      ],
     ],
     [
       "a module failed",
-      mutationModule(".", "FAIL", detected(1, 39, "2.56")) + "mutationgate: FAIL\n",
+      reports(
+        mutationModule(".", "FAIL", detected(1, 39, "2.56")),
+        TOOLS_PASSED,
+        UPGRADE_PASSED,
+        SKILL_EMPTY,
+      ),
       "failure",
-      "mutationgate's verdict is FAIL. Each module:",
+      "failed",
+      "1 of the 4 modules did not pass. Each module:",
+      [
+        "• the root module: *failed*: 2.56%, 38 of 39 mutants lived",
+        TOOLS_LINE,
+        UPGRADE_LINE,
+        SKILL_LINE,
+      ],
+    ],
+    [
+      "every module passed, and then a job was cancelled",
+      PASSED,
+      "cancelled",
+      "was cancelled",
+      "Every module passed, but not every job did; the jobs' logs say why. Each module:",
+      [ROOT_LINE, TOOLS_LINE, UPGRADE_LINE, SKILL_LINE],
     ],
   ] as const) {
-    it(`alerts, saying why, when ${what}`, () => {
+    it(`alerts, naming each module, when ${what}`, () => {
       const { level, payload } = buildMutationMessage(run(job, text));
 
       assert.equal(level, "alert");
       assert.deepEqual(validatePayload(payload), payload);
-      assert.ok(texts(payload)[1]?.endsWith(why), texts(payload)[1]);
+      assert.equal(
+        payload.text,
+        ":rotating_light: permitio/permit-golang: the weekly mutation tests did not complete.",
+      );
+      assert.deepEqual(texts(payload), [
+        ":rotating_light: Weekly mutation tests did not complete: permitio/permit-golang",
+        ":x: *The weekly mutation tests did not complete* (the mutation (weekly) job " +
+          `${words}). ${why}`,
+        lines.join("\n"),
+      ]);
     });
   }
 
   for (const job of JOB_RESULTS.filter((result) => result !== "success")) {
     it(`alerts when the job ${job === "skipped" ? "did not run" : `ended ${job}`}`, () => {
-      const { level, payload } = buildMutationMessage(run(job, PASSED_REPORT));
+      const { level, payload } = buildMutationMessage(run(job, PASSED));
 
       assert.equal(level, "alert");
       assert.deepEqual(validatePayload(payload), payload);
     });
   }
 
+  it("alerts when no module has an efficacy", () => {
+    const empty = MODULES.map((module) => mutationModule(module, "PASS", "nothing to mutate"));
+    const { level, payload } = buildMutationMessage(run("success", reports(...empty)));
+
+    assert.equal(level, "alert");
+    assert.ok(
+      texts(payload)[1]?.endsWith(
+        "mutationgate printed no efficacy; the job summaries have its reports. Each module:",
+      ),
+      texts(payload)[1],
+    );
+  });
+
+  it("names a module that no job is listed for too", () => {
+    const { payload } = buildMutationMessage({
+      ...run("success", reports(ROOT_PASSED, TOOLS_PASSED)),
+      modules: ["."],
+    });
+
+    assert.equal(texts(payload)[1], `${ROOT_LINE}\n${TOOLS_LINE}`);
+  });
+
   it("keeps a notice and a directory that try to ping, link or format inert", () => {
     const planted = "<!channel> @here *bold* <https://evil.example|x> & `code`";
-    const text = mutationModule(`a\`${planted}`, "DID NOT RUN", planted) + "mutationgate: FAIL\n";
+    const text = reports(mutationModule(`a\`${planted}`, "DID NOT RUN", planted), ROOT_PASSED);
     const { payload } = buildMutationMessage(run("failure", text));
 
     assert.deepEqual(validatePayload(payload), payload);
@@ -222,11 +272,12 @@ describe("main", () => {
     ...RUNNER_ENV,
     [SECRET_NAME]: WEBHOOK,
     MUTATION_RESULT: "success",
+    MUTATION_MODULES: MODULES.join(" "),
     MUTATION_REPORT: text === null ? MISSING : await reportFile(text),
   });
 
   it("posts the weekly notice to the R&D webhook", async () => {
-    const { io, recorded } = recordingIo(await env(PASSED_REPORT));
+    const { io, recorded } = recordingIo(await env(PASSED));
 
     assert.equal(await main(io), 0);
     assert.deepEqual(recorded.lines, ["Posted the weekly mutation notice to Slack."]);
@@ -234,20 +285,35 @@ describe("main", () => {
       recorded.calls.map((call) => call.url),
       [WEBHOOK],
     );
-    assert.deepEqual(posted(recorded), [
-      buildMutationMessage(await readMutationRun(await env(PASSED_REPORT))).payload,
-    ]);
+    assert.deepEqual(posted(recorded), [buildMutationMessage(run("success", PASSED)).payload]);
   });
 
-  it("posts the alert when there is no report", async () => {
-    const { io, recorded } = recordingIo({ ...(await env(null)), MUTATION_RESULT: "failure" });
+  for (const [what, text] of [
+    ["there is no report", null],
+    ["the joined report is empty", ""],
+  ] as const) {
+    it(`posts the alert, naming each module, when ${what}`, async () => {
+      const { io, recorded } = recordingIo({ ...(await env(text)), MUTATION_RESULT: "failure" });
 
-    assert.equal(await main(io), 0);
-    assert.deepEqual(recorded.lines, ["Posted the weekly mutation alert to Slack."]);
-  });
+      assert.equal(await main(io), 0);
+      assert.deepEqual(recorded.lines, ["Posted the weekly mutation alert to Slack."]);
+      const [payload] = posted(recorded);
+      assert.ok(payload !== undefined);
+      assert.deepEqual(texts(payload).slice(1), [
+        ":x: *The weekly mutation tests did not complete* (the mutation (weekly) job failed). " +
+          "4 of the 4 modules did not pass. Each module:",
+        ["the root module", ...MODULES.slice(1).map((module) => `\`${module}\``)]
+          .map(
+            (name) =>
+              `• ${name}: *no result*: its job reported none; the job's log says why`,
+          )
+          .join("\n"),
+      ]);
+    });
+  }
 
   it("fails without the webhook on permitio/permit-golang, and posts nothing", async () => {
-    const { io, recorded } = recordingIo({ ...(await env(PASSED_REPORT)), [SECRET_NAME]: "" });
+    const { io, recorded } = recordingIo({ ...(await env(PASSED)), [SECRET_NAME]: "" });
 
     assert.equal(await main(io), 1);
     assert.match(recorded.lines[0] ?? "", /^::error title=Slack not configured::/);
@@ -257,15 +323,32 @@ describe("main", () => {
   for (const [what, change] of [
     ["MUTATION_RESULT is not a job result", { MUTATION_RESULT: "passed" }],
     ["MUTATION_RESULT is not set", { MUTATION_RESULT: "" }],
+    ["MUTATION_MODULES is not set", { MUTATION_MODULES: "" }],
+    ["MUTATION_MODULES names no module", { MUTATION_MODULES: " " }],
     ["MUTATION_REPORT is not set", { MUTATION_REPORT: "" }],
     ["MUTATION_REPORT names a directory", { MUTATION_REPORT: dir }],
   ] as const) {
     it(`exits 2, posting nothing, when ${what}`, async () => {
-      const { io, recorded } = recordingIo({ ...(await env(PASSED_REPORT)), ...change });
+      const { io, recorded } = recordingIo({ ...(await env(PASSED)), ...change });
 
       assert.equal(await main(io), 2);
       assert.match(recorded.lines[0] ?? "", /^::error title=Slack message not built::MUTATION_/);
       assert.equal(recorded.calls.length, 0);
     });
   }
+});
+
+describe("ci.yml", () => {
+  // A module of the matrix that MUTATION_MODULES leaves out could lose its report unseen.
+  it("gives the post each module that mutation-weekly tests in a job of its own", async () => {
+    const workflow = join(import.meta.dirname, "..", "workflows", "ci.yml");
+    const query =
+      '[.jobs["mutation-weekly"].strategy.matrix.module, ' +
+      '(.jobs["mutation-weekly-notify"].steps[].env.MUTATION_MODULES | select(.) | split(" "))]';
+    const { stdout } = await promisify(execFile)("yq", ["-o=json", query, workflow]);
+    const [tested, posted] = JSON.parse(stdout) as [string[], string[]];
+
+    assert.deepEqual(posted, tested);
+    assert.deepEqual(tested, MODULES);
+  });
 });

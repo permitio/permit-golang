@@ -713,18 +713,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/prek-count.sh --upstream
 
-  # Weekly, mutation tests of every Go file of both modules, of tools/upgrade and of
-  # skills/permit-golang-v2-migration, with the limits of the mutation job and no threshold or
-  # budget: it reports the efficacy in the job summary, uploads what mutationgate printed as the
-  # artifact mutation-report, which mutation-weekly-notify posts to the R&D channel, and fails only
-  # when the run does not complete.
+  # Weekly, mutation tests of every Go file, with the limits of the mutation job and no threshold
+  # or budget, in a job for each module, so that a slow module does not stop the others. Each job
+  # reports the efficacy in its summary, uploads what mutationgate printed as an artifact, which
+  # mutation-weekly-notify posts to the R&D channel, and fails only when the run does not complete.
+  # A job that reaches timeout-minutes is cancelled and uploads nothing, so mutationgate stops some
+  # minutes earlier, at -time-limit, and reports that it did not complete. That limit is one and a
+  # half times the 87 minutes that the slowest module, the root, took on 2026-12-16. The matrix
+  # lists the modules that MUTATION_MODULES of mutation-weekly-notify names.
   mutation-weekly:
-    name: mutation (weekly)
+    name: mutation (weekly, ${{ matrix.module == '.' && 'root' || matrix.module }})
     if: (!inputs.mode && github.event.schedule == '41 6 * * 1') || inputs.mode == 'weekly'
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 145
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [".", tools, tools/upgrade, skills/permit-golang-v2-migration]
     env:
       GOFLAGS: -mod=readonly
     steps:
@@ -741,7 +748,10 @@ jobs:
           echo "::stop-commands::$token"
           trap 'echo "::$token::"' EXIT
           .github/scripts/fetch-tool.sh gremlins
-      - name: Run the mutation tests on every Go file
+      - name: Run the mutation tests on every Go file of the module
+        env:
+          MODULE: ${{ matrix.module }}
+          REPORT: ${{ runner.temp }}/mutation-${{ strategy.job-index }}.txt
         run: |
           token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
           echo "::stop-commands::$token"
@@ -753,25 +763,24 @@ jobs:
           export HTTP_PROXY=$OFFLINE_PROXY HTTPS_PROXY=$OFFLINE_PROXY
           "$RUNNER_TEMP/mutationgate" -all -threshold 0 -skip '^(TestLive|TestRepository)' \
             -gremlins bin/gremlins -workers 2 -timeout-coefficient 5 -cap 3m -memory-mib 4096 \
-            -summary "$GITHUB_STEP_SUMMARY" . tools tools/upgrade \
-            skills/permit-golang-v2-migration | tee "$RUNNER_TEMP/mutation.txt"
-      # Also after a failed run, whose report says which module did not run.
+            -time-limit 130m -summary "$GITHUB_STEP_SUMMARY" "$MODULE" | tee "$REPORT"
+      # Also after a failed run, whose report says why there is no result.
       - name: Upload the report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: mutation-report
-          path: ${{ runner.temp }}/mutation.txt
+          name: mutation-report-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/mutation-${{ strategy.job-index }}.txt
           if-no-files-found: warn
           overwrite: true
 
-  # After mutation (weekly), whatever its result, the run cancelled included:
+  # After the jobs of mutation (weekly), whatever their result, the run cancelled included:
   # .github/scripts/mutation-slack.ts posts each module's efficacy and count of mutants that lived
   # to the R&D channel, PERMITIO_RND_SLACK_WEBHOOK_URL, or that the tests did not complete and why,
-  # from the artifact mutation-report. Its if: is always() && the if: of mutation (weekly), and
-  # each step's if: starts with always(); when the post does not succeed, the last step posts that
-  # the run failed. A post that Slack refuses fails the job, and so does a missing webhook on
-  # permitio/permit-golang.
+  # in one message, from the artifacts of those jobs. It names a module whose report is missing.
+  # Its if: is always() && the if: of mutation (weekly), and each step's if: starts with always();
+  # when the post does not succeed, the last step posts that the run failed. A post that Slack
+  # refuses fails the job, and so does a missing webhook on permitio/permit-golang.
   mutation-weekly-notify:
     name: mutation-weekly-notify
     needs: mutation-weekly
@@ -795,14 +804,24 @@ jobs:
         with:
           node-version-file: .github/scripts/package.json
           package-manager-cache: false
-      # There is no report when the job stopped before mutationgate ran; the script says so.
-      - name: Download the report
+      # A job that stopped before mutationgate ran left no report; the script says so.
+      - name: Download the reports
         if: ${{ always() }}
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
-          name: mutation-report
-          path: ${{ runner.temp }}/mutation-report
+          pattern: mutation-report-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/mutation-reports
+      # awk ends each report with a newline, also one that was cut.
+      - name: Join the reports
+        if: ${{ always() }}
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          mkdir -p "$RUNNER_TEMP/mutation-reports"
+          find "$RUNNER_TEMP/mutation-reports" -type f -exec awk 1 {} + >"$RUNNER_TEMP/mutation.txt"
       # The script prints workflow commands of its own, its notices and errors, so the run
       # resumes them before it starts the script, which prints no tool output.
       - name: Post the result to Slack
@@ -810,7 +829,8 @@ jobs:
         if: ${{ always() }}
         env:
           MUTATION_RESULT: ${{ needs.mutation-weekly.result }}
-          MUTATION_REPORT: ${{ runner.temp }}/mutation-report/mutation.txt
+          MUTATION_MODULES: . tools tools/upgrade skills/permit-golang-v2-migration
+          MUTATION_REPORT: ${{ runner.temp }}/mutation.txt
           PERMITIO_RND_SLACK_WEBHOOK_URL: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
         run: |
           token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')

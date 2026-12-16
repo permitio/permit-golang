@@ -120,6 +120,7 @@ func TestParseGateArgs(t *testing.T) {
 		"threshold over 100":      {"-base", "main", "-threshold", "100.5", "."},
 		"negative threshold":      {"-base", "main", "-threshold", "-1", "."},
 		"negative budget":         {"-base", "main", "-max-mutants", "-1", "."},
+		"negative time limit":     {"-base", "main", "-time-limit", "-1s", "."},
 		"skip with a space":       {"-base", "main", "-skip", "^Test Live", "."},
 		"skip with a quote":       {"-base", "main", "-skip", "^Test'", "."},
 		"skip that is no pattern": {"-base", "main", "-skip", "^(Test", "."},

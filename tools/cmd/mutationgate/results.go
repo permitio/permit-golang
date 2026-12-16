@@ -132,8 +132,11 @@ type report struct {
 	opts   gateOptions
 	limits string
 	scope  moduleScope
-	// packages counts the packages gremlins ran on.
+	// packages counts the packages gremlins ran on, inScope those with lines to mutate, and
+	// tested those whose mutants gremlins tested, all of them.
 	packages   int
+	inScope    int
+	tested     int
 	runs       int
 	elapsed    time.Duration
 	events     []event
@@ -170,8 +173,12 @@ func (p *plan) reports(opts gateOptions, limits string, res *runResults) []repor
 	for i, u := range p.units {
 		r := &out[u.module]
 		ur := res.units[i]
+		r.inScope++
 		if ur.ran {
 			r.packages++
+		}
+		if ur.tested {
+			r.tested++
 		}
 		r.runs += ur.runs
 		r.elapsed += ur.elapsed
@@ -210,6 +217,11 @@ func (r report) evaluate() outcome {
 			}
 		}
 		return outcome{exit: exitPassed, notice: r.noChangeNotice()}
+	}
+	if errors.Is(r.failure, errTimeLimit) {
+		return outcome{exit: exitDidNotRun, notice: fmt.Sprintf("The run did not complete: it "+
+			"reached its time limit of %s (-time-limit) with %d of the %d packages of this "+
+			"module tested.", r.opts.timeLimit, r.tested, r.inScope)}
 	}
 	if r.failure != nil {
 		return outcome{exit: exitDidNotRun, notice: r.failure.Error()}

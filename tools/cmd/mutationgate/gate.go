@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -46,7 +47,9 @@ type gateOptions struct {
 	skip        string
 	tags        string
 	maxMutants  int
-	summary     string
+	// timeLimit is the longest the run may take; 0 is no limit.
+	timeLimit time.Duration
+	summary   string
 	// dirs are the directories to mutate, as given.
 	dirs []string
 }
@@ -72,11 +75,11 @@ type tools struct {
 	// returns how much it allocated before it was stopped.
 	probe func(opts gateOptions) (stoppedAtMiB int64, err error)
 	// gremlins runs gremlins with args and env in dir, streaming its output, and
-	// returns its exit code.
-	gremlins func(binary, dir string, args, env []string) (int, error)
+	// returns its exit code. It stops gremlins when ctx is done.
+	gremlins func(ctx context.Context, binary, dir string, args, env []string) (int, error)
 	// goTest runs the go command with args and env in dir, and returns its output,
-	// and an error when it fails.
-	goTest func(dir string, args, env []string) (string, error)
+	// and an error when it fails. It stops the go command when ctx is done.
+	goTest func(ctx context.Context, dir string, args, env []string) (string, error)
 }
 
 func systemTools() (tools, error) {
@@ -104,8 +107,8 @@ func systemTools() (tools, error) {
 		module:   goListModule,
 		probe:    func(opts gateOptions) (int64, error) { return probeMemoryLimit(self, opts) },
 		gremlins: runGremlins,
-		goTest: func(dir string, args, env []string) (string, error) {
-			return runGoTest(paths["go"], dir, args, env)
+		goTest: func(ctx context.Context, dir string, args, env []string) (string, error) {
+			return runGoTest(ctx, paths["go"], dir, args, env)
 		},
 	}, nil
 }
@@ -121,6 +124,12 @@ func runGate(args []string, stdout, stderr io.Writer, t tools) int {
 		return out.didNotRun(err)
 	}
 	out.summary = opts.summary
+	ctx := context.Background()
+	if opts.timeLimit > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, opts.timeLimit)
+		defer cancel()
+	}
 	for what, p := range map[string]string{
 		"path of this executable": t.self, "go command": t.goPath, "git command": t.gitPath,
 	} {
@@ -160,7 +169,7 @@ func runGate(args []string, stdout, stderr io.Writer, t tools) int {
 		return out.didNotRun(err)
 	}
 	r := runner{opts: opts, tools: t, dir: dir, stdout: stdout}
-	res := r.runUnits(p, head)
+	res := r.runUnits(ctx, p, head)
 	return finishAll(out, p.reports(opts, limits, &res))
 }
 
@@ -233,6 +242,8 @@ func parseGateArgs(args []string, stderr io.Writer) (gateOptions, error) {
 	fs.StringVar(&opts.tags, "tags", "", "comma-separated build tags for go list and go test")
 	fs.IntVar(&opts.maxMutants, "max-mutants", 0,
 		"most mutants to test, sampled by the commit HEAD names (0: no limit)")
+	fs.DurationVar(&opts.timeLimit, "time-limit", 0,
+		"longest the whole run may take, after which it did not complete (0: no limit)")
 	fs.StringVar(&opts.summary, "summary", "", "file to append the Markdown report to")
 	if err := fs.Parse(args); err != nil {
 		return opts, err
@@ -257,6 +268,8 @@ func parseGateArgs(args []string, stderr io.Writer) (gateOptions, error) {
 		return opts, fmt.Errorf("-threshold %g: need 0 to 100", opts.threshold)
 	case opts.maxMutants < 0:
 		return opts, fmt.Errorf("-max-mutants %d: need 0 (no limit) or more", opts.maxMutants)
+	case opts.timeLimit < 0:
+		return opts, fmt.Errorf("-time-limit %s: need 0 (no limit) or more", opts.timeLimit)
 	case !plainValue.MatchString(opts.skip):
 		return opts, fmt.Errorf("-skip %q has a space, quote or backslash, which GOFLAGS cannot "+
 			"carry", opts.skip)
@@ -529,9 +542,22 @@ func goList(dir string, args ...string) (string, error) {
 	return string(out), nil
 }
 
+// terminateGrace is the time gremlins has, once it gets SIGTERM, to stop the go
+// commands it started and remove its copies of the module.
+const terminateGrace = 30 * time.Second
+
+// terminateOnDone makes cmd get SIGTERM when its context is done, and SIGKILL when it
+// has not ended after grace.
+func terminateOnDone(cmd *exec.Cmd, grace time.Duration) {
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = grace
+}
+
 // runGremlins runs binary, found from the gate's working directory or on PATH, in
-// dir.
-func runGremlins(binary, dir string, args, env []string) (int, error) {
+// dir. When ctx is done it stops gremlins and returns ctx's error. gremlins then kills
+// the go commands it started, so exec, which outlives its go command, stops the test
+// processes.
+func runGremlins(ctx context.Context, binary, dir string, args, env []string) (int, error) {
 	found, err := exec.LookPath(binary)
 	if err == nil {
 		found, err = filepath.Abs(found)
@@ -540,12 +566,16 @@ func runGremlins(binary, dir string, args, env []string) (int, error) {
 		return 0, err
 	}
 	//nolint:gosec // G204: the gate runs the gremlins its command line names.
-	cmd := exec.CommandContext(context.Background(), found, args...)
+	cmd := exec.CommandContext(ctx, found, args...)
 	cmd.Dir = dir
 	cmd.Env = env
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
+	terminateOnDone(cmd, terminateGrace)
 	err = cmd.Run()
+	if ctx.Err() != nil {
+		return 0, ctx.Err()
+	}
 	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 		return exitErr.ExitCode(), nil
 	}

@@ -62,9 +62,9 @@ type fakeGremlins struct {
 
 // scopeDiffOf returns the diff that the git shim in bin answers gremlins' git diff
 // with: by running it when viaShim is set, and otherwise from the file it names.
-func (f *fakeGremlins) scopeDiffOf(bin string, env []string) ([]byte, error) {
+func (f *fakeGremlins) scopeDiffOf(ctx context.Context, bin string, env []string) ([]byte, error) {
 	if f.viaShim {
-		shell := exec.CommandContext(context.Background(), "sh", "-c",
+		shell := exec.CommandContext(ctx, "sh", "-c",
 			"git diff --merge-base "+scopeRef)
 		shell.Env = append(slices.Clone(env), testMainEnv+"=main")
 		return shell.Output()
@@ -77,7 +77,7 @@ func (f *fakeGremlins) scopeDiffOf(bin string, env []string) ([]byte, error) {
 	return os.ReadFile(diffPath)
 }
 
-func (f *fakeGremlins) run(_, dir string, args, env []string) (int, error) {
+func (f *fakeGremlins) run(ctx context.Context, _, dir string, args, env []string) (int, error) {
 	f.t.Helper()
 	call := gremlinsCall{
 		dir: dir, pkgDir: args[len(args)-1],
@@ -94,7 +94,7 @@ func (f *fakeGremlins) run(_, dir string, args, env []string) (int, error) {
 		return 0, err
 	}
 	call.pkg = regexp.MustCompile(`-package='([^']*)'`).FindStringSubmatch(string(goShim))[1]
-	diff, err := f.scopeDiffOf(bin, env)
+	diff, err := f.scopeDiffOf(ctx, bin, env)
 	if err != nil {
 		return 0, err
 	}
@@ -224,7 +224,7 @@ func newGateFixture(t *testing.T, diff string, mutants map[string][]fakeMutant) 
 	// The copy of a module is the directory named copy-<n> above the package, in the
 	// work directory, which also holds the module files; copyTests name them by their
 	// path in the work directory.
-	tl.goTest = func(dir string, args, env []string) (string, error) {
+	tl.goTest = func(_ context.Context, dir string, args, env []string) (string, error) {
 		copyRoot := dir
 		for !strings.HasPrefix(filepath.Base(copyRoot), "copy-") {
 			copyRoot = filepath.Dir(copyRoot)
@@ -879,14 +879,16 @@ func TestRunGateGivesGremlinsTheGoShim(t *testing.T) {
 	var shim []byte
 	var goflags string
 	fake := g.tools.gremlins
-	g.tools.gremlins = func(binary, dir string, args, env []string) (int, error) {
+	g.tools.gremlins = func(ctx context.Context, binary, dir string, args, env []string) (
+		int, error,
+	) {
 		bin, _, _ := strings.Cut(envValue(env, "PATH"), string(os.PathListSeparator))
 		var err error
 		if shim, err = os.ReadFile(filepath.Join(bin, "go")); err != nil {
 			return 0, err
 		}
 		goflags = envValue(env, "GOFLAGS")
-		return fake(binary, dir, args, env)
+		return fake(ctx, binary, dir, args, env)
 	}
 	args := []string{"-base", "main", "-workers", "1", "-skip", ""}
 	if exit, output, _ := g.run(t, args, "cmd/tool"); exit != exitPassed {
@@ -921,7 +923,9 @@ func TestRunGateGivesTheGoShimAModuleFile(t *testing.T) {
 	// replacements it holds and the go.sum beside it.
 	var seen []string
 	fake := g.tools.gremlins
-	g.tools.gremlins = func(binary, dir string, args, env []string) (int, error) {
+	g.tools.gremlins = func(ctx context.Context, binary, dir string, args, env []string) (
+		int, error,
+	) {
 		bin, _, _ := strings.Cut(envValue(env, "PATH"), string(os.PathListSeparator))
 		shim, err := os.ReadFile(filepath.Join(bin, "go"))
 		if err != nil {
@@ -946,7 +950,7 @@ func TestRunGateGivesTheGoShimAModuleFile(t *testing.T) {
 			line = append(line, "with", string(besideSum))
 		}
 		seen = append(seen, strings.Join(line, " "))
-		return fake(binary, dir, args, env)
+		return fake(ctx, binary, dir, args, env)
 	}
 	if exit, output, _ := g.run(t, []string{"-base", "main"}, ".", "tools"); exit != exitPassed {
 		t.Fatalf("exit %d\n%s", exit, output)
@@ -991,14 +995,15 @@ func TestRunGremlins(t *testing.T) {
 	writeExecutable(t, filepath.Join(work, "bin"), "gremlins", "#!/bin/sh\n: >\"$1\"\nexit 3\n")
 	moduleDir := t.TempDir()
 	t.Chdir(work)
-	code, err := runGremlins("bin/gremlins", moduleDir, []string{"ran-here"}, os.Environ())
+	code, err := runGremlins(t.Context(), "bin/gremlins", moduleDir, []string{"ran-here"},
+		os.Environ())
 	if err != nil || code != 3 {
 		t.Fatalf("got exit %d, %v; want exit 3", code, err)
 	}
 	if _, err := os.Stat(filepath.Join(moduleDir, "ran-here")); err != nil {
 		t.Errorf("gremlins did not run in %s: %v", moduleDir, err)
 	}
-	if _, err := runGremlins("bin/missing", moduleDir, nil, os.Environ()); err == nil {
+	if _, err := runGremlins(t.Context(), "bin/missing", moduleDir, nil, os.Environ()); err == nil {
 		t.Error("no error for a gremlins that does not exist")
 	}
 }

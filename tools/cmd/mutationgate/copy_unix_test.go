@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -95,10 +96,10 @@ func TestCheckCopy(t *testing.T) {
 		}
 	}
 	goPath := lookPath(t, "go")
-	r := runner{dir: t.TempDir(), tools: tools{goTest: func(dir string, args, env []string) (
-		string, error,
-	) {
-		return runGoTest(goPath, dir, args, env)
+	r := runner{dir: t.TempDir(), tools: tools{goTest: func(ctx context.Context, dir string,
+		args, env []string,
+	) (string, error) {
+		return runGoTest(ctx, goPath, dir, args, env)
 	}}}
 	env := append(os.Environ(), "GOFLAGS=-count=1", "GOTOOLCHAIN=local", "GOWORK=off",
 		"GOPROXY=off")
@@ -109,10 +110,10 @@ func TestCheckCopy(t *testing.T) {
 	}
 	in := goPackage{dir: filepath.Join(root, "in"), importPath: "example.com/m/in"}
 	out := goPackage{dir: filepath.Join(root, "out"), importPath: "example.com/m/out"}
-	if err = r.checkCopy(m, in, modFile, env); err != nil {
+	if err = r.checkCopy(t.Context(), m, in, modFile, env); err != nil {
 		t.Errorf("tests that pass in a copy: %v", err)
 	}
-	err = r.checkCopy(m, out, modFile, env)
+	err = r.checkCopy(t.Context(), m, out, modFile, env)
 	want := "the tests of example.com/m/out fail without a mutant in a copy of its module"
 	if err == nil || !strings.Contains(err.Error(), want) ||
 		!strings.Contains(err.Error(), "--- FAIL: TestRepositoryFile") {
@@ -122,13 +123,13 @@ func TestCheckCopy(t *testing.T) {
 		t.Errorf("the module was copied %d times", len(r.copies))
 	}
 	env = append(env, "GOFLAGS=-count=1 -skip=^TestRepository")
-	if err := r.checkCopy(m, out, modFile, env); err != nil {
+	if err := r.checkCopy(t.Context(), m, out, modFile, env); err != nil {
 		t.Errorf("with the test skipped: %v", err)
 	}
 	// The tests of a package that builds only with -tags run with the tags.
 	tagged := goPackage{dir: filepath.Join(root, "tagged"), importPath: "example.com/m/tagged"}
 	r.opts.tags = "e2e"
-	if err := r.checkCopy(m, tagged, modFile, env); err != nil {
+	if err := r.checkCopy(t.Context(), m, tagged, modFile, env); err != nil {
 		t.Errorf("with -tags e2e: %v", err)
 	}
 }
@@ -178,10 +179,10 @@ func TestCheckCopyOfAModuleThatReplacesItsParent(t *testing.T) {
 	t.Parallel()
 	inner := replacingModules(t)
 	goPath := lookPath(t, "go")
-	r := runner{dir: t.TempDir(), tools: tools{goTest: func(dir string, args, env []string) (
-		string, error,
-	) {
-		return runGoTest(goPath, dir, args, env)
+	r := runner{dir: t.TempDir(), tools: tools{goTest: func(ctx context.Context, dir string,
+		args, env []string,
+	) (string, error) {
+		return runGoTest(ctx, goPath, dir, args, env)
 	}}}
 	env := append(os.Environ(), "GOFLAGS=-count=1", "GOTOOLCHAIN=local", "GOWORK=off",
 		"GOPROXY=off")
@@ -189,7 +190,7 @@ func TestCheckCopyOfAModuleThatReplacesItsParent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.checkCopy(inner, inner.pkgs[0], modFile, env); err != nil {
+	if err := r.checkCopy(t.Context(), inner, inner.pkgs[0], modFile, env); err != nil {
 		t.Errorf("tests that pass in the module: %v", err)
 	}
 	if len(r.copies) != 1 || len(r.modFiles) != 1 {

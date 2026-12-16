@@ -22,6 +22,10 @@ github.com/permitio/permit-golang/v2/tools/cmd/cicheck TestRepositoryMutationChe
 
 github.com/permitio/permit-golang/v2/tools/cmd/mutationgate TestRunGate
 github.com/permitio/permit-golang/v2/tools/cmd/mutationgate TestRunGateRunsGremlinsOncePerPackage
+github.com/permitio/permit-golang/v2/tools/cmd/mutationgate TestRunGateStopsAtTheTimeLimit
+github.com/permitio/permit-golang/v2/tools/cmd/mutationgate TestRunGateWithinTheTimeLimit
+github.com/permitio/permit-golang/v2/tools/cmd/mutationgate TestRunGremlinsStopsWithItsContext
+github.com/permitio/permit-golang/v2/tools/cmd/mutationgate TestTerminateOnDoneKillsAfterTheGrace
 github.com/permitio/permit-golang/v2/tools/cmd/mutationgate TestRunGateSamples
 github.com/permitio/permit-golang/v2/tools/cmd/mutationgate TestRunGateGivesGremlinsTheGoShim
 github.com/permitio/permit-golang/v2/tools/cmd/mutationgate TestRunGateGivesTheGoShimAModuleFile

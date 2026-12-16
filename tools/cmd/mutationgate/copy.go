@@ -23,7 +23,9 @@ import (
 // fail in the copy, so such a run does not pass. It runs with env, gremlins'
 // environment, so the same tests are skipped and exec bounds them, and with
 // modFile, the module file the go shim builds the mutants with.
-func (r *runner) checkCopy(m goModule, pkg goPackage, modFile string, env []string) error {
+func (r *runner) checkCopy(ctx context.Context, m goModule, pkg goPackage, modFile string,
+	env []string,
+) error {
 	root, ok := r.copies[m.dir]
 	if !ok {
 		root = filepath.Join(r.dir, "copy-"+strconv.Itoa(len(r.copies)+1))
@@ -43,7 +45,8 @@ func (r *runner) checkCopy(m goModule, pkg goPackage, modFile string, env []stri
 	if r.opts.tags != "" {
 		args = append(args, "-tags", r.opts.tags)
 	}
-	output, err := r.tools.goTest(filepath.Join(root, rel), append(args, pkg.importPath), env)
+	output, err := r.tools.goTest(ctx, filepath.Join(root, rel), append(args, pkg.importPath),
+		env)
 	if err != nil {
 		return fmt.Errorf("the tests of %s fail without a mutant in a copy of its module, where "+
 			"gremlins tests the mutants, so every mutant would count as killed: a test reads a "+
@@ -157,9 +160,9 @@ func copyFile(src, dst string, perm fs.FileMode) (err error) {
 
 // runGoTest runs the go command at goPath with args in dir and env, and returns its
 // output, and an error when it fails.
-func runGoTest(goPath, dir string, args, env []string) (string, error) {
+func runGoTest(ctx context.Context, goPath, dir string, args, env []string) (string, error) {
 	//nolint:gosec // G204: the gate tests the package it mutates, with its own flags.
-	cmd := exec.CommandContext(context.Background(), goPath, args...)
+	cmd := exec.CommandContext(ctx, goPath, args...)
 	cmd.Dir = dir
 	cmd.Env = env
 	out, err := cmd.CombinedOutput()

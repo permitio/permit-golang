@@ -53,6 +53,9 @@
 //     decide. When a job runs pdp-up.sh up, a step after the first such step runs specsnap
 //     -check-pdp with the if: !cancelled() && steps.<id>.outcome == 'success', where <id> is the
 //     id: of the step that starts the PDP, so the PDP's spec is checked whatever the tests did.
+//     On a leg other than latest, that command passes -image and has no shell operator, such as
+//     ||, so that a difference from the snapshot fails the job. The leg latest may report a
+//     difference and pass, as the snapshot is of the pinned image.
 //   - A job or a step whose if: contains always() runs after a cancelled run too, so only these
 //     may use it: the CI job, a job that needs CI, a job that posts to Slack with a script and
 //     each of its steps, and a step that runs a cleanup command of cleanupCalls, a named list
@@ -413,8 +416,9 @@ var (
 		`^[a-z0-9][a-z0-9._/-]*:([A-Za-z0-9._-]+)@sha256:[0-9a-f]{64}$`,
 	)
 	// pdpSpecCall matches a command line that runs specsnap -check-pdp, which checks that a
-	// running PDP serves the spec of its snapshot.
+	// running PDP serves the spec of its snapshot, and imageFlag its -image flag, the PDP's image.
 	pdpSpecCall = regexp.MustCompile(`^"?[^\s"]*specsnap"?\s(?:[^&|;]*\s)?-check-pdp[\s=]`)
+	imageFlag   = regexp.MustCompile(`\s-image[\s=]`)
 	// envExpression matches a read of the env context, ${{ env.NAME }}, and captures the name.
 	envExpression = regexp.MustCompile(`\$\{\{\s*env\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}`)
 	// slackScriptCall matches a run: that runs a Slack script of .github/scripts with node, and
@@ -2074,7 +2078,7 @@ func (c *checker) checkE2EJob(path string, job pair, env map[string]envVar, advi
 	if advisory {
 		c.checkNoDeployment(path, job)
 	}
-	c.checkPDPSpec(path, job)
+	c.checkPDPSpec(path, job, leg)
 	return leg
 }
 
@@ -2312,8 +2316,13 @@ func stepRuns(step *yaml.Node, match func(command string) bool) bool {
 // serves the spec of its snapshot: a step after the first one that runs pdp-up.sh up runs
 // specsnap -check-pdp with the if: !cancelled() && steps.<id>.outcome == 'success', where <id>
 // is the id: of the step that starts the PDP, so the check runs once the PDP started, whatever
-// the tests did.
-func (c *checker) checkPDPSpec(path string, job pair) {
+// the tests did. On a leg other than latestLeg the command passes -image and has no shell
+// operator, so that a difference fails the job.
+func (c *checker) checkPDPSpec(path string, job pair, leg string) {
+	checksSpec := func(command string) bool {
+		return pdpSpecCall.MatchString(command) && (leg == latestLeg ||
+			imageFlag.MatchString(command) && !shellOperator.MatchString(command))
+	}
 	var up *yaml.Node
 	for _, step := range items(field(job.value, "steps")) {
 		switch {
@@ -2321,7 +2330,7 @@ func (c *checker) checkPDPSpec(path string, job pair) {
 			return runsScript(command, "pdp-up.sh", "up")
 		}):
 			up = step
-		case up != nil && stepRuns(step, pdpSpecCall.MatchString):
+		case up != nil && stepRuns(step, checksSpec):
 			id, _ := scalar(field(up, "id"))
 			if cond, _ := scalar(field(step, "if")); expression(cond) !=
 				"!cancelled() && steps."+id+".outcome == 'success'" {
@@ -2336,8 +2345,10 @@ func (c *checker) checkPDPSpec(path string, job pair) {
 	if up != nil {
 		c.add(path, job.line, "job %s starts the PDP container, so a step after the one that "+
 			"starts it runs specsnap -check-pdp with the if: !cancelled() && "+
-			"steps.<id>.outcome == 'success', where <id> is that step's id:, which fails when "+
-			"the PDP does not serve the spec of tools/specs/pdp-container.json", job.key)
+			"steps.<id>.outcome == 'success', where <id> is that step's id:, which compares the "+
+			"PDP's spec with tools/specs/pdp-container.json; on a leg other than %s, the command "+
+			"passes -image and has no shell operator, so that a difference fails the job",
+			job.key, latestLeg)
 	}
 }
 

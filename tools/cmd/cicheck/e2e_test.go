@@ -23,13 +23,28 @@ const latestPinned = "permitio/pdp-v2:latest@sha256:" +
 const imageRule = ", which is not <image>:<tag>@sha256:<64 hex digits>; an end-to-end job runs " +
 	"a release of the PDP by its tag, pinned by digest\n"
 
-// specStep is the step of e2eJob that checks the PDP's spec.
-const specStep = "      - name: Check the PDP's spec\n" +
+// specCall is the command line of specStep, and candidateSpecCall that of e2eLatestJob, which
+// keeps specsnap's exit code, as a difference does not fail the leg latest.
+const (
+	specCall = "          \"$RUNNER_TEMP/specsnap\" -check-pdp http://127.0.0.1:7766 " +
+		"-image \"$PDP_IMAGE\"\n"
+	candidateSpecCall = "          \"$RUNNER_TEMP/specsnap\" -check-pdp " +
+		"http://127.0.0.1:7766 >spec.txt || code=$?\n"
+)
+
+// specStep is the step of e2eJob that checks the PDP's spec, and candidateSpecStep that of
+// e2eLatestJob.
+const (
+	specStep          = specStepStart + specCall
+	candidateSpecStep = specStepStart + candidateSpecCall
+)
+
+// specStepStart is the start of a step that checks the PDP's spec, up to its command line.
+const specStepStart = "      - name: Check the PDP's spec\n" +
 	"        if: ${{ !cancelled() && steps.pdp.outcome == 'success' }}\n        run: |\n" +
 	"          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \\n')\n" +
 	"          echo \"::stop-commands::$token\"\n" +
-	"          trap 'echo \"::$token::\"' EXIT\n" +
-	"          \"$RUNNER_TEMP/specsnap\" -check-pdp http://127.0.0.1:7766\n"
+	"          trap 'echo \"::$token::\"' EXIT\n"
 
 // e2eIfLines is the if: of an end-to-end job, as a job of ci.yml writes it.
 const e2eIfLines = "    if: >-\n" +
@@ -383,9 +398,32 @@ func TestCheckE2E(t *testing.T) {
 				"cicheck: " + ciE2E + ":76: job e2e starts the PDP container, so a step after " +
 					"the one that starts it runs specsnap -check-pdp with the if: " +
 					"!cancelled() && steps.<id>.outcome == 'success', where <id> is that step's " +
-					"id:, which fails " +
-					"when the PDP does not serve the spec of tools/specs/pdp-container.json\n",
+					"id:, which compares the PDP's spec with tools/specs/pdp-container.json; on " +
+					"a leg other than latest, the command passes -image and has no shell " +
+					"operator, so that a difference fails the job\n",
 			},
+		},
+		{
+			name:     "an e2e job that only reports a difference of the PDP's spec",
+			changes:  withE2E(specCall, candidateSpecCall),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: " + ciE2E + ":76: job e2e starts the PDP container, so a step after " +
+					"the one that starts it runs specsnap -check-pdp",
+			},
+		},
+		{
+			name: "an e2e job that ignores the exit code of the check of the PDP's spec",
+			changes: withE2E("-image \"$PDP_IMAGE\"\n",
+				"-image \"$PDP_IMAGE\" || true\n"),
+			wantExit:   exitFailed,
+			wantStdout: []string{"job e2e starts the PDP container, so a step after the one"},
+		},
+		{
+			name:       "an e2e job that checks the PDP's spec without its image",
+			changes:    withE2E(" -image \"$PDP_IMAGE\"\n", "\n"),
+			wantExit:   exitFailed,
+			wantStdout: []string{"job e2e starts the PDP container, so a step after the one"},
 		},
 		{
 			name: "an e2e job that checks the PDP's spec before it starts the PDP",
@@ -1112,7 +1150,7 @@ const e2eLatestJob = "  e2e-latest:\n" + advisoryLegStart +
 	"      - name: Run the end-to-end tests\n" + containerPDPEnv + "        run: |\n" + stopRun +
 	goTestLine +
 	"          \"$RUNNER_TEMP/checkgotest\" -require-file tools/e2e/required.txt e2e.json\n" +
-	specStep + deleteStep
+	candidateSpecStep + deleteStep
 
 // cloudPDPEnv gives the step that runs the end-to-end tests of the leg cloudpdp the URL of the
 // cloud PDP, the origin of the pdp-cloud url of validSpecLock.
@@ -1510,7 +1548,7 @@ func TestCheckE2ELegs(t *testing.T) {
 		},
 		{
 			name: "the latest leg without the spec check",
-			job:  latestJob, from: specStep, to: "", wantExit: exitFailed,
+			job:  latestJob, from: candidateSpecStep, to: "", wantExit: exitFailed,
 			wantStdout: []string{
 				at + "121: job e2e-latest starts the PDP container, so a step after the one " +
 					"that starts it runs specsnap -check-pdp",
@@ -1522,6 +1560,10 @@ func TestCheckE2ELegs(t *testing.T) {
 			to:         "if: ${{ steps.pdp.outcome",
 			wantExit:   exitFailed,
 			wantStdout: []string{"job e2e-latest checks the PDP's spec in a step whose if: is not"},
+		},
+		{
+			name: "the latest leg fails on a difference of the spec", wantExit: exitPassed,
+			job: latestJob, from: candidateSpecCall, to: specCall,
 		},
 		{
 			name: "the cloud leg uploads its request record",

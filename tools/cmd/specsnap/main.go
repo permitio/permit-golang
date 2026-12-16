@@ -37,6 +37,8 @@
 // it with pdp-container.json byte for byte. It fails on any difference, and says where the two
 // first differ. -image names the container's image, as permitio/pdp-v2:<tag>@sha256:<digest>,
 // and fails the check when it is not the image that lock.json records for pdp-container.json.
+// Without -image, for a PDP of another release, exit code 1 means a difference in the spec alone:
+// the e2e-latest job of ci.yml reports it and passes, and fails on exit code 2.
 //
 // The canonical form is the spec without its prose and examples: every description, summary,
 // title, example and examples keyword is left out, wherever it is a keyword and not a name, such

@@ -1819,11 +1819,12 @@ jobs:
   # the same scripts, the same rule for a missing secret and tools/e2e/required.txt, in a
   # scratch environment of its own, gosdk-ci-<run>-<attempt>-latest.
   # specsnap -check-pdp, without -image, compares the spec that this PDP serves with
-  # tools/specs/pdp-container.json, the snapshot of the pinned image: a difference fails this job
-  # only, and shows what moving the pin must change. The request record is uploaded as the
-  # artifact e2e-record-latest. The job is in ADVISORY_JOBS, so CI only warns when it fails, and
-  # its environment sets deployment: false, so that it makes no deployment: a pull request into
-  # master needs a successful deployment to integration, which the e2e job makes.
+  # tools/specs/pdp-container.json, the snapshot of the pinned image: a difference is reported
+  # and does not fail the job, and shows what moving the pin must change; a check that did not
+  # run fails it. The request record is uploaded as the artifact e2e-record-latest. The job is in
+  # ADVISORY_JOBS, so CI only warns when it fails, and its environment sets deployment: false, so
+  # that it makes no deployment: a pull request into master needs a successful deployment to
+  # integration, which the e2e job makes.
   e2e-latest:
     name: e2e (candidate PDP)
     if: >-
@@ -1875,6 +1876,11 @@ jobs:
             echo "go test exited $code."
             exit 1
           fi
+      # Both images are pinned, so a difference between their specs stays until a pin moves: it is
+      # no failure, but what moving the pin must change. The step writes specsnap's verdict to the
+      # log and the job summary. On a difference, specsnap's exit code 1, it adds a notice, with no
+      # text of the PDP, and passes; any other exit code but 0, such as 2, a check that did not
+      # run, fails the job. tools/scripts tests the step.
       - name: Check the PDP's spec against the snapshot of the pinned image
         if: ${{ !cancelled() && steps.pdp.outcome == 'success' }}
         run: |
@@ -1882,7 +1888,15 @@ jobs:
           echo "::stop-commands::$token"
           trap 'echo "::$token::"' EXIT
           go -C tools build -o "$RUNNER_TEMP/specsnap" ./cmd/specsnap
-          "$RUNNER_TEMP/specsnap" -check-pdp http://127.0.0.1:7766
+          code=0
+          "$RUNNER_TEMP/specsnap" -check-pdp http://127.0.0.1:7766 \
+            >"$RUNNER_TEMP/spec.txt" || code=$?
+          printf '~~~text\n%s\n~~~\n' "$(<"$RUNNER_TEMP/spec.txt")" | tee -a "$GITHUB_STEP_SUMMARY"
+          [[ $code -eq 1 ]] || exit "$code"
+          echo "::$token::"
+          trap - EXIT
+          echo "::notice title=Candidate PDP::Its spec differs from the snapshot of the pinned" \
+            "image, which does not fail this job. The job summary says where they first differ."
       - name: Upload the request record
         if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2

@@ -698,7 +698,7 @@ requires: it fails unless every job it needs succeeded, or was not selected for 
 | `bench` | On a push to `master` and weekly: runs the benchmarks of the decision calls, compares them with the previous result on `master`, writes the report to the job summary and uploads it as the artifact `bench-report`. Advisory: it never fails CI. See [Benchmarks](#benchmarks). |
 | `bench-notify` | After `bench`, whatever its result: posts a regression, or a report that did not complete, to Slack with `.github/scripts/bench-slack.ts`; a report without a regression posts nothing when `bench` passed. Advisory, as `bench` is: it never fails CI. See [Benchmarks](#benchmarks). |
 | `e2e` | On a push to `master`, in the mode `e2e` and in a release: the end-to-end scenarios against Permit in a scratch environment, with the container PDP pinned by digest, then the [upgrade test](#the-upgrade-test) in the same environment. See [Against Permit](#against-permit). |
-| `e2e-latest` | When `e2e` runs: the same scenarios with the candidate release of the container PDP, pinned by digest, and its spec compared with the snapshot of the pinned image. Advisory: it never fails CI. See [Against Permit](#against-permit). |
+| `e2e-latest` | When `e2e` runs: the same scenarios with the candidate release of the container PDP, pinned by digest, and its spec compared with the snapshot of the pinned image, where a difference is reported and does not fail the job. Advisory: it never fails CI. See [Against Permit](#against-permit). |
 | `e2e-cloudpdp` | When `e2e` runs: the scenarios of the cloud PDP's leg, against the cloud PDP. Advisory: it never fails CI. See [Against Permit](#against-permit). |
 | `CI` | Decides the result with `.github/scripts/ci-aggregate.sh`. |
 | `notify-gate-failure` | After `CI`, on a push to `master` when `CI` did not pass, the run cancelled included: posts to Slack that `CI` failed, was cancelled or did not run, with `.github/scripts/ci-failure-slack.ts`; see [Slack messages](#slack-messages). A release skips it, and the `notify` job of `release.yml` posts the release's result. `CI` does not need it. |
@@ -1900,7 +1900,9 @@ fake of the API with a fake clock.
   `tools/specs/pdp-container.json`, which the models and the fake PDP are checked against, and on
   an image other than the one that `lock.json` records for it. cicheck checks that the step
   comes after the one that starts the PDP, under
-  `if: always() && steps.<id>.outcome == 'success'` with that step's `id`.
+  `if: !cancelled() && steps.<id>.outcome == 'success'` with that step's `id`, and that the
+  command passes `-image` and has no shell operator, such as `||`, so that a difference fails the
+  job.
 - `scratchenvs delete -leg <leg>`, built from `tools/cmd/scratchenvs`, in the job's last step,
   whatever the steps before it did: deletes the environment whose key `e2e-env.sh create` wrote
   to `GITHUB_ENV` as `PERMIT_E2E_ENV_KEY` before it sent the create, by its ID and by its key, and
@@ -1974,8 +1976,12 @@ and the same allowed skips, each in a scratch environment of its own,
   against `tools/e2e/required.txt`, and uploads its request record as the artifact
   `e2e-record-latest`. Then `specsnap -check-pdp http://127.0.0.1:7766`, without `-image`,
   compares the spec that this PDP serves with `tools/specs/pdp-container.json`, the snapshot of
-  the pinned image. It proves that the SDK works with a release of the PDP before the pin moves
-  to it, and a difference in the spec shows what moving the pin must change.
+  the pinned image. Both images are pinned, so a difference stays until a pin moves: it shows what
+  moving the pin must change, and does not fail the job. The step writes the verdict of specsnap,
+  which says where the two first differ, to the log and the job summary, and adds a notice. A check
+  that did not run, such as one of a PDP that does not answer or of a reply that is no spec, fails
+  the job, as a failed scenario does. The leg proves that the SDK works with a release of the PDP
+  before the pin moves to it.
 - `e2e-cloudpdp`, the leg `cloudpdp`, starts no container: the SDK's clients call the cloud PDP,
   `https://cloudpdp.api.permit.io`, the origin of the URL of the `pdp-cloud` entry of
   `tools/specs/lock.json`. It runs the scenarios of every PDP and
@@ -2000,8 +2006,8 @@ of its leg's PDP: `http://127.0.0.1:7766`, the container that `pdp-up.sh` starts
 list of required tests of its leg, deletes its environment in its last step with
 `scratchenvs delete -leg "$LEG"`, under `if: always()`, with `continue-on-error: true` and a
 `timeout-minutes` of at least 4, reads the key only in `integration`, and checks the spec of the PDP
-container that it starts. The legs `latest` and `cloudpdp` are in `ADVISORY_JOBS`, and an advisory leg sets
-`deployment: false`; every leg that starts the PDP container starts a release by its tag, pinned by
+container that it starts; only on the leg `latest` may that check pass on a difference. The legs
+`latest` and `cloudpdp` are in `ADVISORY_JOBS`, and an advisory leg sets `deployment: false`; every leg that starts the PDP container starts a release by its tag, pinned by
 digest, `<image>:<tag>@sha256:<digest>`, with a tag other than `latest`; and the leg `cloudpdp`
 starts no container and uploads no artifact.
 

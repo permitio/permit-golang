@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -19,10 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"go.yaml.in/yaml/v3"
-
 	permit "github.com/permitio/permit-golang/v2"
-	"github.com/permitio/permit-golang/v2/internal/rest"
 	"github.com/permitio/permit-golang/v2/internal/testhook"
 	"github.com/permitio/permit-golang/v2/internal/testkit/canary"
 	"github.com/permitio/permit-golang/v2/models"
@@ -608,25 +604,15 @@ var specs = sync.OnceValues(func() (*drift.Specs, error) {
 	return drift.ReadSpecs("../specs")
 })
 
-// modelMap is the map of the models of tools/drift, whose null policies say which fields of a
-// request the API accepts null for.
-const modelMap = "../drift/model-map.yaml"
-
 // startFake starts a fake of the routes of the control plane's spec and of the login of Permit
 // Elements, which checks each request body with the structural walker of tools/drift, that of a
-// fake PDP too, and accepts null where the API does, as acceptingNull says. A list whose reply the
-// spec gives as a paginated envelope alone, such as that of the relations of a resource, answers
-// one, as drift.Specs.Paged says.
+// fake PDP too. A list whose reply the spec gives as a paginated envelope alone, such as that of
+// the relations of a resource, answers one, as drift.Specs.Paged says.
 func startFake(t *testing.T) *fake.Fake {
 	t.Helper()
 	s, err := specs()
 	if err != nil {
 		markBroken(t, "reading the spec snapshots: %v", err)
-		t.FailNow()
-	}
-	nullable, err := nullFields(modelMap)
-	if err != nil {
-		markBroken(t, "reading %s: %v", modelMap, err)
 		t.FailNow()
 	}
 	var routes []fake.Route
@@ -636,106 +622,9 @@ func startFake(t *testing.T) *fake.Fake {
 		}
 	}
 	return fake.New(t, fake.Config{
-		Routes: routes, Check: acceptingNull(s.CheckRequestBody, nullable),
+		Routes: routes, Check: s.CheckRequestBody,
 		Project: dryRunProject, ProjectAPIKey: dryRunProjectKey, Paged: s.Paged,
 	})
-}
-
-// nullFields returns the pointers of the top-level fields of the request of each operation of
-// the registry whose null policy in the map of the models at path is accepts, by the ID of the
-// operation, such as #/attributes of update_tenant: the API accepts null for them, as a
-// models.Optional sends it, which the specs do not say.
-func nullFields(path string) (map[string][]string, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	var m struct {
-		Models map[string]struct {
-			Fields map[string]struct {
-				NullPolicy string `yaml:"null_policy"` //nolint:tagliatelle // The file's key.
-			} `yaml:"fields"`
-		} `yaml:"models"`
-	}
-	if err := yaml.Unmarshal(data, &m); err != nil {
-		return nil, err
-	}
-	fields := map[string][]string{}
-	for _, op := range rest.Default().Ops() {
-		for name, field := range m.Models[op.RequestModel].Fields {
-			if field.NullPolicy == "accepts" {
-				fields[op.ID] = append(fields[op.ID], "#/"+name)
-			}
-		}
-	}
-	return fields, nil
-}
-
-// acceptingNull returns check, which also accepts null at the pointers of nullable for the
-// operation of a request: it leaves out each problem that check finds there because the value is
-// null, and keeps every other.
-func acceptingNull(check fake.Check, nullable map[string][]string) fake.Check {
-	return func(op string, body []byte) ([]string, error) {
-		problems, err := check(op, body)
-		return slices.DeleteFunc(problems, func(problem string) bool {
-			return slices.ContainsFunc(nullable[op], func(pointer string) bool {
-				return strings.HasPrefix(problem, pointer+" is null, ")
-			})
-		}), err
-	}
-}
-
-// TestAcceptingNull checks the check of the dry run on update_resource_action_group, whose
-// actions the API accepts null for, as the map of the models says, though the published spec
-// types them as a list only: null for the actions passes, which the check of the spec alone does
-// not pass, and null for the name and a string for the actions do not. It checks create_tenant
-// too, whose fields accept no null, as the null policy of none of them is accepts: null for its
-// name, which the spec types as a string only, does not pass, and null for its description,
-// which the spec allows and the API reads as the field left out, passes.
-func TestAcceptingNull(t *testing.T) {
-	s, err := specs()
-	if err != nil {
-		t.Fatal(err)
-	}
-	nullable, err := nullFields(modelMap)
-	if err != nil {
-		t.Fatal(err)
-	}
-	const updateGroup = "update_resource_action_group"
-	if got, want := slices.Sorted(slices.Values(nullable[updateGroup])),
-		[]string{"#/actions", "#/description"}; !slices.Equal(got, want) {
-		t.Fatalf("the fields of %s that accept null are %q, want %q", updateGroup, got, want)
-	}
-	if got := nullable["create_tenant"]; len(got) != 0 {
-		t.Fatalf("the fields of create_tenant that accept null are %q, want none", got)
-	}
-	nullActions := `{"actions":null}`
-	if problems, err := s.CheckRequestBody(updateGroup, []byte(nullActions)); err != nil ||
-		len(problems) != 1 {
-		t.Fatalf("the check of the spec of %s for %s found %q, %v; want 1 problem", nullActions,
-			updateGroup, problems, err)
-	}
-	check := acceptingNull(s.CheckRequestBody, nullable)
-	for _, tc := range []struct {
-		op, body string
-		want     int
-	}{
-		{updateGroup, `{"actions":null,"description":null}`, 0},
-		{updateGroup, `{"name":null}`, 1},
-		{updateGroup, `{"actions":"read"}`, 1},
-		{"create_tenant", `{"key":"k","name":"n"}`, 0},
-		{"create_tenant", `{"key":"k","name":null}`, 1},
-		{"create_tenant", `{"key":"k","name":"n","description":null}`, 0},
-	} {
-		problems, err := check(tc.op, []byte(tc.body))
-		if err != nil || len(problems) != tc.want {
-			t.Errorf("the check of %s for %s found %q, %v; want %d problems", tc.body, tc.op,
-				problems, err, tc.want)
-		}
-	}
-	if _, err := nullFields("no-such-map.yaml"); err == nil {
-		t.Error("nullFields of a map that does not exist returned no error")
-	}
 }
 
 // clientRetry is the retry policy of the suite's clients, and clientTimeout the timeout of each

@@ -77,11 +77,15 @@ type ProjectUpdate struct {
 	// the project keeps its description; [Null] sends null, and [Some] sends the value.
 	Description Optional[string] `json:"description,omitzero"`
 
-	// Settings are the project's new settings. Nil leaves them out, and the project keeps its
-	// settings; an empty map that is not nil sends {}.
-	Settings Attributes `json:"settings,omitzero"`
+	// Settings are the project's new settings, which replace its settings as a whole: unset, the
+	// zero value, leaves them out, and the project keeps its settings; [Null] sends null, which
+	// the API stores, so that a read of the project returns nil Settings; and [Some] sends the
+	// map, an empty map as {}, which removes every setting.
+	Settings Optional[Attributes] `json:"settings,omitzero"`
 
-	// ActivePolicyRepoID is the ID of the policy Git repository that the project is to use.
-	// Empty leaves it out, and the project keeps the one it uses.
-	ActivePolicyRepoID string `json:"active_policy_repo_id,omitzero"`
+	// ActivePolicyRepoID is the ID of the policy Git repository that the project is to use:
+	// unset, the zero value, leaves it out, and the project keeps the one it uses; [Some] sends
+	// the ID; and [Null] sends null, which switches the project back to Permit's policy, with no
+	// repository.
+	ActivePolicyRepoID Optional[string] `json:"active_policy_repo_id,omitzero"`
 }

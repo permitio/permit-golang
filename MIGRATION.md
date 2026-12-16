@@ -1224,17 +1224,19 @@ that another project of the organization has is a `*permit.Error` that matches
 the API may have created the project when a request got no complete reply.
 
 <a id="M-projects-5"></a>
-### M-projects-5: Projects.Update takes models.ProjectUpdate, which can send a null description
+### M-projects-5: Projects.Update takes models.ProjectUpdate, which can send null
 
 - v1: `api.Projects.Update`
 - v2: `permit.ProjectsService.Update`
 
 Build the change as a struct literal of `models.ProjectUpdate`, in place of
 `models.NewProjectUpdate` and its setters. The request holds only the fields that are set, and
-the project keeps the others. `Description` is a `models.Optional[string]`: unset leaves it out,
-and the project keeps its description; `models.Null[string]()` sends null, which v1 could not
-send; and `models.Some("...")` sends the value. `Name` and `ActivePolicyRepoID` are plain
-strings, left out when empty, and `Settings` is sent when it is not nil, an empty map as `{}`.
+the project keeps the others. `Description`, `Settings` and `ActivePolicyRepoID` are each a
+`models.Optional`: unset leaves the field out, and the project keeps its value; `models.Null`
+sends null, which v1 could not send; and `models.Some` sends the value. Null clears the
+description, stores null for the settings, and switches the project from its policy repository
+back to Permit's policy. `Some` of the settings replaces them as a whole, an empty map as `{}`.
+`Name` is a plain string, left out when empty.
 
 <a id="M-projects-6"></a>
 ### M-projects-6: Projects.Delete of a project that is gone returns nil
@@ -2021,10 +2023,9 @@ request for the call.
 
 `ResourceActionGroupsService.Update(ctx, resourceKey, actionGroupKey, update)` is new: v1 had no
 update of an action group. It takes a `models.ResourceActionGroupUpdate`, whose request holds
-only the fields that are set. Its `Actions` are a `models.Optional[[]string]`: unset leaves them
-out, `models.Some` sends the keys, and `models.Null[[]string]()` sends null. Set the actions in
-each update, to the keys of the actions that the group keeps: an update that leaves them out may
-remove them all.
+only the fields that are set. Its `Actions` are a `[]string`: nil leaves them out, and an empty
+slice that is not nil sends `[]`, a group without actions. Set the actions in each update, to the
+keys of the actions that the group keeps: an update that leaves them out may remove them all.
 
 <a id="M-action-groups-2"></a>
 ### M-action-groups-2: GetById and GetByKey become Get

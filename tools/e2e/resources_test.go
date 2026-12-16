@@ -331,7 +331,7 @@ func resourceActionGroupLifecycle(s *suite) func(t *testing.T) {
 		}
 		updated, err := c.ResourceActionGroups.Update(ctx, key, group,
 			models.ResourceActionGroupUpdate{
-				Name: "Renamed editing", Actions: models.Some([]string{"read"}),
+				Name: "Renamed editing", Actions: []string{"read"},
 			})
 		if err != nil {
 			t.Fatalf("Update of the action group %s of %s: %v", group, key, err)

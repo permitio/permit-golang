@@ -71,8 +71,8 @@ type ResourceActionGroupCreate struct {
 // that it sets, and the zero ResourceActionGroupUpdate sends {}.
 //
 // Set Actions in each update, to the keys of the actions that the group keeps, also when the
-// update changes only another field: the API has been seen to remove every action of a group
-// when an update leaves its actions out.
+// update changes only another field: nil Actions leave them out, and the API has been seen to
+// remove every action of a group when an update leaves its actions out.
 type ResourceActionGroupUpdate struct {
 	// Name is the action group's new name. Empty leaves it out.
 	Name string `json:"name,omitzero"`
@@ -86,8 +86,7 @@ type ResourceActionGroupUpdate struct {
 	Attributes Attributes `json:"attributes,omitzero"`
 
 	// Actions are the keys of the actions of the resource that the group holds after the update,
-	// which replace those it holds: unset, the zero value, leaves them out, as the type says;
-	// [Some] sends the keys, and Some of an empty slice sends [], a group without actions; and
-	// [Null] sends null.
-	Actions Optional[[]string] `json:"actions,omitzero"`
+	// which replace those it holds. Nil leaves them out, as the type says, and an empty slice that
+	// is not nil sends [], a group without actions.
+	Actions []string `json:"actions,omitzero"`
 }

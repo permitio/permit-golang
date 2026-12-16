@@ -574,20 +574,20 @@ func TestResourceActionGroupBodies(t *testing.T) {
 		{
 			"update_resource_action_group.null.golden", updateActionGroupRoute,
 			update(models.ResourceActionGroupUpdate{
-				Description: models.Null[string](), Actions: models.Null[[]string](),
+				Description: models.Null[string](),
 			}),
 		},
 		{
 			"update_resource_action_group.empty.golden", updateActionGroupRoute,
 			update(models.ResourceActionGroupUpdate{
-				Attributes: models.Attributes{}, Actions: models.Some([]string{}),
+				Attributes: models.Attributes{}, Actions: []string{},
 			}),
 		},
 		{
 			"update_resource_action_group.values.golden", updateActionGroupRoute,
 			update(models.ResourceActionGroupUpdate{
 				Name: "G", Description: models.Some(""), Attributes: attributes,
-				Actions: models.Some([]string{"read", "write"}),
+				Actions: []string{"read", "write"},
 			}),
 		},
 	} {
@@ -607,8 +607,7 @@ func TestResourceActionGroupBodies(t *testing.T) {
 }
 
 // TestResourceActionGroupBodiesThatCannotBeJSON checks that a create and an update that hold a
-// value that JSON cannot hold in the attributes of the action group, and an update whose actions
-// are Some of a nil slice, which would send null in place of a value, are errors that match
+// value that JSON cannot hold in the attributes of the action group are errors that match
 // ErrInvalidConfig and name the operation, and send no request.
 func TestResourceActionGroupBodiesThatCannotBeJSON(t *testing.T) {
 	api := mockpermit.NewAPI(t)
@@ -619,15 +618,12 @@ func TestResourceActionGroupBodiesThatCannotBeJSON(t *testing.T) {
 		})
 	_, updateErr := c.ResourceActionGroups.Update(t.Context(), "r", "g",
 		models.ResourceActionGroupUpdate{Attributes: models.Attributes{"n": math.NaN()}})
-	_, nilErr := c.ResourceActionGroups.Update(t.Context(), "r", "g",
-		models.ResourceActionGroupUpdate{Actions: models.Some[[]string](nil)})
 	for i, tc := range []struct {
 		op  string
 		err error
 	}{
 		{opCreateResourceActionGroup, createErr},
 		{opUpdateResourceActionGroup, updateErr},
-		{opUpdateResourceActionGroup, nilErr},
 	} {
 		if !errors.Is(tc.err, ErrInvalidConfig) || !strings.Contains(tc.err.Error(), tc.op) {
 			t.Errorf("call %d returned %v, want an error that matches ErrInvalidConfig and names "+

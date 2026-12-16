@@ -1600,9 +1600,7 @@ know for the operation, which it would otherwise ignore, a filter that the SDK s
 does not model, and a repeated value of a filter that takes one, removes with a DELETE whose body
 names an object, such as the unassignment of a role, only the object whose identity fields all equal
 the body's, so the unassignment of a role in a tenant never removes a role on an instance, and
-checks each request body with the walker of `tools/drift`, which also accepts null for a top-level
-field of the request whose null policy in `tools/drift/model-map.yaml` is `accepts`, as the API
-does, though the spec does not say so. As the API, it answers with 409 a `PUT` of a user that the
+checks each request body with the walker of `tools/drift`. As the API, it answers with 409 a `PUT` of a user that the
 environment does not have while another `PUT` creates that user, and the create of an action group
 whose key an action of the resource has. The SDK's clients of a dry run call a fake PDP beside it,
 `Fake.StartPDP`, which answers the decisions and the lists of the PDP that the scenarios send from

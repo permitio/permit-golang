@@ -223,7 +223,7 @@ func projectCases() []wireCase {
 				return c.Projects.Update(ctx, "50%é", models.ProjectUpdate{
 					Name:        "Renamed project",
 					Description: models.Null[string](),
-					Settings:    models.Attributes{"limit": 10},
+					Settings:    models.Some(models.Attributes{"limit": 10}),
 				})
 			},
 			Request: wireRequest{

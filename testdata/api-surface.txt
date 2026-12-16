@@ -701,10 +701,10 @@ models: type ProjectRead struct, Settings Attributes
 models: type ProjectRead struct, URNNamespace string
 models: type ProjectRead struct, UpdatedAt Time
 models: type ProjectUpdate struct
-models: type ProjectUpdate struct, ActivePolicyRepoID string
+models: type ProjectUpdate struct, ActivePolicyRepoID Optional[string]
 models: type ProjectUpdate struct, Description Optional[string]
 models: type ProjectUpdate struct, Name string
-models: type ProjectUpdate struct, Settings Attributes
+models: type ProjectUpdate struct, Settings Optional[Attributes]
 models: type ProxyConfigCreate struct
 models: type ProxyConfigCreate struct, AuthMechanism AuthMechanism
 models: type ProxyConfigCreate struct, Key string
@@ -823,7 +823,7 @@ models: type ResourceActionGroupRead struct, ProjectID string
 models: type ResourceActionGroupRead struct, ResourceID string
 models: type ResourceActionGroupRead struct, UpdatedAt Time
 models: type ResourceActionGroupUpdate struct
-models: type ResourceActionGroupUpdate struct, Actions Optional[[]string]
+models: type ResourceActionGroupUpdate struct, Actions []string
 models: type ResourceActionGroupUpdate struct, Attributes Attributes
 models: type ResourceActionGroupUpdate struct, Description Optional[string]
 models: type ResourceActionGroupUpdate struct, Name string

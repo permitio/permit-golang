@@ -38,7 +38,7 @@ func ExampleResourceActionGroupsService() {
 	group, err := client.ResourceActionGroups.Update(ctx, "document", "editing",
 		models.ResourceActionGroupUpdate{
 			Name:    "Renamed editing",
-			Actions: models.Some([]string{"read"}),
+			Actions: []string{"read"},
 		})
 	if err != nil {
 		fmt.Println(err)

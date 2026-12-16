@@ -717,9 +717,10 @@ models:
   # A project, as a create sends it, as an update sends it and as the API returns it. A create
   # reads null for a field that the schema does not require as the field left out, as every
   # create does, but for initial_environments, a list with a default, whose null it rejects. An
-  # update stores null for the description, which clears it, and rejects null for the name, the
-  # settings and the policy repository, which only a value changes. These null policies are not
-  # measured yet: the phase api.projects of the local harness confirms them.
+  # update stores null for the description, which clears it, for the settings, and for the policy
+  # repository, which switches the project back to Permit's policy, and rejects null for the name,
+  # which only a value changes: these are measured. The null policies of a create are not measured
+  # yet: the phase api.projects of the local harness confirms them.
   ProjectCreate:
     schema: ProjectCreate
     fields:
@@ -748,8 +749,8 @@ models:
     fields:
       name: {required: false, null_policy: rejects}
       description: {required: false, null_policy: accepts}
-      settings: {required: false, null_policy: rejects}
-      active_policy_repo_id: {required: false, null_policy: rejects}
+      settings: {required: false, null_policy: accepts}
+      active_policy_repo_id: {required: false, null_policy: accepts}
   # A proxy config, as a create and an update send it and as the API returns it, with its
   # mapping rules. A create reads null for a field that the schema does not require and that has
   # no default as the field left out, as every create does, and rejects null for the fields with
@@ -955,9 +956,9 @@ models:
   # returns it. A create reads null for the description and the attributes, which have no
   # default, as the fields left out, as every create does, and rejects null for its required
   # fields and for the actions, which have a default. An update accepts null for the description,
-  # which clears it, and for the actions, and rejects null for the name and the attributes, which
-  # only a value changes. These null policies are not measured yet: the phase
-  # api.resource_action_groups of the local harness confirms them.
+  # which clears it, and rejects null for the name, the attributes and the actions, which only a
+  # value changes. The null of the actions of an update is measured; the phase
+  # api.resource_action_groups of the local harness confirms the other null policies.
   ResourceActionGroupCreate:
     schema: ResourceActionGroupCreate
     fields:
@@ -987,7 +988,7 @@ models:
       name: {required: false, null_policy: rejects}
       description: {required: false, null_policy: accepts}
       attributes: {required: false, null_policy: rejects}
-      actions: {required: false, null_policy: accepts}
+      actions: {required: false, null_policy: rejects}
   # A resource of an environment, as a create, a replace and an update send it and as the API
   # returns it. A create and a replace read null for a field that the schema does not require
   # as the field left out, as every create does, and reject null for a required one. An update

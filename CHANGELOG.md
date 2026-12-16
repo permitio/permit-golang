@@ -231,10 +231,10 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   list.
   Each environment is a `models.EnvironmentCreate`, with its settings and the configuration of
   its JSON Web Key Sets, `models.JwksConfig`.
-- `models.ProjectUpdate.Description` is a `models.Optional[string]`, so an update can send null
-  for the description with `models.Null[string]()`; the other fields of an update are left out
-  when they are their zero value, such as an empty name or nil settings, and the project keeps
-  them.
+- `models.ProjectUpdate.Description`, `Settings` and `ActivePolicyRepoID` are `models.Optional`
+  fields, so an update can send null for each with `models.Null`: null clears the description,
+  stores null for the settings, and switches the project from its policy repository back to
+  Permit's policy. `Name` is left out when it is empty, and the project keeps it.
 - A key of a project is sent as one segment of the path, escaped, so a key that holds a `/` or a
   `%` names that project; an empty key, `.` or `..` is an error that matches `ErrInvalidConfig`,
   and no request is sent. `Delete` returns nil when the API answers 404, as the project is gone
@@ -465,10 +465,11 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   resource whose key was the group's key, so it deleted that action, or failed and left the group
   in place.
 - `Update` is new: v1 had no update of an action group. In `models.ResourceActionGroupUpdate`,
-  `Description` and `Actions` are `models.Optional` fields: unset leaves the field out,
-  `models.Null` sends null and `models.Some` sends the value, `[]` for an empty slice; `Name` is
-  left out when empty, and `Attributes` when nil. Set `Actions` in each update to the keys of the
-  actions that the group keeps: an update that leaves them out may remove them all.
+  `Description` is a `models.Optional` field: unset leaves it out, `models.Null` sends null and
+  `models.Some` sends the value; `Name` is left out when empty, and `Attributes` and `Actions`
+  when nil, and an empty slice of `Actions` that is not nil sends `[]`. Set `Actions` in each
+  update to the keys of the actions that the group keeps: an update that leaves them out may
+  remove them all.
 - The list sends no attribute filter: v1's `ListByAttributes` never sent its filter, and listed
   every action group of the resource. Filter the action groups that `List` or `All` return by
   their `Attributes` instead.

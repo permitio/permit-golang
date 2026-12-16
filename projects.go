@@ -141,6 +141,8 @@ func (s *ProjectsService) Create(ctx context.Context, project models.ProjectCrea
 //
 //   - for a projectKey that is empty, . or ..: an error that matches [ErrInvalidConfig], and no
 //     request;
+//   - for a field of update that cannot be JSON, such as Settings that are [models.Some] of a nil
+//     map: an error that matches ErrInvalidConfig, and no request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     which matches [ErrNotFound] when the organization has no such project, and whose Detail
 //     names each field that the API rejects for a 422;

@@ -384,8 +384,8 @@ func TestDeleteProjectThatIsGone(t *testing.T) {
 // files in testdata/golden: a project with the required fields only; one with every field, an
 // initial environment with every field and text that an encoder may escape; one with an empty
 // list of initial environments, which the API reads as no environments; the zero update, which
-// changes nothing; an update that sends null for the description; and one that sets each field,
-// the empty description and empty settings among them.
+// changes nothing; an update that sends null for the description, the settings and the policy
+// repository; and one that sets each field, the empty description and empty settings among them.
 func TestProjectBodies(t *testing.T) {
 	every := models.ProjectCreate{
 		Key: "p", URNNamespace: "ns", Name: "<P> & Q",
@@ -434,13 +434,16 @@ func TestProjectBodies(t *testing.T) {
 		{"update_project.unset.golden", updateProjectRoute, update(models.ProjectUpdate{})},
 		{
 			"update_project.null.golden", updateProjectRoute,
-			update(models.ProjectUpdate{Description: models.Null[string]()}),
+			update(models.ProjectUpdate{
+				Description: models.Null[string](), Settings: models.Null[models.Attributes](),
+				ActivePolicyRepoID: models.Null[string](),
+			}),
 		},
 		{
 			"update_project.values.golden", updateProjectRoute,
 			update(models.ProjectUpdate{
-				Name: "P", Description: models.Some(""), Settings: models.Attributes{},
-				ActivePolicyRepoID: fixtures.UUIDKey,
+				Name: "P", Description: models.Some(""), Settings: models.Some(models.Attributes{}),
+				ActivePolicyRepoID: models.Some(fixtures.UUIDKey),
 			}),
 		},
 	} {
@@ -457,6 +460,21 @@ func TestProjectBodies(t *testing.T) {
 			requests[0].ExpectBytes(t, filepath.Join("testdata", "golden", tc.golden))
 		})
 	}
+}
+
+// TestProjectUpdateOfNilSettings checks that an update whose settings are Some of a nil map, which
+// would send null in place of a value, is an error that matches ErrInvalidConfig and names the
+// operation, and sends no request.
+func TestProjectUpdateOfNilSettings(t *testing.T) {
+	api := mockpermit.NewAPI(t)
+	c := projectClient(t, api)
+	_, err := c.Projects.Update(t.Context(), "p",
+		models.ProjectUpdate{Settings: models.Some[models.Attributes](nil)})
+	if !errors.Is(err, ErrInvalidConfig) || !strings.Contains(err.Error(), opUpdateProject) {
+		t.Errorf("Update returned %v, want an error that matches ErrInvalidConfig and names %s",
+			err, opUpdateProject)
+	}
+	api.AssertUntouched()
 }
 
 // TestProjectRetries checks when a call of the projects sends its request again: Create, which

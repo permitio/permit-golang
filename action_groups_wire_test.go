@@ -208,7 +208,7 @@ func actionGroupCases() []wireCase {
 				return c.ResourceActionGroups.Update(ctx, "document", "a/b",
 					models.ResourceActionGroupUpdate{
 						Name: "Renamed editing", Description: models.Null[string](),
-						Actions: models.Some([]string{"read"}),
+						Actions: []string{"read"},
 					})
 			},
 			Request: wireRequest{

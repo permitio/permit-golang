@@ -178,7 +178,8 @@ func (s *ResourceActionGroupsService) Create(ctx context.Context, resourceKey st
 // or ID is resourceKey, with
 // PATCH /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/action_groups/{action_group_id},
 // and returns it as the API stores it. The request holds only the fields of update that are set,
-// as [models.ResourceActionGroupUpdate] says: an update whose Actions are unset sends no actions.
+// as [models.ResourceActionGroupUpdate] says: an update whose Actions are nil sends no actions,
+// and one whose Actions are an empty slice that is not nil sends [].
 //
 // Set the Actions of update to the keys of the actions that the group keeps, also when the update
 // changes only another field, such as its name: the API has been seen to remove every action of
@@ -194,9 +195,8 @@ func (s *ResourceActionGroupsService) Create(ctx context.Context, resourceKey st
 //   - for a scope without an environment, or a resourceKey or an actionGroupKey that is empty,
 //     . or ..: an error that matches [ErrInvalidConfig], and no request for the action group;
 //     without WithScope, the lookup of the scope comes first;
-//   - for a field of update that cannot be JSON, such as an attribute whose value is a function,
-//     or Actions that are [models.Some] of a nil slice: an error that matches ErrInvalidConfig,
-//     and no request for the action group;
+//   - for a field of update that cannot be JSON, such as an attribute whose value is a function:
+//     an error that matches ErrInvalidConfig, and no request for the action group;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     which matches [ErrNotFound] when the environment has no such resource, or the resource no
 //     such action group, and whose Detail names each field that the API rejects for a 422;

@@ -3,18 +3,11 @@ package scripts
 import (
 	"encoding/json"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-
-	"golang.org/x/mod/module"
 )
-
-// dryrunModule is the module version that the dry run of the fixture builds: the Version of its
-// version.go, 2.1.0, with the suffix -dryrun.
-var dryrunModule = module.Version{Path: "example.com/m/v2", Version: "v2.1.0-dryrun"}
 
 // The stubs of the dry run's tools append their command lines to the file STUB_LOG names.
 // releasecheck lanes prints STUB_LANES and exits with STUB_LANES_EXIT; any other releasecheck
@@ -53,56 +46,22 @@ exit "${STUB_ZIPCHECK:-0}"
 `
 )
 
-// dryrunCase is a run of release-dryrun.sh: its arguments, the zip that zipcheck writes and the
-// hash it prints, the files of the repository that change, and the environment that changes.
-type dryrunCase struct {
-	name string
-	// args are the arguments, HEAD's commit when nil.
-	args []string
-	// zip is the zip that zipcheck writes, and hash the hash it prints, the genuine zip's by
-	// default.
-	zip  []byte
-	hash string
-	// files replace files of the repository, and an empty content removes the file; env adds to
-	// the environment.
-	files map[string]string
-	env   []string
-	// wantExit is the exit code, want parts of what the script prints, and ran the tools that
-	// it ran, in order, each by a prefix of its command line; {head} in want and ran is HEAD's
-	// commit, and <root> in ran the repository root.
-	wantExit int
-	want     []string
-	ran      []string
-}
-
-// dryrunResult is a run of release-dryrun.sh: its result; the commit that HEAD names; the tools
-// it ran, with the repository root and that commit written <root> and {head}; and the runs of CI
-// and the harness evidence that it gave releasecheck.
-type dryrunResult struct {
-	scriptResult
-	head             string
-	ran              []string
-	ciRuns, evidence string
-}
-
-// writeDryrunStubs writes the stubs of the dry run's tools, and returns their directory.
-func writeDryrunStubs(t *testing.T) string {
+// newDryrunRepository makes a git repository in which release-dryrun.sh would pass: its version.go
+// has the Version 2.1.0, and bin/ links to the stubs of the dry run's tools in stubs. changed
+// replaces files of the repository, and an empty content leaves the file out. It returns the
+// repository and its HEAD.
+func newDryrunRepository(
+	t *testing.T,
+	stubs string,
+	changed map[string]string,
+) (root, head string) {
 	t.Helper()
-	dir := t.TempDir()
-	writeExecutable(t, dir, "releasecheck", releasecheckStub)
-	writeExecutable(t, dir, "apisurface", apisurfaceStub)
-	writeExecutable(t, dir, "zipcheck", dryrunZipcheckStub)
-	return dir
-}
-
-// runDryrun runs release-dryrun.sh in a git repository whose version.go has the Version 2.1.0,
-// with the stubs of its tools in bin, from writeDryrunStubs, and the real go, git and jq.
-func runDryrun(t *testing.T, tc dryrunCase, bin string, genuine []byte, hash string) dryrunResult {
-	t.Helper()
-	root := t.TempDir()
+	root = t.TempDir()
 	linkScripts(t, root, "release-dryrun.sh", "release-verify.sh")
 	for _, tool := range []string{"releasecheck", "apisurface", "zipcheck"} {
-		linkFile(t, root, "bin/"+tool, filepath.Join(bin, tool))
+		if _, ok := changed["bin/"+tool]; !ok {
+			linkFile(t, root, "bin/"+tool, filepath.Join(stubs, tool))
+		}
 	}
 	files := map[string]string{
 		"version.go": "package permit\n\n// Version is the version.\nconst Version = \"2.1.0\"\n",
@@ -110,83 +69,19 @@ func runDryrun(t *testing.T, tc dryrunCase, bin string, genuine []byte, hash str
 			"ProjectsService.List org-key api.projects\nAPIKeysService.Get org-key api.api_keys\n" +
 			"ProjectsService.Create org-key api.projects\n",
 	}
-	maps.Copy(files, tc.files)
-	for name, content := range files {
-		if content != "" {
-			continue
-		}
-		delete(files, name)
-		err := os.Remove(filepath.Join(root, filepath.FromSlash(name)))
-		if err != nil && !os.IsNotExist(err) {
-			t.Fatal(err)
-		}
-	}
+	maps.Copy(files, changed)
+	maps.DeleteFunc(files, func(_, content string) bool { return content == "" })
 	writeFiles(t, root, files)
-	stubDir := filepath.Join(root, "stubdir")
-	zip := genuine
-	if tc.zip != nil {
-		zip = tc.zip
-	}
-	if err := os.MkdirAll(stubDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(stubDir, "module.zip"), zip, 0o600); err != nil {
-		t.Fatal(err)
-	}
 	gitInit(t, root)
-	head := commit(t, root, "The release.")
-	log := filepath.Join(root, "tools.log")
-	env := append(gitEnv(root), offline...)
-	env = append(env, "STUB_LOG="+log, "STUB_DIR="+stubDir, "STUB_HASH="+orHash(tc.hash, hash),
-		"STUB_LANES=go1.26.0\ngo1.26.9\ngo1.27.2\n")
-	env = append(env, tc.env...)
-	args := tc.args
-	if args == nil {
-		args = []string{head}
-	}
-
-	result := dryrunResult{
-		scriptResult: runScript(t, root, env,
-			filepath.Join(root, ".github/scripts/release-dryrun.sh"), args...),
-		head: head,
-	}
-
-	if data, err := os.ReadFile(log); err == nil {
-		for line := range strings.Lines(string(data)) {
-			line = strings.ReplaceAll(strings.ReplaceAll(line, root, "<root>"), head, "{head}")
-			result.ran = append(result.ran, strings.TrimSpace(line))
-		}
-	} else if !os.IsNotExist(err) {
-		t.Fatal(err)
-	}
-	result.ciRuns = readStubFile(t, stubDir, "ci-runs.json")
-	result.evidence = readStubFile(t, stubDir, "evidence.json")
-	return result
+	return root, commit(t, root, "The release.")
 }
 
-// readStubFile returns the content of the file that a stub copied into dir, or "" when it copied
-// none.
-func readStubFile(t *testing.T, dir, name string) string {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join(dir, name))
-	if err != nil && !os.IsNotExist(err) {
-		t.Fatal(err)
-	}
-	return string(data)
-}
-
-// orHash returns hash, or def when hash is empty.
-func orHash(hash, def string) string {
-	if hash == "" {
-		return def
-	}
-	return hash
-}
-
+// TestReleaseDryrun checks the checks that the dry run of a release runs, with the real go, git
+// and jq: it runs each of them whatever the others did, and passes only when each of them does.
 func TestReleaseDryrun(t *testing.T) {
 	t.Parallel()
-	genuine, hash := moduleZip(t, dryrunModule, moduleFiles)
-	tampered, _ := moduleZip(t, dryrunModule, map[string]string{
+	genuine, hash := moduleZip(t, "v2.1.0-dryrun", moduleFiles)
+	tampered, _ := moduleZip(t, "v2.1.0-dryrun", map[string]string{
 		"go.mod": moduleFiles["go.mod"], "LICENSE": moduleFiles["LICENSE"],
 		"m.go": moduleFiles["m.go"], "install.go": "package m\n\nfunc init() {}\n",
 	})
@@ -196,7 +91,22 @@ func TestReleaseDryrun(t *testing.T) {
 	migration := "apisurface -mode migration -root <root>"
 	build := "zipcheck -repo <root> -version v2.1.0-dryrun -out "
 	check := "zipcheck -zip "
-	tests := []dryrunCase{
+	tests := []struct {
+		name string
+		// args are the arguments, HEAD's commit when nil.
+		args []string
+		// zip is the zip that zipcheck writes, the genuine one when empty.
+		zip string
+		// files replace files of the repository, and an empty content leaves the file out; env
+		// adds to the environment.
+		files, env map[string]string
+		// wantExit is the exit code, want parts of what the script prints, and ran the tools
+		// that it ran, in order, each by a prefix of its command line; {head} in want and ran is
+		// HEAD's commit, and <root> in ran the repository root.
+		wantExit int
+		want     []string
+		ran      []string
+	}{
 		{
 			name: "a pull request whose release would pass", wantExit: 0,
 			ran: []string{lanes, validate, migration, build, check},
@@ -219,29 +129,40 @@ func TestReleaseDryrun(t *testing.T) {
 			},
 		},
 		{
-			name: "a release that validate fails", env: []string{"STUB_VALIDATE=1"}, wantExit: 1,
-			ran:  []string{lanes, validate, migration, build, check},
-			want: []string{"release-dryrun: verify passed\n", "release-dryrun: FAIL: validate\n"},
+			name:     "a release that validate fails",
+			env:      map[string]string{"STUB_VALIDATE": "1"},
+			wantExit: 1,
+			ran:      []string{lanes, validate, migration, build, check},
+			want: []string{
+				"release-dryrun: verify passed\n",
+				"release-dryrun: FAIL: validate\n",
+			},
 		},
 		{
-			name: "a migration check that did not run", env: []string{"STUB_MIGRATION=2"},
-			wantExit: 2, ran: []string{lanes, validate, migration, build, check},
+			name:     "a migration check that did not run",
+			env:      map[string]string{"STUB_MIGRATION": "2"},
+			wantExit: 2,
+			ran:      []string{lanes, validate, migration, build, check},
 			want: []string{
 				"release-dryrun: did not run: migration (exit 2)\n",
 				"release-dryrun: DID NOT RUN\n",
 			},
 		},
 		{
-			name: "a zip that zipcheck fails", env: []string{"STUB_ZIPCHECK=1"}, wantExit: 1,
-			ran: []string{lanes, validate, migration, build},
+			name:     "a zip that zipcheck fails",
+			env:      map[string]string{"STUB_ZIPCHECK": "1"},
+			wantExit: 1,
+			ran:      []string{lanes, validate, migration, build},
 			want: []string{
 				"release-dryrun: verify does not run, as zipcheck did not pass\n",
 				"release-dryrun: did not run: verify\n", "release-dryrun: FAIL: zipcheck\n",
 			},
 		},
 		{
-			name: "a zipcheck that printed no hash", hash: "sha256:abc", wantExit: 2,
-			ran: []string{lanes, validate, migration, build},
+			name:     "a zipcheck that printed no hash",
+			env:      map[string]string{"STUB_HASH": "sha256:abc"},
+			wantExit: 2,
+			ran:      []string{lanes, validate, migration, build},
 			want: []string{
 				"release-dryrun: zipcheck printed no h1: hash of the module at v2.1.0-dryrun\n",
 				"release-dryrun: did not run: verify (exit 2)\n",
@@ -249,7 +170,7 @@ func TestReleaseDryrun(t *testing.T) {
 		},
 		{
 			name: "a zipcheck that printed the hash of another version", wantExit: 2,
-			env: []string{"STUB_VERSION=v2.1.0"},
+			env: map[string]string{"STUB_VERSION": "v2.1.0"},
 			ran: []string{lanes, validate, migration, build},
 			want: []string{
 				"release-dryrun: zipcheck printed no h1: hash of the module at v2.1.0-dryrun\n",
@@ -276,9 +197,13 @@ func TestReleaseDryrun(t *testing.T) {
 				"\"<version>\"\n"},
 		},
 		{
-			name: "test legs that releasecheck cannot read", wantExit: 2,
-			env: []string{"STUB_LANES_EXIT=2", "STUB_LANES=releasecheck: DID NOT RUN: ci.yml: " +
-				"no such file or directory\nreleasecheck: DID NOT RUN\n"},
+			name:     "test legs that releasecheck cannot read",
+			wantExit: 2,
+			env: map[string]string{
+				"STUB_LANES_EXIT": "2",
+				"STUB_LANES": "releasecheck: DID NOT RUN: ci.yml: " +
+					"no such file or directory\nreleasecheck: DID NOT RUN\n",
+			},
 			ran: []string{lanes},
 			want: []string{
 				"releasecheck: DID NOT RUN: ci.yml: no such file or directory\n",
@@ -287,7 +212,10 @@ func TestReleaseDryrun(t *testing.T) {
 			},
 		},
 		{
-			name: "no test legs", wantExit: 2, env: []string{"STUB_LANES="}, ran: []string{lanes},
+			name:     "no test legs",
+			wantExit: 2,
+			env:      map[string]string{"STUB_LANES": ""},
+			ran:      []string{lanes},
 			want: []string{"release-dryrun: releasecheck lanes printed no Go release of a test " +
 				"leg of .github/workflows/ci.yml\n"},
 		},
@@ -297,64 +225,76 @@ func TestReleaseDryrun(t *testing.T) {
 			want:  []string{"release-dryrun: zipcheck is not at "},
 		},
 	}
-	stubs := writeDryrunStubs(t)
+	stubs := t.TempDir()
+	writeExecutable(t, stubs, "releasecheck", releasecheckStub)
+	writeExecutable(t, stubs, "apisurface", apisurfaceStub)
+	writeExecutable(t, stubs, "zipcheck", dryrunZipcheckStub)
+	// The script changes nothing in the repository, so the cases that change no file share one.
+	sharedRoot, sharedHead := newDryrunRepository(t, stubs, nil)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			result := runDryrun(t, tt, stubs, genuine, hash)
+			root, head := sharedRoot, sharedHead
+			if tt.files != nil {
+				root, head = newDryrunRepository(t, stubs, tt.files)
+			}
+			stubDir := t.TempDir()
+			log, zip, args := filepath.Join(stubDir, "tools.log"), tt.zip, tt.args
+			if zip == "" {
+				zip = genuine
+			}
+			if args == nil {
+				args = []string{head}
+			}
+			writeFiles(t, stubDir, map[string]string{"module.zip": zip})
 
-			if result.exit != tt.wantExit {
-				t.Errorf("release-dryrun.sh exited %d, want %d:\n%s%s", result.exit,
-					tt.wantExit, result.stdout, result.stderr)
+			result := runLinked(t, root, append(gitEnv(root), environ(offline, map[string]string{
+				"STUB_LOG": log, "STUB_DIR": stubDir, "STUB_HASH": hash,
+				"STUB_LANES": "go1.26.0\ngo1.26.9\ngo1.27.2\n",
+			}, tt.env)...), "release-dryrun.sh", args...)
+
+			names := strings.NewReplacer("{head}", head, "<root>", root)
+			for i := range tt.want {
+				tt.want[i] = names.Replace(tt.want[i])
 			}
-			for _, part := range tt.want {
-				if part = strings.ReplaceAll(part, "{head}", result.head); !strings.Contains(
-					result.stdout, part) {
-					t.Errorf("release-dryrun.sh printed\n%s\nwant %q", result.stdout, part)
-				}
+			result.check(t, tt.wantExit, tt.want...)
+			ran := strings.Split(strings.TrimSuffix(readFile(t, log), "\n"), "\n")
+			if !slices.EqualFunc(ran, tt.ran, func(got, want string) bool {
+				return strings.HasPrefix(got, names.Replace(want))
+			}) && (tt.ran != nil || ran[0] != "") {
+				t.Errorf("the tools ran\n%q\nwant\n%q", ran, tt.ran)
 			}
-			if !slices.EqualFunc(result.ran, tt.ran, strings.HasPrefix) {
-				t.Errorf("the tools ran\n%q\nwant\n%q", result.ran, tt.ran)
+			if tt.wantExit == 0 {
+				checkDryrunInputs(t, head, readFile(t, filepath.Join(stubDir, "ci-runs.json")),
+					readFile(t, filepath.Join(stubDir, "evidence.json")))
 			}
 		})
 	}
 }
 
-// The run of CI that the dry run gives releasecheck is one push of the commit that succeeded,
-// in its latest attempt; and the harness evidence is of the commit, on each Go release that
-// releasecheck lanes printed, with each phase of tools/e2e/local-only.txt passed.
-func TestReleaseDryrunInputs(t *testing.T) {
-	t.Parallel()
-	genuine, hash := moduleZip(t, dryrunModule, moduleFiles)
-
-	result := runDryrun(t, dryrunCase{}, writeDryrunStubs(t), genuine, hash)
-
-	if result.exit != 0 {
-		t.Fatalf("release-dryrun.sh exited %d:\n%s%s", result.exit, result.stdout,
-			result.stderr)
+// checkDryrunInputs checks the inputs that the dry run made up for releasecheck: one run of CI, a
+// push of head that succeeded; and harness evidence of head, on each Go release that releasecheck
+// lanes printed, with each phase of tools/e2e/local-only.txt passed.
+func checkDryrunInputs(t *testing.T, head, ciRuns, evidence string) {
+	t.Helper()
+	type run struct {
+		ID         int64  `json:"id"`
+		RunAttempt int    `json:"run_attempt"`
+		HeadSHA    string `json:"head_sha"`
+		Event      string `json:"event"`
+		Status     string `json:"status"`
+		Conclusion string `json:"conclusion"`
 	}
 	var runs struct {
-		TotalCount   int `json:"total_count"`
-		WorkflowRuns []struct {
-			ID         int64  `json:"id"`
-			RunAttempt int    `json:"run_attempt"`
-			HeadSHA    string `json:"head_sha"`
-			Event      string `json:"event"`
-			Status     string `json:"status"`
-			Conclusion string `json:"conclusion"`
-		} `json:"workflow_runs"`
+		TotalCount   int   `json:"total_count"`
+		WorkflowRuns []run `json:"workflow_runs"`
 	}
-	if err := json.Unmarshal([]byte(result.ciRuns), &runs); err != nil {
-		t.Fatalf("the runs of CI are not JSON: %v\n%s", err, result.ciRuns)
+	if err := json.Unmarshal([]byte(ciRuns), &runs); err != nil {
+		t.Fatalf("the runs of CI are not JSON: %v\n%s", err, ciRuns)
 	}
-	if len(runs.WorkflowRuns) != 1 || runs.TotalCount != 1 {
-		t.Fatalf("the runs of CI are %+v; want one run", runs)
-	}
-	if run := runs.WorkflowRuns[0]; run.HeadSHA != result.head || run.Event != "push" ||
-		run.Status != "completed" || run.Conclusion != "success" || run.ID <= 0 ||
-		run.RunAttempt <= 0 {
-		t.Errorf("the run of CI is %+v; want a push of %s that completed with success, with an "+
-			"id and an attempt", run, result.head)
+	want := []run{{1, 1, head, "push", "completed", "success"}}
+	if runs.TotalCount != 1 || !slices.Equal(runs.WorkflowRuns, want) {
+		t.Errorf("the runs of CI are %+v, want %+v", runs, want)
 	}
 	var got struct {
 		SDKCommit    string   `json:"sdk_commit"`
@@ -362,11 +302,10 @@ func TestReleaseDryrunInputs(t *testing.T) {
 		Lanes        []string `json:"lanes"`
 		PassedPhases []string `json:"passed_phases"`
 	}
-	if err := json.Unmarshal([]byte(result.evidence), &got); err != nil {
-		t.Fatalf("the evidence is not JSON: %v\n%s", err, result.evidence)
+	if err := json.Unmarshal([]byte(evidence), &got); err != nil {
+		t.Fatalf("the evidence is not JSON: %v\n%s", err, evidence)
 	}
-	slices.Sort(got.Lanes)
-	if got.SDKCommit != result.head || got.ReportSHA256 != strings.Repeat("0", 64) ||
+	if got.SDKCommit != head || got.ReportSHA256 != strings.Repeat("0", 64) ||
 		!slices.Equal(got.Lanes, []string{"go1.26.0", "go1.26.9", "go1.27.2"}) ||
 		!slices.Equal(got.PassedPhases, []string{"api.api_keys", "api.projects"}) {
 		t.Errorf("the evidence is %+v; want the commit, zeros, the three legs and the two phases",

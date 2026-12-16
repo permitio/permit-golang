@@ -30,16 +30,6 @@ case "$1 $2 $3" in
 esac
 `
 
-// readFile returns the text of the file at path.
-func readFile(t *testing.T, path string) string {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
-}
-
 // TestSpecDriftReport checks that a pull request gets a notice for a difference of the published
 // specs or of the models, and fails only when a check did not complete. What the checks print may
 // hold text of a spec, so it stays between the stop-commands lines.

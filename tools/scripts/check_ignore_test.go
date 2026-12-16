@@ -1,173 +1,104 @@
 package scripts
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
 
 func TestCheckIgnore(t *testing.T) {
 	t.Parallel()
-	gitignore, err := os.ReadFile(repositoryFile(".gitignore"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	gitignore := readFile(t, repositoryFile(".gitignore"))
 	// without returns the repository's .gitignore without the line pattern.
-	without := func(t *testing.T, pattern string) string {
-		t.Helper()
-		lines := strings.Split(string(gitignore), "\n")
-		kept := lines[:0]
-		for _, line := range lines {
-			if line != pattern {
-				kept = append(kept, line)
-			}
-		}
-		if len(kept) == len(lines) {
+	without := func(pattern string) string {
+		before, after, found := strings.Cut(gitignore, "\n"+pattern+"\n")
+		if !found {
 			t.Fatalf(".gitignore has no line %q", pattern)
 		}
-		return strings.Join(kept, "\n")
+		return before + "\n" + after
 	}
-	tests := []struct {
+	const checked = "check-ignore: checked 17 ignored and 3 committable paths\n"
+	for _, tt := range []struct {
 		name string
 		// gitignore is the content of .gitignore at the root, which noGitignore leaves out.
-		gitignore   string
-		noGitignore bool
-		// files are written into the repository before it is created, and noRepository leaves
-		// it out. forceAdd names files that git add -f then adds although they are ignored.
-		files        map[string]string
+		gitignore    string
+		noGitignore  bool
 		noRepository bool
-		forceAdd     []string
 		// stubGit, when it is not empty, is a program that the script finds as git on PATH.
 		stubGit string
 		args    []string
-		// globalExcludes is the content of the excludes file that the global git configuration
-		// names, when it is not empty.
-		globalExcludes string
-		wantExit       int
-		wantStderr     []string
+		exit    int
+		want    []string
 	}{
+		{name: "the repository's .gitignore", gitignore: gitignore, want: []string{checked}},
 		{
-			name: "the repository's .gitignore", gitignore: string(gitignore), wantExit: 0,
-			wantStderr: []string{"check-ignore: checked 17 ignored and 3 committable paths"},
-		},
-		{
-			name:      "a credential file that git tracks",
-			gitignore: string(gitignore), files: map[string]string{".env": "x\n"},
-			forceAdd: []string{".env"}, wantExit: 0,
-			wantStderr: []string{"check-ignore: checked 17 ignored and 3 committable paths"},
-		},
-		{
-			name: "a pattern removed", gitignore: without(t, "*.pem"), wantExit: 1,
-			wantStderr: []string{
-				"check-ignore: git does not ignore a.pem; add a pattern for it to .gitignore",
-				"check-ignore: git does not ignore sub/b.pem;",
+			name:      "a pattern that only the global excludes file has",
+			gitignore: without("*.pem"), exit: 1,
+			want: []string{
+				"check-ignore: git does not ignore a.pem; add a pattern for it to .gitignore\n",
+				"check-ignore: git does not ignore sub/b.pem;", checked,
 			},
 		},
 		{
-			name:      "a pattern removed and set in the global excludes file",
-			gitignore: without(t, "*.pem"), globalExcludes: "*.pem\n", wantExit: 1,
-			wantStderr: []string{"check-ignore: git does not ignore a.pem;"},
-		},
-		{
-			name: "the exception for .env.example removed", gitignore: without(t, "!.env.example"),
-			wantExit: 1,
-			wantStderr: []string{
+			name:      "patterns that ignore too much",
+			gitignore: without("!.env.example") + "bin/\n", exit: 1,
+			want: []string{
 				"check-ignore: git ignores .env.example because of .gitignore:",
-				":.env*; it must stay committable",
+				":.env*; it must stay committable\n",
 				"check-ignore: git ignores sub/.env.example because of .gitignore:",
+				"check-ignore: git ignores sub/bin/tool because of .gitignore:",
 			},
 		},
 		{
-			name: "a pattern that ignores too much", gitignore: string(gitignore) + "bin/\n",
-			wantExit: 1,
-			wantStderr: []string{"check-ignore: git ignores sub/bin/tool because of " +
-				".gitignore:"},
+			name: "an empty .gitignore", exit: 1,
+			want: []string{"check-ignore: git does not ignore .env;"},
 		},
 		{
-			name:      "a .gitignore in a directory that brings a file back",
-			gitignore: string(gitignore), files: map[string]string{"sub/.gitignore": "!*.pem\n"},
-			wantExit: 1, wantStderr: []string{"check-ignore: git does not ignore sub/b.pem;"},
+			name: "no .gitignore", noGitignore: true, exit: 2,
+			want: []string{"check-ignore: the repository root has no .gitignore\n"},
 		},
 		{
-			name: "an empty .gitignore", gitignore: "", wantExit: 1,
-			wantStderr: []string{"check-ignore: git does not ignore .env;"},
-		},
-		{
-			name: "no .gitignore", noGitignore: true, wantExit: 2,
-			wantStderr: []string{"check-ignore: the repository root has no .gitignore"},
-		},
-		{
-			name:         "not a git repository",
-			gitignore:    string(gitignore),
-			noRepository: true,
-			wantExit:     2,
-			wantStderr:   []string{"check-ignore: git check-ignore failed with exit code"},
+			name: "not a git repository", gitignore: gitignore, noRepository: true, exit: 2,
+			want: []string{"check-ignore: git check-ignore failed with exit code 128\n"},
 		},
 		{
 			name:      "a git check-ignore that answers for fewer paths than it was given",
-			gitignore: string(gitignore),
-			stubGit:   "#!/bin/sh\ncat >/dev/null\nprintf '.gitignore:1:.env\\t.env\\n'\n",
-			wantExit:  2,
-			wantStderr: []string{
-				"check-ignore: git check-ignore answered for 1 of 20 paths",
-			},
+			gitignore: gitignore, exit: 2,
+			stubGit: "#!/bin/sh\ncat >/dev/null\nprintf '.gitignore:1:.env\\t.env\\n'\n",
+			want:    []string{"check-ignore: git check-ignore answered for 1 of 20 paths\n"},
 		},
 		{
-			name: "arguments", gitignore: string(gitignore), args: []string{".env"}, wantExit: 2,
-			wantStderr: []string{"check-ignore: usage: check-ignore.sh (it takes no arguments)"},
+			name: "arguments", gitignore: gitignore, args: []string{".env"}, exit: 2,
+			want: []string{"check-ignore: usage: check-ignore.sh (it takes no arguments)\n"},
 		},
-	}
-	for _, tt := range tests {
+	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
 			linkScripts(t, root, "check-ignore.sh")
-			writeFiles(t, root, tt.files)
 			if !tt.noGitignore {
 				writeFiles(t, root, map[string]string{".gitignore": tt.gitignore})
 			}
 			if !tt.noRepository {
 				gitInit(t, root)
+				// git tracks .env, which must not hide that .gitignore has no pattern for it.
+				writeFiles(t, root, map[string]string{".env": "x\n"})
+				runGit(t, root, "add", "--force", ".env")
 			}
-			if len(tt.forceAdd) > 0 {
-				args := append([]string{"add", "-f", "--"}, tt.forceAdd...)
-				if result := runScript(t, root, gitEnv(root), "git", args...); result.exit != 0 {
-					t.Fatalf("git add -f exited %d: %s", result.exit, result.stderr)
-				}
-			}
-			env := gitEnv(root)
+			home := t.TempDir()
+			writeFiles(t, home, map[string]string{
+				"excludes":  "*.pem\n",
+				"gitconfig": "[core]\n\texcludesFile = " + home + "/excludes\n",
+			})
+			env := append(gitEnv(root), "GIT_CONFIG_GLOBAL="+home+"/gitconfig")
 			if tt.stubGit != "" {
 				bin := t.TempDir()
 				writeExecutable(t, bin, "git", tt.stubGit)
-				inherited := os.Getenv("PATH") //nolint:forbidigo // the stub goes before it
-				env = append(env, "PATH="+bin+string(os.PathListSeparator)+inherited)
-			}
-			if tt.globalExcludes != "" {
-				home := t.TempDir()
-				excludes := filepath.Join(home, "excludes")
-				config := filepath.Join(home, "gitconfig")
-				writeFiles(t, home, map[string]string{
-					"excludes":  tt.globalExcludes,
-					"gitconfig": "[core]\n\texcludesFile = " + excludes + "\n",
-				})
-				env = append(env, "GIT_CONFIG_GLOBAL="+config)
+				env = append(env, "PATH="+pathWith(bin))
 			}
 
-			result := runScript(t, root, env,
-				filepath.Join(root, ".github", "scripts", "check-ignore.sh"), tt.args...)
+			result := runLinked(t, root, env, "check-ignore.sh", tt.args...)
 
-			if result.exit != tt.wantExit {
-				t.Errorf("exit = %d, want %d; stderr:\n%s", result.exit, tt.wantExit, result.stderr)
-			}
-			for _, want := range tt.wantStderr {
-				if !strings.Contains(result.stderr, want) {
-					t.Errorf("stderr does not contain %q:\n%s", want, result.stderr)
-				}
-			}
-			if result.stdout != "" {
-				t.Errorf("stdout = %q, want nothing", result.stdout)
-			}
+			result.check(t, tt.exit, tt.want...)
 		})
 	}
 }

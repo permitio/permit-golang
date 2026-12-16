@@ -1,7 +1,6 @@
 package scripts
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -13,195 +12,123 @@ func commitEnv(root string) []string {
 		"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.com")
 }
 
+// runGit runs git in root with a fixed author and no user or system configuration, and fails the
+// test when git fails. It returns what git printed, without the last newline.
+func runGit(t *testing.T, root string, args ...string) string {
+	t.Helper()
+	result := runScript(t, root, commitEnv(root), "git", args...)
+	if result.exit != 0 {
+		t.Fatalf("git %s exited %d: %s", strings.Join(args, " "), result.exit, result.stderr)
+	}
+	return strings.TrimSuffix(result.stdout, "\n")
+}
+
 // commit commits an empty change with message in root and returns its SHA.
 func commit(t *testing.T, root, message string) string {
 	t.Helper()
-	env := commitEnv(root)
-	result := runScript(t, root, env, "git", "commit", "--quiet", "--allow-empty",
-		"--allow-empty-message", "--cleanup=verbatim", "-m", message)
-	if result.exit != 0 {
-		t.Fatalf("git commit exited %d: %s", result.exit, result.stderr)
-	}
-	return revParse(t, root, "HEAD")
-}
-
-func revParse(t *testing.T, root, rev string) string {
-	t.Helper()
-	result := runScript(t, root, gitEnv(root), "git", "rev-parse", "--verify", rev)
-	if result.exit != 0 {
-		t.Fatalf("git rev-parse %s exited %d: %s", rev, result.exit, result.stderr)
-	}
-	return strings.TrimSpace(result.stdout)
+	runGit(t, root, "commit", "--quiet", "--allow-empty", "--allow-empty-message",
+		"--cleanup=verbatim", "-m", message)
+	return runGit(t, root, "rev-parse", "HEAD")
 }
 
 func TestCommitsCheck(t *testing.T) {
 	t.Parallel()
-	const zeros = "0000000000000000000000000000000000000000"
-	// newRepository returns a repository that holds the scripts in scripts and a history of
-	// base, good (two commits that pass), bad (one that fails), a commit whose message tries to
-	// issue a workflow command, a commit with an empty message, and hash, a commit with a
-	// message line that starts with #, which git commit -m keeps.
-	type history struct {
-		root, base, good1, good2, bad, command, empty, hash string
-	}
-	newRepository := func(t *testing.T, scripts ...string) history {
-		t.Helper()
-		root := t.TempDir()
-		linkScripts(t, root, scripts...)
-		gitInit(t, root)
-		var h history
-		h.root = root
-		h.base = commit(t, root, "PER-1: Add the scripts\n")
-		h.good1 = commit(t, root, "PER-2: Return an error for an empty user key\n\n"+
-			"The body says why.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n")
-		h.good2 = commit(t, root, "Test the empty key\n")
-		h.bad = commit(t, root, "PER-3: Fix the key\n\nFixes #73\n")
-		h.command = commit(t, root, "::warning::Log the key\n\n::error::from a commit message\n")
-		h.empty = commit(t, root, "")
-		h.hash = commit(t, root, "PER-4: Check the key\n\n#73 is fixed by this\n")
-		return h
-	}
-	both := []string{"commits-check.sh", "check-commit-msg.sh"}
-	// The subtests share h, which commits-check.sh only reads, so they run in parallel.
-	h := newRepository(t, both...)
-	tests := []struct {
+	const reject = "::error title=Commit messages::"
+	root := t.TempDir()
+	linkScripts(t, root, "commits-check.sh", "check-commit-msg.sh")
+	gitInit(t, root)
+	base := commit(t, root, "PER-1: Add the scripts\n")
+	good := commit(t, root, "PER-2: Return an error for an empty user key\n\n"+
+		"The body says why.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n")
+	command := commit(t, root, "::warning::Log the key\n\n::error::from a commit message\n")
+	closing := commit(t, root, "PER-3: Fix the key\n\nFixes #73\n")
+	// git commit -m keeps a line that starts with #.
+	hash := commit(t, root, "PER-4: Check the key\n\n#12 is fixed by this\n")
+	empty := commit(t, root, "")
+	missing := strings.Repeat("0", 40)
+	alone := t.TempDir()
+	linkScripts(t, alone, "commits-check.sh")
+
+	for _, tt := range []struct {
 		name string
-		// args returns the script's arguments for the history h.
-		args       func(h history) []string
-		scripts    []string
-		wantExit   int
-		wantStdout []string
-		wantStderr []string
+		// root holds the scripts, when it is not the repository above.
+		root string
+		args []string
+		exit int
+		// stopped is printed with workflow commands stopped, as it has text of a commit.
+		stopped []string
+		want    string
 	}{
 		{
-			name:     "commits whose messages pass",
-			args:     func(h history) []string { return []string{h.base, h.good2} },
-			wantExit: 0,
-			wantStdout: []string{
-				"commits-check: " + h.good1[:12] +
-					" PER-2: Return an error for an empty user key\n" +
-					"commits-check: " + h.good2[:12] + " Test the empty key\n",
+			name: "commits whose messages pass", args: []string{base, command},
+			stopped: []string{
+				"commits-check: " + good[:12] + " PER-2: Return an error for an empty user key\n" +
+					"commits-check: " + command[:12] + " ::warning::Log the key\n",
 			},
-			wantStderr: []string{"commits-check: checked 2 commits; every message passed\n"},
+			want: "commits-check: checked 2 commits; every message passed\n",
 		},
 		{
-			name:     "a commit with Fixes #73",
-			args:     func(h history) []string { return []string{h.good2, h.bad} },
-			wantExit: 1,
-			wantStdout: []string{
-				"check-commit-msg: line 3: \"Fixes #73\": remove the closing keyword",
-				"::error title=Commit messages::1 of 1 commit messages have text that must not " +
-					"reach the public history; see check-commit-msg above\n",
+			name: "two of three commits with issue references", args: []string{good, hash}, exit: 1,
+			stopped: []string{
+				`check-commit-msg: line 3: "Fixes #73"`, `check-commit-msg: line 3: "#12"`,
 			},
+			want: reject + "2 of 3 commit messages have text that must not reach the public " +
+				"history; see check-commit-msg above\n",
 		},
 		{
-			name: "a bad commit in a longer range",
-			args: func(h history) []string { return []string{h.base, h.command} }, wantExit: 1,
-			wantStdout: []string{"::error title=Commit messages::1 of 4 commit messages"},
+			name: "a commit with an empty message", args: []string{hash, empty}, exit: 2,
+			stopped: []string{"has no message text to check"},
+			want: "commits-check: check-commit-msg.sh exited 2 on " + empty[:12] +
+				", so its message was not checked\n",
 		},
 		{
-			name:     "a commit with a message line that starts with #",
-			args:     func(h history) []string { return []string{h.empty, h.hash} },
-			wantExit: 1,
-			wantStdout: []string{
-				"check-commit-msg: line 3: \"#73\": an issue reference",
-				"::error title=Commit messages::1 of 1 commit messages",
-			},
+			name: "a range with no commits", args: []string{good, good}, exit: 2,
+			want: good + ".." + good + " holds no commit, so no message was checked\n",
 		},
 		{
-			name:     "a base of 40 zeros, which is not a commit",
-			args:     func(h history) []string { return []string{zeros, h.good2} },
-			wantExit: 2,
-			wantStderr: []string{
-				"commits-check: commit " + zeros + " is not in the repository; check it out " +
-					"with fetch-depth: 0\n",
-			},
+			name: "a base that is not in the repository", args: []string{missing, good}, exit: 2,
+			want: "commit " + missing + " is not in the repository; check it out with " +
+				"fetch-depth: 0\n",
 		},
 		{
-			name: "a range with no commits",
-			args: func(h history) []string { return []string{h.good2, h.good2} }, wantExit: 2,
-			wantStderr: []string{"commits-check: " + h.good2 + ".." + h.good2 +
-				" holds no commit, so no message was checked"},
+			name: "a head that is not in the repository", args: []string{base, missing}, exit: 2,
+			want: "commit " + missing + " is not in the repository",
 		},
 		{
-			name:     "a commit that is not in the repository",
-			args:     func(h history) []string { return []string{h.base, strings.Repeat("a", 40)} },
-			wantExit: 2,
-			wantStderr: []string{
-				"commits-check: commit " + strings.Repeat("a", 40) + " is not in the repository",
-			},
+			name: "a base that is not a commit SHA", args: []string{"master", good}, exit: 2,
+			want: `want two 40-character commit SHAs, got "master" and "` + good + `"`,
 		},
 		{
-			name:     "a base that is not a commit SHA",
-			args:     func(h history) []string { return []string{"master", h.good2} },
-			wantExit: 2,
-			wantStderr: []string{
-				"commits-check: want two 40-character commit SHAs, got \"master\" and",
-			},
+			name: "one argument", args: []string{base}, exit: 2,
+			want: "usage: commits-check.sh <base> <head>\n",
 		},
 		{
-			name:       "one argument",
-			args:       func(h history) []string { return []string{h.base} },
-			wantExit:   2,
-			wantStderr: []string{"commits-check: usage: commits-check.sh <base> <head>"},
+			name: "no check-commit-msg.sh", root: alone, args: []string{base, closing}, exit: 2,
+			want: ".github/scripts/check-commit-msg.sh is missing or not executable\n",
 		},
-		{
-			name:     "no check-commit-msg.sh",
-			args:     func(h history) []string { return []string{h.base, h.good2} },
-			scripts:  []string{"commits-check.sh"},
-			wantExit: 2,
-			wantStderr: []string{
-				"commits-check: .github/scripts/check-commit-msg.sh is missing or not executable",
-			},
-		},
-		{
-			name: "a commit with an empty message",
-			args: func(h history) []string { return []string{h.command, h.empty} }, wantExit: 2,
-			wantStderr: []string{
-				"commits-check: check-commit-msg.sh exited 2 on " + h.empty[:12] +
-					", so its message was not checked",
-			},
-		},
-	}
-	for _, tt := range tests {
+	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			run := h
-			if tt.scripts != nil {
-				run = newRepository(t, tt.scripts...)
+			dir := root
+			if tt.root != "" {
+				dir = tt.root
 			}
 
-			result := runScript(t, run.root, gitEnv(run.root),
-				filepath.Join(run.root, ".github", "scripts", "commits-check.sh"),
-				tt.args(run)...)
+			result := runLinked(t, dir, gitEnv(dir), "commits-check.sh", tt.args...)
 
-			if result.exit != tt.wantExit {
-				t.Errorf("exit = %d, want %d; stdout:\n%s\nstderr:\n%s", result.exit,
-					tt.wantExit, result.stdout, result.stderr)
+			result.check(t, tt.exit, tt.want)
+			if tt.stopped == nil {
+				return
 			}
-			for _, want := range tt.wantStdout {
-				if !strings.Contains(result.stdout, want) {
-					t.Errorf("stdout does not contain %q:\n%s", want, result.stdout)
+			stopped, after := splitStopped(t, result.stdout)
+			for _, want := range tt.stopped {
+				if !strings.Contains(stopped, want) {
+					t.Errorf("the stopped part does not contain %q:\n%s", want, stopped)
 				}
 			}
-			for _, want := range tt.wantStderr {
-				if !strings.Contains(result.stdout+result.stderr, want) {
-					t.Errorf("output does not contain %q:\nstdout:\n%s\nstderr:\n%s", want,
-						result.stdout, result.stderr)
-				}
+			if after != "" && !strings.HasPrefix(after, reject) {
+				t.Errorf("printed after workflow commands resumed: %q", after)
 			}
 		})
 	}
-
-	t.Run("a commit message cannot issue workflow commands", func(t *testing.T) {
-		t.Parallel()
-		env := gitEnv(h.root)
-		result := runScript(t, h.root, env,
-			filepath.Join(h.root, ".github", "scripts", "commits-check.sh"), h.bad, h.command)
-		if result.exit != 0 {
-			t.Fatalf("exit = %d, want 0; stdout:\n%s\nstderr:\n%s", result.exit, result.stdout,
-				result.stderr)
-		}
-		assertWrapped(t, result.stdout, "::warning::Log the key")
-	})
 }

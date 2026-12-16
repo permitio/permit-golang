@@ -1128,7 +1128,14 @@ func TestSecurityScanGitleaksRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := tomlLines(m[1]), tomlLines(committed); !slices.Equal(got, want) {
+	if got, want := tomlLines(
+		string(m[1]),
+	), tomlLines(
+		string(committed),
+	); !slices.Equal(
+		got,
+		want,
+	) {
 		t.Errorf("security-scan.sh gives gitleaks:\n%s\nwant the lines of .gitleaks.toml:\n%s",
 			strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}

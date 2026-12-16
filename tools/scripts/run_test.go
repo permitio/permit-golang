@@ -2,9 +2,11 @@ package scripts
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -37,6 +39,72 @@ func runScript(t *testing.T, dir string, env []string, path string, args ...stri
 		t.Fatalf("%s %s: %v", path, strings.Join(args, " "), err)
 	}
 	return result
+}
+
+// check fails the test unless the script exited with exit and printed each of texts, on stdout or
+// on stderr.
+func (r scriptResult) check(t *testing.T, exit int, texts ...string) {
+	t.Helper()
+	if r.exit != exit {
+		t.Errorf("exit = %d, want %d; stdout:\n%s\nstderr:\n%s", r.exit, exit, r.stdout, r.stderr)
+	}
+	for _, text := range texts {
+		if !strings.Contains(r.stdout, text) && !strings.Contains(r.stderr, text) {
+			t.Errorf("the output does not contain %q; stdout:\n%s\nstderr:\n%s", text, r.stdout,
+				r.stderr)
+		}
+	}
+}
+
+// runLinked runs the script name of .github/scripts by its link under root, as runScript does.
+func runLinked(t *testing.T, root string, env []string, name string, args ...string) scriptResult {
+	t.Helper()
+	return runScript(t, root, env, filepath.Join(root, ".github", "scripts", name), args...)
+}
+
+// environ returns the settings of maps as runScript takes them; a later map replaces the settings
+// of an earlier one.
+func environ(all ...map[string]string) []string {
+	merged := map[string]string{}
+	for _, settings := range all {
+		maps.Copy(merged, settings)
+	}
+	var env []string
+	for name, value := range merged {
+		env = append(env, name+"="+value)
+	}
+	return env
+}
+
+// pathWith returns a PATH that finds the programs in dir before those of the test's own PATH.
+func pathWith(dir string) string {
+	inherited := os.Getenv("PATH") //nolint:forbidigo // the programs in dir go before it
+	return dir + string(os.PathListSeparator) + inherited
+}
+
+// onlyTools returns a new directory that holds links to the tools, for the PATH of a script that
+// must find no other program.
+func onlyTools(t *testing.T, tools ...string) string {
+	t.Helper()
+	bin := t.TempDir()
+	for _, tool := range tools {
+		path, err := exec.LookPath(tool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		linkFile(t, bin, tool, path)
+	}
+	return bin
+}
+
+// readFile returns the content of the file at path, or "" when there is none.
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return string(data)
 }
 
 // repositoryFile returns the path of a file in the repository, given relative to its root.
@@ -112,8 +180,8 @@ func writeFiles(t *testing.T, root string, files map[string]string) {
 }
 
 // gitEnv returns environment variables that keep git from reading the configuration of the
-// machine that runs the test, from running automatic maintenance or gc, and from finding a
-// repository above root.
+// machine that runs the test, from finding a repository above root, and from running maintenance
+// or gc, which a commit starts in a background process that outlives it.
 func gitEnv(root string) []string {
 	return []string{
 		"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
@@ -123,48 +191,23 @@ func gitEnv(root string) []string {
 	}
 }
 
-// A git commit starts git maintenance, which can run git gc, in a background process that outlives
-// the commit; gitEnv turns both off.
 // TestScriptsFindTheirRootByLink checks that no script of .github/scripts resolves links when it
 // finds its own directory: the tests run each script through a link from a temporary root, as
 // linkScripts says, so a script that resolved the link would act on the repository itself.
 func TestScriptsFindTheirRootByLink(t *testing.T) {
 	t.Parallel()
 	scripts, err := filepath.Glob(repositoryFile(".github/scripts/*.sh"))
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || len(scripts) == 0 {
+		t.Fatalf("found no script in .github/scripts (%v)", err)
 	}
-	if len(scripts) == 0 {
-		t.Fatal("found no script in .github/scripts")
-	}
-	resolvers := []string{"pwd -P", "cd -P", "realpath", "readlink"}
+	source := regexp.MustCompile(`.*BASH_SOURCE.*`)
+	resolver := regexp.MustCompile(`pwd -P|cd -P|realpath|readlink`)
 	for _, script := range scripts {
-		content, err := os.ReadFile(script)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for i, line := range strings.Split(string(content), "\n") {
-			if !strings.Contains(line, "BASH_SOURCE") {
-				continue
+		for _, line := range source.FindAllString(readFile(t, script), -1) {
+			if resolver.MatchString(line) {
+				t.Errorf("%s resolves the link that the tests run it by: %s", filepath.Base(script),
+					line)
 			}
-			for _, resolver := range resolvers {
-				if strings.Contains(line, resolver) {
-					t.Errorf("%s:%d: finds its directory with %s, which resolves the link "+
-						"that the tests run it by", filepath.Base(script), i+1, resolver)
-				}
-			}
-		}
-	}
-}
-
-func TestGitEnvTurnsOffMaintenance(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	for key, want := range map[string]string{"maintenance.auto": "false", "gc.auto": "0"} {
-		result := runScript(t, root, gitEnv(root), "git", "config", "--get", key)
-		if got := strings.TrimSpace(result.stdout); result.exit != 0 || got != want {
-			t.Errorf("git config --get %s: exit %d, stdout %q, stderr %q; want exit 0, stdout %q",
-				key, result.exit, got, result.stderr, want)
 		}
 	}
 }

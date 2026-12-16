@@ -1,8 +1,6 @@
 package scripts
 
 import (
-	"maps"
-	"os"
 	"path/filepath"
 	"testing"
 )
@@ -75,10 +73,7 @@ func runCIScript(t *testing.T, name string, files, stubs, vars map[string]string
 	linkScripts(t, root, name)
 	writeExecutable(t, root, ".github/scripts/fetch-tool.sh", ciLogStub)
 	writeFiles(t, root, files)
-	writeFiles(t, root, map[string]string{"output": "", "summary": ""})
-	if err := os.MkdirAll(filepath.Join(root, "runner"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	writeFiles(t, root, map[string]string{"output": "", "summary": "", "runner/empty": ""})
 	bin := t.TempDir()
 	writeExecutable(t, bin, "go", ciGoStub)
 	writeExecutable(t, bin, "git", ciLogStub)
@@ -86,11 +81,14 @@ func runCIScript(t *testing.T, name string, files, stubs, vars map[string]string
 		writeExecutable(t, bin, stub, content)
 	}
 	log := filepath.Join(t.TempDir(), "calls.log")
-	defaults := map[string]string{
-		"PATH": bin + string(os.PathListSeparator) +
-			os.Getenv("PATH"), //nolint:forbidigo // the stubs go before the inherited PATH
-		"STUB_LOG":             log,
-		"RUNNER_TEMP":          filepath.Join(root, "runner"),
+	env := environ(map[string]string{
+		"PATH":             pathWith(bin),
+		"STUB_LOG":         log,
+		"GITHUB_WORKSPACE": root,
+		"RUNNER_TEMP": filepath.Join(
+			root,
+			"runner",
+		),
 		"GITHUB_OUTPUT":        filepath.Join(root, "output"),
 		"GITHUB_STEP_SUMMARY":  filepath.Join(root, "summary"),
 		"OFFLINE_PROXY":        "http://127.0.0.1:9",
@@ -99,16 +97,7 @@ func runCIScript(t *testing.T, name string, files, stubs, vars map[string]string
 		"STUB_BUILT_OUTPUT":    "",
 		"STUB_TEST_EXIT":       "0",
 		"STUB_SCRIPTS_SECONDS": "12.5",
-	}
-	maps.Copy(defaults, vars)
-	var env []string
-	for key, value := range defaults {
-		env = append(env, key+"="+value)
-	}
-	result := runScript(t, root, env, filepath.Join(root, ".github", "scripts", name))
-	calls, err := os.ReadFile(log)
-	if err != nil && !os.IsNotExist(err) {
-		t.Fatal(err)
-	}
-	return ciRun{scriptResult: result, calls: string(calls), root: root}
+	}, vars)
+	result := runLinked(t, root, env, name)
+	return ciRun{scriptResult: result, calls: readFile(t, log), root: root}
 }

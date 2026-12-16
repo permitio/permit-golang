@@ -218,7 +218,6 @@ matches `permit.ErrContainerPDPOnly`, not `permit.ErrNotFound`:
 | `client.CheckURL` | `POST /allowed_url` |
 | `client.LocalRoleAssignments` | `GET /local/role_assignments` |
 | `client.LocalRoleAssignmentsAll` | `GET /local/role_assignments` |
-| `client.UserTenants` | `POST /user-tenants` |
 
 <!-- end table -->
 
@@ -399,12 +398,14 @@ A call sends its request again after an attempt that failed, up to 3 times by de
 - after status 500, 502, 503 or 504, or when the request got no complete reply, such as when the
   connection failed, only to an operation that does the same when it is sent twice, such as a
   read or a decision of the PDP. An operation that would repeat what it did, such as a create, is
-  sent again only after a 429, and its documentation says so.
+  sent again only after a 429, and its documentation says so;
+- after status 409 Conflict, only to `client.Users.Sync`: the API answers it when a concurrent
+  sync created the user first, and changes nothing, and the request sent again replaces that user.
 
-Any other status, such as 400, 401, 404 or 409, ends the call, as does a reply in 200-299. Before
-a retry, the call waits as the reply's `Retry-After` header asks, in seconds or as a date.
-Without the header, it waits a random time from 0 to 200 milliseconds before the first retry, and
-from 0 to twice the limit of the previous wait before each later one, up to 5 seconds. The waits
+Any other status, such as 400, 401, 404 or a 409 to another call, ends the call, as does a reply in
+200-299. Before a retry, the call waits as the reply's `Retry-After` header asks, in seconds or as a
+date. Without the header, it waits a random time from 0 to 200 milliseconds before the first retry,
+and from 0 to twice the limit of the previous wait before each later one, up to 5 seconds. The waits
 count toward the timeout of the call, `WithTimeout`, or the deadline of its context: a call never
 waits past it, nor for a `Retry-After` of more than 60 seconds, and returns the error of its last
 attempt instead.

@@ -8,7 +8,6 @@ import "strings"
 var containerOnlyRoutes = []struct{ method, path string }{
 	{"POST", "/allowed/all-tenants"},
 	{"POST", "/allowed_url"},
-	{"POST", "/user-tenants"},
 	{"GET", "/local/role_assignments"},
 	{"GET", "/ready"},
 	{"POST", "/kong"},

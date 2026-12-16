@@ -19,7 +19,7 @@ const maxReplyBytes = 8 << 20
 
 // retryPolicy says how API retries a request that the API answers with status 429: this retry is
 // the test layer's own, apart from the SDK's, so that the scenarios survive the rate limits of a
-// shared project.
+// project that the legs of a run, and the runs of CI, share.
 type retryPolicy struct {
 	// Attempts is the most attempts of one request, the first one included.
 	Attempts int
@@ -32,8 +32,10 @@ type retryPolicy struct {
 	Max time.Duration
 }
 
-// defaultRetry is the retryPolicy of an API that NewAPI returns.
-var defaultRetry = retryPolicy{Attempts: 6, Base: time.Second, Max: 30 * time.Second}
+// defaultRetry is the retryPolicy of an API that NewAPI returns. Its 9 waits add up to 75.5 to 151
+// seconds without a Retry-After header, so a request outlasts a minute in which the Permit API
+// answers each attempt with 429, as it does while a window of its rate limits is full.
+var defaultRetry = retryPolicy{Attempts: 10, Base: time.Second, Max: 30 * time.Second}
 
 // API is a client of the Permit API in plain net/http, which sends each request with its own API
 // key. It is safe for concurrent use.
@@ -118,7 +120,7 @@ type Response struct {
 
 // Do sends r and returns the reply. After a reply with status 429 it waits as the reply's
 // Retry-After header says, in seconds or as a date, or else for a backoff with jitter that
-// starts at a second and doubles, each wait at most 30 seconds, and sends r again, up to 6
+// starts at a second and doubles, each wait at most 30 seconds, and sends r again, up to 10
 // attempts in all. It returns an error when the body cannot be encoded, no reply came, ctx
 // ended, or the last attempt got 429.
 func (a *API) Do(ctx context.Context, r Request) (Response, error) {

@@ -3136,7 +3136,9 @@ creates the user when the environment has none with the key, or updates it. It r
 stores it, and `Created` is true when the API created it, a reply of 201, and false when it
 updated it. `client.Users.Sync` takes the place of `client.SyncUser` too, as v2's client has no
 shortcut for it. It is sent again after a 500, 502, 503 or 504 reply or a failed connection, as
-sending the same user twice stores the same user; [M-users-9](#M-users-9) says what v2 sends.
+sending the same user twice stores the same user, and after a 409, which the API answers, without
+a change, when a concurrent sync created the user first; [M-users-9](#M-users-9) says what v2
+sends.
 
 <a id="M-users-6"></a>
 ### M-users-6: Users.Update takes models.UserUpdate, which can send null
@@ -4291,7 +4293,9 @@ v1 sent each request once. v2 sends a request again, up to 3 times by default:
 - after a reply with status 500, 502, 503 or 504, or a request that got no complete reply, only
   to an operation that does the same when it is sent twice, such as a GET, a PUT or a DELETE. A
   POST that creates an object is not sent again after these replies; only a 429 makes the client
-  send it again.
+  send it again;
+- after a reply with status 409, only to `Users.Sync`, which the API answers so when a concurrent
+  sync created the user first, without a change.
 
 Without a `Retry-After` header, the wait before a retry is random: up to 200 milliseconds before
 the first, and up to twice as long before each later one, up to 5 seconds. The timeout of a call,
@@ -4397,7 +4401,9 @@ empty, and of the attributes when they were not nil, an empty map as `{}`, so th
 fields that were left out; when it did not, it sent a `POST`, which failed with 409 when another
 call created the user between the read and the create. v2's `Sync` sends one `PUT` of the user,
 which creates or updates it in one request: it reads nothing first, and two syncs of the same new
-user at once each send their own `PUT`, with no read between. The API keeps the email, the names
+user at once each send their own `PUT`, with no read between. When both `PUT`s find no user, the
+API creates the user for one and answers the other with 409 without a change; that `Sync` sends
+its `PUT` again, which updates the user that the other created. The API keeps the email, the names
 and the attributes that the user leaves out, as [M-users-5](#M-users-5) says. With
 `permit.WithFactsViaPDP()`, the `PUT` goes to the PDP container, `PUT /facts/users/{user_id}`, which
 can wait for sync, as [M-users-8](#M-users-8) says.

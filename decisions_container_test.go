@@ -19,8 +19,7 @@ import (
 	"github.com/permitio/permit-golang/v2/internal/transport"
 )
 
-// The routes of the decisions that only the PDP container serves, as mockpermit.Server.Handle
-// takes them.
+// The routes of the decisions of decisions_container.go, as mockpermit.Server.Handle takes them.
 const (
 	allTenantsRoute  = "POST /allowed/all-tenants"
 	userTenantsRoute = "POST /user-tenants"
@@ -37,7 +36,8 @@ const (
 // reportURL is the URL of the checks of a URL of the tests that do not test it.
 const reportURL = "https://app.example.com/documents/2026-report"
 
-// containerCall is a call of a method of the decisions that only the PDP container serves.
+// containerCall is a call of a method of decisions_container.go: the decisions that only the PDP
+// container serves, and the tenants of a user, which the cloud PDP serves too.
 type containerCall struct {
 	// method names the method.
 	method string
@@ -56,9 +56,12 @@ type containerCall struct {
 
 	// call makes the call with c, and returns its result and its error.
 	call func(ctx context.Context, c *Client) (any, error)
+
+	// cloud says that the cloud PDP serves the route too.
+	cloud bool
 }
 
-// containerCalls are a call of each method of the decisions that only the PDP container serves.
+// containerCalls are a call of each method of decisions_container.go.
 var containerCalls = []containerCall{
 	{
 		"AllTenantsCheck", opAllTenantsCheck, allTenantsRoute, `{"allowed_tenants":[]}`,
@@ -66,18 +69,21 @@ var containerCalls = []containerCall{
 		func(ctx context.Context, c *Client) (any, error) {
 			return c.AllTenantsCheck(ctx, alice, "read", document)
 		},
+		false,
 	},
 	{
 		"UserTenants", opUserTenants, userTenantsRoute, `[]`, []TenantDetails(nil),
 		func(ctx context.Context, c *Client) (any, error) {
 			return c.UserTenants(ctx, alice)
 		},
+		true,
 	},
 	{
 		"CheckURL", opCheckURL, checkURLRoute, `{"allow":true}`, false,
 		func(ctx context.Context, c *Client) (any, error) {
 			return c.CheckURL(ctx, alice, http.MethodGet, reportURL, "tenant-a")
 		},
+		false,
 	},
 }
 
@@ -455,14 +461,23 @@ func TestCheckURLReturnsTheDecision(t *testing.T) {
 	}
 }
 
-// TestContainerOnlyDecisionsOfTheCloudPDP checks each method against the cloud PDP, which answers
-// its route with 404 and an empty body: the call returns an *Error that matches
-// ErrContainerPDPOnly, not ErrNotFound, and names the operation and the route, and no result,
-// after one request, as a 404 is never sent again. Nothing reaches the API.
+// TestContainerOnlyDecisionsOfTheCloudPDP checks each method against the cloud PDP. A method whose
+// route only the PDP container serves, which the cloud PDP answers with 404 and an empty body,
+// returns an *Error that matches ErrContainerPDPOnly, not ErrNotFound, and names the operation
+// and the route, and no result, after one request, as a 404 is never sent again; UserTenants,
+// whose route the cloud PDP serves too, returns the cloud PDP's reply. Nothing reaches the API.
 func TestContainerOnlyDecisionsOfTheCloudPDP(t *testing.T) {
 	for _, cc := range containerCalls {
 		t.Run(cc.method, func(t *testing.T) {
 			api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t, mockpermit.Cloud)
+			if cc.cloud {
+				pdp.Handle(cc.route, mockpermit.Reply{Body: cc.valid})
+				if _, err := cc.call(t.Context(), decisionClient(t, api, pdp)); err != nil {
+					t.Errorf("%s returned %v, want the reply of the cloud PDP", cc.method, err)
+				}
+				api.AssertUntouched()
+				return
+			}
 			got, err := cc.call(t.Context(), decisionClient(t, api, pdp))
 			e := mustError(t, err)
 			want := "permit: " + cc.op + ": " + cc.route + ": status 404: permit: only the PDP " +

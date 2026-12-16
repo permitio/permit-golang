@@ -68,6 +68,7 @@ const (
 	opRefreshPDPs = "refresh_environment_pdp_data"
 	opRefreshPDP  = "refresh_pdp_data"
 
+	opCreateActionGroup  = "create_resource_action_group"
 	opCreateEnvironment  = "create_environment"
 	opUpdateEnvironment  = "update_environment"
 	opCreateConditionSet = "create_condition_set"
@@ -92,6 +93,9 @@ func (f *Fake) answer(rt route, segments []string, fields object, key scope,
 	}
 	if status, body, refused := refusedBody(rt.Op, fields); refused {
 		return status, body
+	}
+	if rt.Op == opCreateActionGroup && fields != nil && f.isActionKey(segments, fields) {
+		return http.StatusConflict, nil
 	}
 	switch rt.Op {
 	case opElementsLoginAs:
@@ -203,6 +207,23 @@ func refusedBody(op string, fields object) (int, any, bool) {
 			"conditions"), true
 	}
 	return 0, nil, false
+}
+
+// isActionKey reports whether fields, the body of a create of an action group of the resource of
+// segments, the path of the create with the resource's ID, gives the group the key of an action of
+// the resource: one that the resource was created with, or one created on its own. The API
+// refuses such a group with 409 and a body without an error code, as the actions and the action
+// groups of a resource share the keys of the permissions of its roles. The caller holds f.mu.
+func (f *Fake) isActionKey(segments []string, fields object) bool {
+	self := segments[:len(segments)-1]
+	key := text(fields, "key")
+	resource, _ := find(f.store[collectionOf(self[:len(self)-1])], self[len(self)-1])
+	actions, _ := resource["actions"].(object)
+	if _, ok := actions[key]; ok {
+		return true
+	}
+	_, ok := find(f.store[collectionOf(append(slices.Clone(self), "actions"))], key)
+	return ok
 }
 
 // elementsLogin answers a login of Permit Elements, sent with an API key of the scope key, as the
@@ -482,7 +503,11 @@ func (f *Fake) detailedInstances(segments []string, query url.Values) object {
 // with IDs in place of keys, as the Permit API replaces a user: the user of the path takes each
 // field of fields, and keeps its ID, the IDs of its scope and each field that fields leaves out,
 // with 200; or, when the environment has no such user, the user of fields is created as a POST to
-// the users creates it, with 201. The caller holds f.mu.
+// the users creates it, with 201. A PUT that finds no user creates it after f.beforeCreate, which
+// it runs with f.mu released, as the API's create takes time; a PUT of the same user that comes
+// in between, and finds no user either, loses the race to create it, as at the API: once the
+// user exists, it answers 409 DUPLICATE_ENTITY and changes nothing, and a PUT after it replaces
+// the user. The caller holds f.mu.
 func (f *Fake) replaceUser(rt route, segments []string, fields object) (int, any) {
 	users := segments[:len(segments)-1]
 	path := collectionOf(users)
@@ -490,11 +515,7 @@ func (f *Fake) replaceUser(rt route, segments []string, fields object) (int, any
 		return o["id"] == segments[len(segments)-1]
 	})
 	if i < 0 {
-		status, created := f.create(rt, users, fields)
-		if status == http.StatusOK {
-			status = http.StatusCreated
-		}
-		return status, created
+		return f.createUser(rt, segments, fields)
 	}
 	replaced := maps.Clone(f.store[path][i])
 	maps.Copy(replaced, fields)
@@ -503,6 +524,35 @@ func (f *Fake) replaceUser(rt route, segments []string, fields object) (int, any
 	}
 	f.store[path][i] = replaced
 	return http.StatusOK, replaced
+}
+
+// createUser creates the user of fields for a PUT to the path of segments, which names a user
+// that the environment does not have, as replaceUser says. The caller holds f.mu, which createUser
+// releases while it waits, and holds again when it returns.
+func (f *Fake) createUser(rt route, segments []string, fields object) (int, any) {
+	self := collectionOf(segments)
+	if pending, racing := f.creates[self]; racing {
+		pending.losers++
+		f.mu.Unlock()
+		<-pending.done
+		f.mu.Lock()
+		return http.StatusConflict, errorBody("DUPLICATE_ENTITY", "the key "+
+			segments[len(segments)-1]+" is in use already; your data was not changed")
+	}
+	pending := &pendingCreate{done: make(chan struct{})}
+	f.creates[self] = pending
+	request := f.request
+	f.mu.Unlock()
+	f.beforeCreate()
+	f.mu.Lock()
+	delete(f.creates, self)
+	defer close(pending.done)
+	f.request = request
+	status, created := f.create(rt, segments[:len(segments)-1], fields)
+	if status == http.StatusOK {
+		status = http.StatusCreated
+	}
+	return status, created
 }
 
 // userRole answers an assignment, op assign_role_to_user, or an unassignment, op

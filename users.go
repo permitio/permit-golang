@@ -254,7 +254,10 @@ func (s *UsersService) Create(ctx context.Context, user models.UserCreate,
 // timeout of the wait passes. Sending the same user twice stores the same user, so the call
 // sends its request again after a 500, 502, 503 or 504 reply or a failed connection, as after a
 // 429; when an earlier attempt created the user, the reply to the later one has the status 200,
-// and Created is false.
+// and Created is false. Two syncs of a user that the environment does not have, sent at once, can
+// both find no user: the API then creates the user for one and answers the other with 409,
+// without a change, so the call sends its request again after a 409 too, which replaces the user
+// that the other created, and its Created is false.
 //
 // Sync returns an error, and no result:
 //
@@ -263,9 +266,9 @@ func (s *UsersService) Create(ctx context.Context, user models.UserCreate,
 //   - for a wait that the call cannot make, as [UsersService.WaitForSync] says: an error that
 //     matches ErrInvalidConfig, and no request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     which matches [ErrNotFound] for a 404 and [ErrConflict] for a 409, and whose Detail names
-//     each field that the API rejects for a 422, such as a key that holds a character that a key
-//     may not hold;
+//     which matches [ErrNotFound] for a 404 and [ErrConflict] for a 409 after the retries, and
+//     whose Detail names each field that the API rejects for a 422, such as a key that holds a
+//     character that a key may not hold;
 //   - for a reply in 200-299 that is not a JSON object of a user: an Error that says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
 //

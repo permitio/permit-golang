@@ -64,6 +64,7 @@ func TestCheckAcceptsValidOps(t *testing.T) {
 		"a self delete":            func(op *Op) { op.Method, op.DeleteSelf = "DELETE", true },
 		"idempotent":               func(op *Op) { op.Idempotent = true },
 		"no retry":                 func(op *Op) { op.NoRetry = true },
+		"a retry after a conflict": func(op *Op) { op.Idempotent, op.RetryConflict = true, true },
 		"container only":           func(op *Op) { op.ContainerOnly = true },
 		"sensitive fields":         func(op *Op) { op.SensitiveBodyFields = []string{"secret"} },
 		"no reply credentials":     func(op *Op) { op.NoReplyCredentials = true },
@@ -162,6 +163,12 @@ func TestCheckRejectsInvalidOps(t *testing.T) {
 		{
 			"NoRetry and Idempotent", func(op *Op) { op.NoRetry = true },
 			"NoRetry and Idempotent are both set",
+		},
+		{
+			"RetryConflict without Idempotent",
+			func(op *Op) { op.Idempotent, op.RetryConflict = false, true },
+			"RetryConflict is set without Idempotent; only a request that does the same when " +
+				"sent twice is sent again after a 409",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

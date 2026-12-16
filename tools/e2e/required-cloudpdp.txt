@@ -43,6 +43,7 @@ github.com/permitio/permit-golang/v2/tools/e2e TestCloud/decision_context
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/two_tenants_bulk_check
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/user_permissions
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/authorized_users
+github.com/permitio/permit-golang/v2/tools/e2e TestCloud/user_tenants
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/container_only_routes_on_cloud_pdp
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/facts_on_cloud_pdp
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/logs_hold_no_key

@@ -235,18 +235,21 @@ var defaultOps = []Op{
 	},
 
 	// The users of an environment, calls of the facts API, which the PDP container also serves
-	// under /facts. v1 sent them with an environment-level key, and the PDP container sends them
-	// on with its own, an environment-level key. These key levels are not measured yet: the
-	// phase api.users of the local harness confirms them. The PDP container waits for sync on
-	// the create, the PUT and the PATCH of a user and on the assignment and the unassignment of
-	// its roles, and not on its delete. The list is the paginated object of at most 100 users. A
-	// PUT sets the fields of the user that it sends and keeps the others, a PATCH sets the fields
-	// that it names to the values that it gives, and an unassignment of a role leaves the role
-	// removed, so each does the same when sent twice; a create does not. The API accepts the
-	// assignment of a role that the user has already; the assignment is not Idempotent all the
-	// same, like the create, so the SDK sends neither again after a 500, 502, 503 or 504 reply or
-	// a failed connection. An unassignment names the role in its body, not in its path, so it is
-	// not DeleteSelf: a 404 can mean a mistyped key.
+	// under /facts. v1 sent them with an environment-level key, and the PDP container sends them on
+	// with its own, an environment-level key. These key levels are not measured yet: the phase
+	// api.users of the local harness confirms them. The PDP container waits for sync on the create,
+	// the PUT and the PATCH of a user and on the assignment and the unassignment of its roles, and
+	// not on its delete. The list is the paginated object of at most 100 users. A PUT sets the
+	// fields of the user that it sends and keeps the others, a PATCH sets the fields that it names
+	// to the values that it gives, and an unassignment of a role leaves the role removed, so each
+	// does the same when sent twice; a create does not. Two PUTs of a user that the environment
+	// does not have, sent at once, can both find no user: the API creates the user for one and
+	// answers the other with 409 DUPLICATE_ENTITY without a change, so the PUT is sent again after
+	// a 409, which replaces the user. The API accepts the assignment of a role that the user has
+	// already; the assignment is not Idempotent all the same, like the create, so the SDK sends
+	// neither again after a 500, 502, 503 or 504 reply or a failed connection. An unassignment
+	// names the role in its body, not in its path, so it is not DeleteSelf: a 404 can mean a
+	// mistyped key.
 	{
 		ID: "list_users", Method: http.MethodGet, Route: "/v2/facts/{proj_id}/{env_id}/users",
 		Idempotent: true, Facts: true, KeyLevel: EnvironmentLevel, MaxPerPage: 100,
@@ -265,8 +268,8 @@ var defaultOps = []Op{
 	{
 		ID: "replace_user", Method: http.MethodPut,
 		Route:      "/v2/facts/{proj_id}/{env_id}/users/{user_id}",
-		Idempotent: true, Facts: true, WaitsForSync: true, KeyLevel: EnvironmentLevel,
-		RequestModel: "UserCreate", ResponseModel: "UserRead",
+		Idempotent: true, RetryConflict: true, Facts: true, WaitsForSync: true,
+		KeyLevel: EnvironmentLevel, RequestModel: "UserCreate", ResponseModel: "UserRead",
 	},
 	{
 		ID: "update_user", Method: http.MethodPatch,
@@ -769,15 +772,16 @@ var defaultOps = []Op{
 		ResponseModel: "DerivationSettings",
 	},
 
-	// The attributes of the users of an environment, each at the environment level, as the
-	// routes of the schema of an environment are, such as those of the attributes of a resource:
-	// v1 sent these routes only through its generated client. These key levels are not measured
-	// yet: the phase api.user_attributes of the local harness confirms them, and records whether
-	// the API still answers 500 to an update. The list is a JSON array of at most 100 attributes.
-	// A PATCH sets the fields that it names to the values that it gives, so it does the same when
-	// sent twice; a create does not. The spec lists resource_id on each route, __user by default,
-	// and page and per_page on the delete, which names one attribute in its path; the SDK sends
-	// none of them, so the calls act on the attributes of the users alone.
+	// The attributes of the users of an environment, each at the environment level, as the routes
+	// of the schema of an environment are, such as those of the attributes of a resource: v1 sent
+	// these routes only through its generated client. These key levels are not measured yet: the
+	// phase api.user_attributes of the local harness confirms them. The API answers an update with
+	// 200, as the end-to-end scenario of the attributes of the users checks. The list is a JSON
+	// array of at most 100 attributes. A PATCH sets the fields that it names to the values that it
+	// gives, so it does the same when sent twice; a create does not. The spec lists resource_id on
+	// each route, __user by default, and page and per_page on the delete, which names one attribute
+	// in its path; the SDK sends none of them, so the calls act on the attributes of the users
+	// alone.
 	{
 		ID: "list_user_attributes", Method: http.MethodGet,
 		Route: "/v2/schema/{proj_id}/{env_id}/users/attributes", Idempotent: true,
@@ -1133,11 +1137,12 @@ var defaultOps = []Op{
 	},
 
 	// The lists of the PDP of who may do what, which the PDP container and the cloud PDP both
-	// serve: the permissions of a user, and the users that may do an action on a resource. Like
-	// a decision, a list changes nothing, and its reply holds the application's values, not
-	// credentials. The SDK reads each reply itself, strictly where it holds the answer, so the
-	// replies name no model; the drift tests check the reply types against the schemas of their
-	// rows, and the reply fixtures of the wire tests against the specs.
+	// serve: the permissions of a user, the users that may do an action on a resource, and the
+	// tenants of a user. Like a decision, a list changes nothing, and its reply holds the
+	// application's values, not credentials. The SDK reads each reply itself, strictly where it
+	// holds the answer, so the replies name no model; the drift tests check the reply types
+	// against the schemas of their rows, and the reply fixtures of the wire tests against the
+	// specs.
 	{
 		ID: "Get_User_Permissions_user_permissions_post", Method: http.MethodPost,
 		Route: "/user-permissions", Idempotent: true, KeyLevel: EnvironmentLevel,
@@ -1148,22 +1153,21 @@ var defaultOps = []Op{
 		Route: "/authorized_users", Idempotent: true, KeyLevel: EnvironmentLevel,
 		NoReplyCredentials: true, RequestModel: "AuthorizedUsersRequest",
 	},
+	{
+		ID: "Get_User_Tenants_user_tenants_post", Method: http.MethodPost, Route: "/user-tenants",
+		Idempotent: true, KeyLevel: EnvironmentLevel, NoReplyCredentials: true,
+		RequestModel: "UserTenantsRequest",
+	},
 
 	// The decisions of the PDP that only the PDP container serves: the tenants in which a check
-	// is allowed, the tenants of a user, and the check of a URL. The cloud PDP answers each with
-	// 404 and an empty body, and its spec does not list them, so the drift tests check them
-	// against the container's spec only. Like a decision, each changes nothing, and its reply
-	// holds the application's values, not credentials; the SDK reads each reply itself, so the
-	// replies name no model.
+	// is allowed, and the check of a URL. The cloud PDP answers each with 404 and an empty body,
+	// and its spec does not list them, so the drift tests check them against the container's spec
+	// only. Like a decision, each changes nothing, and its reply holds the application's values,
+	// not credentials; the SDK reads each reply itself, so the replies name no model.
 	{
 		ID: "is_allowed_all_tenants_allowed_all_tenants_post", Method: http.MethodPost,
 		Route: "/allowed/all-tenants", Idempotent: true, ContainerOnly: true,
 		KeyLevel: EnvironmentLevel, NoReplyCredentials: true, RequestModel: "CheckRequest",
-	},
-	{
-		ID: "Get_User_Tenants_user_tenants_post", Method: http.MethodPost, Route: "/user-tenants",
-		Idempotent: true, ContainerOnly: true, KeyLevel: EnvironmentLevel,
-		NoReplyCredentials: true, RequestModel: "UserTenantsRequest",
 	},
 	{
 		ID: "is_allowed_url_allowed_url_post", Method: http.MethodPost, Route: "/allowed_url",

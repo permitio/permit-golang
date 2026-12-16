@@ -9,11 +9,13 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,6 +24,7 @@ import (
 	permit "github.com/permitio/permit-golang/v2"
 	"github.com/permitio/permit-golang/v2/internal/rest"
 	"github.com/permitio/permit-golang/v2/internal/testhook"
+	"github.com/permitio/permit-golang/v2/internal/testkit/canary"
 	"github.com/permitio/permit-golang/v2/models"
 	"github.com/permitio/permit-golang/v2/tools/drift"
 	"github.com/permitio/permit-golang/v2/tools/e2e/fake"
@@ -272,6 +275,7 @@ var cloudScenarios = []scenario{
 		run: userPermissions,
 	},
 	{name: "authorized_users", methods: []string{"Client.AuthorizedUsers"}, run: authorizedUsers},
+	{name: "user_tenants", methods: []string{"Client.UserTenants"}, run: userTenants},
 	{
 		name: "tenants_and_local_role_assignments", methods: containerOnlyMethods,
 		pdp: containerPDP, run: tenantsAndLocalRoleAssignments,
@@ -323,7 +327,7 @@ func runCloud(t *testing.T, cfg config, record *testhook.File) []string {
 	s := startSuite(t, cfg, record)
 	var passed []string
 	for _, sc := range cfg.plan(cloudScenarios) {
-		s.pdpURL = s.fakePDPs[sc.calls]
+		s.pdpURL, s.pdp = s.fakePDPs[sc.calls], sc.calls
 		var name string
 		skipped := false
 		ok := t.Run(sc.name, func(t *testing.T) {
@@ -386,6 +390,9 @@ type suite struct {
 	// its clients call the PDP at PERMIT_PDP_URL.
 	fakePDPs map[pdpKind]string
 	pdpURL   string
+
+	// pdp is the kind of PDP that the clients of the scenario that runs call.
+	pdp pdpKind
 
 	// env is the scratch environment, and api and ledger are what seeds it: the API of the
 	// project's key, and the ledger of the suite, which tears the seed down.
@@ -699,13 +706,26 @@ func TestAcceptingNull(t *testing.T) {
 	}
 }
 
-// client returns a client of the scratch environment that authenticates with key, has opts,
-// and logs to the suite's logs at Debug. In a dry run, its PDP is the fake of the scenario's
-// PDP. Its calls take the context that ctx returns.
+// clientRetry is the retry policy of the suite's clients, and clientTimeout the timeout of each
+// of their calls, which the waits of the retries count toward. The Permit API answers 429 while
+// a window of the rate limits of the project is full, which the legs of a run and the runs of CI
+// share, and the SDK's default retries wait 1.4 seconds at most in all when the reply has no
+// Retry-After header. 15 retries, each after a random wait of up to a limit that starts at 200
+// milliseconds and doubles up to 30 seconds, wait 130 seconds on average and 261 at most, so a
+// call outlasts a minute of 429s in all but rare runs.
+var clientRetry = permit.RetryPolicy{MaxRetries: 15, MaxBackoff: 30 * time.Second}
+
+const clientTimeout = 5 * time.Minute
+
+// client returns a client of the scratch environment that authenticates with key, retries as
+// clientRetry says within clientTimeout, has opts, and logs to the suite's logs at Debug. In a
+// dry run, its PDP is the fake of the scenario's PDP. Its calls take the context that ctx
+// returns.
 func (s *suite) client(t *testing.T, key string, opts ...permit.Option) *permit.Client {
 	t.Helper()
 	all := []permit.Option{
 		permit.WithAPIKey(key), permit.WithAPIURL(s.apiURL), permit.WithLogger(s.logger),
+		permit.WithRetry(clientRetry), permit.WithTimeout(clientTimeout),
 	}
 	if s.pdpURL != "" {
 		all = append(all, permit.WithPDPURL(s.pdpURL))
@@ -722,6 +742,34 @@ func (s *suite) client(t *testing.T, key string, opts ...permit.Option) *permit.
 	})
 	s.logger.Debug("a client of the run", "client", c)
 	return c
+}
+
+// TestClientRetries429s checks that a client of the suite outlasts more replies of status 429
+// in a row than the SDK's default retries do: 10, each with a Retry-After of 0, so that the test
+// does not wait, before the reply to its lookup of the scope.
+func TestClientRetries429s(t *testing.T) {
+	var attempts atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if attempts.Add(1) <= 10 {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"organization_id":"o","project_id":"p","environment_id":"e"}`)
+	}))
+	t.Cleanup(server.Close)
+	s := &suite{apiURL: server.URL, logger: newLogger(io.Discard)}
+	c := s.client(t, canary.Key("e2eratelimit"))
+
+	scope, err := c.Scope(t.Context())
+
+	if want := (permit.Scope{Project: "p", Environment: "e"}); err != nil || scope != want {
+		t.Errorf("Scope after 10 replies of 429 = %+v, %v; want %+v", scope, err, want)
+	}
+	if n := attempts.Load(); n != 11 {
+		t.Errorf("the client sent %d attempts, want 11", n)
+	}
 }
 
 // ctx returns the context of t, which carries the recorder of t's requests.

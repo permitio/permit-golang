@@ -11,8 +11,9 @@ import (
 	"github.com/permitio/permit-golang/v2/internal/wire"
 )
 
-// The IDs of the operations of the PDP that only the PDP container serves: the tenants in which a
-// check is allowed, the tenants of a user, and the check of a URL.
+// The IDs of the operations of the PDP of this file: the tenants in which a check is allowed and
+// the check of a URL, which only the PDP container serves, and the tenants of a user, which the
+// cloud PDP serves too.
 const (
 	opAllTenantsCheck = "is_allowed_all_tenants_allowed_all_tenants_post"
 	opUserTenants     = "Get_User_Tenants_user_tenants_post"
@@ -167,11 +168,9 @@ func (r UserTenantsRequest) sent() UserTenantsRequest {
 // a role in it is not listed. With [WithDecisionContext], the call carries a context that the
 // policy reads.
 //
-// UserTenants is container PDP only: it sends one request, POST /user-tenants, to the PDP at the
-// PDP URL, [WithPDPURL], which only the PDP container serves. The cloud PDP answers it with 404
-// and an empty body, which the call returns, after that one request, as an [Error] that matches
-// [ErrContainerPDPOnly] and names the route. UserTenants needs an environment-level API key. The
-// call changes nothing, so it sends its request again as [Client.Check] does.
+// UserTenants sends one request, POST /user-tenants, to the PDP at the PDP URL, [WithPDPURL],
+// which the PDP container and the cloud PDP both serve. UserTenants needs an environment-level API
+// key. The call changes nothing, so it sends its request again as [Client.Check] does.
 //
 // UserTenants returns every failure as an error, and never a list of tenants with it:
 //

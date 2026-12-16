@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -233,6 +234,10 @@ var routes = []Route{
 	{
 		"GET", "/v2/schema/{proj_id}/{env_id}/resources/{resource_id}/actions",
 		"list_resource_actions",
+	},
+	{
+		"POST", "/v2/schema/{proj_id}/{env_id}/resources/{resource_id}/action_groups",
+		opCreateActionGroup,
 	},
 	{"GET", "/v2/facts/{proj_id}/{env_id}/resource_instances", "list_resource_instances"},
 	{"POST", "/v2/facts/{proj_id}/{env_id}/tenants/{tenant_id}/users", "add_user_to_tenant"},
@@ -461,6 +466,38 @@ func TestRefusedBodies(t *testing.T) {
 	h.expect(400, "POST", sets, `{"key": "adults", "name": "Adults"}`, projectKey)
 	h.expect(200, "POST", sets, `{"key": "adults", "name": "Adults", "conditions": {}}`,
 		projectKey)
+}
+
+// TestActionGroupKeys checks that the fake refuses an action group whose key is the key of an
+// action of its resource as the API does, with 409 and a body without an error code: an action
+// that the resource was created with, by the resource's key or its ID, and one created on its
+// own; and that it creates a group of another key, and one of the key of an action of another
+// resource.
+func TestActionGroupKeys(t *testing.T) {
+	h := newHarness(t)
+	h.createEnv("dev")
+	const resources = "/v2/schema/proj/dev/resources"
+	document := h.expect(200, "POST", resources,
+		`{"key": "document", "actions": {"read": {}, "edit": {}}}`, projectKey)
+	h.expect(200, "POST", resources, `{"key": "folder", "actions": {"open": {}}}`, projectKey)
+	h.expect(200, "POST", resources+"/document/actions", `{"key": "share", "name": "Share"}`,
+		projectKey)
+	id, _ := document["id"].(string)
+	for _, resource := range []string{"document", id} {
+		for _, key := range []string{"edit", "share"} {
+			path := resources + "/" + resource + "/action_groups"
+			body := `{"key": "` + key + `", "name": "Group", "actions": ["read"]}`
+			if status, reply := h.do("POST", path, body, projectKey); status != 409 ||
+				reply != nil {
+				t.Errorf("POST %s %s answered %d %v, want 409 without a body", path, body,
+					status, reply)
+			}
+		}
+	}
+	for _, key := range []string{"editing", "open"} {
+		h.expect(200, "POST", resources+"/document/action_groups",
+			`{"key": "`+key+`", "name": "Group", "actions": ["read"]}`, projectKey)
+	}
 }
 
 // TestElementsLogin checks the login of Permit Elements as a user in a tenant, by their keys or
@@ -918,6 +955,57 @@ func TestReplaceUser(t *testing.T) {
 	if errs := h.tb.take(); len(errs) != 1 ||
 		!strings.Contains(errs[0], "does not implement this request") {
 		t.Errorf("the PUT without a body reported %q, want that it is not implemented", errs)
+	}
+}
+
+// TestReplaceUserRace checks the race of two PUTs of a user that the environment does not have,
+// as the API runs it: the second PUT, which comes while the first one creates the user, answers
+// 409 DUPLICATE_ENTITY once the user exists, and changes nothing; the first one answers 201 with
+// the user it created; and a PUT after them replaces the user, with 200.
+func TestReplaceUserRace(t *testing.T) {
+	h := newHarness(t)
+	env, _ := h.createEnv("dev")
+	envID, _ := env["id"].(string)
+	const alice = "/v2/facts/proj/dev/users/alice"
+	creating, release := make(chan struct{}), make(chan struct{})
+	h.fake.beforeCreate = func() {
+		close(creating)
+		<-release
+	}
+	put := func(name string, answered chan<- []any) {
+		status, reply := h.do("PUT", alice, `{"key": "alice", "first_name": "`+name+`"}`,
+			projectKey)
+		answered <- []any{status, reply}
+	}
+	first, second := make(chan []any), make(chan []any)
+	go put("First", first)
+	<-creating
+	go put("Second", second)
+	self := collectionOf([]string{"", "v2", "facts", h.fake.ProjectID(), envID, "users", "alice"})
+	for losers := 0; losers == 0; runtime.Gosched() {
+		h.fake.mu.Lock()
+		losers = h.fake.creates[self].losers
+		h.fake.mu.Unlock()
+	}
+	close(release)
+	won, lost := <-first, <-second
+	created, _ := won[1].(map[string]any)
+	if won[0] != 201 || created["first_name"] != "First" {
+		t.Fatalf("the PUT that won the race answered %v %v, want 201 and the user", won[0], won[1])
+	}
+	if body, _ := lost[1].(map[string]any); lost[0] != 409 ||
+		body["error_code"] != "DUPLICATE_ENTITY" {
+		t.Errorf("the PUT that lost the race answered %v %v, want 409 DUPLICATE_ENTITY", lost[0],
+			lost[1])
+	}
+	if got := h.expect(200, "GET", alice, "", projectKey); got["first_name"] != "First" ||
+		got["id"] != created["id"] {
+		t.Errorf("after the race, the user is %v, want the one that the first PUT created, %v",
+			got, created)
+	}
+	if replaced := h.expect(200, "PUT", alice, `{"key": "alice", "first_name": "Third"}`,
+		projectKey); replaced["first_name"] != "Third" || replaced["id"] != created["id"] {
+		t.Errorf("the PUT after the race answered %v, want the user replaced", replaced)
 	}
 }
 

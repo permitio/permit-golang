@@ -13,7 +13,6 @@ func TestCloudPDPAnswers404(t *testing.T) {
 	pdp := NewPDP(ft, Cloud)
 	client := newClient(t)
 	requests := []call{
-		{method: http.MethodPost, path: "/user-tenants", body: `{"user":{"key":"u"}}`},
 		{method: http.MethodPost, path: "/allowed/all-tenants"},
 		{method: http.MethodPost, path: "/allowed_url"},
 		{method: http.MethodGet, path: "/local/role_assignments?user=u"},
@@ -86,8 +85,13 @@ func TestCloudPDPFailsOtherRequests(t *testing.T) {
 			status: http.StatusNotImplemented, want: "GET /allowed_url: no route",
 		},
 		{
-			c:      call{method: http.MethodPost, path: "/user-tenants", auth: []string{}},
-			status: http.StatusUnauthorized, want: "POST /user-tenants: the Authorization header",
+			c:      call{method: http.MethodPost, path: "/user-tenants"},
+			status: http.StatusNotImplemented, want: "POST /user-tenants: no route",
+		},
+		{
+			c:      call{method: http.MethodPost, path: "/allowed/all-tenants", auth: []string{}},
+			status: http.StatusUnauthorized,
+			want:   "POST /allowed/all-tenants: the Authorization header",
 		},
 		{
 			c:      call{method: http.MethodPost, path: "/facts//users"},
@@ -105,7 +109,7 @@ func TestCloudPDPHandleRejects(t *testing.T) {
 	ft := faketb.New(t)
 	pdp := NewPDP(ft, Cloud)
 	for _, route := range []string{
-		"POST /user-tenants",
+		"POST /allowed/all-tenants",
 		"GET /callbacks/{id}",
 		"POST /facts/users",
 		"PATCH /facts/{collection}/{key}",
@@ -118,8 +122,8 @@ func TestCloudPDPHandleRejects(t *testing.T) {
 			"serves the route; the cloud PDP answers it with 404 and an empty body without a route")
 	}
 	for _, route := range []string{
-		"POST /allowed", "GET /facts", "GET /user-tenants", "POST /v2/facts", "POST /allowed/bulk",
-		"GET /v2/facts/{proj_id}", "GET /v2/facts/{proj_id}/{env_id}",
+		"POST /allowed", "GET /facts", "POST /user-tenants", "POST /v2/facts",
+		"POST /allowed/bulk", "GET /v2/facts/{proj_id}", "GET /v2/facts/{proj_id}/{env_id}",
 	} {
 		pdp.Handle(route, Reply{})
 		wantFailures(t, ft)

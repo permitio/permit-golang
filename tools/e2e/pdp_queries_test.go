@@ -91,7 +91,9 @@ func entriesOf(permissions map[string]permit.ObjectPermissions, keys ...string) 
 
 // authorizedUsers checks the users that may view an instance in its tenant: a user with a role
 // in the tenant and one with a resource role on the instance, each with that role assignment,
-// and not a user with the role in another tenant.
+// and not a user with the role in another tenant. Each PDP names the resource role
+// <type>#<role>; the PDP container names the role in the tenant by its key, and the cloud PDP
+// __tenant#<role>.
 func authorizedUsers(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		const tenant, tenantUser, owner, outsider = "photos", "photos-viewer", "summer-owner",
@@ -130,17 +132,47 @@ func authorizedUsers(s *suite) func(t *testing.T) {
 			t.Errorf("AuthorizedUsers is about %s in %s, want album:summer in %s",
 				result.Resource, result.Tenant, tenant)
 		}
+		tenantRole := "album-viewer"
+		if s.pdp == cloudPDP {
+			tenantRole = "__tenant#album-viewer"
+		}
 		for user, want := range map[string]permit.AuthorizedUserAssignment{
 			tenantUser: {
 				User: tenantUser, Tenant: tenant, Resource: "__tenant:" + tenant,
-				Role: "album-viewer",
+				Role: tenantRole,
 			},
-			owner: {User: owner, Tenant: tenant, Resource: "album:summer", Role: "album-owner"},
+			owner: {
+				User: owner, Tenant: tenant, Resource: "album:summer", Role: "album#album-owner",
+			},
 		} {
 			if !slices.Contains(result.Users[user], want) {
 				t.Errorf("the role assignments of %s are %+v, want one of %+v", user,
 					result.Users[user], want)
 			}
 		}
+	}
+}
+
+// userTenants checks UserTenants, which the PDP container and the cloud PDP both serve, for a
+// user with a role in two of three tenants: it returns those two.
+func userTenants(s *suite) func(t *testing.T) {
+	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
+		const user, role = "club-member", "roster-reader"
+		s.seed(t, world{
+			resources: []seed.Resource{{Key: "roster", Actions: []string{"read"}}},
+			roles:     []seed.Role{{Key: role, Permissions: []string{"roster:read"}}},
+			tenants:   []string{"club-1", "club-2", "club-3"},
+			users:     []string{user},
+			assignments: []seed.RoleAssignment{
+				{User: user, Role: role, Tenant: "club-1"},
+				{User: user, Role: role, Tenant: "club-2"},
+			},
+		})
+		c := s.client(t, s.env.APIKey())
+		await(t, s, "the tenants of UserTenants", []string{"club-1", "club-2"},
+			func(ctx context.Context) ([]string, error) {
+				tenants, err := c.UserTenants(ctx, permit.User{Key: user})
+				return sortedKeys(tenants, tenantKey), err
+			})
 	}
 }

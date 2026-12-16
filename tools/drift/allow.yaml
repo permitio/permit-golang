@@ -496,6 +496,12 @@ allow:
       which the SDK reads itself, and a ResponseModel names a type of package models, so the
       operation has none; the drift tests compare TenantDetails with the schema of its row
     trigger: when a type of package models holds the reply of the tenants of a user
+  - key: operation Get_User_Tenants_user_tenants_post@pdp-cloud response without model
+    reason: >-
+      the reply is a JSON array of the tenants of a user, each TenantDetails of the root package,
+      which the SDK reads itself, and a ResponseModel names a type of package models, so the
+      operation has none; the drift tests compare TenantDetails with the schema of its row
+    trigger: when a type of package models holds the reply of the tenants of a user
   - key: operation list_role_assignments_local_role_assignments_get response without model
     reason: >-
       the reply is a JSON array of the role assignments that the PDP container holds, each

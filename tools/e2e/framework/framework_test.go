@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -276,16 +277,17 @@ func TestAPIDoGivesUp(t *testing.T) {
 	}
 	api, s, waits := newScripted(t, replies...)
 	reply, err := api.Do(t.Context(), Request{Method: "GET", Path: "/v2/x"})
-	if err == nil || !strings.Contains(err.Error(), "GET /v2/x: still 429 after 6 attempts") ||
+	if err == nil || !strings.Contains(err.Error(), "GET /v2/x: still 429 after 10 attempts") ||
 		reply.Status != 429 {
 		t.Errorf("Do = %+v, %v; want the last 429 and an error", reply, err)
 	}
-	if len(s.received) != 6 || len(*waits) != 5 {
-		t.Errorf("%d attempts and %d waits, want 6 and 5", len(s.received), len(*waits))
+	if len(s.received) != 10 || len(*waits) != 9 {
+		t.Errorf("%d attempts and %d waits, want 10 and 9", len(s.received), len(*waits))
 	}
 	wantWaits := []time.Duration{
-		750 * time.Millisecond, 1500 * time.Millisecond,
-		3 * time.Second, 6 * time.Second, 12 * time.Second,
+		750 * time.Millisecond, 1500 * time.Millisecond, 3 * time.Second, 6 * time.Second,
+		12 * time.Second, 22500 * time.Millisecond, 22500 * time.Millisecond,
+		22500 * time.Millisecond, 22500 * time.Millisecond,
 	}
 	if !slices.Equal(*waits, wantWaits) {
 		t.Errorf("the waits were %v, want %v", *waits, wantWaits)
@@ -296,6 +298,35 @@ func TestAPIDoGivesUp(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) ||
 		!strings.Contains(err.Error(), "GET /v2/x: waiting to retry a 429") {
 		t.Errorf("Do whose wait ends returned %v", err)
+	}
+}
+
+// TestAPIDoOutlastsAMinuteOf429s checks that Do outlasts a minute in which the API answers each
+// attempt with 429 and no Retry-After, as the Permit API does while a window of its rate limits
+// is full, even with the shortest waits that the jitter gives.
+func TestAPIDoOutlastsAMinuteOf429s(t *testing.T) {
+	var waited atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if time.Duration(waited.Load()) < time.Minute {
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(server.Close)
+	api, err := NewAPI(server.URL, "permit_key_FAKEapi", server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	api.sleep = func(ctx context.Context, d time.Duration) error {
+		waited.Add(int64(d))
+		return ctx.Err()
+	}
+	api.jitter = func() float64 { return 0 }
+	reply, err := api.Do(t.Context(), Request{Method: "GET", Path: "/v2/x"})
+	if err != nil || reply.Status != http.StatusNoContent {
+		t.Errorf("Do = %+v, %v after %v of waits; want the 204 that ends a minute of 429s", reply,
+			err, time.Duration(waited.Load()))
 	}
 }
 

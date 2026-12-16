@@ -148,8 +148,9 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   tenant, by the mapping rules that map URLs to resources and actions, and returns the decision
   as a `bool`. It takes its context from `WithDecisionContext`. An empty tenant is sent as
   `default`, and an empty URL is an error that matches `ErrInvalidConfig`, with no request.
-- Only the PDP container serves these three routes. The cloud PDP answers each with 404 and an
-  empty body, which the call returns, after that one request, as an error that matches
+- Only the PDP container serves the routes of `AllTenantsCheck` and `CheckURL`; the cloud PDP
+  serves that of `UserTenants` too. The cloud PDP answers each of the two with 404 and an empty
+  body, which the call returns, after that one request, as an error that matches
   `ErrContainerPDPOnly`, not `ErrNotFound`, and names the route; a 404 with a body stays an error
   that matches `ErrNotFound`. A reply in 200-299 that is not of the expected shape, such as a
   decision of a tenant whose `allow` is not a boolean, a list of tenants that is `null`, or a
@@ -666,7 +667,10 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   `RoleAssignments` of the `models.UserCreate`: a sync with them adds their roles to the roles
   that the user has already, and a sync without them keeps the user's roles. It returns a
   `*permit.UserSyncResult`, with the user as the API stores it and `Created`, true for a reply of
-  201 and false for a 200. The client's own `SyncUser` is gone: call `client.Users.Sync`.
+  201 and false for a 200. Two syncs of a new user at once can both find no user: the API creates
+  the user for one and answers the other with 409 without a change, so `Sync` sends its request
+  again after a 409, which replaces the user. The client's own `SyncUser` is gone: call
+  `client.Users.Sync`.
 - `models.UserCreate.RoleAssignments` assigns roles with a create or a sync, each a
   `models.UserRoleCreate` in a tenant or on a resource instance. `models.UserRead` adds
   `CreatedAt`, `UpdatedAt` and `AssociatedTenants`, the tenants in which the user has a role, and
@@ -1141,6 +1145,8 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   that got no complete reply, only to an operation that does the same when it is sent twice, such
   as a GET, a PUT or a DELETE. A POST that creates an object is not sent again after these
   replies; only a 429 makes the client send it again.
+- `Users.Sync` sends its request again after a reply with status 409 too: the API answers it when
+  a concurrent sync created the user first, and changes nothing.
 - Without a `Retry-After` header, the wait before a retry is random: up to 200 milliseconds
   before the first, and up to twice as long before each later one, up to 5 seconds.
 - `WithRetry(permit.RetryPolicy{MaxRetries: n, MaxBackoff: d})` sets the most retries of a call,

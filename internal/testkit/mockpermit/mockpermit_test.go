@@ -583,15 +583,16 @@ func TestNewPDPKinds(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			ft := faketb.New(t)
 			pdp := NewPDP(ft, tt.kinds...)
-			got := call{method: http.MethodPost, path: "/user-tenants"}.send(t, newClient(t), pdp)
+			got := call{method: http.MethodPost, path: "/allowed/all-tenants"}.send(t,
+				newClient(t), pdp)
 			if wantCloud := got.status == http.StatusNotFound; wantCloud != tt.cloud {
-				t.Errorf("POST /user-tenants: status %d; want the cloud PDP's 404: %t",
+				t.Errorf("POST /allowed/all-tenants: status %d; want the cloud PDP's 404: %t",
 					got.status, tt.cloud)
 			}
 			if tt.cloud {
 				wantFailures(t, ft)
 			} else {
-				wantFailures(t, ft, "mockpermit PDP: POST /user-tenants: no route")
+				wantFailures(t, ft, "mockpermit PDP: POST /allowed/all-tenants: no route")
 			}
 		})
 	}

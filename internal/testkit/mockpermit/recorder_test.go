@@ -74,7 +74,7 @@ func TestRunRecordedWritesTheRecord(t *testing.T) {
 			{api, call{method: http.MethodGet, path: "/__test/echo"}},
 			{api, call{method: http.MethodDelete, path: "/v2/nothing"}},
 			{pdp, call{method: http.MethodPost, path: "/allowed"}},
-			{cloud, call{method: http.MethodPost, path: "/user-tenants"}},
+			{cloud, call{method: http.MethodPost, path: "/allowed/all-tenants"}},
 		} {
 			c.call.send(t, client, c.server)
 		}
@@ -103,7 +103,7 @@ func TestRunRecordedWritesTheRecord(t *testing.T) {
 		request("api", "POST", "/v2/facts/{proj_id}/{env_id}/users", "/v2/facts/p/e/users", 200),
 		request("api", "DELETE", "", "/v2/nothing", 501),
 		request("pdp", "POST", "/allowed", "/allowed", 200),
-		request("pdp", "POST", "", "/user-tenants", 404),
+		request("pdp", "POST", "", "/allowed/all-tenants", 404),
 		{Type: "session", ExitStatus: new(0), Tests: new(2)},
 	}
 	if diff := cmp.Diff(want, readRecord(t, path)); diff != "" {

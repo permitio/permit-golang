@@ -10,10 +10,10 @@
   "pdp-cloud": {
     "file": "pdp-cloud.json",
     "url": "https://cloudpdp.api.permit.io/openapi.json",
-    "fetched": "2026-10-11",
-    "source_sha256": "8fb3ad79b93679b24ddd90596e17b7f6baa6b662e2c09a96f1a3ffc938292a29",
-    "sha256": "e733b5419652811d6e2f01a758a3a4614e7188f6dac2c09aeb5cbffff6c34fff",
-    "operations": 10
+    "fetched": "2026-12-16",
+    "source_sha256": "b4ac395bd4b64dcb22c6f976d4652fec0f35085ec0135b5ccd35770cf6fd0226",
+    "sha256": "3e85cce8708d0e253ac285cc1ad23fe71d2142042b405fe579bcacf41dcc395a",
+    "operations": 11
   },
   "pdp-container": {
     "file": "pdp-container.json",

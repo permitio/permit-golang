@@ -99,6 +99,12 @@ type Op struct {
 	// request would undo or repeat what the first did, such as rotating an API key.
 	NoRetry bool
 
+	// RetryConflict says that a 409 reply means that a concurrent request created the object
+	// that the request creates or replaces first, and that the API changed nothing, so that a
+	// retry may send the request again after a 409, which then replaces that object: the PUT of
+	// a user. Only an Idempotent operation can have it.
+	RetryConflict bool
+
 	// SensitiveBodyFields are the fields of the operation's bodies that hold a credential under a
 	// name other than the credential names of redact.Set.AddFields, such as webhook_secret, or an
 	// object of credentials under one of them, such as the secret of a proxy config, a set of
@@ -172,6 +178,10 @@ func (op Op) check() error {
 	if _, _, ok := factsRoute(op.Route); op.Facts && !ok {
 		return fmt.Errorf("the route %s has Facts set and does not start with %s; only a "+
 			"route of the facts API goes through the PDP container", op.Route, apiFactsPrefix)
+	}
+	if op.RetryConflict && !op.Idempotent {
+		return errors.New("RetryConflict is set without Idempotent; only a request that does " +
+			"the same when sent twice is sent again after a 409")
 	}
 	if op.NoRetry && op.Idempotent {
 		return errors.New("NoRetry and Idempotent are both set; an operation that is never sent " +

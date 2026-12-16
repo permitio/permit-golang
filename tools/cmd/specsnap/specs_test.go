@@ -80,9 +80,9 @@ func TestCommittedSnapshots(t *testing.T) {
 			Operations:   263,
 		},
 		"pdp-cloud": {
-			URL: "https://cloudpdp.api.permit.io/openapi.json", Fetched: "2026-10-11",
-			SourceSHA256: "8fb3ad79b93679b24ddd90596e17b7f6baa6b662e2c09a96f1a3ffc938292a29",
-			Operations:   10,
+			URL: "https://cloudpdp.api.permit.io/openapi.json", Fetched: "2026-12-16",
+			SourceSHA256: "b4ac395bd4b64dcb22c6f976d4652fec0f35085ec0135b5ccd35770cf6fd0226",
+			Operations:   11,
 		},
 		"pdp-container": {
 			Image:        "permitio/pdp-v2:0.9.16",

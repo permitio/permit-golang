@@ -260,12 +260,13 @@ func listedResource(ctx context.Context, t *testing.T, c *permit.Client, id stri
 // resourceActionGroupLifecycle checks the calls of the action groups with the environment-level
 // API key of the scratch environment, on a resource of its own, whose key starts with the run's
 // prefix, and on its action group editing, each of which it registers with the ledger before it
-// creates it. The resource has the actions read and write, and editing, an action whose key is
-// the group's key. The scenario creates the group with read and write, gets it by its key and by
-// its ID, finds it in the page that List returns and with All, changes its name and its actions,
-// and deletes it. Then it checks that the resource still has its three actions, as a delete sent
-// to the route of the action editing would have deleted that action and left the group, waits
-// until a get of the group's ID matches ErrNotFound, and deletes the group again, which returns
+// creates it. The resource has the actions read and write; the API refuses a group whose key is
+// the key of an action of its resource with 409, as the actions and the action groups of a
+// resource share the keys of the permissions of its roles. The scenario creates the group with
+// read and write, gets it by its key and by its ID, finds it in the page that List returns and
+// with All, changes its name and its actions, and deletes it. Then it checks that the resource
+// still has its two actions, waits until a get of the group's ID matches ErrNotFound, which a
+// delete sent to another route would not bring about, and deletes the group again, which returns
 // nil.
 func resourceActionGroupLifecycle(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
@@ -279,7 +280,7 @@ func resourceActionGroupLifecycle(s *suite) func(t *testing.T) {
 		ctx := s.ctx(t)
 		resource, err := c.Resources.Create(ctx, models.ResourceCreate{
 			Key: key, Name: key,
-			Actions: map[string]models.ActionBlockEditable{"read": {}, "write": {}, group: {}},
+			Actions: map[string]models.ActionBlockEditable{"read": {}, "write": {}},
 		})
 		if err != nil {
 			t.Fatalf("setup: Create of the resource %s: %v", key, err)
@@ -346,7 +347,7 @@ func resourceActionGroupLifecycle(s *suite) func(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Get of the resource %s after the delete of its action group: %v", key, err)
 		}
-		checkActions(t, "Get after the delete of the action group", after, group, "read", "write")
+		checkActions(t, "Get after the delete of the action group", after, "read", "write")
 		gone := framework.Poll(ctx, framework.AbsenceTimeout, s.cfg.syncInterval,
 			func(ctx context.Context) (bool, error) {
 				_, getErr := c.ResourceActionGroups.Get(ctx, key, created.ID)

@@ -1567,7 +1567,11 @@ and not the SDK, so it does not depend on the code under test. It registers the 
 each object in a ledger before the request that creates it, treats a 404 to a deletion as
 success and checks that the object is gone, polls with a bound on the elapsed time rather than
 sleeping, and retries a 429 with the reply's `Retry-After` or a backoff with jitter, apart from
-the SDK's own retries. Each call of the SDK carries the request recorder of `internal/testhook`.
+the SDK's own retries, up to 10 attempts, whose waits outlast a minute of 429s. The legs of a run
+and the runs of CI share the project, and so its rate limits, so the SDK's clients of a run send a
+request again up to 15 times, with waits of up to 30 seconds, within a timeout of 5 minutes,
+rather than the SDK's defaults. Each call of the SDK carries the request recorder of
+`internal/testhook`.
 The seed builder in `tools/e2e/framework/seed` creates the test data that a scenario needs in
 plain `net/http` too: resources, roles, resource roles, relations, tenants, users, resource
 instances, role assignments and relationship tuples, each registered in a ledger before its
@@ -1588,7 +1592,9 @@ names an object, such as the unassignment of a role, only the object whose ident
 the body's, so the unassignment of a role in a tenant never removes a role on an instance, and
 checks each request body with the walker of `tools/drift`, which also accepts null for a top-level
 field of the request whose null policy in `tools/drift/model-map.yaml` is `accepts`, as the API
-does, though the spec does not say so. The SDK's clients of a dry run call a fake PDP beside it,
+does, though the spec does not say so. As the API, it answers with 409 a `PUT` of a user that the
+environment does not have while another `PUT` creates that user, and the create of an action group
+whose key an action of the resource has. The SDK's clients of a dry run call a fake PDP beside it,
 `Fake.StartPDP`, which answers the decisions and the lists of the PDP that the scenarios send from
 the same store: the role assignments of the environment, by user, role, tenant and resource
 instance, and the permissions of its roles and resource roles. A role assignment counts only when
@@ -1649,8 +1655,9 @@ seed builder, each with keys of its own, as the scenarios of a run share its scr
 | `decision_context` | The body of a check with a context, as a `RoundTripper` given with `WithHTTPClient` sees it: numbers keep their digits and booleans their values, and the PDP answers 200 with a decision. Its subtest `abac_allow_and_deny` skips, with an entry in both lists of allowed skips, until an attribute-based rule reaches the PDP. |
 | `two_tenants_bulk_check` | Six checks in two tenants in one `BulkCheck`, whose decisions come back in the order of the checks. |
 | `user_permissions` | `UserPermissions` of a user with a role in two tenants and a resource role on an instance, with the filters of tenants and of resource types and a context. |
-| `authorized_users` | `AuthorizedUsers` of an instance: a user with a role in its tenant and one with a resource role on it, each with that role assignment, and not a user with the role in another tenant. |
-| `tenants_and_local_role_assignments` | The routes that only the PDP container serves: `AllTenantsCheck`, `UserTenants`, `LocalRoleAssignments` and `LocalRoleAssignmentsAll`. |
+| `authorized_users` | `AuthorizedUsers` of an instance: a user with a role in its tenant and one with a resource role on it, each with that role assignment, and not a user with the role in another tenant. Each PDP names the resource role `<type>#<role>`; the PDP container names the role in the tenant by its key, and the cloud PDP `__tenant#<role>`. |
+| `user_tenants` | `UserTenants` of a user with a role in two of three tenants, which the PDP container and the cloud PDP both serve. |
+| `tenants_and_local_role_assignments` | The routes that only the PDP container serves: `AllTenantsCheck`, `LocalRoleAssignments` and `LocalRoleAssignmentsAll`. |
 | `container_only_routes_on_cloud_pdp` | Each route that only the PDP container serves, against the cloud PDP: one request, and an error that matches `ErrContainerPDPOnly`, not `ErrNotFound`, and names the route. `CheckURL` is called too, and stays pending until a scenario checks its decisions. |
 
 A live PDP gets the seed from the Permit API after a while, so a scenario with a seed first
@@ -1675,11 +1682,13 @@ container selects and no other; and `tools/e2e/required-cloudpdp.txt`, which the
 and no other. `TestRequiredScenarios` checks all three. The completeness gate counts a method as
 cloud from the dry run, which runs every scenario.
 
-Offline, nothing checks these, so the first live run confirms them: the form in which the Permit
-API lists role assignments, with `resource_instance` as `<resource>:<key>`, and relationship
-tuples, which the seed builder's checks that an object is gone read; the form of the role
-assignments of the PDP container, whose `resource_instance` the scenario does not compare; and
-whether the cloud PDP needs an `X-Request-ID` header, which the SDK does not send.
+Offline, nothing checks these, so the live runs confirm them: the form in which the Permit API
+lists role assignments, with `resource_instance` as `<resource>:<key>`, and relationship tuples,
+which the seed builder's checks that an object is gone read; and the form of the role assignments
+of the PDP container, whose `resource_instance` the scenario does not compare. The fake PDP names
+the roles of `AuthorizedUsers` as the live PDPs did, as `authorized_users` says, and the cloud PDP
+answered the first live run without the `X-Request-ID` header that its spec requires and that the
+SDK does not send.
 
 ### The completeness gate
 
@@ -2081,6 +2090,7 @@ its own:
 | `KeyLevel` | The narrowest API key that may call it: `EnvironmentLevel`, `ProjectLevel` or `OrganizationLevel`. |
 | `DeleteSelf` | A DELETE whose path names the object it deletes, so that a 404 means the object is gone already. Not a removal whose body names what it removes. |
 | `NoRetry` | Never sent twice, not even after a 429, such as rotating an API key. |
+| `RetryConflict` | A 409 means that a concurrent request created the object that it creates or replaces first, and the API changed nothing, so a retry sends it again after a 409, which replaces that object: the `PUT` of a user. Only an `Idempotent` operation can have it. |
 | `SensitiveBodyFields` | Fields of its bodies that hold a credential under a name other than the credential names of `redact.Set.AddFields`, such as `webhook_secret`, or an object of credentials under one of them, such as the `secret` of a proxy config, a set of headers. |
 | `NoReplyCredentials` | Its replies in 200-299 hold no credential that the server issued, so their values do not join the client's `redact.Set`: the PDP's decisions and the PDP's lists of permissions, of authorized users, of tenants and of role assignments, whose replies hold the application's values and can echo the request. |
 | `MaxPerPage` | The largest `per_page` of a list operation, or 0. |
@@ -2088,10 +2098,11 @@ its own:
 
 A `*permit.Client` holds the registry, `rest.Default()`. The registry fails on an operation that
 is not valid, such as one without a key level, `DeleteSelf` on another method than DELETE,
-`WaitsForSync` without `Facts`, `Facts` on a route outside `/v2/facts/{proj_id}/{env_id}/` or
-`NoRetry` with `Idempotent`; on two operations with one ID; and on a route of `defaultOps` that
-starts with `/__test/`. `TestRepositoryWaits`, in `tools/drift/waits_test.go`, fails unless an
-operation is `WaitsForSync` exactly when the PDP container waits on its route, one of the routes
+`WaitsForSync` without `Facts`, `Facts` on a route outside `/v2/facts/{proj_id}/{env_id}/`,
+`NoRetry` with `Idempotent` or `RetryConflict` without `Idempotent`; on two operations with one ID;
+and on a route of `defaultOps` that starts with `/__test/`. `TestRepositoryWaits`, in
+`tools/drift/waits_test.go`, fails unless an operation is `WaitsForSync` exactly when the PDP
+container waits on its route, one of the routes
 under `/facts` that `pdp-container.json` lists; see [Model drift](#model-drift).
 `TestRepositoryRegistry`, in `tools/registry_test.go`, checks each operation of `rest.Default()` against `tools/specs`: its ID
 is the op of a planned or covered row of `coverage.yaml`, its method and route are those that a

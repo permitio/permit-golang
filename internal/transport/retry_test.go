@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"testing"
 	"testing/synctest"
@@ -28,6 +29,13 @@ var (
 	noRetryOp = rest.Op{
 		ID: "rotate_thing", Method: http.MethodPost, Route: "/v2/things/rotate", NoRetry: true,
 	}
+
+	// conflictOp creates or replaces its object, and a 409 means that a concurrent request
+	// created the object first, such as the PUT of a user.
+	conflictOp = rest.Op{
+		ID: "replace_thing", Method: http.MethodPut, Route: "/v2/things/{id}", Idempotent: true,
+		RetryConflict: true,
+	}
 )
 
 // errNoReply is the error of an attempt that got no complete reply.
@@ -44,7 +52,7 @@ func longest(limit time.Duration) time.Duration { return limit }
 // TestNextRetriesByOperationAndStatus checks which attempts a call sends again, for an
 // operation of each class: a 429 on every operation but a NoRetry one, whose server refused it;
 // a 500, 502, 503 or 504 and an attempt without a complete reply on an Idempotent operation
-// only; and no other status.
+// only; a 409 on a RetryConflict operation only; and no other status.
 func TestNextRetriesByOperationAndStatus(t *testing.T) {
 	type outcome struct {
 		status  int
@@ -76,6 +84,13 @@ func TestNextRetriesByOperationAndStatus(t *testing.T) {
 		{noRetryOp, map[bool][]outcome{
 			false: append(append(append([]outcome{}, retryOnAny...), retryWhenIdempotent...),
 				never...),
+		}},
+		{conflictOp, map[bool][]outcome{
+			true: append(append([]outcome{{status: http.StatusConflict}}, retryOnAny...),
+				retryWhenIdempotent...),
+			false: slices.DeleteFunc(slices.Clone(never), func(o outcome) bool {
+				return o.status == http.StatusConflict
+			}),
 		}},
 	} {
 		for want, outcomes := range tc.want {

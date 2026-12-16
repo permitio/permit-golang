@@ -606,13 +606,23 @@ func TestUserRoleBodies(t *testing.T) {
 
 // TestUserRetries checks when a call of the users sends its request again: Create and
 // AssignRole, which the API may have acted on, after a 429 only, so a 503 ends each after one
-// request; Sync, Update, Get, Delete, List and UnassignRole, which do the same when sent twice,
-// after a 503 too.
+// request, as a 409 ends a Create; Sync, Update, Get, Delete, List and UnassignRole, which do the
+// same when sent twice, after a 503 too; and Sync after a 409, which the API answers when a
+// concurrent request created the user first, through the API and through the PDP container.
 func TestUserRetries(t *testing.T) {
 	again := http.Header{"Retry-After": {"0"}}
 	limited := mockpermit.Reply{Status: http.StatusTooManyRequests, Header: again, Body: `{}`}
 	unavailable := mockpermit.Reply{
 		Status: http.StatusServiceUnavailable, Header: again, Body: `{}`,
+	}
+	conflict := mockpermit.Reply{
+		Status: http.StatusConflict,
+		Body: `{"error_code":"DUPLICATE_ENTITY","title":"Conflict",` +
+			`"message":"the key alice is in use already; your data was not changed"}`,
+	}
+	sync := func(c *Client) error {
+		_, err := c.Users.Sync(t.Context(), models.UserCreate{Key: "alice"})
+		return err
 	}
 	ok := mockpermit.Reply{Body: userBody}
 	createUser := func(c *Client) error {
@@ -630,6 +640,7 @@ func TestUserRetries(t *testing.T) {
 		replies []mockpermit.Reply
 		call    func(c *Client) error
 		status  int
+		viaPDP  bool
 	}{
 		{
 			name: "Create after a 429", route: createUserRoute,
@@ -641,12 +652,21 @@ func TestUserRetries(t *testing.T) {
 			status: http.StatusServiceUnavailable,
 		},
 		{
+			name: "Create after a 409", route: createUserRoute,
+			replies: []mockpermit.Reply{conflict}, call: createUser,
+			status: http.StatusConflict,
+		},
+		{
 			name: "Sync after a 503", route: replaceUserRoute,
-			replies: []mockpermit.Reply{unavailable, ok},
-			call: func(c *Client) error {
-				_, err := c.Users.Sync(t.Context(), models.UserCreate{Key: "alice"})
-				return err
-			},
+			replies: []mockpermit.Reply{unavailable, ok}, call: sync,
+		},
+		{
+			name: "Sync after a 409", route: replaceUserRoute,
+			replies: []mockpermit.Reply{conflict, ok}, call: sync,
+		},
+		{
+			name: "Sync through the PDP after a 409", route: "PUT /facts/users/{user_id}",
+			replies: []mockpermit.Reply{conflict, ok}, call: sync, viaPDP: true,
 		},
 		{
 			name: "Update after a 503", route: updateUserRoute,
@@ -696,16 +716,20 @@ func TestUserRetries(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			api := mockpermit.NewAPI(t)
-			api.Handle(tc.route, tc.replies...)
-			err := tc.call(userClient(t, api, WithRetry(RetryPolicy{MaxRetries: 1})))
+			api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
+			to, opts := api, []Option{WithScope("p", "e"), WithRetry(RetryPolicy{MaxRetries: 1})}
+			if tc.viaPDP {
+				to, opts = pdp, append(opts, WithFactsViaPDP())
+			}
+			to.Handle(tc.route, tc.replies...)
+			err := tc.call(decisionClient(t, api, pdp, opts...))
 			if tc.status == 0 && err != nil {
 				t.Errorf("the call returned %v, want the result of the second request", err)
 			}
 			if tc.status != 0 && mustError(t, err).StatusCode != tc.status {
 				t.Errorf("the call returned %v, want the error of status %d", err, tc.status)
 			}
-			if n := len(api.Requests()); n != len(tc.replies) {
+			if n := len(to.Requests()); n != len(tc.replies) {
 				t.Errorf("the call sent %d requests, want %d", n, len(tc.replies))
 			}
 		})

@@ -22,8 +22,7 @@ import (
 // sends one of those routes too: the scenario of the cloud PDP sends it, and urlCheck checks its
 // decisions against the PDP container.
 var containerOnlyMethods = []string{
-	"Client.AllTenantsCheck", "Client.UserTenants", "Client.LocalRoleAssignments",
-	"Client.LocalRoleAssignmentsAll",
+	"Client.AllTenantsCheck", "Client.LocalRoleAssignments", "Client.LocalRoleAssignmentsAll",
 }
 
 // localAssignment is the user, the role and the tenant of a role assignment that the PDP
@@ -50,8 +49,8 @@ func tenantKey(tenant permit.TenantDetails) string {
 }
 
 // tenantsAndLocalRoleAssignments checks the routes that only the PDP container serves, for a
-// user with a role in two of three tenants: AllTenantsCheck and UserTenants return those two,
-// and LocalRoleAssignments and LocalRoleAssignmentsAll, a page of one at a time, the two role
+// user with a role in two of three tenants: AllTenantsCheck returns those two, and
+// LocalRoleAssignments and LocalRoleAssignmentsAll, a page of one at a time, the two role
 // assignments, which takes LocalRoleAssignmentsAll three pages, the last one empty.
 func tenantsAndLocalRoleAssignments(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
@@ -78,10 +77,6 @@ func tenantsAndLocalRoleAssignments(s *suite) func(t *testing.T) {
 			})
 
 		ctx := s.ctx(t)
-		if got, err := c.UserTenants(ctx, who); err != nil ||
-			!slices.Equal(sortedKeys(got, tenantKey), tenants) {
-			t.Errorf("UserTenants = %+v, %v; want the tenants %q", got, err, tenants)
-		}
 		want := []localAssignment{{user, role, "audit-1"}, {user, role, "audit-2"}}
 		page, err := c.LocalRoleAssignments(ctx, &permit.LocalRoleAssignmentsOptions{User: user})
 		if err != nil {
@@ -185,10 +180,6 @@ func containerOnlyRoutesOnCloudPDP(s *suite) func(t *testing.T) {
 		}{
 			{"/allowed/all-tenants", func() error {
 				_, err := c.AllTenantsCheck(ctx, who, "read", permit.Resource{Type: "sheet"})
-				return err
-			}},
-			{"/user-tenants", func() error {
-				_, err := c.UserTenants(ctx, who)
 				return err
 			}},
 			{"/allowed_url", func() error {

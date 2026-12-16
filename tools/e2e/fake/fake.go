@@ -24,9 +24,10 @@
 // and their conditions, as implicitGrant says, the ancestors and the descendants of a condition
 // set, as conditionSetRelatives says, the list of the condition set rules, with its filters, and
 // their creates, which answer a JSON array, as keep and assignSetRule say, the PUT of a user,
-// which replaces it or creates it, as replaceUser says, the assignment and the unassignment of a
-// role of a user in a tenant, which its associated_tenants hold, as userRole says, and the
-// detailed list of the resource instances, as detailedInstances says. It filters the lists of the
+// which replaces it or creates it, and answers 409 to a PUT that loses the race to create it, as
+// replaceUser says, the assignment and the unassignment of a role of a user in a tenant, which
+// its associated_tenants hold, as userRole says, and the detailed list of the resource
+// instances, as detailedInstances says. It filters the lists of the
 // role assignments by their user, role, tenant and resource instance, and answers the detailed
 // list of them, as keep and detailedRoleAssignments say, and their bulk assignment and
 // unassignment, whose bodies are JSON arrays, as bulkRoleAssignments says. It filters the lists
@@ -40,7 +41,8 @@
 // data of the PDPs of an environment, as refreshPDPs and refreshPDP say. A delete of a
 // condition set rule that the fake does not hold gets 404, as a DELETE of a collection with a
 // body does, and as the API answers it, though the API's documentation says that it skips such a
-// delete.
+// delete. A create of an action group whose key is the key of an action of its resource gets 409,
+// as isActionKey says.
 //
 // A request to a route that the fake was not given fails the test, whatever its API key. Each
 // other request must carry an API key that the fake knows: the project's, or one it issued. An
@@ -74,6 +76,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // Route is a route that the fake serves.
@@ -134,6 +137,23 @@ type Fake struct {
 	// origin of each object that a request created, by the object's ID, which Leftovers reports.
 	request string
 	origins map[string]origin
+
+	// creates are the creates of a user that a PUT has begun and not finished, by the path of
+	// the user, and beforeCreate runs between the moment that such a PUT finds no user and its
+	// create, with f.mu released, as replaceUser says.
+	creates      map[string]*pendingCreate
+	beforeCreate func()
+}
+
+// createLatency is how long the PUT of a new user takes between finding no user and creating it,
+// in which a PUT of the same user loses the race to create it, as at the Permit API.
+const createLatency = 25 * time.Millisecond
+
+// pendingCreate is the create of a user that a PUT has begun and not finished: the PUT closes done
+// once the user exists, and losers counts the PUTs of the same user that came in between.
+type pendingCreate struct {
+	done   chan struct{}
+	losers int
 }
 
 // origin is the request that created an object, as its method and its path, and the ID of the
@@ -191,6 +211,7 @@ func New(tb testing.TB, cfg Config) *Fake {
 	f := &Fake{
 		tb: tb, check: cfg.Check, paged: cfg.Paged, keys: map[string]scope{},
 		store: map[string][]object{}, pdps: map[string]string{}, origins: map[string]origin{},
+		creates: map[string]*pendingCreate{}, beforeCreate: func() { time.Sleep(createLatency) },
 	}
 	for _, r := range cfg.Routes {
 		f.routes = append(f.routes, route{Route: r, segments: strings.Split(r.Template, "/")})

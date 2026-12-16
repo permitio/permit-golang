@@ -38,10 +38,10 @@ type pdpRoute struct {
 	// containerOnly says that only the PDP container serves the route.
 	containerOnly bool
 
-	// answer answers a request to the route, with the body of the request, unless it is nil,
-	// and the query of its URL, made with an API key of the environment of s. The fake holds
-	// f.mu.
-	answer func(f *Fake, s scope, body []byte, query url.Values) (int, any)
+	// answer answers a request to the route of a fake PDP of the kind kind, with the body of the
+	// request, unless it is nil, and the query of its URL, made with an API key of the
+	// environment of s. The fake holds f.mu.
+	answer func(f *Fake, kind PDPKind, s scope, body []byte, query url.Values) (int, any)
 }
 
 // pdpRoutes are the routes of the PDP that a fake PDP serves: those that the scenarios send.
@@ -60,7 +60,7 @@ var pdpRoutes = []pdpRoute{
 		(*Fake).allowedURL,
 	},
 	{
-		http.MethodPost, "/user-tenants", "Get_User_Tenants_user_tenants_post", true,
+		http.MethodPost, "/user-tenants", "Get_User_Tenants_user_tenants_post", false,
 		(*Fake).userTenants,
 	},
 	{
@@ -157,7 +157,7 @@ func (f *Fake) servePDP(kind PDPKind, w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusUnprocessableEntity, pdpError("the body does not fit its schema"))
 		return
 	}
-	status, answer := rt.answer(f, key, body, r.URL.Query())
+	status, answer := rt.answer(f, kind, key, body, r.URL.Query())
 	reply(w, status, answer)
 }
 
@@ -267,7 +267,7 @@ func decision(allow bool) object {
 
 // allowed answers POST /allowed, and adds the audit log of its decision to the environment of s,
 // as auditLog says.
-func (f *Fake) allowed(s scope, body []byte, _ url.Values) (int, any) {
+func (f *Fake) allowed(_ PDPKind, s scope, body []byte, _ url.Values) (int, any) {
 	var c check
 	if !f.decode(body, &c) {
 		return http.StatusUnprocessableEntity, badBody
@@ -293,7 +293,7 @@ func (f *Fake) auditLog(s scope, c check, allow bool) {
 }
 
 // allowedBulk answers POST /allowed/bulk.
-func (f *Fake) allowedBulk(s scope, body []byte, _ url.Values) (int, any) {
+func (f *Fake) allowedBulk(_ PDPKind, s scope, body []byte, _ url.Values) (int, any) {
 	var checks []check
 	if !f.decode(body, &checks) {
 		return http.StatusUnprocessableEntity, badBody
@@ -320,7 +320,7 @@ type urlCheck struct {
 // request's, in any case, and whose URL matches the request's, as urlMatches says, as a check of
 // the rule's action on the rule's resource in the tenant of the request. A URL that no rule maps
 // is denied.
-func (f *Fake) allowedURL(s scope, body []byte, _ url.Values) (int, any) {
+func (f *Fake) allowedURL(_ PDPKind, s scope, body []byte, _ url.Values) (int, any) {
 	var c urlCheck
 	if !f.decode(body, &c) {
 		return http.StatusUnprocessableEntity, badBody
@@ -359,7 +359,7 @@ func tenantDetails(key string) object {
 
 // allowedTenants answers POST /allowed/all-tenants: the tenants of the environment, in the
 // order in which they were created, in which the check is allowed.
-func (f *Fake) allowedTenants(s scope, body []byte, _ url.Values) (int, any) {
+func (f *Fake) allowedTenants(_ PDPKind, s scope, body []byte, _ url.Values) (int, any) {
 	var c check
 	if !f.decode(body, &c) {
 		return http.StatusUnprocessableEntity, badBody
@@ -378,7 +378,7 @@ func (f *Fake) allowedTenants(s scope, body []byte, _ url.Values) (int, any) {
 
 // userTenants answers POST /user-tenants: the tenants in which the user has a role, in the order
 // of the first role assignment in each.
-func (f *Fake) userTenants(s scope, body []byte, _ url.Values) (int, any) {
+func (f *Fake) userTenants(_ PDPKind, s scope, body []byte, _ url.Values) (int, any) {
 	var request struct {
 		User struct {
 			Key string `json:"key"`
@@ -410,7 +410,7 @@ type permissionsEntry struct {
 // under <type>:<key>, each with the permissions and the roles of the user there. The filters
 // tenants and resource_types keep the entries of those tenants and types, __tenant being the type
 // of the entries of the tenants. The fake does not implement the filter resources.
-func (f *Fake) userPermissions(s scope, body []byte, _ url.Values) (int, any) {
+func (f *Fake) userPermissions(_ PDPKind, s scope, body []byte, _ url.Values) (int, any) {
 	var request struct {
 		User struct {
 			Key string `json:"key"`
@@ -485,8 +485,11 @@ func appendNew(list []string, v string) []string {
 }
 
 // authorizedUsers answers POST /authorized_users: the users with a role assignment in the
-// resource's tenant that allows the action on the resource, each with those role assignments.
-func (f *Fake) authorizedUsers(s scope, body []byte, _ url.Values) (int, any) {
+// resource's tenant that allows the action on the resource, each with those role assignments,
+// whose roles it names as the PDP that kind gives does: a resource role on an instance
+// <type>#<role>, and a role in a tenant by its key on the PDP container and __tenant#<role> on
+// the cloud PDP.
+func (f *Fake) authorizedUsers(kind PDPKind, s scope, body []byte, _ url.Values) (int, any) {
 	var request struct {
 		Action   string      `json:"action"`
 		Resource pdpResource `json:"resource"`
@@ -500,13 +503,17 @@ func (f *Fake) authorizedUsers(s scope, body []byte, _ url.Values) (int, any) {
 		if a.tenant != r.Tenant || !a.grants(request.Action, r) {
 			continue
 		}
-		at := "__tenant:" + a.tenant
+		at, role := "__tenant:"+a.tenant, a.role
+		if kind == CloudPDP {
+			role = "__tenant#" + a.role
+		}
 		if a.instance != "" {
-			at = a.instance
+			resourceType, _, _ := strings.Cut(a.instance, ":")
+			at, role = a.instance, resourceType+"#"+a.role
 		}
 		list, _ := users[a.user].([]object)
 		users[a.user] = append(list, object{
-			"user": a.user, "tenant": a.tenant, "resource": at, "role": a.role,
+			"user": a.user, "tenant": a.tenant, "resource": at, "role": role,
 		})
 	}
 	return http.StatusOK, object{"resource": r.instance(), "tenant": r.Tenant, "users": users}
@@ -520,7 +527,7 @@ const defaultPerPage = 30
 // the filter user names, or every one without it, in the order in which they were made, on the
 // page of page and per_page, the first page of 30 by default. The fake implements no other
 // filter, and fails the test for one.
-func (f *Fake) localRoleAssignments(s scope, _ []byte, query url.Values) (int, any) {
+func (f *Fake) localRoleAssignments(_ PDPKind, s scope, _ []byte, query url.Values) (int, any) {
 	for name := range query {
 		if name != "user" && name != "page" && name != "per_page" {
 			f.tb.Errorf("fake: the fake PDP does not implement the filter %s of "+

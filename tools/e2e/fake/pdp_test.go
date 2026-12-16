@@ -305,28 +305,42 @@ func TestPDPUserPermissions(t *testing.T) {
 }
 
 // TestPDPAuthorizedUsers checks the users that the fake PDP allows to do an action on a resource,
-// each with the role assignments that allow it.
+// each with the role assignments that allow it, and the role of each as the PDP names it: a
+// resource role <type>#<role> on each PDP, and a role in a tenant its key on the PDP container
+// and __tenant#<role> on the cloud PDP.
 func TestPDPAuthorizedUsers(t *testing.T) {
 	h := newPDPHarness(t)
-	u1 := `"u1": [{"user": "u1", "tenant": "t1", "resource": "__tenant:t1", "role": "editor"}]`
-	for _, tc := range []struct{ body, want string }{
-		{
-			`{"action": "read", "resource": {"type": "document", "key": "d1", "tenant": "t1"}}`,
-			`{"resource": "document:d1", "tenant": "t1", "users": {` + u1 + `, "u2": [{"user": ` +
-				`"u2", "tenant": "t1", "resource": "document:d1", "role": "viewer"}]}}`,
-		},
-		{
-			`{"action": "read", "resource": {"type": "document", "tenant": "t1"}}`,
-			`{"resource": "document:*", "tenant": "t1", "users": {` + u1 + `}}`,
-		},
-		{
-			`{"action": "delete", "resource": {"type": "document", "tenant": "t1"}}`,
-			`{"resource": "document:*", "tenant": "t1", "users": {}}`,
-		},
+	for _, pdp := range []struct{ name, url, tenantRole string }{
+		{"PDP container", h.container, "editor"},
+		{"cloud PDP", h.cloud, "__tenant#editor"},
 	} {
-		if got := h.ask(http.MethodPost, "/authorized_users", tc.body); !reflect.DeepEqual(got,
-			decoded(t, tc.want)) {
-			t.Errorf("POST /authorized_users %s answered %v, want %s", tc.body, got, tc.want)
+		u1 := `"u1": [{"user": "u1", "tenant": "t1", "resource": "__tenant:t1", "role": "` +
+			pdp.tenantRole + `"}]`
+		for _, tc := range []struct{ body, want string }{
+			{
+				`{"action": "read", "resource": {"type": "document", "key": "d1", ` +
+					`"tenant": "t1"}}`,
+				`{"resource": "document:d1", "tenant": "t1", "users": {` + u1 + `, "u2": ` +
+					`[{"user": "u2", "tenant": "t1", "resource": "document:d1", ` +
+					`"role": "document#viewer"}]}}`,
+			},
+			{
+				`{"action": "read", "resource": {"type": "document", "tenant": "t1"}}`,
+				`{"resource": "document:*", "tenant": "t1", "users": {` + u1 + `}}`,
+			},
+			{
+				`{"action": "delete", "resource": {"type": "document", "tenant": "t1"}}`,
+				`{"resource": "document:*", "tenant": "t1", "users": {}}`,
+			},
+		} {
+			status, data := h.send(pdp.url, http.MethodPost, "/authorized_users", tc.body,
+				h.envKey)
+			var got any
+			if err := json.Unmarshal(data, &got); status != http.StatusOK || err != nil ||
+				!reflect.DeepEqual(got, decoded(t, tc.want)) {
+				t.Errorf("the %s answered POST /authorized_users %s with %d %s, want %s",
+					pdp.name, tc.body, status, data, tc.want)
+			}
 		}
 	}
 }
@@ -686,7 +700,7 @@ func TestPDPAccess(t *testing.T) {
 
 // TestCloudPDP checks that the fake cloud PDP answers each route that only the PDP container
 // serves, and every path under /facts, with 404 and an empty body, whatever the API key, and the
-// others as the PDP container does.
+// others, such as /user-tenants, as the PDP container does.
 func TestCloudPDP(t *testing.T) {
 	h := newPDPHarness(t)
 	routes := []struct{ method, path string }{
@@ -715,9 +729,13 @@ func TestCloudPDP(t *testing.T) {
 		http.StatusOK || string(data) != `{"allow":true}` {
 		t.Errorf("the cloud PDP answered POST /allowed with %d %s, want an allow", status, data)
 	}
-	if status, data := h.send(h.container, http.MethodPost, "/user-tenants",
-		`{"user": {"key": "u1"}}`, h.envKey); status != http.StatusOK || len(data) == 0 {
-		t.Errorf("the PDP container answered POST /user-tenants with %d %q", status, data)
+	for name, pdp := range map[string]string{"PDP container": h.container, "cloud PDP": h.cloud} {
+		const want = `[{"attributes":{},"key":"t1"}]`
+		if status, data := h.send(pdp, http.MethodPost, "/user-tenants",
+			`{"user": {"key": "u1"}}`, h.envKey); status != http.StatusOK || string(data) != want {
+			t.Errorf("the %s answered POST /user-tenants with %d %s, want %s", name, status, data,
+				want)
+		}
 	}
 }
 

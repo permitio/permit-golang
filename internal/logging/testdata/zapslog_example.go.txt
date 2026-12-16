@@ -3,9 +3,9 @@
 // JSON. It is also a check: it plants a fake API key where the client's warning shows it, and
 // fails when zap's output holds the key, or holds no marker, as then nothing was replaced.
 //
-// No go.mod of the repository requires zap. The docs job of CI copies this file into a module of
-// its own, which requires go.uber.org/zap and go.uber.org/zap/exp and replaces the SDK with the
-// checkout, and builds and runs it; CONTRIBUTING.md ("Logging") shows the commands.
+// No go.mod of the repository requires zap. The consumer job of CI copies this file into a module
+// of its own, which requires go.uber.org/zap and go.uber.org/zap/exp and replaces the SDK with the
+// checkout, and builds and runs it, with .github/scripts/zapslog-example.sh.
 package main
 
 import (

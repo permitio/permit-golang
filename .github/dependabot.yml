@@ -1,4 +1,5 @@
-# Dependabot version and security updates. CONTRIBUTING.md says what each entry updates, and
+# Dependabot version and security updates. CONTRIBUTING.md ("Dependency updates") says what to do
+# on its pull requests and which versions move by hand, and
 # https://docs.github.com/code-security/reference/supply-chain-security/dependabot-options-reference
 # describes the options.
 #
@@ -91,7 +92,7 @@ updates:
       - dependency-type: all
     ignore:
       # The v1 release that the test pins, moved by hand to each v1 release (CONTRIBUTING.md,
-      # "The upgrade test"); lifted when the test stops pinning v1.
+      # "Dependency updates"); lifted when the test stops pinning v1.
       - dependency-name: github.com/permitio/permit-golang
     commit-message:
       prefix: deps-dev

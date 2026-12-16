@@ -11,7 +11,8 @@
 # Without that key the e2e job fails, as e2e-env.sh passes no run without it. A pull request from
 # a fork, or a run that Dependabot triggered, gets no secrets, so the lane skips it with a notice
 # and e2e / CI does not report; a maintainer merges such a pull request once the lane has run on a
-# branch of this repository that holds its commits. CONTRIBUTING.md describes the lane.
+# branch of this repository that holds its commits. CONTRIBUTING.md says how to run the
+# tests from a clone.
 name: e2e (pull request)
 
 on:

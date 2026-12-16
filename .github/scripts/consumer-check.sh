@@ -4,7 +4,8 @@
 # requires the SDK and replaces it with the repository root. checkgotest checks that the module
 # graph holds only the SDK and its own requirements, that go doc resolves the SDK's packages and
 # finds no deprecated identifier, and that each fixture in consumer/mustfail fails to compile with
-# its expected message. It reads:
+# its expected message. checkgotest fails when one of the tests that -require names below did not
+# run, so add a new test of consumer/ there. It reads:
 #
 #   OFFLINE_PROXY  the proxy address that refuses connections, which the tests run with
 #   RUNNER_TEMP    the directory for the test output and the checkgotest binary

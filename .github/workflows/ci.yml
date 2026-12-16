@@ -1,6 +1,6 @@
 # Every check of this repository. The ci job at the end, named CI, is a check the ruleset
 # requires: it fails unless every job it needs succeeded or was not selected for the run.
-# CONTRIBUTING.md describes the jobs and how to run each check locally.
+# The comment above each job describes it, and CONTRIBUTING.md says how to run each check locally.
 name: CI
 
 # Pull requests into any branch, with no path filter, so a stacked pull request is checked and a

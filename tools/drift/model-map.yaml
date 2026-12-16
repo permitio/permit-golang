@@ -1,7 +1,7 @@
 # The drift map of package models, and of the decision types of the root package that the
 # requests to the PDP and its replies hold. tools/drift checks it against the types and the spec
 # snapshots in tools/specs, and apisurface reads its required flags to find a field that turned
-# required. The section Model drift of CONTRIBUTING.md says how to write a row.
+# required. The section Model drift of CONTRIBUTING.md says how to find a null policy.
 #
 # models.<Type>: a type that a schema of a spec describes, of package models or of the root
 #   package.

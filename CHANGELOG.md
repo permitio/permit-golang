@@ -1027,10 +1027,10 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   with `GET /v2/pdps/{proj_id}/{env_id}/configs`, as a `*permit.Page[models.PDPConfig]`, and `All`
   reads every page, 100 configurations at a time; v1 read the list only through its generated
   client. Each is sent with an environment-level API key, or higher, and again after a 500, 502, 503
-  or 504 reply or a failed connection, as after a 429. The reply holds the PDP's API key and its
-  token for the OPAL server, which `models.PDPConfig` has no field for, so the SDK never reads them
-  from the list: no page or configuration holds them, and printing, logging or encoding one cannot
-  show them. They join the client's set of credentials all the same, so that a later error or log
+  or 504 reply or a failed connection, as after a 429. The reply can hold the PDP's API key and
+  its token for the OPAL server, which `models.PDPConfig` has no field for, so the SDK never reads
+  them from the list: no page or configuration holds them, and printing, logging or encoding one
+  cannot show them. They join the client's set of credentials all the same, so that a later error or log
   line of the client that echoes them holds the marker. `EnvironmentsService.Stats` returns them,
   each in a `models.Secret`.
 

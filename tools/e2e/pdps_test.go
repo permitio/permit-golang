@@ -61,7 +61,8 @@ func pdpDataRefresh(s *suite) func(t *testing.T) {
 // credentials of each PDP, and adds them to the secrets that the scan of the logs looks for: a
 // credential shorter than the scan needs fails it, and so do statistics without a credential, as
 // an environment has a PDP of its own. List and All each return every configuration of the
-// statistics, by its ID, and All the same configurations as List; and no configuration that
+// statistics, by its ID, and All the same configurations as List; each configuration that they
+// return has the IDs of the scratch environment and of its project; and no configuration that
 // they return holds a credential of a PDP, at any depth, nor prints one with fmt, nor encodes one
 // with encoding/json. Reading the list changes nothing that another scenario reads.
 func pdpConfigList(s *suite) func(t *testing.T) {
@@ -119,6 +120,13 @@ func pdpConfigList(s *suite) func(t *testing.T) {
 			}
 		}
 		for name, configs := range map[string][]models.PDPConfig{"List": page.Data, "All": all} {
+			for _, config := range configs {
+				if config.EnvironmentID != s.env.ID || config.ProjectID != s.env.ProjectID {
+					t.Errorf("%s returned the PDP configuration %s of the environment %s of the "+
+						"project %s, want those of %s only", name, config.ID, config.EnvironmentID,
+						config.ProjectID, s.env)
+				}
+			}
 			encoded, err := json.Marshal(configs)
 			if err != nil {
 				t.Fatalf("json.Marshal of the configurations of %s: %v", name, err)

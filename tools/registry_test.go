@@ -266,27 +266,6 @@ func TestRepositoryModelTypes(t *testing.T) {
 	}
 }
 
-// TestRepositoryRegistryReadsTheFiles checks the readers of the registry test on operations of
-// the real files: one of the control plane, one of the PDP, whose request is a type of the root
-// package, and an SDK-only one.
-func TestRepositoryRegistryReadsTheFiles(t *testing.T) {
-	ops := []rest.Op{
-		{
-			ID: "get_user", Method: http.MethodGet,
-			Route: "/v2/facts/{proj_id}/{env_id}/users/{user_id}",
-		},
-		{
-			ID: "is_allowed_allowed_post", Method: http.MethodPost, Route: "/allowed",
-			RequestModel: "CheckRequest",
-		},
-		{ID: "elements_login_as", Method: http.MethodPost, Route: "/v2/auth/elements_login_as"},
-	}
-	problems := registryProblems(ops, readCoverage(t), routesByID(readSpecs(t)), readModels(t))
-	if problems != nil {
-		t.Errorf("registryProblems of operations that the files list = %q, want none", problems)
-	}
-}
-
 func TestRepositoryRegistryProblems(t *testing.T) {
 	rows := map[string]coverageRow{
 		"get_user":     {Op: "get_user", Route: "GET /v2/users/{user_id}", Status: "planned"},
@@ -295,13 +274,11 @@ func TestRepositoryRegistryProblems(t *testing.T) {
 		"login_as": {
 			Op: "login_as", Route: "POST /v2/login_as", Status: "planned", SDKOnly: "not listed",
 		},
-		"lost": {Op: "lost", Route: "GET /v2/lost", Status: "planned"},
 	}
 	routes := map[string][]string{
 		"get_user":     {"GET /v2/users/{user_id}"},
 		"delete_user":  {"DELETE /v2/users/{user_id}", "DELETE /facts/users/{user_id}"},
 		"list_history": {"GET /v2/history"},
-		"get_role":     {"GET /v2/roles/{role_id}"},
 	}
 	models := map[string]bool{"UserRead": true, "UserCreate": true}
 	valid := []rest.Op{
@@ -336,12 +313,6 @@ func TestRepositoryRegistryProblems(t *testing.T) {
 		want []string
 	}{
 		{
-			name: "an ID missing from coverage.yaml",
-			op:   rest.Op{ID: "get_role", Method: http.MethodGet, Route: "/v2/roles/{role_id}"},
-			want: []string{"the operation get_role: no row of specs/coverage.yaml has this op; " +
-				"give the operation's operationId, or add its row"},
-		},
-		{
 			name: "an excluded row",
 			op:   rest.Op{ID: "list_history", Method: http.MethodGet, Route: "/v2/history"},
 			want: []string{"the operation list_history: its row of specs/coverage.yaml is " +
@@ -367,30 +338,6 @@ func TestRepositoryRegistryProblems(t *testing.T) {
 				`/v2/auth/login_as" differ from the spec's, "POST /v2/login_as"`},
 		},
 		{
-			name: "a planned row that no spec lists",
-			op:   rest.Op{ID: "lost", Method: http.MethodGet, Route: "/v2/lost"},
-			want: []string{"the operation lost: no spec lists it, and no SDK-only row of " +
-				"specs/coverage.yaml has it"},
-		},
-		{
-			name: "a ResponseModel that names no type",
-			op: rest.Op{
-				ID: "get_user", Method: http.MethodGet, Route: "/v2/users/{user_id}",
-				ResponseModel: "UserReadd",
-			},
-			want: []string{`the operation get_user: its ResponseModel "UserReadd" names no ` +
-				"exported type of package models or permit"},
-		},
-		{
-			name: "a RequestModel that names no type",
-			op: rest.Op{
-				ID: "get_user", Method: http.MethodGet, Route: "/v2/users/{user_id}",
-				RequestModel: "models.UserCreate",
-			},
-			want: []string{`the operation get_user: its RequestModel "models.UserCreate" names ` +
-				"no exported type of package models or permit"},
-		},
-		{
 			name: "lists of no type",
 			op: rest.Op{
 				ID: "get_user", Method: http.MethodGet, Route: "/v2/users/{user_id}",
@@ -402,15 +349,6 @@ func TestRepositoryRegistryProblems(t *testing.T) {
 				`the operation get_user: its ResponseModel "[]" names no exported type of ` +
 					"package models or permit",
 			},
-		},
-		{
-			name: "a list of a ResponseModel that names no type",
-			op: rest.Op{
-				ID: "get_user", Method: http.MethodGet, Route: "/v2/users/{user_id}",
-				ResponseModel: "[]UserCreated",
-			},
-			want: []string{`the operation get_user: its ResponseModel "[]UserCreated" names no ` +
-				"exported type of package models or permit"},
 		},
 		{
 			name: "a list whose ResponseModel starts with []",

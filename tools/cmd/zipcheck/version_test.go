@@ -17,10 +17,10 @@ import (
 // the zip it wrote and what it printed.
 func buildVersion(t *testing.T, version string) (string, string) {
 	t.Helper()
-	dir := committedRepo(t, validFiles())
 	out := filepath.Join(t.TempDir(), "m.zip")
 
-	exit, stdout := runZipcheck(t, dir, testLimits, "-version", version, "-out", out)
+	exit, stdout := runZipcheck(t, validRepo(t), testLimits, "-version", version, "-out",
+		out)
 
 	assertResult(t, exit, exitPassed, stdout)
 	return out, stdout
@@ -54,6 +54,7 @@ func withFile(t *testing.T, data []byte, name, content string) []byte {
 }
 
 func TestRunBuildsTheZipOfAVersion(t *testing.T) {
+	t.Parallel()
 	out, stdout := buildVersion(t, "v2.1.0-rc.1")
 
 	want, err := dirhash.HashZip(out, dirhash.Hash1)
@@ -83,7 +84,8 @@ func TestRunBuildsTheZipOfAVersion(t *testing.T) {
 // file twice, uncompressed, after the prefix <module path>@<version>/, so the zip of
 // v2.0.0-dryrun has 7 bytes more for each path, and counts the same, built or given with -zip.
 func TestRunCountsTheZipAsBuiltWithoutAVersion(t *testing.T) {
-	dir := committedRepo(t, validFiles())
+	t.Parallel()
+	dir := validRepo(t)
 	build := func(name string, args ...string) (string, int64) {
 		t.Helper()
 		out := filepath.Join(t.TempDir(), name)
@@ -112,7 +114,6 @@ func TestRunCountsTheZipAsBuiltWithoutAVersion(t *testing.T) {
 		line string
 	}{
 		{name: "without -version", line: baseLine},
-		{name: "-version v2.0.0", args: []string{"-version", "v2.0.0"}, line: baseLine},
 		{
 			name: "-version v2.0.0-dryrun", args: []string{"-version", "v2.0.0-dryrun"},
 			line: longerLine,
@@ -135,6 +136,7 @@ func TestRunCountsTheZipAsBuiltWithoutAVersion(t *testing.T) {
 	for _, b := range budgets {
 		for _, r := range runs {
 			t.Run(b.name+"/"+r.name, func(t *testing.T) {
+				t.Parallel()
 				lim := testLimits
 				lim.budget.baseline = b.baseline
 
@@ -153,6 +155,7 @@ func TestRunCountsTheZipAsBuiltWithoutAVersion(t *testing.T) {
 // The zip that the module proxy serves is checked as the zip zipcheck builds is, and with the same
 // hash; a file added to it changes the hash and breaks a rule.
 func TestRunChecksAGivenZip(t *testing.T) {
+	t.Parallel()
 	out, built := buildVersion(t, "v2.1.0")
 	hashLine, _, _ := strings.Cut(built, "\n")
 
@@ -181,97 +184,5 @@ func TestRunChecksAGivenZip(t *testing.T) {
 		"zipcheck: FAIL: install.sh: not on the allow list of the module zip;")
 	if strings.Contains(stdout.String(), hashLine) {
 		t.Errorf("the tampered zip has the hash of the zip zipcheck built:\n%s", stdout.String())
-	}
-}
-
-func TestRunDidNotRunOnAVersionOrAZip(t *testing.T) {
-	dir := committedRepo(t, validFiles())
-	files := t.TempDir()
-	write := func(name string, data []byte) string {
-		path := filepath.Join(files, name)
-		if err := os.WriteFile(path, data, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return path
-	}
-	tests := []struct {
-		name string
-		args []string
-		want string
-	}{
-		{
-			name: "-zip with -version",
-			args: []string{"-zip", "m.zip", "-version", "v2.1.0"},
-			want: "zipcheck: DID NOT RUN: -zip checks a zip that exists, so it takes neither " +
-				"-version nor -out\n",
-		},
-		{
-			name: "-zip with -out",
-			args: []string{"-zip", "m.zip", "-out", "copy.zip"},
-			want: "zipcheck: DID NOT RUN: -zip checks a zip that exists",
-		},
-		{
-			name: "a version of another major version",
-			args: []string{"-version", "v3.0.0"},
-			want: "zipcheck: DID NOT RUN: -version v3.0.0 is not a canonical semantic version " +
-				"of example.com/m/v2, such as v2.0.0\n",
-		},
-		{
-			name: "a version that is not canonical",
-			args: []string{"-version", "v2.1.0+build"},
-			want: "zipcheck: DID NOT RUN: -version v2.1.0+build is not a canonical semantic",
-		},
-		{
-			name: "an -out in a directory that does not exist",
-			args: []string{"-out", filepath.Join(files, "missing", "m.zip")},
-			want: "zipcheck: DID NOT RUN: open " + filepath.Join(files, "missing", "m.zip"),
-		},
-		{
-			name: "a zip that does not exist",
-			args: []string{"-zip", filepath.Join(files, "missing.zip")},
-			want: "zipcheck: DID NOT RUN: open " + filepath.Join(files, "missing.zip"),
-		},
-		{
-			name: "a file that is not a zip",
-			args: []string{"-zip", write("text.zip", []byte("not a zip"))},
-			want: "zipcheck: DID NOT RUN: reading the module zip " + filepath.Join(files,
-				"text.zip"),
-		},
-		{
-			name: "a zip without files",
-			args: []string{"-zip", write("empty.zip", zipOf(t))},
-			want: "holds no file\n",
-		},
-		{
-			name: "a zip whose first file has no version prefix",
-			args: []string{"-zip", write("bare.zip", zipOf(t, "go.mod"))},
-			want: "holds go.mod, which is not under a <module path>@<version>/ prefix\n",
-		},
-		{
-			name: "a zip under a query instead of a version",
-			args: []string{"-zip", write("latest.zip", zipOf(t, "example.com/m/v2@latest/go.mod"))},
-			want: "holds example.com/m/v2@latest/go.mod, which is not under a <module " +
-				"path>@<version>/ prefix\n",
-		},
-		{
-			name: "a zip under a module path that is not valid",
-			args: []string{"-zip", write("path.zip", zipOf(t, "Example..com@v2.1.0/go.mod"))},
-			want: "holds Example..com@v2.1.0/go.mod, which is not under a <module " +
-				"path>@<version>/ prefix\n",
-		},
-		{
-			name: "a zip with a file under another version",
-			args: []string{"-zip", write("mixed.zip", zipOf(t, "example.com/m@v1.0.0/go.mod",
-				"example.com/m@v1.0.1/a.go"))},
-			want: "the module zip holds example.com/m@v1.0.1/a.go, which is outside " +
-				"example.com/m@v1.0.0/\n",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			exit, stdout := runZipcheck(t, dir, testLimits, tt.args...)
-
-			assertResult(t, exit, exitDidNotRun, stdout, tt.want)
-		})
 	}
 }

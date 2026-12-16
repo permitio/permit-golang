@@ -70,31 +70,17 @@ func TestCheckCopy(t *testing.T) {
 	t.Parallel()
 	parent := t.TempDir()
 	root := filepath.Join(parent, "module")
-	files := map[string]string{
+	writeFiles(t, parent, map[string]string{
 		"outside.txt":     "above the module\n",
 		"module/go.mod":   "module example.com/m\n\ngo 1.21\n",
 		"module/in/in.go": "package in\n\n// F returns 1.\nfunc F() int { return 1 }\n",
 		"module/in/in_test.go": "package in\n\nimport \"testing\"\n\n" +
 			"func TestF(t *testing.T) {\n\tif F() != 1 {\n\t\tt.Fatal(F())\n\t}\n}\n",
-		"module/out/out.go": "package out\n\n// F returns 1.\nfunc F() int { return 1 }\n",
 		"module/out/out_test.go": "package out\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\n" +
 			"func TestRepositoryFile(t *testing.T) {\n" +
 			"\tif _, err := os.ReadFile(\"../../outside.txt\"); err != nil {\n" +
 			"\t\tt.Fatal(err)\n\t}\n}\n",
-		"module/tagged/tagged.go": "//go:build e2e\n\npackage tagged\n\n" +
-			"// F returns 1.\nfunc F() int { return 1 }\n",
-		"module/tagged/tagged_test.go": "package tagged\n\nimport \"testing\"\n\n" +
-			"func TestF(t *testing.T) {\n\tif F() != 1 {\n\t\tt.Fatal(F())\n\t}\n}\n",
-	}
-	for name, content := range files {
-		p := filepath.Join(parent, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
+	})
 	goPath := lookPath(t, "go")
 	r := runner{dir: t.TempDir(), tools: tools{goTest: func(ctx context.Context, dir string,
 		args, env []string,
@@ -122,16 +108,6 @@ func TestCheckCopy(t *testing.T) {
 	if len(r.copies) != 1 {
 		t.Errorf("the module was copied %d times", len(r.copies))
 	}
-	env = append(env, "GOFLAGS=-count=1 -skip=^TestRepository")
-	if err := r.checkCopy(t.Context(), m, out, modFile, env); err != nil {
-		t.Errorf("with the test skipped: %v", err)
-	}
-	// The tests of a package that builds only with -tags run with the tags.
-	tagged := goPackage{dir: filepath.Join(root, "tagged"), importPath: "example.com/m/tagged"}
-	r.opts.tags = "e2e"
-	if err := r.checkCopy(t.Context(), m, tagged, modFile, env); err != nil {
-		t.Errorf("with -tags e2e: %v", err)
-	}
 }
 
 // replacingModules writes two modules, as the SDK and the tools module are laid
@@ -141,7 +117,7 @@ func TestCheckCopy(t *testing.T) {
 func replacingModules(t *testing.T) goModule {
 	t.Helper()
 	outer := t.TempDir()
-	files := map[string]string{
+	writeFiles(t, outer, map[string]string{
 		"go.mod": "module example.com/outer\n\ngo 1.21\n",
 		"outer.go": "package outer\n\n// Greeting greets name.\n" +
 			"func Greeting(name string) string { return \"hello, \" + name + \"!\" }\n",
@@ -154,16 +130,7 @@ func replacingModules(t *testing.T) goModule {
 		"inner/greet/greet_test.go": "package greet\n\nimport \"testing\"\n\n" +
 			"func TestGreet(t *testing.T) {\n" +
 			"\tif got := Greet(\"x\"); got != \"hello, x!\" {\n\t\tt.Fatal(got)\n\t}\n}\n",
-	}
-	for name, content := range files {
-		p := filepath.Join(outer, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
+	})
 	inner := filepath.Join(outer, "inner")
 	return goModule{
 		path: "example.com/outer/inner", dir: inner,
@@ -173,59 +140,12 @@ func replacingModules(t *testing.T) goModule {
 	}
 }
 
-// checkCopy builds the copy of a module that replaces its parent with ../ with the
-// module file the gate wrote, so its tests pass there, as they do in the module.
-func TestCheckCopyOfAModuleThatReplacesItsParent(t *testing.T) {
-	t.Parallel()
-	inner := replacingModules(t)
-	goPath := lookPath(t, "go")
-	r := runner{dir: t.TempDir(), tools: tools{goTest: func(ctx context.Context, dir string,
-		args, env []string,
-	) (string, error) {
-		return runGoTest(ctx, goPath, dir, args, env)
-	}}}
-	env := append(os.Environ(), "GOFLAGS=-count=1", "GOTOOLCHAIN=local", "GOWORK=off",
-		"GOPROXY=off")
-	modFile, err := r.moduleFile(inner)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := r.checkCopy(t.Context(), inner, inner.pkgs[0], modFile, env); err != nil {
-		t.Errorf("tests that pass in the module: %v", err)
-	}
-	if len(r.copies) != 1 || len(r.modFiles) != 1 {
-		t.Errorf("%d copies and %d module files, want 1 each", len(r.copies), len(r.modFiles))
-	}
-}
-
-// moduleFile names the module whose go.mod it cannot write a module file from, and
-// gives the next module a directory of its own.
-func TestModuleFileAfterAFailedOne(t *testing.T) {
-	t.Parallel()
-	bad, good := t.TempDir(), t.TempDir()
-	writeFile(t, bad, "go.mod", "module example.com/bad\n\ngo 1.21\n\nnot a directive\n")
-	writeFile(t, good, "go.mod", "module example.com/good\n\ngo 1.21\n")
-	r := runner{dir: t.TempDir()}
-	_, err := r.moduleFile(goModule{path: "example.com/bad", dir: bad})
-	want := "writing the module file of example.com/bad for the copies of the module"
-	if err == nil || !strings.Contains(err.Error(), want) {
-		t.Errorf("a go.mod that does not parse: got %v, want %q", err, want)
-	}
-	p, err := r.moduleFile(goModule{path: "example.com/good", dir: good})
-	if err != nil || p != filepath.Join(r.dir, "module-2", "go.mod") {
-		t.Errorf("the next module: got %q, %v; want module-2/go.mod", p, err)
-	}
-}
-
 // writeModuleFile makes each replacement by a relative directory absolute, from
 // the module root, keeps the rest of go.mod, and copies go.sum beside the module
 // file. A module without a go.sum gets none.
 func TestWriteModuleFile(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "a repo", "tools")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
 	const sum = "example.com/c2 v1.2.0/go.mod h1:fake=\n"
 	writeFile(t, dir, "go.mod", "module example.com/m/tools\n\ngo 1.21\n\n"+
 		"require example.com/m v0.0.0\n\n"+

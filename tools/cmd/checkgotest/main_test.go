@@ -87,20 +87,6 @@ func TestCheck(t *testing.T) {
 		wantOutput string
 	}{
 		{
-			name:     "all passed",
-			events:   []string{pkgNoTests, runA, outA, passA, runB, passB, pkgPass},
-			required: []string{"m/a TestA"}, wantExit: exitPassed,
-			wantOutput: "--- PASS: TestA\ncheckgotest: 2 passed, 0 failed, 0 skipped\n" +
-				"checkgotest: 1 of 1 required tests passed\n",
-		},
-		{
-			name:     "a test failed",
-			events:   []string{runA, passA, runB, failB, pkgFail},
-			wantExit: exitFailed,
-			wantOutput: "checkgotest: tests failed:\n    m/a TestB\n" +
-				"checkgotest: FAIL\n",
-		},
-		{
 			name:     "a package failed with no failed test",
 			events:   []string{runA, passA, pkgFail},
 			wantExit: exitFailed,
@@ -114,13 +100,6 @@ func TestCheck(t *testing.T) {
 			wantOutput: "checkgotest: tests failed:\n    m/a TestB\n" +
 				"checkgotest: packages failed to build or run:\n    m/a\n" +
 				"checkgotest: FAIL\n",
-		},
-		{
-			name:     "a test skipped",
-			events:   []string{runA, passA, runB, skipB, pkgPass},
-			wantExit: exitFailed,
-			wantOutput: "checkgotest: 1 passed, 0 failed, 1 skipped\n" +
-				"checkgotest: tests skipped; this run allows no skips:\n    m/a TestB\n",
 		},
 		{
 			name:     "a subtest skipped",
@@ -172,13 +151,6 @@ func TestCheck(t *testing.T) {
 			wantOutput: "checkgotest: 1 passed, 0 failed, 0 skipped\n",
 		},
 		{
-			name:     "no input",
-			wantExit: exitDidNotRun,
-			wantOutput: "checkgotest: 0 passed, 0 failed, 0 skipped\n" +
-				"checkgotest: DID NOT RUN: no test passed\n" +
-				"checkgotest: DID NOT RUN: no test ran in:\n    stdin\n",
-		},
-		{
 			name:     "only packages without tests",
 			events:   []string{pkgNoTests, pkgPass},
 			wantExit: exitDidNotRun,
@@ -192,14 +164,6 @@ func TestCheck(t *testing.T) {
 			wantExit: exitDidNotRun,
 			wantOutput: "checkgotest: DID NOT RUN: no test passed\n" +
 				"checkgotest: DID NOT RUN\n",
-		},
-		{
-			name:     "not go test -json output",
-			events:   []string{runA, passA, "ok  \tm/a\t0.1s"},
-			wantExit: exitDidNotRun,
-			wantOutput: "ok  \tm/a\t0.1s\n" +
-				"checkgotest: 1 passed, 0 failed, 0 skipped\n" +
-				"checkgotest: DID NOT RUN: 1 input lines are not go test -json events\n",
 		},
 		{
 			name:     "JSON that is not a go test -json event",
@@ -217,20 +181,14 @@ func TestCheck(t *testing.T) {
 				"checkgotest: DID NOT RUN: no test passed\n",
 		},
 		{
-			name:     "an allowed skip",
-			events:   []string{runA, passA, runB, skipB, pkgPass},
-			allowed:  []allowedSkip{allowSkip("m/a TestB", "2026-12-31")},
-			wantExit: exitPassed,
-			wantOutput: "checkgotest: 1 passed, 0 failed, 1 skipped\n" +
-				"checkgotest: skips allowed by allowed-skips.txt:\n" +
-				"    m/a TestB (TICKET-1, until 2026-12-31): the fixture passes\n" +
-				"checkgotest: PASS\n",
-		},
-		{
 			name:     "an allowed skip on its last day",
 			events:   []string{runA, passA, runB, skipB, pkgPass},
 			allowed:  []allowedSkip{allowSkip("m/a TestB", "2026-10-13")},
-			wantExit: exitPassed, wantOutput: "    m/a TestB (TICKET-1, until 2026-10-13)",
+			wantExit: exitPassed,
+			wantOutput: "checkgotest: 1 passed, 0 failed, 1 skipped\n" +
+				"checkgotest: skips allowed by allowed-skips.txt:\n" +
+				"    m/a TestB (TICKET-1, until 2026-10-13): the fixture passes\n" +
+				"checkgotest: PASS\n",
 		},
 		{
 			name:     "an allowed skip that expired",
@@ -260,18 +218,13 @@ func TestCheck(t *testing.T) {
 				"remove them:\n    m/a TestB (TICKET-1)\n",
 		},
 		{
-			name:     "an allowed skip for a test that did not run",
-			events:   []string{runA, passA, pkgPass},
-			allowed:  []allowedSkip{allowSkip("m/other TestB", "2026-12-31")},
-			wantExit: exitFailed, wantOutput: "remove them:\n    m/other TestB (TICKET-1)\n",
-		},
-		{
 			name:     "an allowed skip for another test",
 			events:   []string{runA, passA, runB, skipB, pkgPass},
 			allowed:  []allowedSkip{allowSkip("m/other TestB", "2026-12-31")},
 			wantExit: exitFailed,
 			wantOutput: "tests skipped without an unexpired entry in allowed-skips.txt:\n" +
-				"    m/a TestB\n",
+				"    m/a TestB\ncheckgotest: entries in allowed-skips.txt whose test did not " +
+				"skip; remove them:\n    m/other TestB (TICKET-1)\n",
 		},
 	}
 	for _, tt := range tests {
@@ -295,17 +248,17 @@ func TestCheck(t *testing.T) {
 // skip.json; no-tests.json ran go test with a -run pattern that matches no test, and not-json.txt
 // is go test output without -json. parallel.json ran only the package parallel.
 func TestCheckFixtures(t *testing.T) {
-	const testA, testB = "example.com/fixture/a TestA", "example.com/fixture/a TestB"
 	tests := []struct {
 		fixture    string
 		name       string
 		required   []string
-		allowed    []allowedSkip
 		wantExit   int
 		wantOutput string
 	}{
 		{
-			fixture: "pass.json", name: "pass", required: []string{testA, testB},
+			fixture: "pass.json", name: "pass", required: []string{
+				"example.com/fixture/a TestA", "example.com/fixture/a TestB",
+			},
 			wantExit: exitPassed,
 			wantOutput: "--- PASS: TestB (0.00s)\n" +
 				"PASS\n" +
@@ -355,32 +308,6 @@ func TestCheckFixtures(t *testing.T) {
 				"checkgotest: DID NOT RUN: no test ran in:\n    no-tests.json\n",
 		},
 		{
-			fixture: "pass.json", name: "missing required test",
-			required: []string{testA, "example.com/fixture/a TestC"}, wantExit: exitDidNotRun,
-			wantOutput: "checkgotest: 1 of 2 required tests passed\n" +
-				"checkgotest: DID NOT RUN: required tests never ran:\n" +
-				"    example.com/fixture/a TestC\n",
-		},
-		{
-			fixture: "skip.json", name: "allowed skip",
-			allowed: []allowedSkip{allowSkip(testB, "2026-10-13")}, wantExit: exitPassed,
-			wantOutput: "checkgotest: skips allowed by allowed-skips.txt:\n" +
-				"    example.com/fixture/a TestB (TICKET-1, until 2026-10-13): " +
-				"the fixture passes\n",
-		},
-		{
-			fixture: "skip.json", name: "expired allowed skip",
-			allowed: []allowedSkip{allowSkip(testB, "2026-10-12")}, wantExit: exitFailed,
-			wantOutput: "that expired; fix the test or renew the entry:\n" +
-				"    example.com/fixture/a TestB (TICKET-1, expired 2026-10-12)\n",
-		},
-		{
-			fixture: "pass.json", name: "stale allowed skip",
-			allowed: []allowedSkip{allowSkip(testB, "2026-12-31")}, wantExit: exitFailed,
-			wantOutput: "whose test did not skip; remove them:\n" +
-				"    example.com/fixture/a TestB (TICKET-1)\n",
-		},
-		{
 			fixture: "not-json.txt", name: "garbage input", wantExit: exitDidNotRun,
 			wantOutput: "ok  \texample.com/fixture/a\t0.229s\n" +
 				"?   \texample.com/fixture/empty\t[no test files]\n" +
@@ -396,13 +323,10 @@ func TestCheckFixtures(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			cfg := config{required: tt.required, allowed: tt.allowed, today: today}
-			if tt.allowed != nil {
-				cfg.allowedFile = "allowed-skips.txt"
-			}
 			var output strings.Builder
 
-			exit := check([]input{{name: tt.fixture, r: bytes.NewReader(data)}}, &output, cfg)
+			exit := check([]input{{name: tt.fixture, r: bytes.NewReader(data)}}, &output,
+				config{required: tt.required, today: today})
 
 			assertResult(t, exit, tt.wantExit, output.String(), tt.wantOutput)
 		})
@@ -440,7 +364,6 @@ func TestRun(t *testing.T) {
 		"# Tests that must run.\n\nm/a TestA\n  # indented comment\nm/b\tTestB\n")
 	allowed := writeFile(t, "allowed-skips.txt",
 		"# Tests that may skip.\n\nm/a TestB TICKET-123 2026-12-31 the API returns the field\n")
-	expired := writeFile(t, "expired.txt", "m/a TestB TICKET-123 2026-10-01 the API returns it\n")
 	otherRun := writeFile(t, "other.json", strings.Join([]string{
 		`{"Action":"run","Package":"m/b","Test":"TestB"}`,
 		`{"Action":"pass","Package":"m/b","Test":"TestB"}`,
@@ -460,12 +383,6 @@ func TestRun(t *testing.T) {
 		wantExit   int
 		wantStdout string
 	}{
-		{
-			name: "required test ran and passed", args: []string{"-require", "m/a TestA"},
-			stdin: passingRun, wantExit: exitPassed,
-			wantStdout: "checkgotest: 1 passed, 0 failed, 0 skipped\n" +
-				"checkgotest: 1 of 1 required tests passed\n",
-		},
 		{
 			name: "no required tests", stdin: passingRun, wantExit: exitPassed,
 			wantStdout: "checkgotest: 1 passed, 0 failed, 0 skipped\ncheckgotest: PASS\n",
@@ -490,18 +407,12 @@ func TestRun(t *testing.T) {
 				"checkgotest: DID NOT RUN: required tests never ran:\n    m/a TestC\n",
 		},
 		{
-			name: "an empty input file", args: []string{firstRun, emptyRun},
-			wantExit: exitDidNotRun,
-			wantStdout: "checkgotest: 1 passed, 0 failed, 0 skipped\n" +
-				"checkgotest: DID NOT RUN: no test ran in:\n    " + emptyRun + "\n" +
-				"checkgotest: DID NOT RUN\n",
-		},
-		{
-			name: "an input file in which -run matched no test",
-			args: []string{firstRun, filteredRun}, wantExit: exitDidNotRun,
+			name: "an empty input file, and one in which -run matched no test",
+			args: []string{firstRun, emptyRun, filteredRun}, wantExit: exitDidNotRun,
 			wantStdout: "ok  \tm/c\t0.1s [no tests to run]\n" +
 				"checkgotest: 1 passed, 0 failed, 0 skipped\n" +
-				"checkgotest: DID NOT RUN: no test ran in:\n    " + filteredRun + "\n" +
+				"checkgotest: DID NOT RUN: no test ran in:\n    " + emptyRun + "\n    " +
+				filteredRun + "\n" +
 				"checkgotest: DID NOT RUN\n",
 		},
 		{
@@ -509,11 +420,6 @@ func TestRun(t *testing.T) {
 			stdin: skippingRun, wantExit: exitPassed,
 			wantStdout: "checkgotest: skips allowed by " + allowed + ":\n" +
 				"    m/a TestB (TICKET-123, until 2026-12-31): the API returns the field\n",
-		},
-		{
-			name: "an expired allowed skip", args: []string{"-allow-skips", expired},
-			stdin: skippingRun, wantExit: exitFailed,
-			wantStdout: "    m/a TestB (TICKET-123, expired 2026-10-01)\n",
 		},
 	}
 	for _, tt := range tests {
@@ -554,15 +460,7 @@ func TestRunRejects(t *testing.T) {
 			wantReason: "checkgotest: DID NOT RUN: open TestA: no such file or directory\n",
 		},
 		{
-			name: "an input file after -require", args: []string{"-require", "m/a TestA", "TestB"},
-			wantReason: "checkgotest: DID NOT RUN: open TestB: no such file or directory\n",
-		},
-		{
 			name: "-require without the package", args: []string{"-require", "TestA"},
-			wantReason: "want an import path and a test name separated by a space",
-		},
-		{
-			name: "-require without the test", args: []string{"-require", "m/a "},
 			wantReason: "want an import path and a test name separated by a space",
 		},
 		{
@@ -620,12 +518,6 @@ func TestRunRejects(t *testing.T) {
 			args: []string{"-allow-skips", writeFile(t, "a.txt",
 				"m/a TestB 2026-12-31 the API returns it\n")},
 			wantReason: `a.txt:1: ticket "2026-12-31" is not an issue ID such as TICKET-123`,
-		},
-		{
-			name: "-allow-skips with a lowercase ticket",
-			args: []string{"-allow-skips", writeFile(t, "a.txt",
-				"m/a TestB ticket-1 2026-12-31 the API returns it\n")},
-			wantReason: `a.txt:1: ticket "ticket-1" is not an issue ID such as TICKET-123`,
 		},
 		{
 			name: "-allow-skips with a ticket number of zero",

@@ -136,8 +136,9 @@ func assertLeaked(t *testing.T, r result, why string) {
 		t.Errorf("exit = %d, commands %q; want 1 and the leak's warning with %q", r.exit, got, why)
 	}
 	if want := "- The scratch environment `" + pinnedKey + "` may still exist: " + why +
-		".\n"; r.summary != want {
-		t.Errorf("summary = %q, want %q", r.summary, want)
+		".\n"; r.summary != want || strings.Contains(r.stdout, "writing the summary") {
+		t.Errorf("summary = %q, want %q, and no error about it in the log:\n%s", r.summary, want,
+			r.stdout)
 	}
 }
 
@@ -166,26 +167,32 @@ func TestDeleteGivesUp(t *testing.T) {
 	}
 }
 
+// TestDeleteWarningHidesTheKey checks that the leak's warning, which gives the last error, does
+// not show a key that the error quotes from a reply.
+func TestDeleteWarningHidesTheKey(t *testing.T) {
+	fake := newFake(pinnedEnvs()...)
+	redirect := answer{status: http.StatusFound, location: "%" + fakeKey}
+	fake.scripted["DELETE "+byID] = slices.Repeat([]answer{redirect}, 20)
+
+	r := runTool(t, fake, nil, "delete", "-leg", "pinned")
+
+	if got := commands(t, r.stdout); len(got) != 1 || !strings.Contains(got[0], "%25[key]") {
+		t.Errorf("commands %q; want the leak's warning with [key] in the key's place", got)
+	}
+}
+
 // TestDeleteSummaryFails checks that a summary that cannot be written is logged, and changes
-// neither the leak's warning nor the exit code, and that one that is written is not.
+// neither the leak's warning nor the exit code.
 func TestDeleteSummaryFails(t *testing.T) {
-	leaking := func() *fakePermit {
-		fake := newFake(pinnedEnvs()...)
-		fake.scripted["DELETE "+byID] = slices.Repeat([]answer{{status: 503, body: "busy"}}, 20)
-		return fake
-	}
+	fake := newFake(pinnedEnvs()...)
+	fake.scripted["DELETE "+byID] = []answer{{status: http.StatusForbidden}}
 
-	r := runTool(t, leaking(), nil, "delete", "-leg", "pinned", "-summary", t.TempDir())
+	r := runTool(t, fake, nil, "delete", "-leg", "pinned", "-summary", t.TempDir())
 
-	if got := commands(t, r.stdout); r.exit != exitLeft || len(got) != 1 {
-		t.Errorf("exit = %d, commands %q; want 1 and the leak's warning", r.exit, got)
-	}
-	if !strings.Contains(r.stdout, "writing the summary: ") {
-		t.Errorf("the log does not say that the summary could not be written:\n%s", r.stdout)
-	}
-	if r := runTool(t, leaking(), nil, deleteArgs...); r.summary == "" ||
-		strings.Contains(r.stdout, "writing the summary") {
-		t.Errorf("summary %q; the log of a written summary:\n%s", r.summary, r.stdout)
+	if got := commands(t, r.stdout); r.exit != exitLeft || len(got) != 1 ||
+		!strings.Contains(r.stdout, "writing the summary: ") {
+		t.Errorf("exit = %d, commands %q; want 1, the leak's warning and the summary's error in "+
+			"the log:\n%s", r.exit, got, r.stdout)
 	}
 }
 
@@ -208,27 +215,42 @@ func TestDeleteStillFound(t *testing.T) {
 	}
 }
 
+// TestDeleteFails checks that a reply that is neither what the delete needs nor one to try again
+// after ends it, and that the log shows the reply, with the key hidden.
 func TestDeleteFails(t *testing.T) {
 	for _, tc := range []struct {
 		name, route string
-		want        string
+		answer      answer
+		why, log    string
 	}{
-		{"a delete that answers 403", "DELETE " + byID, "DELETE " + byID + " answered 403"},
-		{"a get that answers 403", "GET " + byKey, "GET " + byKey + " answered 403"},
-		{"a check of the ID that answers 403", "GET " + byID, "GET " + byID + " answered 403"},
+		{
+			name: "a delete that answers 409 and shows the key", route: "DELETE " + byID,
+			answer: answer{status: http.StatusConflict, body: "Bearer " + fakeKey},
+			why:    "DELETE " + byID + " answered 409", log: ": Bearer [key]\n",
+		},
+		{
+			name: "a get that answers 403", route: "GET " + byKey,
+			answer: answer{status: http.StatusForbidden, body: "no"},
+			why:    "GET " + byKey + " answered 403", log: ": no\n",
+		},
+		{
+			name: "a check of the ID that answers 403", route: "GET " + byID,
+			answer: answer{status: http.StatusForbidden, body: "no"},
+			why:    "GET " + byID + " answered 403", log: ": no\n",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fake := newFake(pinnedEnvs()...)
-			fake.scripted[tc.route] = []answer{{status: http.StatusForbidden, body: "no"}}
+			fake.scripted[tc.route] = []answer{tc.answer}
 
 			r := runTool(t, fake, nil, deleteArgs...)
 
-			assertLeaked(t, r, tc.want)
-			if !strings.Contains(r.stdout, tc.want+": no\n") {
-				t.Errorf("the log does not show the reply:\n%s", r.stdout)
+			assertLeaked(t, r, tc.why)
+			if !strings.Contains(r.stdout, tc.why+tc.log) {
+				t.Errorf("the log does not show the reply %q:\n%s", tc.log, r.stdout)
 			}
 			if len(r.waits) != 0 {
-				t.Errorf("waits = %v, want none: a 403 is not sent again", r.waits)
+				t.Errorf("waits = %v, want none: the request is not sent again", r.waits)
 			}
 		})
 	}
@@ -451,18 +473,5 @@ func TestDeleteFollowsNoRedirect(t *testing.T) {
 	assertLeaked(t, r, "DELETE "+byID+" answered 307")
 	if got := elsewhere.received(t); len(got) != 0 {
 		t.Errorf("the redirect's target received %q", got)
-	}
-}
-
-// TestDeleteRedactsTheKey checks that a reply that shows the key is logged with the key hidden.
-func TestDeleteRedactsTheKey(t *testing.T) {
-	fake := newFake(pinnedEnvs()...)
-	fake.scripted["DELETE "+byID] = []answer{{status: 409, body: "Bearer " + fakeKey}}
-
-	r := runTool(t, fake, nil, deleteArgs...)
-
-	assertLeaked(t, r, "DELETE "+byID+" answered 409")
-	if !strings.Contains(r.stdout, "DELETE "+byID+" answered 409: Bearer [key]\n") {
-		t.Errorf("the log does not show the reply with the key hidden:\n%s", r.stdout)
 	}
 }

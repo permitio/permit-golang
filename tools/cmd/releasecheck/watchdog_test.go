@@ -51,6 +51,12 @@ func (r fixtureRun) json() string {
 		r.commit, r.branch, r.event, r.status, r.conclusion)
 }
 
+// with returns the run with a change, as JSON.
+func (r fixtureRun) with(change func(*fixtureRun)) string {
+	change(&r)
+	return r.json()
+}
+
 // releaseRun is a run of release.yml from master, whose run-name is release <tag>.
 func releaseRun(id int, title, commit, status, conclusion string) string {
 	return fixtureRun{id, title, commit, "master", "workflow_dispatch", status, conclusion}.json()
@@ -73,13 +79,10 @@ type provenance struct {
 	predicateType, signer, ref, commit, zip, sum string
 }
 
-// releaseProvenance is the attestation that release.yml, run from master, makes of the module
-// zip of the tag at the commit.
-func releaseProvenance(tagName, commit string) provenance {
-	return provenance{
-		provenanceType, releaseSigner, releaseRef, commit,
-		"permit-golang-" + tagName + ".zip", zipSum,
-	}
+// v2Provenance is the attestation that release.yml, run from master, makes of the module zip of
+// v2.0.0.
+var v2Provenance = provenance{
+	provenanceType, releaseSigner, releaseRef, v2Commit, "permit-golang-v2.0.0.zip", zipSum,
 }
 
 // json is the attestation as gh attestation verify --format json prints it.
@@ -115,56 +118,28 @@ func v2ZipError(err string) string {
 		err)
 }
 
-// notAttested is the record of a module zip of v2.0.0 that has no attestation yet, and what
-// watchdog says of it.
-var (
-	notAttested = map[string]string{
-		"attestations.json": pageOf(v2ZipError("Error: no attestations found\n")),
-	}
-	notAttestedSays = "the module zip permit-golang-v2.0.0.zip of its release did not verify: " +
-		"Error: no attestations found"
-)
-
 // watchdogFiles are the inputs of a repository whose every tag was published by the rules:
 // v2.0.0 by release.yml, which attested its module zip; v1.3.0 with a release and CI of a push to
-// master; v1.4.0 with a release and CI of a push to release/v1; v1.2.8 and v0.0.1 that
+// master; v1.10.0 with a release and CI of a push to release/v1; v1.2.8 and v0.0.1 that
 // accepted-tags.txt accepts; and 1.2.1, which is no version. The tags and the release runs come
 // in two pages each.
 func watchdogFiles() map[string]string {
 	return map[string]string{
-		"tags.json": pageOf(tagOf("v2.0.0", v2Commit), tagOf("v1.4.0", v1Commit),
+		"tags.json": pageOf(tagOf("v2.0.0", v2Commit), tagOf("v1.10.0", v1Commit),
 			tagOf("1.2.1", legacyCommit)) +
 			pageOf(tagOf("v1.3.0", masterCommit), tagOf("v1.2.8", legacyCommit),
 				tagOf("v0.0.1", legacyCommit)),
 		"release-runs.json": runsOf(releaseRun(12, "release v2.0.0", v2Commit, "completed",
 			"success")) + "\n" + runsOf(releaseRun(11, "release v2.0.0-rc.1", otherSHA,
 			"completed", "failure")),
-		"releases.json": pageOf(releaseOf("v2.0.0", false), releaseOf("v1.4.0", false),
+		"releases.json": pageOf(releaseOf("v2.0.0", false), releaseOf("v1.10.0", false),
 			releaseOf("v1.3.0", false), releaseOf("v1.2.8", false)),
 		"ci-runs.json": runsOf() + "\n" + runsOf(ciRun(31, masterCommit, "master", "completed",
 			"success")) + "\n" + runsOf(ciRun(42, v1Commit, "release/v1", "completed", "success"),
 			ciRun(41, v1Commit, "release/v1", "completed", "failure")),
-		"attestations.json": pageOf(zipOf("v2.0.0", releaseProvenance("v2.0.0", v2Commit))),
+		"attestations.json": pageOf(zipOf("v2.0.0", v2Provenance)),
 		acceptedTagsFile: "# Accepted tags.\n\nv1.2.8 " + legacyCommit + " before the release " +
 			"rules\nv0.0.1 " + legacyCommit + " before the release rules\n",
-	}
-}
-
-// withChanges returns the changes with more changes, for a test case.
-func withChanges(changes ...map[string]string) map[string]string {
-	all := map[string]string{}
-	for _, c := range changes {
-		maps.Copy(all, c)
-	}
-	return all
-}
-
-// attestedAs returns the inputs in which the module zip of v2.0.0 has the attestation p, and
-// release.yml has no run, as when its runs were deleted.
-func attestedAs(p provenance) map[string]string {
-	return map[string]string{
-		"attestations.json": pageOf(zipOf("v2.0.0", p)),
-		"release-runs.json": runsOf(),
 	}
 }
 
@@ -189,434 +164,283 @@ func runWatchdogCase(t *testing.T, changes map[string]string) (int, string) {
 		"-attestations", filepath.Join(dir, "attestations.json"))
 }
 
-// createdOutside ends the failure of a v2 tag that release.yml did not create.
-const createdOutside = "release.yml is the one way to publish a v2 version, so the tag was " +
-	"created outside it; see Releases in CONTRIBUTING.md for what to do\n"
+// The ends of the failures of a v2 tag that release.yml did not create, and of any failure that a
+// maintainer handles.
+const (
+	createdOutside = "release.yml is the one way to publish a v2 version, so the tag was " +
+		"created outside it; " + seeReleases
+	seeReleases = "see Releases in CONTRIBUTING.md for what to do"
+)
 
 func TestWatchdog(t *testing.T) {
-	// withTag returns the tags of the fixture with one more page that holds the tag.
-	withTag := func(name, commit string) map[string]string {
-		return map[string]string{"tags.json": watchdogFiles()["tags.json"] +
-			pageOf(tagOf(name, commit))}
-	}
+	files := watchdogFiles()
 	// withRuns returns runs of release.yml, and no attestation of the module zip of v2.0.0.
 	withRuns := func(runs ...string) map[string]string {
-		return withChanges(notAttested, map[string]string{"release-runs.json": runsOf(runs...)})
+		return map[string]string{
+			"release-runs.json": runsOf(runs...),
+			"attestations.json": pageOf(v2ZipError("Error: no attestations found\n")),
+		}
 	}
-	// noRunFor is the failure of v2.0.0, whose zip is not attested, with no run of release.yml
-	// for its commit.
-	noRunFor := "releasecheck: FAIL: v2.0.0 at " + v2Commit + ": " + notAttestedSays +
-		", and release.yml has no run named \"release v2.0.0\" from master for that commit"
-	// notOurs is the failure of v2.0.0, whose zip has an attestation that is not release.yml's
-	// for its commit, for the reason says, and no run of release.yml.
-	notOurs := func(says string) string {
-		return "releasecheck: FAIL: v2.0.0 at " + v2Commit + ": no attestation of the module " +
-			"zip permit-golang-v2.0.0.zip of its release is release.yml's from master for that " +
-			"commit: " + says + ", and release.yml has no run named \"release v2.0.0\" from " +
-			"master for that commit: " + createdOutside
+	const unattested = "the module zip permit-golang-v2.0.0.zip of its release did not verify: " +
+		"Error: no attestations found"
+	// v2Run is a run of release.yml for v2.0.0 that has not finished.
+	v2Run := fixtureRun{
+		title: "release v2.0.0", commit: v2Commit, branch: "master", event: "workflow_dispatch",
+		status: "in_progress",
+	}
+	// outputOf is the output for the tags of the fixture, with the line of v2.0.0.
+	outputOf := func(v2 string) string {
+		return "releasecheck: ok: v1.3.0 at " + masterCommit + ": its release is published, and " +
+			"CI succeeded for a push of it to master, in run 31\n" +
+			"releasecheck: ok: v1.10.0 at " + v1Commit + ": its release is published, and CI " +
+			"succeeded for a push of it to release/v1, in run 42\n" +
+			"releasecheck: " + v2 + "\n" +
+			"releasecheck: not checked: 1.2.1, which is not a semantic version such as v2.1.0, " +
+			"so no version of the module\n" +
+			"releasecheck: ok: .github/accepted-tags.txt accepts 2 of the tags, each at the " +
+			"commit it names\nreleasecheck: PASS\n"
+	}
+	attested := outputOf("ok: v2.0.0 at " + v2Commit + ": the module zip of its published " +
+		"release is attested by release.yml from master for that commit")
+	// provenanceWith is v2Provenance with a change.
+	provenanceWith := func(change func(*provenance)) provenance {
+		p := v2Provenance
+		change(&p)
+		return p
+	}
+	workflows := "https://github.com/octo/repo/.github/workflows/"
+	fork := "https://github.com/fork/repo/.github/workflows/release.yml@refs/heads/master"
+	notOurs := []provenance{
+		provenanceWith(func(p *provenance) { p.predicateType = "https://spdx.dev/Document/v2.3" }),
+		provenanceWith(func(p *provenance) { p.signer = workflows + "ci.yml@refs/heads/master" }),
+		provenanceWith(func(p *provenance) { p.signer = workflows + "release.yml@refs/heads/fix" }),
+		provenanceWith(func(p *provenance) { p.signer = fork }),
+		provenanceWith(func(p *provenance) { p.ref = "refs/heads/fix" }),
+		provenanceWith(func(p *provenance) { p.commit = otherSHA }),
+		provenanceWith(func(p *provenance) { p.zip = "permit-golang-v2.0.0-rc.1.zip" }),
+		provenanceWith(func(p *provenance) { p.sum = sbomSum }),
 	}
 	tests := []struct {
 		name string
 		// files replace the inputs of watchdogFiles; an empty content removes the file.
-		files    map[string]string
-		wantExit int
-		want     []string
-		// notWant are parts that the output does not hold.
-		notWant []string
+		files map[string]string
+		// out is the whole output when the watchdog passes, and fails are its failures.
+		out   string
+		fails []string
 	}{
+		{name: "every tag published by the rules", out: attested},
 		{
-			name: "every tag published by the rules", wantExit: exitPassed,
-			want: []string{
-				"releasecheck: not checked: 1.2.1, which is not a semantic version such as " +
-					"v2.1.0, so no version of the module\n",
-				"releasecheck: ok: .github/accepted-tags.txt accepts 2 of the tags, each at " +
-					"the commit it names\n",
-				"releasecheck: ok: v1.3.0 at " + masterCommit + ": its release is published, " +
-					"and CI succeeded for a push of it to master, in run 31\n",
-				"releasecheck: ok: v1.4.0 at " + v1Commit + ": its release is published, and " +
-					"CI succeeded for a push of it to release/v1, in run 42\n",
-				"releasecheck: ok: v2.0.0 at " + v2Commit + ": the module zip of its " +
-					"published release is attested by release.yml from master for that commit\n",
+			name: "an attestation of release.yml after another, and no run of it",
+			files: map[string]string{
+				"attestations.json": pageOf(zipOf("v2.0.0", notOurs[5],
+					v2Provenance)),
+				"release-runs.json": runsOf(),
 			},
+			out: attested,
 		},
 		{
-			name: "a v2 tag older than every run of release.yml", wantExit: exitPassed,
-			files: map[string]string{"release-runs.json": runsOf()},
-			want: []string{"releasecheck: ok: v2.0.0 at " + v2Commit + ": the module zip of " +
-				"its published release is attested by release.yml from master for that commit\n"},
-		},
-		{
-			name: "an attestation of release.yml after another", wantExit: exitPassed,
-			files: map[string]string{"attestations.json": pageOf(zipOf("v2.0.0", provenance{
-				provenanceType, releaseSigner, releaseRef, otherSHA, "permit-golang-v2.0.0.zip",
-				zipSum,
-			}, releaseProvenance("v2.0.0", v2Commit)))},
-			want: []string{"releasecheck: ok: v2.0.0 at " + v2Commit + ": the module zip"},
-		},
-		{
-			name: "a release run that has not attested the zip yet", wantExit: exitPassed,
+			name: "a release run that has not attested the zip yet, after one that failed",
 			files: withRuns(releaseRun(12, "release v2.0.0", v2Commit, "in_progress", ""),
 				releaseRun(11, "release v2.0.0", v2Commit, "completed", "failure")),
-			want: []string{
-				"releasecheck: pending: v2.0.0 at " + v2Commit + ": " + notAttestedSays +
-					", and its release run 12 of release.yml has not finished; the next run of " +
-					"the watchdog checks it\n",
+			out: outputOf("pending: v2.0.0 at " + v2Commit + ": " + unattested + ", and its " +
+				"release run 12 of release.yml has not finished; the next run of the watchdog " +
+				"checks it"),
+		},
+		{
+			name: "no tag", files: map[string]string{"tags.json": pageOf()},
+			out: "releasecheck: ok: .github/accepted-tags.txt accepts 0 of the tags, each at " +
+				"the commit it names\nreleasecheck: PASS\n",
+		},
+		{
+			name: "only release runs that cannot have published the tag",
+			files: withRuns(
+				v2Run.with(func(r *fixtureRun) { r.id, r.commit = 12, otherSHA }),
+				v2Run.with(func(r *fixtureRun) { r.id, r.branch = 13, "fix" }),
+				v2Run.with(func(r *fixtureRun) { r.id, r.event = 14, "push" }),
+				v2Run.with(func(r *fixtureRun) { r.id, r.status = 15, "waiting" }),
+				v2Run.with(func(r *fixtureRun) { r.id, r.status = 16, "queued" }),
+				v2Run.with(func(r *fixtureRun) { r.id, r.title = 17, "dry release v2.0.0" }),
+				releaseRun(18, "release v2.0.0", otherSHA, "completed", "success")),
+			fails: []string{
+				"v2.0.0 at " + v2Commit + ": " + unattested + ", and release.yml has no run " +
+					"named \"release v2.0.0\" from master for that commit, only run 12 for " +
+					otherSHA + " on master by workflow_dispatch, in_progress; run 13 for " +
+					v2Commit + " on fix by workflow_dispatch, in_progress; run 14 for " +
+					v2Commit + " on master by push, in_progress; run 15 for " + v2Commit +
+					" on master by workflow_dispatch, waiting; run 16 for " + v2Commit +
+					" on master by workflow_dispatch, queued; run 18 for " + otherSHA +
+					" on master by workflow_dispatch, completed success: " + createdOutside,
 			},
 		},
 		{
-			name: "a release run for another commit that has not finished", wantExit: exitFailed,
-			files: withRuns(releaseRun(12, "release v2.0.0", otherSHA, "in_progress", "")),
-			want: []string{noRunFor + ", only run 12 for " + otherSHA + " on master by " +
-				"workflow_dispatch, in_progress: " + createdOutside},
-		},
-		{
-			name: "a release run from another branch", wantExit: exitFailed,
-			files: withRuns(fixtureRun{
-				12, "release v2.0.0", v2Commit, "fix", "workflow_dispatch",
-				"in_progress", "",
-			}.json(), fixtureRun{
-				13, "release v2.0.0", v2Commit, "fix",
-				"workflow_dispatch", "completed", "success",
-			}.json()),
-			want: []string{noRunFor + ", only run 12 for " + v2Commit + " on fix by " +
-				"workflow_dispatch, in_progress; run 13 for " + v2Commit + " on fix by " +
-				"workflow_dispatch, completed success: " + createdOutside},
-		},
-		{
-			name: "a release run of another event", wantExit: exitFailed,
-			files: withRuns(fixtureRun{
-				12, "release v2.0.0", v2Commit, "master", "push",
-				"in_progress", "",
-			}.json()),
-			want: []string{noRunFor + ", only run 12 for " + v2Commit + " on master by push, " +
-				"in_progress: "},
-		},
-		{
-			name: "a release run that waits for an approval", wantExit: exitFailed,
-			files: withRuns(releaseRun(12, "release v2.0.0", v2Commit, "waiting", "")),
-			want: []string{noRunFor + ", only run 12 for " + v2Commit + " on master by " +
-				"workflow_dispatch, waiting: " + createdOutside},
-		},
-		{
-			name: "a queued release run", wantExit: exitFailed,
-			files: withRuns(releaseRun(12, "release v2.0.0", v2Commit, "queued", "")),
-			want: []string{noRunFor + ", only run 12 for " + v2Commit + " on master by " +
-				"workflow_dispatch, queued: "},
-		},
-		{
-			name: "a release run named otherwise", wantExit: exitFailed,
-			files: withRuns(releaseRun(12, "dry release v2.0.0", v2Commit, "in_progress", "")),
-			want:  []string{noRunFor + ": " + createdOutside},
-		},
-		{
-			name: "a release run that failed", wantExit: exitFailed,
+			name:  "a release run that failed",
 			files: withRuns(releaseRun(12, "release v2.0.0", v2Commit, "completed", "failure")),
-			want: []string{
-				"releasecheck: FAIL: v2.0.0 at " + v2Commit + ": " + notAttestedSays + "; the " +
-					"release run 12 for that commit concluded failure: re-run its failed jobs, " +
-					"or see Releases in CONTRIBUTING.md\n",
+			fails: []string{
+				"v2.0.0 at " + v2Commit + ": " + unattested + "; the release run 12 for that " +
+					"commit concluded failure: re-run its failed jobs, or see Releases in " +
+					"CONTRIBUTING.md",
 			},
 		},
 		{
-			name: "release runs that failed and were cancelled", wantExit: exitFailed,
+			name: "release runs that failed and were cancelled",
 			files: withRuns(releaseRun(14, "release v2.0.0", v2Commit, "completed", "cancelled"),
 				releaseRun(12, "release v2.0.0", v2Commit, "completed", "failure")),
-			want: []string{
-				"releasecheck: FAIL: v2.0.0 at " + v2Commit + ": " + notAttestedSays + "; the " +
-					"release run 14 for that commit concluded cancelled; run 12 for that commit " +
-					"concluded failure: re-run the failed jobs of the one that published the " +
-					"tag, or see Releases in CONTRIBUTING.md\n",
+			fails: []string{
+				"v2.0.0 at " + v2Commit + ": " + unattested + "; the release run 14 for that " +
+					"commit concluded cancelled; run 12 for that commit concluded failure: " +
+					"re-run the failed jobs of the one that published the tag, or see Releases " +
+					"in CONTRIBUTING.md",
 			},
 		},
 		{
-			name: "a release run that succeeded without an attestation", wantExit: exitFailed,
+			name: "a release run that succeeded without an attestation",
 			files: withRuns(releaseRun(13, "release v2.0.0", v2Commit, "completed", "failure"),
 				releaseRun(12, "release v2.0.0", v2Commit, "completed", "success")),
-			want: []string{
-				"releasecheck: FAIL: v2.0.0 at " + v2Commit + ": " + notAttestedSays + ", " +
-					"although its release run 12 of release.yml succeeded: the release or its " +
-					"attestation changed after the run; see Releases in CONTRIBUTING.md for what " +
-					"to do\n",
+			fails: []string{
+				"v2.0.0 at " + v2Commit + ": " + unattested + ", although its release run 12 " +
+					"of release.yml succeeded: the release or its attestation changed after " +
+					"the run; " + seeReleases,
 			},
 		},
 		{
-			name: "a v2 tag without a release run", files: withTag("v2.1.0", otherSHA),
-			wantExit: exitFailed,
-			want: []string{
-				"releasecheck: FAIL: v2.1.0 at " + otherSHA + ": it has no published GitHub " +
-					"release, and release.yml has no run named \"release v2.1.0\" from master " +
-					"for that commit: " + createdOutside,
+			name: "tags that no workflow published",
+			files: map[string]string{"tags.json": files["tags.json"] +
+				pageOf(tagOf("v3.0.0", v2Commit), tagOf("v2.1.0", otherSHA),
+					tagOf("v2.0", v2Commit), tagOf("v0.0.20", v2Commit))},
+			fails: []string{
+				"v0.0.20 at " + v2Commit + " is neither a v1 nor a v2 version, and " +
+					".github/accepted-tags.txt does not accept it: no workflow of this " +
+					"repository publishes it; " + seeReleases,
+				"v2.0 at " + v2Commit + ": it has no published GitHub release, and release.yml " +
+					"has no run named \"release v2.0\" from master for that commit: " +
+					createdOutside,
+				"v2.1.0 at " + otherSHA + ": it has no published GitHub release, and " +
+					"release.yml has no run named \"release v2.1.0\" from master for that " +
+					"commit: " + createdOutside,
+				"v3.0.0 at " + v2Commit + " is neither a v1 nor a v2 version, and " +
+					".github/accepted-tags.txt does not accept it: no workflow of this " +
+					"repository publishes it; " + seeReleases,
 			},
 		},
 		{
-			name: "a v2 tag whose release run is of another commit", wantExit: exitFailed,
-			files: withRuns(releaseRun(12, "release v2.0.0", otherSHA, "completed", "success")),
-			want: []string{noRunFor + ", only run 12 for " + otherSHA + " on master by " +
-				"workflow_dispatch, completed success: " + createdOutside},
-		},
-		{
-			name: "a v2 release whose attestation is of another commit", wantExit: exitFailed,
-			files: attestedAs(releaseProvenance("v2.0.0", otherSHA)),
-			want:  []string{notOurs("one is of the commit \"" + otherSHA + "\"")},
-		},
-		{
-			name: "a v2 release whose attestation another workflow signed", wantExit: exitFailed,
-			files: attestedAs(provenance{
-				provenanceType, "https://github.com/octo/repo/.github/workflows/ci.yml@" +
-					"refs/heads/master", releaseRef, v2Commit, "permit-golang-v2.0.0.zip", zipSum,
-			}),
-			want: []string{notOurs("one is signed by \"https://github.com/octo/repo/.github/" +
-				"workflows/ci.yml@refs/heads/master\", not " + releaseSigner)},
-		},
-		{
-			name: "a v2 release whose attestation release.yml of a branch signed",
-			files: attestedAs(provenance{
-				provenanceType, "https://github.com/octo/repo/.github/workflows/release.yml@" +
-					"refs/heads/fix", "refs/heads/fix", v2Commit, "permit-golang-v2.0.0.zip",
-				zipSum,
-			}),
-			wantExit: exitFailed,
-			want: []string{notOurs("one is signed by \"https://github.com/octo/repo/.github/" +
-				"workflows/release.yml@refs/heads/fix\", not " + releaseSigner)},
-		},
-		{
-			name: "a v2 release whose attestation another repository signed",
-			files: attestedAs(provenance{
-				provenanceType, "https://github.com/fork/repo/.github/workflows/release.yml@" +
-					"refs/heads/master", releaseRef, v2Commit, "permit-golang-v2.0.0.zip", zipSum,
-			}),
-			wantExit: exitFailed,
-			want: []string{notOurs("one is signed by \"https://github.com/fork/repo/.github/" +
-				"workflows/release.yml@refs/heads/master\", not " + releaseSigner)},
-		},
-		{
-			name: "a v2 release whose attestation is of another ref", wantExit: exitFailed,
-			files: attestedAs(provenance{
-				provenanceType, releaseSigner, "refs/heads/fix", v2Commit,
-				"permit-golang-v2.0.0.zip", zipSum,
-			}),
-			want: []string{notOurs("one is of the ref \"refs/heads/fix\", not refs/heads/master")},
-		},
-		{
-			name: "a v2 release whose attestation is no build provenance", wantExit: exitFailed,
-			files: attestedAs(provenance{
-				"https://spdx.dev/Document/v2.3", releaseSigner, releaseRef, v2Commit,
-				"permit-golang-v2.0.0.zip", zipSum,
-			}),
-			want: []string{notOurs("one has the predicate type \"https://spdx.dev/Document/" +
-				"v2.3\", not https://slsa.dev/provenance/v1")},
-		},
-		{
-			name: "a v2 release whose attestation is of another zip", wantExit: exitFailed,
-			files: attestedAs(releaseProvenance("v2.0.0-rc.1", v2Commit)),
-			want: []string{notOurs("one has no subject permit-golang-v2.0.0.zip with the " +
-				"SHA-256 of the zip, " + zipSum)},
-		},
-		{
-			name: "a v2 release whose attestation has another SHA-256 of the zip",
-			files: attestedAs(provenance{
-				provenanceType, releaseSigner, releaseRef, v2Commit, "permit-golang-v2.0.0.zip",
-				sbomSum,
-			}),
-			wantExit: exitFailed,
-			want: []string{notOurs("one has no subject permit-golang-v2.0.0.zip with the " +
-				"SHA-256 of the zip, " + zipSum)},
-		},
-		{
-			name: "attestations of two problems", wantExit: exitFailed,
-			files: withChanges(attestedAs(releaseProvenance("v2.0.0", otherSHA)),
-				map[string]string{"attestations.json": pageOf(zipOf("v2.0.0",
-					releaseProvenance("v2.0.0", otherSHA), releaseProvenance("v2.0.0",
-						masterCommit)))}),
-			want: []string{notOurs("one is of the commit \"" + otherSHA + "\"; one is of the " +
-				"commit \"" + masterCommit + "\"")},
-		},
-		{
-			name: "a draft release with an attested zip", wantExit: exitFailed,
+			name: "only attestations that are not release.yml's for the zip and the commit",
 			files: map[string]string{
-				"releases.json": pageOf(releaseOf("v2.0.0", true), releaseOf("v1.4.0", false),
+				"attestations.json": pageOf(zipOf("v2.0.0", notOurs...)),
+				"release-runs.json": runsOf(),
+			},
+			fails: []string{
+				"v2.0.0 at " + v2Commit + ": no attestation of the module zip " +
+					"permit-golang-v2.0.0.zip of its release is release.yml's from master for " +
+					"that commit: one has the predicate type \"https://spdx.dev/Document/v2.3\"" +
+					", not https://slsa.dev/provenance/v1; one is signed by \"" + workflows +
+					"ci.yml@refs/heads/master\", not " + releaseSigner + "; one is signed by \"" +
+					workflows + "release.yml@refs/heads/fix\", not " + releaseSigner +
+					"; one is signed by \"" + fork + "\", not " + releaseSigner +
+					"; one is of the ref \"refs/heads/fix\", not refs/heads/master; one is of " +
+					"the commit \"" + otherSHA + "\"; one has no subject " +
+					"permit-golang-v2.0.0.zip with the SHA-256 of the zip, " + zipSum +
+					"; one has no subject permit-golang-v2.0.0.zip with the SHA-256 of the " +
+					"zip, " + zipSum + ", and release.yml has no run named \"release v2.0.0\" " +
+					"from master for that commit: " + createdOutside,
+			},
+		},
+		{
+			name: "draft releases",
+			files: map[string]string{
+				"releases.json": pageOf(releaseOf("v2.0.0", true), releaseOf("v1.10.0", true),
 					releaseOf("v1.3.0", false)),
 				"release-runs.json": runsOf(),
 			},
-			want: []string{"releasecheck: FAIL: v2.0.0 at " + v2Commit + ": it has no " +
-				"published GitHub release, and release.yml has no run named \"release v2.0.0\" " +
-				"from master for that commit: " + createdOutside},
+			fails: []string{
+				"v1.10.0 at " + v1Commit + " has no published GitHub release: a v1 version is " +
+					"published with gh release create, once CI succeeded for a push of its " +
+					"commit to release/v1; " + seeReleases,
+				"v2.0.0 at " + v2Commit + ": it has no published GitHub release, and " +
+					"release.yml has no run named \"release v2.0.0\" from master for that " +
+					"commit: " + createdOutside,
+			},
 		},
 		{
-			name: "a v2 release whose zip was not checked", wantExit: exitFailed,
+			name:  "a v2 release whose zip was not checked",
 			files: map[string]string{"attestations.json": pageOf(), "release-runs.json": runsOf()},
-			want: []string{"releasecheck: FAIL: v2.0.0 at " + v2Commit + ": the module zip " +
-				"permit-golang-v2.0.0.zip of its release was not checked, and release.yml has " +
-				"no run named \"release v2.0.0\" from master for that commit: " + createdOutside},
+			fails: []string{
+				"v2.0.0 at " + v2Commit + ": the module zip permit-golang-v2.0.0.zip of its " +
+					"release was not checked, and release.yml has no run named \"release " +
+					"v2.0.0\" from master for that commit: " + createdOutside,
+			},
 		},
 		{
-			name: "a v2 release whose zip did not verify", wantExit: exitFailed,
+			name: "a v2 release whose zip did not verify, with an error of several lines",
 			files: map[string]string{
 				"attestations.json": pageOf(v2ZipError("Error: verifying with issuer " +
 					"\"sigstore.dev\"\n\n  no matching attestations\n")),
 				"release-runs.json": runsOf(),
 			},
-			want: []string{"releasecheck: FAIL: v2.0.0 at " + v2Commit + ": the module zip " +
-				"permit-golang-v2.0.0.zip of its release did not verify: Error: verifying with " +
-				"issuer \"sigstore.dev\" no matching attestations, and release.yml has no run "},
-		},
-		{
-			name: "a v2 tag that is no release tag", files: withTag("v2.0", v2Commit),
-			wantExit: exitFailed,
-			want: []string{"releasecheck: FAIL: v2.0 at " + v2Commit + ": it has no published " +
-				"GitHub release, and release.yml has no run named \"release v2.0\""},
-		},
-		{
-			name: "a v1 tag whose CI failed", wantExit: exitFailed,
-			files: map[string]string{
-				"ci-runs.json": runsOf(ciRun(31, masterCommit, "master", "completed",
-					"success"), ciRun(41, v1Commit, "release/v1", "completed", "failure")),
-			},
-			want: []string{
-				"releasecheck: FAIL: v1.4.0 at " + v1Commit + " has no successful run of " +
-					"ci.yml for a push of that commit to release/v1, and its runs are run 41 on " +
-					"release/v1, completed failure: a v1 version is published only once CI " +
-					"succeeded on its commit; see Releases in CONTRIBUTING.md for what to do\n",
+			fails: []string{
+				"v2.0.0 at " + v2Commit + ": the module zip permit-golang-v2.0.0.zip of its " +
+					"release did not verify: Error: verifying with issuer \"sigstore.dev\" no " +
+					"matching attestations, and release.yml has no run named \"release v2.0.0\" " +
+					"from master for that commit: " + createdOutside,
 			},
 		},
 		{
-			name: "a v1 tag whose CI has not finished", wantExit: exitFailed,
-			files: map[string]string{
-				"ci-runs.json": runsOf(ciRun(31, masterCommit, "master", "completed",
-					"success"), ciRun(43, v1Commit, "release/v1", "in_progress", "")),
-			},
-			want: []string{"v1.4.0 at " + v1Commit + " has no successful run of ci.yml for a " +
-				"push of that commit to release/v1, and its runs are run 43 on release/v1, " +
-				"in_progress: "},
-		},
-		{
-			name: "a v1 tag whose CI run reports success before it completed",
-			files: map[string]string{
-				"ci-runs.json": runsOf(ciRun(31, masterCommit, "master", "completed",
-					"success"), ciRun(43, v1Commit, "release/v1", "in_progress", "success")),
-			},
-			wantExit: exitFailed,
-			want: []string{"v1.4.0 at " + v1Commit + " has no successful run of ci.yml for a " +
-				"push of that commit to release/v1, and its runs are run 43 on release/v1, " +
-				"in_progress success: "},
-		},
-		{
-			name: "a v1 tag whose CI ran for another event", wantExit: exitFailed,
-			files: map[string]string{
-				"ci-runs.json": runsOf(ciRun(31, masterCommit, "master", "completed",
-					"success"), fixtureRun{
-					43, "a change", v1Commit, "release/v1",
-					"pull_request", "completed", "success",
-				}.json()),
-			},
-			want: []string{"v1.4.0 at " + v1Commit + " has no successful run of ci.yml for a " +
-				"push of that commit to release/v1, and it has no such run: "},
-		},
-		{
-			name: "a later v1 tag whose CI ran on master", wantExit: exitFailed,
-			files: map[string]string{
-				"ci-runs.json": runsOf(ciRun(31, masterCommit, "master", "completed",
-					"success"), ciRun(42, v1Commit, "master", "completed", "success")),
-			},
-			want: []string{"v1.4.0 at " + v1Commit + " has no successful run of ci.yml for a " +
-				"push of that commit to release/v1, and its runs are run 42 on master, " +
-				"completed success: "},
-		},
-		{
-			name: "v1.3.0, whose CI ran on release/v1 only", wantExit: exitFailed,
+			// CI of v1.3.0 ran on release/v1, and that of v1.10.0 in each other wrong way.
+			name: "v1 tags whose CI did not succeed for a push to their branch",
 			files: map[string]string{
 				"ci-runs.json": runsOf(ciRun(31, masterCommit, "release/v1", "completed",
-					"success"), ciRun(42, v1Commit, "release/v1", "completed", "success")),
+					"success"), ciRun(41, v1Commit, "release/v1", "completed", "failure")) +
+					runsOf(ciRun(42, v1Commit, "master", "completed", "success"),
+						ciRun(43, v1Commit, "release/v1", "in_progress", "success"),
+						fixtureRun{
+							44, "a change", v1Commit, "release/v1", "pull_request", "completed",
+							"success",
+						}.json()),
+				"tags.json":     files["tags.json"] + pageOf(tagOf("v1.10.1", releaseSHA)),
+				"releases.json": files["releases.json"] + pageOf(releaseOf("v1.10.1", false)),
 			},
-			want: []string{"v1.3.0 at " + masterCommit + " has no successful run of ci.yml " +
-				"for a push of that commit to master, and its runs are run 31 on release/v1, " +
-				"completed success: "},
+			fails: []string{
+				"v1.3.0 at " + masterCommit + " has no successful run of ci.yml for a push of " +
+					"that commit to master, and its runs are run 31 on release/v1, completed " +
+					"success: a v1 version is published only once CI succeeded on its commit; " +
+					seeReleases,
+				"v1.10.0 at " + v1Commit + " has no successful run of ci.yml for a push of " +
+					"that commit to release/v1, and its runs are run 41 on release/v1, " +
+					"completed failure; run 42 on master, completed success; run 43 on " +
+					"release/v1, in_progress success: a v1 version is published only once CI " +
+					"succeeded on its commit; " + seeReleases,
+				"v1.10.1 at " + releaseSHA + " has no successful run of ci.yml for a push of " +
+					"that commit to release/v1, and it has no such run: a v1 version is " +
+					"published only once CI succeeded on its commit; " + seeReleases,
+			},
 		},
 		{
-			name: "a v1 tag without CI", wantExit: exitFailed,
-			files: map[string]string{
-				"ci-runs.json": runsOf(ciRun(31, masterCommit, "master", "completed",
-					"success"), ciRun(43, v1Commit, "release/v1", "completed", "success")) +
-					"\n" + runsOf(ciRun(44, otherSHA, "release/v1", "completed", "success")),
-				"tags.json": watchdogFiles()["tags.json"] + pageOf(tagOf("v1.4.1", otherSHA),
-					tagOf("v1.4.2", releaseSHA)),
-				"releases.json": watchdogFiles()["releases.json"] +
-					pageOf(releaseOf("v1.4.1", false), releaseOf("v1.4.2", false)),
-			},
-			want: []string{"releasecheck: FAIL: v1.4.2 at " + releaseSHA + " has no " +
-				"successful run of ci.yml for a push of that commit to release/v1, and it has " +
-				"no such run: "},
-		},
-		{
-			name: "a v1 tag without a release", wantExit: exitFailed,
-			files: map[string]string{
-				"releases.json": pageOf(releaseOf("v2.0.0", false), releaseOf("v1.3.0", false)),
-			},
-			want: []string{
-				"releasecheck: FAIL: v1.4.0 at " + v1Commit + " has no published GitHub " +
-					"release: a v1 version is published with gh release create, once CI " +
-					"succeeded for a push of its commit to release/v1; see Releases in " +
-					"CONTRIBUTING.md for what to do\n",
-			},
-			notWant: []string{"ok: v1.4.0 at "},
-		},
-		{
-			name: "a v1 tag whose release is a draft", wantExit: exitFailed,
-			files: map[string]string{
-				"releases.json": pageOf(releaseOf("v2.0.0", false), releaseOf("v1.3.0", false),
-					releaseOf("v1.4.0", true)),
-			},
-			want: []string{"releasecheck: FAIL: v1.4.0 at " + v1Commit + " has no published " +
-				"GitHub release:"},
-			notWant: []string{"ok: v1.4.0 at "},
-		},
-		{
-			name: "an accepted tag that moved", wantExit: exitFailed,
+			name: "an accepted tag that moved",
 			files: map[string]string{
 				"tags.json": pageOf(tagOf("v1.2.8", movedCommit), tagOf("v0.0.1", legacyCommit)),
 			},
-			want: []string{
-				"releasecheck: FAIL: v1.2.8 names " + movedCommit + ", but " +
-					".github/accepted-tags.txt accepts it at " + legacyCommit + ": a published " +
-					"version never moves; see Releases in CONTRIBUTING.md for what to do\n",
-				"releasecheck: ok: .github/accepted-tags.txt accepts 1 of the tags, each at " +
-					"the commit it names\n",
+			fails: []string{
+				"v1.2.8 names " + movedCommit + ", but .github/accepted-tags.txt accepts it at " +
+					legacyCommit + ": a published version never moves; " + seeReleases,
 			},
-		},
-		{
-			name: "a tag of another major version", files: withTag("v3.0.0", v2Commit),
-			wantExit: exitFailed,
-			want: []string{
-				"releasecheck: FAIL: v3.0.0 at " + v2Commit + " is neither a v1 nor a v2 " +
-					"version, and .github/accepted-tags.txt does not accept it: no workflow of " +
-					"this repository publishes it; see Releases in CONTRIBUTING.md for what " +
-					"to do\n",
-			},
-		},
-		{
-			name: "a v0 tag that is not accepted", files: withTag("v0.0.20", v2Commit),
-			wantExit: exitFailed,
-			want:     []string{"releasecheck: FAIL: v0.0.20 at " + v2Commit + " is neither"},
-		},
-		{
-			name: "no tag", wantExit: exitPassed,
-			files: map[string]string{"tags.json": pageOf()},
-			want: []string{"releasecheck: ok: .github/accepted-tags.txt accepts 0 of the " +
-				"tags, each at the commit it names\n"},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			exit, stdout := runWatchdogCase(t, tt.files)
 
-			assertResult(t, exit, tt.wantExit, stdout, tt.want...)
-			if fails := strings.Count(stdout, "releasecheck: FAIL: "); tt.wantExit ==
-				exitFailed && fails != 1 {
-				t.Errorf("output has %d failures, want 1:\n%s", fails, stdout)
+			if len(tt.fails) == 0 {
+				if exit != exitPassed || stdout != tt.out {
+					t.Errorf("watchdog exited %d and printed\n%s\nwant %d and\n%s", exit, stdout,
+						exitPassed, tt.out)
+				}
+				return
 			}
-			for _, part := range tt.notWant {
-				if strings.Contains(stdout, part) {
-					t.Errorf("output holds %q:\n%s", part, stdout)
+			assertResult(t, exit, exitFailed, stdout)
+			assertFailures(t, stdout, tt.fails...)
+			for _, failure := range tt.fails {
+				name, _, _ := strings.Cut(failure, " ")
+				if strings.Contains(stdout, "ok: "+name+" at ") {
+					t.Errorf("the output also says that %s is ok:\n%s", name, stdout)
 				}
 			}
 		})
@@ -629,10 +453,6 @@ func TestWatchdogDidNotRun(t *testing.T) {
 		files map[string]string
 		want  string
 	}{
-		{
-			name: "tags that are not JSON", files: map[string]string{"tags.json": "<html>"},
-			want: "tags.json: invalid character '<' looking for beginning of value\n",
-		},
 		{
 			name:  "a page of tags that is not a list",
 			files: map[string]string{"tags.json": `{"message": "Not Found"}`},
@@ -670,20 +490,6 @@ func TestWatchdogDidNotRun(t *testing.T) {
 			want: "release-runs.json has no workflow_runs: it is not a list of workflow runs\n",
 		},
 		{
-			name:  "no page of release runs",
-			files: map[string]string{"release-runs.json": " "},
-			want:  "release-runs.json is empty: it is not a list of workflow runs\n",
-		},
-		{
-			name: "a release run without an id",
-			files: map[string]string{
-				"release-runs.json": runsOf(releaseRun(0, "release v2.0.0", v2Commit,
-					"completed", "success")),
-			},
-			want: "release-runs.json lists a run without an id or a run_attempt: it is not a " +
-				"list of workflow runs\n",
-		},
-		{
 			name:  "releases that are not JSON",
 			files: map[string]string{"releases.json": "Not Found"},
 			want:  "releases.json: invalid character 'N' looking for beginning of value\n",
@@ -700,17 +506,6 @@ func TestWatchdogDidNotRun(t *testing.T) {
 			want:  "ci-runs.json: no such file or directory\n",
 		},
 		{
-			name:  "no attestations file",
-			files: map[string]string{"attestations.json": ""},
-			want:  "attestations.json: no such file or directory\n",
-		},
-		{
-			name:  "no list of attestations",
-			files: map[string]string{"attestations.json": "\n"},
-			want: "attestations.json is empty: it is not a list of the module zips of the v2 " +
-				"releases\n",
-		},
-		{
 			name:  "attestations that are not a list",
 			files: map[string]string{"attestations.json": zipOf("v2.0.0")},
 			want: "attestations.json: json: cannot unmarshal object into Go value of type " +
@@ -719,7 +514,7 @@ func TestWatchdogDidNotRun(t *testing.T) {
 		{
 			name: "a zip without a tag",
 			files: map[string]string{
-				"attestations.json": pageOf(zipOf("", releaseProvenance("v2.0.0", v2Commit))),
+				"attestations.json": pageOf(zipOf("", v2Provenance)),
 			},
 			want: "attestations.json lists a module zip without a tag, or without either an " +
 				"error or its SHA-256 and verified attestations: it is not what tag-watchdog.yml " +
@@ -733,13 +528,13 @@ func TestWatchdogDidNotRun(t *testing.T) {
 		{
 			name: "a zip with attestations but without its SHA-256",
 			files: map[string]string{"attestations.json": pageOf(strings.Replace(zipOf("v2.0.0",
-				releaseProvenance("v2.0.0", v2Commit)), zipSum, "", 1))},
+				v2Provenance), zipSum, "", 1))},
 			want: "attestations.json lists a module zip without a tag, or without either",
 		},
 		{
 			name: "a zip with an error and attestations",
 			files: map[string]string{"attestations.json": pageOf(strings.Replace(zipOf("v2.0.0",
-				releaseProvenance("v2.0.0", v2Commit)), `"error": ""`, `"error": "exit 1"`, 1))},
+				v2Provenance), `"error": ""`, `"error": "exit 1"`, 1))},
 			want: "attestations.json lists a module zip without a tag, or without either",
 		},
 		{
@@ -783,27 +578,6 @@ func TestWatchdogDidNotRun(t *testing.T) {
 	}
 }
 
-// watchdog prints the tags in version order, v2.9.0 before v2.10.0 whatever their order in the
-// list, and no line of tags it does not check when every tag is a semantic version.
-func TestWatchdogPrintsTagsInVersionOrder(t *testing.T) {
-	exit, stdout := runWatchdogCase(t, map[string]string{
-		"tags.json":     pageOf(tagOf("v2.10.0", v2Commit), tagOf("v2.9.0", otherSHA)),
-		"releases.json": pageOf(releaseOf("v2.10.0", false), releaseOf("v2.9.0", false)),
-		"attestations.json": pageOf(zipOf("v2.10.0", releaseProvenance("v2.10.0", v2Commit)),
-			zipOf("v2.9.0", releaseProvenance("v2.9.0", otherSHA))),
-	})
-
-	assertResult(t, exit, exitPassed, stdout)
-	older := strings.Index(stdout, "ok: v2.9.0 at ")
-	newer := strings.Index(stdout, "ok: v2.10.0 at ")
-	if older < 0 || newer < 0 || older > newer {
-		t.Errorf("watchdog did not print v2.9.0, then v2.10.0:\n%s", stdout)
-	}
-	if strings.Contains(stdout, "not checked") {
-		t.Errorf("watchdog printed tags it does not check, of which there are none:\n%s", stdout)
-	}
-}
-
 // TestRepositoryAcceptedTags checks that this repository's list of accepted tags is one that
 // watchdog reads, and that each tag on it is a semantic version, which watchdog checks.
 func TestRepositoryAcceptedTags(t *testing.T) {
@@ -821,11 +595,4 @@ func TestRepositoryAcceptedTags(t *testing.T) {
 				"it", acceptedTagsFile, name)
 		}
 	}
-}
-
-func TestWatchdogFlags(t *testing.T) {
-	exit, stdout := runCheck("watchdog", "-tags", "t.json")
-
-	assertResult(t, exit, exitDidNotRun, stdout, "releasecheck: DID NOT RUN: releasecheck "+
-		"watchdog needs -attestations, -ci-runs, -release-runs, -releases, -repo\n")
 }

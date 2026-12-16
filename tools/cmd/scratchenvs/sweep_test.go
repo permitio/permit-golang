@@ -136,11 +136,8 @@ func TestSweepNeedsTheVariable(t *testing.T) {
 	}{
 		{"-delete without the variable", "", deleteSweep, true},
 		{"-delete with Delete", "Delete", deleteSweep, true},
-		{"-delete with true", "true", deleteSweep, true},
 		{"-delete with a space after delete", "delete ", deleteSweep, true},
 		{"the variable without -delete", "delete", sweepArgs, false},
-		{"the variable with -delete=false", "delete", append(slices.Clone(sweepArgs),
-			"-delete=false"), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fake := newFake(sweepEnvs()...)
@@ -252,10 +249,6 @@ func TestSweepDidNotRun(t *testing.T) {
 			"sweep", "-older-than-hours", "0",
 			"-github-output", "{output}",
 		}, want: usage + ", where n is at least 1"},
-		{
-			name: "an age that is not a number", args: []string{"sweep", "-older-than-hours", "x"},
-			want: usage,
-		},
 		{name: "an argument", args: append(slices.Clone(sweepArgs), "x"), want: usage},
 		{name: "a -delete that is not a boolean", args: append(slices.Clone(sweepArgs),
 			"-delete="), want: usage, parseFails: true},

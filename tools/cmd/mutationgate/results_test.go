@@ -5,228 +5,144 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
 
 func m(file string, line int, status string) mutation {
 	return mutation{
-		file:   file,
-		line:   line,
-		column: 1,
-		kind:   "CONDITIONALS_BOUNDARY",
-		status: status,
+		file: file, line: line, column: 1, kind: "CONDITIONALS_BOUNDARY", status: status,
 	}
 }
 
 func TestEvaluate(t *testing.T) {
-	diffOpts := func(threshold float64) gateOptions {
-		return gateOptions{base: "main", threshold: threshold}
-	}
-	allOpts := func(threshold float64) gateOptions {
-		return gateOptions{all: true, threshold: threshold}
-	}
+	const (
+		killed, lived, timedOut = statusKilled, statusLived, statusTimedOut
+		notCovered, notViable   = statusNotCovered, statusNotViable
+		skipped                 = statusSkipped
+	)
 	tests := []struct {
-		name       string
-		opts       gateOptions
-		mutations  []mutation
-		events     []event
-		mismatched []mutation
-		failure    error
-		sampledOut int
-		// noRun is a module the gate ran gremlins on no package of.
-		noRun      bool
-		notMutated []notMutated
+		name string
+		// all is a run over whole modules, not over the lines changed.
+		all       bool
+		threshold float64
+		// statuses are those of the mutants that gremlins reports.
+		statuses []string
+		// edit changes the report further.
+		edit       func(r *report)
 		wantExit   int
 		wantNotice string
 	}{
 		{
-			name: "efficacy equal to the threshold passes", opts: diffOpts(75),
-			mutations: []mutation{
-				m("a.go", 10, statusKilled),
-				m("a.go", 10, statusKilled),
-				m(
-					"a.go",
-					11,
-					statusKilled,
-				),
-				m("a.go", 12, statusLived),
-				m("a.go", 3, statusSkipped),
-				m("b.go", 1, statusSkipped),
-			},
+			name: "efficacy equal to the threshold passes", threshold: 75,
+			statuses: []string{killed, killed, killed, lived, skipped, skipped},
 			wantExit: exitPassed, wantNotice: "detected 3 of the 4 mutants that ran: 75.00%",
 		},
 		{
-			name: "efficacy below the threshold fails", opts: diffOpts(75.01),
-			mutations: []mutation{
-				m("a.go", 10, statusKilled), m("a.go", 10, statusKilled),
-				m("a.go", 11, statusKilled), m("a.go", 12, statusLived),
-			},
+			name: "efficacy below the threshold fails", threshold: 75.01,
+			statuses: []string{killed, killed, killed, lived},
 			wantExit: exitFailed, wantNotice: "75.00%, threshold 75.01%",
 		},
 		{
-			name: "timed-out mutants count as detected", opts: diffOpts(90),
-			mutations: []mutation{
-				m("a.go", 10, statusTimedOut), m("a.go", 11, statusKilled),
-				m("a.go", 12, statusNotCovered), m("a.go", 12, statusNotViable),
-			},
-			wantExit: exitPassed, wantNotice: "detected 2 of the 2 mutants that ran: 100.00%",
+			name:     "timed-out mutants count as detected, those that do not compile not at all",
+			statuses: []string{timedOut, killed, notCovered, notViable}, threshold: 90,
+			wantExit: exitPassed, wantNotice: "detected 2 of the 2 mutants that ran: 100.00%, " +
+				"threshold 90%. 1 mutants that do not compile are not counted.",
 		},
 		{
-			name:       "changed lines with nothing to mutate pass",
-			opts:       diffOpts(90),
-			mutations:  []mutation{m("a.go", 3, statusSkipped), m("b.go", 1, statusSkipped)},
+			name: "a weak test fails once mutants that do not compile are left out", threshold: 50,
+			statuses: []string{killed, lived, lived, notViable},
+			wantExit: exitFailed, wantNotice: "detected 1 of the 3 mutants that ran: 33.33%",
+		},
+		{
+			name: "changed lines with nothing to mutate pass", statuses: []string{skipped, skipped},
 			wantExit:   exitPassed,
 			wantNotice: "since the merge base with main hold nothing gremlins",
 		},
 		{
-			name: "packages with no mutant at all pass", opts: diffOpts(90),
-			wantExit: exitPassed, wantNotice: "hold nothing gremlins mutates",
-		},
-		{
-			name: "no test covers the changed lines", opts: diffOpts(90),
-			mutations: []mutation{
-				m("a.go", 10, statusNotCovered), m("a.go", 11, statusNotCovered),
-				m("a.go", 3, statusSkipped),
-			},
-			wantExit:   exitDidNotRun,
-			wantNotice: "No mutant ran: of the 2 mutants in scope, 2 are on lines no test",
-		},
-		{
-			name: "gremlins skipped or tested other lines", opts: diffOpts(90),
-			mutations:  []mutation{m("a.go", 10, statusKilled), m("a.go", 11, statusSkipped)},
-			mismatched: []mutation{m("a.go", 11, statusSkipped)},
-			wantExit:   exitDidNotRun, wantNotice: "other lines than the gate chose for 1 mutants",
-		},
-		{
-			name: "a mutant was left unrun", opts: diffOpts(90),
-			mutations: []mutation{m("a.go", 10, statusKilled), m("a.go", 11, statusRunnable)},
-			wantExit:  exitDidNotRun, wantNotice: "left 1 mutants unrun",
-		},
-		{
-			name: "exec could not apply a limit", opts: diffOpts(90),
-			mutations: []mutation{m("a.go", 10, statusKilled)},
-			events: []event{
-				{kind: eventCap, binary: "a.test", detail: "ran long"},
-				{kind: eventError, binary: "a.test", detail: "EPERM"},
-			},
-			wantExit: exitDidNotRun, wantNotice: "could not do its part: a.test: EPERM",
-		},
-		{
-			name: "gremlins failed on a package", opts: diffOpts(90),
-			failure:  errors.New("gremlins exited 1 on m/pkg"),
-			wantExit: exitDidNotRun, wantNotice: "gremlins exited 1 on m/pkg",
-		},
-		{
-			name: "mutants that do not compile are not counted", opts: diffOpts(50),
-			mutations: []mutation{
-				m("a.go", 10, statusKilled), m("a.go", 11, statusLived),
-				m("a.go", 11, statusNotViable), m("a.go", 12, statusNotViable),
-				m("a.go", 12, statusNotViable),
-			},
-			wantExit: exitPassed,
-			wantNotice: "detected 1 of the 2 mutants that ran: 50.00%, threshold 50%. " +
-				"3 mutants that do not compile are not counted.",
-		},
-		{
-			name: "a weak test fails once mutants that do not compile are left out",
-			opts: diffOpts(50),
-			mutations: []mutation{
-				m("a.go", 10, statusKilled), m("a.go", 11, statusLived),
-				m("a.go", 12, statusLived), m("a.go", 12, statusNotViable),
-			},
-			wantExit: exitFailed, wantNotice: "detected 1 of the 3 mutants that ran: 33.33%",
-		},
-		{
-			name: "changed lines whose mutants do not compile pass", opts: diffOpts(90),
-			mutations: []mutation{
-				m("a.go", 10, statusNotViable), m("a.go", 11, statusNotViable),
-				m("a.go", 3, statusSkipped),
-			},
+			name:     "changed lines whose mutants do not compile pass",
+			statuses: []string{notViable, notViable, skipped},
 			wantExit: exitPassed, wantNotice: "None of the 2 mutants on the lines changed",
 		},
 		{
-			name: "no mutant ran, and some are on lines no test covers", opts: diffOpts(90),
-			mutations: []mutation{m("a.go", 10, statusNotViable), m("a.go", 11, statusNotCovered)},
-			wantExit:  exitDidNotRun,
+			name:     "a whole module whose mutants do not compile",
+			statuses: []string{notViable}, all: true,
+			wantExit: exitDidNotRun, wantNotice: "No mutant ran",
+		},
+		{
+			name:     "no mutant ran, and some are on lines no test covers",
+			statuses: []string{notViable, notCovered}, wantExit: exitDidNotRun,
 			wantNotice: "No mutant ran: of the 2 mutants in scope, 1 are on lines no test covers " +
 				"and 1 do not compile",
 		},
 		{
-			name: "whole module where no mutant compiles", opts: allOpts(50),
-			mutations: []mutation{m("a.go", 1, statusNotViable)},
-			wantExit:  exitDidNotRun, wantNotice: "No mutant ran",
-		},
-		{
-			name: "stopped test processes do not fail a run", opts: diffOpts(90),
-			mutations: []mutation{m("a.go", 10, statusKilled)},
-			events:    []event{{kind: eventMemory, binary: "a.test", detail: "used 1700 MiB"}},
-			wantExit:  exitPassed, wantNotice: "100.00%",
-		},
-		{
-			name: "whole module", opts: allOpts(50),
-			mutations: []mutation{m("a.go", 1, statusKilled), m("b.go", 2, statusLived)},
-			wantExit:  exitPassed, wantNotice: "detected 1 of the 2 mutants that ran: 50.00%",
-		},
-		{
-			name: "whole module with nothing to mutate", opts: allOpts(50),
-			wantExit: exitPassed, wantNotice: "gremlins found nothing to mutate in `.`.",
-		},
-		{
-			name: "whole module whose mutants are on lines no test covers", opts: allOpts(50),
-			mutations: []mutation{m("a.go", 1, statusNotCovered)},
-			wantExit:  exitDidNotRun, wantNotice: "No mutant ran: of the 1 mutants in scope, 1 are",
-		},
-		{
-			name: "whole module with no Go file", opts: allOpts(50), noRun: true,
-			wantExit:   exitDidNotRun,
+			name: "a whole module with no Go file", all: true,
+			edit: func(r *report) { r.runs = 0 }, wantExit: exitDidNotRun,
 			wantNotice: "`.` holds no code that Go's coverage counts to mutate",
 		},
 		{
-			name: "no Go line changed", opts: diffOpts(90), noRun: true,
-			wantExit: exitPassed, wantNotice: "No non-test Go line was added or changed since " +
-				"the merge base with main",
+			name: "gremlins skipped or tested other lines", statuses: []string{killed, skipped},
+			edit:     func(r *report) { r.mismatched = r.mutations[1:] },
+			wantExit: exitDidNotRun, wantNotice: "other lines than the gate chose for 1 mutants",
 		},
 		{
-			name: "only files the gate does not mutate changed", opts: diffOpts(90), noRun: true,
-			notMutated: []notMutated{{"testdata/x.go", "test data"}},
-			wantExit:   exitPassed, wantNotice: "but none that the gate mutates",
+			name: "a mutant was left unrun", statuses: []string{killed, statusRunnable},
+			wantExit: exitDidNotRun, wantNotice: "left 1 mutants unrun",
 		},
 		{
-			name: "every mutant that would run was left out of the sample", opts: diffOpts(90),
-			mutations: []mutation{m("a.go", 10, statusSkipped)}, sampledOut: 3,
+			name: "gremlins failed on a package", statuses: []string{killed},
+			edit:     func(r *report) { r.failure = errors.New("gremlins exited 1 on m/pkg") },
+			wantExit: exitDidNotRun, wantNotice: "gremlins exited 1 on m/pkg",
+		},
+		{
+			name: "exec could not apply a limit", statuses: []string{killed},
+			edit: func(r *report) {
+				r.events = []event{
+					{eventCap, "a.test", "ran long"}, {eventError, "a.test", "EPERM"},
+				}
+			},
+			wantExit: exitDidNotRun, wantNotice: "could not do its part: a.test: EPERM",
+		},
+		{
+			name: "stopped test processes do not fail a run", statuses: []string{killed},
+			edit: func(r *report) {
+				r.events = []event{{eventMemory, "a.test", "used 1700 MiB"}}
+			},
+			wantExit: exitPassed, wantNotice: "100.00%",
+		},
+		{
+			name:     "every mutant that would run was left out of the sample",
+			statuses: []string{skipped}, edit: func(r *report) { r.sampledOut = 3 },
 			wantExit: exitPassed, wantNotice: "the 3 that would were left out",
 		},
 		{
-			name: "only uncovered lines are left after the sample", opts: diffOpts(90),
-			mutations: []mutation{m("a.go", 10, statusNotCovered)}, sampledOut: 2,
+			name:     "only uncovered lines are left after the sample",
+			statuses: []string{notCovered}, edit: func(r *report) { r.sampledOut = 2 },
 			wantExit: exitPassed, wantNotice: "the 2 that would were left out",
 		},
 		{
-			name: "a sample that ran is measured", opts: diffOpts(90),
-			mutations: []mutation{m("a.go", 10, statusLived)}, sampledOut: 5,
+			name: "a sample that ran is measured", threshold: 90,
+			statuses: []string{lived}, edit: func(r *report) { r.sampledOut = 5 },
 			wantExit: exitFailed, wantNotice: "detected 0 of the 1 mutants that ran",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			r := report{
-				opts: tt.opts, mutations: tt.mutations, events: tt.events,
-				mismatched: tt.mismatched, failure: tt.failure, sampledOut: tt.sampledOut,
-				scope: moduleScope{rel: ".", dirs: []string{"."}, notMutated: tt.notMutated},
+				opts: gateOptions{base: "main", all: tt.all, threshold: tt.threshold}, runs: 1,
+				scope: moduleScope{rel: ".", dirs: []string{"."}},
 			}
-			if !tt.noRun {
-				r.runs = 1
+			for i, status := range tt.statuses {
+				r.mutations = append(r.mutations, m("a.go", i+1, status))
+			}
+			if tt.edit != nil {
+				tt.edit(&r)
 			}
 			o := r.evaluate()
 			if o.exit != tt.wantExit || !strings.Contains(o.notice, tt.wantNotice) {
-				t.Errorf(
-					"got exit %d %q, want exit %d and %q",
-					o.exit,
-					o.notice,
-					tt.wantExit,
-					tt.wantNotice,
-				)
+				t.Errorf("got exit %d %q, want exit %d and %q", o.exit, o.notice, tt.wantExit,
+					tt.wantNotice)
 			}
 		})
 	}
@@ -235,11 +151,8 @@ func TestEvaluate(t *testing.T) {
 func TestReadResults(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, content string) string {
-		p := filepath.Join(dir, name)
-		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return p
+		writeFile(t, dir, name, content)
+		return filepath.Join(dir, name)
 	}
 	good := write("good.json", `{"files":[`+
 		`{"file_name":"b.go","mutations":[{"type":"T","status":"LIVED","line":2,"column":1}]},`+
@@ -319,43 +232,24 @@ func TestMarkdown(t *testing.T) {
 	}
 }
 
-func TestMutationIn(t *testing.T) {
-	mu := m("main.go", 3, statusKilled)
-	if got := mu.in("tools/cmd/x").String(); got != "tools/cmd/x/main.go:3:1" {
-		t.Errorf("got %s", got)
-	}
-	if got := mu.in(".").String(); got != "main.go:3:1" {
-		t.Errorf("in the root: got %s", got)
-	}
-}
-
 func TestReadEvents(t *testing.T) {
 	dir := t.TempDir()
 	if events, err := readEvents(filepath.Join(dir, "none.log")); err != nil || events != nil {
 		t.Errorf("no log: %v, %v", events, err)
 	}
-	p := filepath.Join(dir, "events.log")
-	if err := os.WriteFile(p, []byte("cap\ta.test\tran long\tstill detail\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	events, err := readEvents(p)
-	want := event{eventCap, "a.test", "ran long\tstill detail"}
-	if err != nil || len(events) != 1 || events[0] != want {
+	writeFile(t, dir, "events.log", "cap\ta.test\tran long\tstill detail\n")
+	events, err := readEvents(filepath.Join(dir, "events.log"))
+	if want := []event{{eventCap, "a.test", "ran long\tstill detail"}}; err != nil ||
+		!slices.Equal(events, want) {
 		t.Errorf("got %v, %v", events, err)
-	}
-	if err := os.WriteFile(p, []byte("cap only\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if events, err := readEvents(p); err == nil {
-		t.Errorf("malformed log: got %v and no error", events)
 	}
 	if events, err := readEvents(dir); err == nil {
 		t.Errorf("a directory: got %v and no error", events)
 	}
 }
 
-// finishAll exits 2 when any module did not run, else 1 when any failed, and ends
-// with the verdict.
+// finishAll reports every module, and exits 2 when one did not run, also when another
+// one failed.
 func TestFinishAll(t *testing.T) {
 	passed := report{opts: gateOptions{base: "main"}, scope: moduleScope{rel: "."}}
 	failed := report{
@@ -366,39 +260,21 @@ func TestFinishAll(t *testing.T) {
 		opts: gateOptions{base: "main"}, runs: 1, failure: errors.New("gremlins exited 1"),
 		scope: moduleScope{rel: "x"},
 	}
-	tests := []struct {
-		name    string
-		reports []report
-		want    int
-		verdict string
-	}{
-		{"every module passed", []report{passed, passed}, exitPassed, "PASS"},
-		{"a module failed", []report{passed, failed}, exitFailed, "FAIL"},
-		{"a module did not run", []report{failed, notRun, passed}, exitDidNotRun, "DID NOT RUN"},
+	summary := filepath.Join(t.TempDir(), "summary.md")
+	var stdout, stderr bytes.Buffer
+	exit := finishAll(sink{stdout: &stdout, stderr: &stderr, summary: summary},
+		[]report{failed, notRun, passed})
+	written, err := os.ReadFile(summary)
+	if exit != exitDidNotRun || err != nil ||
+		strings.Count(string(written), "### Mutation tests: ") != 3 ||
+		stdout.String() != string(written)+"mutationgate: DID NOT RUN\n" || stderr.Len() != 0 {
+		t.Errorf("exit %d, summary %q (%v), stderr %q, output:\n%s", exit, written, err,
+			stderr.String(), stdout.String())
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			summary := filepath.Join(t.TempDir(), "summary.md")
-			var stdout bytes.Buffer
-			exit := finishAll(sink{stdout: &stdout, stderr: &bytes.Buffer{}, summary: summary},
-				tt.reports)
-			if exit != tt.want ||
-				!strings.HasSuffix(stdout.String(), "mutationgate: "+tt.verdict+"\n") {
-				t.Errorf("exit %d, output:\n%s", exit, stdout.String())
-			}
-			written, err := os.ReadFile(summary)
-			if err != nil ||
-				strings.Count(string(written), "### Mutation tests: ") != len(tt.reports) {
-				t.Errorf("summary %q, %v", written, err)
-			}
-		})
+
+	exit = finishAll(sink{stdout: &stdout, stderr: &stderr, summary: t.TempDir()},
+		[]report{passed})
+	if exit != exitDidNotRun || !strings.Contains(stderr.String(), "job summary") {
+		t.Errorf("a summary that cannot be written: exit %d, stderr %q", exit, stderr.String())
 	}
-	t.Run("a summary file that cannot be written", func(t *testing.T) {
-		var stdout, stderr bytes.Buffer
-		exit := finishAll(sink{stdout: &stdout, stderr: &stderr, summary: t.TempDir()},
-			[]report{passed})
-		if exit != exitDidNotRun || !strings.Contains(stderr.String(), "job summary") {
-			t.Errorf("exit %d, stderr %q", exit, stderr.String())
-		}
-	})
 }

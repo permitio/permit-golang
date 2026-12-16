@@ -108,8 +108,9 @@ jobs:
   # Checks the workflows with cicheck, runs every hook in .pre-commit-config.yaml on every file,
   # and on a pull request checks the message of each of its commits. A pull request runs the hooks
   # once more with the upstream hooks, as the weekly prek-upstream job does. setup-go installs the
-  # toolchain line of go.mod; the hooks that build Go programs use it. zizmor runs its online
-  # audits with GH_TOKEN.
+  # toolchain line of go.mod; the hooks that build Go programs use it. prek-install.sh downloads
+  # what the hooks need in a step of its own, up to three times, as a download that breaks off
+  # would stop every job; the hooks then run once. zizmor runs its online audits with GH_TOKEN.
   prek:
     name: prek
     if: >-
@@ -141,6 +142,8 @@ jobs:
           echo "::stop-commands::$token"
           trap 'echo "::$token::"' EXIT
           .github/scripts/fetch-tool.sh prek
+      - name: Install the hooks
+        run: .github/scripts/prek-install.sh
       - name: Run the hooks
         env:
           GH_TOKEN: ${{ github.token }}
@@ -748,6 +751,8 @@ jobs:
           echo "::stop-commands::$token"
           trap 'echo "::$token::"' EXIT
           .github/scripts/fetch-tool.sh prek
+      - name: Install the hooks
+        run: .github/scripts/prek-install.sh
       - name: Compare the built-in hooks with the upstream ones
         env:
           GH_TOKEN: ${{ github.token }}

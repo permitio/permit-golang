@@ -1135,3 +1135,4 @@ github.com/permitio/permit-golang/v2/tools/cmd/cicheck TestCheckSlackResultJob
 github.com/permitio/permit-golang/v2/tools/cmd/cicheck TestCheckStopCommands
 github.com/permitio/permit-golang/v2/tools/cmd/cicheck TestCheckUntrackedFiles
 github.com/permitio/permit-golang/v2/tools/cmd/cicheck TestCheckFirstStage
+github.com/permitio/permit-golang/v2/tools/scripts TestPrekInstall

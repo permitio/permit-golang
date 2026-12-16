@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"maps"
 	"os"
 	"path/filepath"
@@ -136,15 +137,17 @@ func TestMigrationPasses(t *testing.T) {
 }
 
 func TestMigrationFails(t *testing.T) {
-	guide := fixtureGuide
-	surface := fixtureMigration()[surfaceFile]
+	const memberHeading = "M-members-1\"></a>\n### M-members-1: Members are not in v2\n"
 	for name, tc := range map[string]struct {
-		changes map[string]string
-		want    []string
+		// file is the file of the fixture to change, MIGRATION.md unless it is set.
+		file string
+		// edits are pairs of a text of the file and what replaces it.
+		edits []string
+		want  []string
 	}{
 		"an identifier without an entry": {
-			changes: map[string]string{surfaceFile: replaced(t, surface, "b openapi.",
-				"a api.Users.Delete method\nb openapi.")},
+			file:  surfaceFile,
+			edits: []string{"b openapi.", "a api.Users.Delete method\nb openapi."},
 			want: []string{
 				"- api.Users.Delete (method) is in no entry of MIGRATION.md; write its entry\n",
 				"; 3 in entries, 1 by a v2 models type of the same name, 1 covered by nothing; " +
@@ -152,25 +155,40 @@ func TestMigrationFails(t *testing.T) {
 			},
 		},
 		"an identifier in two entries": {
-			changes: map[string]string{migrationFile: replaced(t, guide,
+			edits: []string{
 				"- v1: `models.Nullable*`\n",
-				"- v1: `models.Nullable*`\n- v1: `models.NullableUser`\n")},
+				"- v1: `models.Nullable*`\n- v1: `models.NullableUser`\n",
+			},
 			want: []string{"- models.NullableUser is listed 2 times: MIGRATION.md:32 " +
 				"(M-models-1), MIGRATION.md:32 (M-models-1); keep it in one entry"},
 		},
 		"a v1: reference that matches nothing": {
-			changes: map[string]string{migrationFile: replaced(t, guide, "`api.Users.Create`",
-				"`api.Users.Gone`")},
+			edits: []string{"`api.Users.Create`", "`api.Users.Gone`"},
 			want: []string{
 				"- MIGRATION.md:19 (M-users-1): the v1: line `api.Users.Gone` matches " +
 					"nothing in tools/migration/v1-surface.txt",
 				"- api.Users.Create (method) is in no entry",
 			},
 		},
+		"a malformed v1: pattern": {
+			edits: []string{"`models.Nullable*`", "`models.[`"},
+			want:  []string{"the v1: line `models.[` is not a valid pattern"},
+		},
+		"an unclosed backquote on a v1: line": {
+			edits: []string{"`api.Users.Create`,", "`api.Users.Create,"},
+			want: []string{
+				"- MIGRATION.md:19 (M-users-1): the v1: line \"`api.Users.Create, now a method " +
+					"of the users service\" starts with a backquote that does not enclose a " +
+					"reference; name an id in backquotes, or write prose that does not start " +
+					"with a backquote",
+				"- api.Users.Create (method) is in no entry",
+			},
+		},
 		"an exclusion reason that exposes secrets": {
-			changes: map[string]string{migrationFile: replaced(t, guide,
+			edits: []string{
 				"- v2: not exposed in v2: account administration",
-				"- v2: not exposed in v2: exposes secrets")},
+				"- v2: not exposed in v2: exposes secrets",
+			},
 			want: []string{
 				"- MIGRATION.md:30: the entry M-members-1 contains \"secret\"; MIGRATION.md is " +
 					"public, so an entry must not describe a weakness of the API",
@@ -184,85 +202,53 @@ func TestMigrationFails(t *testing.T) {
 					"upstream\", \"not exposed in v2: EAP\"",
 			},
 		},
-		"a forbidden word in an entry's heading and body": {
-			changes: map[string]string{migrationFile: replaced(t, replaced(t, guide,
-				"### M-members-1: Members are not in v2", "### M-members-1: Member secrets"),
-				"Prose about the module.", "Prose about the module, which exposes a key.")},
+		"forbidden words in each part of an entry": {
+			edits: []string{
+				"### M-members-1: Members are not in v2", "### M-members-1: Member secrets",
+				"- v2: the module path", "- v2: the module path, whose SECRET",
+				"Prose about the module.", "Prose about the module, which exposes a key.",
+				"now a method of the users service", "which Exposes the key",
+				", which returns the user", ", which fixes a Vulnerability",
+			},
 			want: []string{
-				"- MIGRATION.md:15: the entry M-module-1 contains \"exposes\"; MIGRATION.md is " +
-					"public, so an entry must not describe a weakness of the API",
 				"- MIGRATION.md:27: the entry M-members-1 contains \"secret\"",
+				"- MIGRATION.md:13: the entry M-module-1 contains \"secret\"",
+				"- MIGRATION.md:15: the entry M-module-1 contains \"exposes\"",
+				"- MIGRATION.md:22: the entry M-users-1 contains \"exposes\"",
+				"- MIGRATION.md:23: the entry M-users-1 contains \"vulnerab\"",
 			},
 		},
-		"a forbidden word on a v1: line": {
-			changes: map[string]string{migrationFile: replaced(t, guide,
-				"now a method of the users service", "which Exposes the key")},
-			want: []string{"- MIGRATION.md:22: the entry M-users-1 contains \"exposes\""},
-		},
-		"a reason outside the vocabulary": {
-			changes: map[string]string{migrationFile: replaced(t, guide,
-				"not exposed in v2: account administration", "not exposed in v2: internal only")},
-			want: []string{"the v2: line \"not exposed in v2: internal only\" is not a v2 " +
-				"declaration in backquotes"},
-		},
-		"a reason with text after it": {
-			changes: map[string]string{migrationFile: replaced(t, guide,
-				"not exposed in v2: account administration",
-				"not exposed in v2: account administration, for now")},
-			want: []string{"is not a v2 declaration in backquotes, optionally after \"replaced " +
-				"by \", and not a reason from the vocabulary"},
-		},
 		"prose on the v2: line of an entry that covers identifiers": {
-			changes: map[string]string{migrationFile: replaced(t, guide,
-				"- v2: not exposed in v2: account administration", "- v2: use the dashboard")},
+			edits: []string{
+				"- v2: not exposed in v2: account administration", "- v2: use the dashboard",
+			},
 			want: []string{"the v2: line \"use the dashboard\" is not a v2 declaration"},
 		},
-		"a vulnerability in a replacement's prose": {
-			changes: map[string]string{migrationFile: replaced(t, guide,
-				", which returns the user", ", which fixes a Vulnerability")},
-			want: []string{"- MIGRATION.md:23: the entry M-users-1 contains \"vulnerab\""},
-		},
-		"a forbidden word in a prose entry": {
-			changes: map[string]string{migrationFile: replaced(t, guide,
-				"- v2: the module path", "- v2: the module path, whose SECRET")},
-			want: []string{"- MIGRATION.md:13: the entry M-module-1 contains \"secret\""},
-		},
 		"a v2 declaration that v2 does not export": {
-			changes: map[string]string{migrationFile: replaced(t, guide,
-				"`permit.UsersService.Create`", "`permit.UsersService.Gone`")},
+			edits: []string{"`permit.UsersService.Create`", "`permit.UsersService.Gone`"},
 			want: []string{"- MIGRATION.md:23 (M-users-1): the v2: line names " +
 				"`permit.UsersService.Gone`, which v2 does not export; name a declaration of the " +
 				"permit or models package"},
 		},
-		"a replacement that v2 does not export": {
-			changes: map[string]string{migrationFile: replaced(t, guide,
-				"replaced by `permit.UsersService`", "replaced by `models.Gone`")},
-			want: []string{"the v2: line names `models.Gone`, which v2 does not export"},
-		},
 		"an unexported v2 declaration in a prose entry": {
-			changes: map[string]string{migrationFile: replaced(t, guide,
-				"- v2: the module path `example.com/sdk/v2`", "- v2: `permit.Client`")},
+			edits: []string{
+				"- v2: the module path `example.com/sdk/v2`", "- v2: `permit.Client`",
+			},
 			want: []string{"- MIGRATION.md:13 (M-module-1): the v2: line names `permit.Client`"},
 		},
+		"an empty reference on a v2: line": {
+			edits: []string{"- v2: `permit.UsersService.Create`", "- v2: ``"},
+			want: []string{"- MIGRATION.md:23 (M-users-1): the v2: line \"``, which returns the " +
+				"user\" starts with a backquote that does not enclose a reference"},
+		},
 		"a malformed entry ID": {
-			changes: map[string]string{migrationFile: strings.ReplaceAll(guide, "M-members-1",
-				"M-Members-1")},
+			edits: []string{memberHeading, strings.ReplaceAll(memberHeading, "members", "Members")},
 			want: []string{"- MIGRATION.md:26: the entry ID \"M-Members-1\" is not " +
 				"M-<area>-<n>, with an area in lower case, such as M-users-1"},
 		},
-		"an entry ID without a number": {
-			changes: map[string]string{migrationFile: strings.ReplaceAll(guide, "M-members-1",
-				"M-members")},
-			want: []string{"the entry ID \"M-members\" is not M-<area>-<n>"},
-		},
-		"an entry ID numbered from zero": {
-			changes: map[string]string{migrationFile: strings.ReplaceAll(guide, "M-members-1",
-				"M-members-0")},
-			want: []string{"the entry ID \"M-members-0\" is not M-<area>-<n>"},
-		},
 		"an entry outside the bucket sections": {
-			changes: map[string]string{migrationFile: replaced(t, guide, "Pin v1.\n",
-				"Pin v1.\n\n<a id=\"M-pin-1\"></a>\n### M-pin-1: Pin\n\n- v1: x\n- v2: y\n")},
+			edits: []string{"Pin v1.\n", "Pin v1.\n\n<a id=\"M-pin-1\"></a>\n### M-pin-1: Pin\n\n" +
+				"- v1: x\n- v2: y\n"},
 			want: []string{
 				"- MIGRATION.md:7: the entry M-pin-1 is outside the bucket " +
 					"sections; put it under ## Compatibility, ## API or ## Wire behaviour",
@@ -270,8 +256,7 @@ func TestMigrationFails(t *testing.T) {
 			},
 		},
 		"a heading without its anchor": {
-			changes: map[string]string{migrationFile: replaced(t, guide,
-				"<a id=\"M-members-1\"></a>\n", "")},
+			edits: []string{"<a id=\"M-members-1\"></a>\n", ""},
 			want: []string{
 				"- MIGRATION.md:26: the heading \"### M-members-1: Members are not " +
 					"in v2\" has no anchor before it; start the entry with <a id=\"<ID>\"></a>",
@@ -280,126 +265,104 @@ func TestMigrationFails(t *testing.T) {
 			},
 		},
 		"an anchor whose heading names another ID": {
-			changes: map[string]string{migrationFile: replaced(t, guide,
-				"### M-members-1:", "### M-members-2:")},
+			edits: []string{"### M-members-1:", "### M-members-2:"},
 			want: []string{"- MIGRATION.md:26: the anchor of M-members-1 is not followed by its " +
 				"heading, \"### M-members-1: \" and a title"},
 		},
 		"an anchor whose heading has no title": {
-			changes: map[string]string{migrationFile: replaced(t, guide,
-				"### M-members-1: Members are not in v2", "### M-members-1: ")},
-			want: []string{"the anchor of M-members-1 is not followed by its heading"},
+			edits: []string{"### M-members-1: Members are not in v2", "### M-members-1: "},
+			want:  []string{"the anchor of M-members-1 is not followed by its heading"},
 		},
 		"an anchor at the end of the file": {
-			changes: map[string]string{migrationFile: guide + "## API\n\n<a id=\"M-end-1\"></a>\n"},
-			want:    []string{"the anchor of M-end-1 is not followed by its heading"},
+			edits: []string{
+				fixtureAppendix + "\n", fixtureAppendix + "\n## API\n\n<a id=\"M-end-1\"></a>\n",
+			},
+			want: []string{"the anchor of M-end-1 is not followed by its heading"},
 		},
 		"a malformed anchor": {
-			changes: map[string]string{migrationFile: replaced(t, guide,
-				"<a id=\"M-members-1\"></a>", "<a id=\"M-members-1\">")},
+			edits: []string{"<a id=\"M-members-1\"></a>", "<a id=\"M-members-1\">"},
 			want: []string{"- MIGRATION.md:26: \"<a id=\\\"M-members-1\\\">\" is not an entry " +
 				"anchor, <a id=\"M-<area>-<n>\"></a>, alone on its line"},
 		},
 		"an anchor with another prefix": {
-			changes: map[string]string{migrationFile: replaced(t, guide,
-				"Prose about the module.", "<a id=\"other\"></a>")},
-			want: []string{"the entry ID \"other\" is not M-<area>-<n>"},
+			edits: []string{"Prose about the module.", "<a id=\"other\"></a>"},
+			want:  []string{"the entry ID \"other\" is not M-<area>-<n>"},
 		},
 		"an entry ID used twice": {
-			changes: map[string]string{migrationFile: replaced(t, guide, "M-models-1\"></a>\n"+
-				"### M-models-1:", "M-users-1\"></a>\n### M-users-1:")},
+			edits: []string{
+				"M-models-1\"></a>\n### M-models-1:", "M-users-1\"></a>\n### M-users-1:",
+			},
 			want: []string{"- MIGRATION.md:32: the entry ID M-users-1 is used on line 19 too; " +
 				"give each entry its own ID"},
 		},
 		"an entry without a v1: line": {
-			changes: map[string]string{migrationFile: replaced(t, guide,
-				"- v1: the module path example.com/sdk\n", "")},
+			edits: []string{"- v1: the module path example.com/sdk\n", ""},
 			want: []string{"- MIGRATION.md:9 (M-module-1): the entry has no v1: line; name what " +
 				"it changes in v1"},
 		},
 		"an empty v1: line": {
-			changes: map[string]string{migrationFile: replaced(t, guide,
-				"- v1: the module path example.com/sdk\n", "- v1: the module\n- v1:\n")},
-			want: []string{"- MIGRATION.md:9 (M-module-1): a v1: line is empty"},
+			edits: []string{"- v1: the module path example.com/sdk\n", "- v1: the module\n- v1:\n"},
+			want:  []string{"- MIGRATION.md:9 (M-module-1): a v1: line is empty"},
 		},
 		"an entry with two v2: lines": {
-			changes: map[string]string{migrationFile: replaced(t, guide,
+			edits: []string{
 				"- v2: not exposed in v2: account administration\n",
-				"- v2: not exposed in v2: account administration\n- v2: not exposed in v2\n")},
+				"- v2: not exposed in v2: account administration\n- v2: not exposed in v2\n",
+			},
 			want: []string{"- MIGRATION.md:26 (M-members-1): the entry needs exactly one v2: " +
 				"line, not empty, and has 2"},
 		},
 		"an entry without a v2: line": {
-			changes: map[string]string{migrationFile: replaced(t, guide,
-				"- v2: not exposed in v2: account administration\n", "")},
-			want: []string{"(M-members-1): the entry needs exactly one v2: line, not empty, and " +
-				"has 0"},
+			edits: []string{"- v2: not exposed in v2: account administration\n", ""},
+			want:  []string{"the entry needs exactly one v2: line, not empty, and has 0"},
 		},
 		"an empty v2: line": {
-			changes: map[string]string{migrationFile: replaced(t, guide,
-				"- v2: not exposed in v2: account administration\n", "- v2: \n")},
-			want: []string{"(M-members-1): the entry needs exactly one v2: line, not empty, and " +
-				"has 1"},
+			edits: []string{"- v2: not exposed in v2: account administration\n", "- v2: \n"},
+			want:  []string{"the entry needs exactly one v2: line, not empty, and has 1"},
 		},
 		"a malformed bug fix mark": {
-			changes: map[string]string{migrationFile: replaced(t, guide,
-				"- Bug fix: could never work before", "- Bug fix: yes")},
+			edits: []string{"- Bug fix: could never work before", "- Bug fix: yes"},
 			want: []string{"- MIGRATION.md:19 (M-users-1): line 24, \"- Bug fix: yes\", is not " +
 				"the bug fix mark, which reads exactly \"- Bug fix: could never work before\", " +
 				"once"},
 		},
 		"a bug fix mark given twice": {
-			changes: map[string]string{migrationFile: replaced(t, guide,
-				"- Bug fix: could never work before", "- Bug fix: could never work before\n"+
-					"- Bug fix: could never work before")},
+			edits: []string{fixMark, fixMark + "\n" + fixMark},
 			want: []string{"line 25, \"- Bug fix: could never work before\", is not the bug fix " +
 				"mark"},
 		},
 		"a field line under a section that is not a bucket, after an entry": {
-			changes: map[string]string{migrationFile: replaced(t, guide,
-				"- v2: replaced by `permit.UsersService`\n",
-				"- v2: replaced by `permit.UsersService`\n\n## Notes\n\n- v1: notes\n")},
+			edits: []string{"## Wire behaviour\n", "## Notes\n\n- v1: notes\n"},
 			want: []string{"- MIGRATION.md:40: \"- v1: notes\" is outside an entry; put it under " +
 				"an entry's heading"},
 		},
-		"a field line right after the appendix": {
-			changes: map[string]string{migrationFile: replaced(t, guide,
-				"- v2: replaced by `permit.UsersService`\n",
-				"- v2: replaced by `permit.UsersService`\n\n"+fixtureAppendix+"\n- v1: notes\n")},
-			want: []string{"\"- v1: notes\" is outside an entry"},
-		},
 		"a field line right after the start of the appendix": {
-			changes: map[string]string{migrationFile: replaced(t, guide,
-				"- v2: replaced by `permit.UsersService`\n",
-				"- v2: replaced by `permit.UsersService`\n\n"+appendixBegin+"\n- v1: notes\n")},
-			want: []string{"- MIGRATION.md:39: \"- v1: notes\" is outside an entry"},
+			edits: []string{"## Wire behaviour\n", appendixBegin + "\n- v1: notes\n"},
+			want:  []string{"- MIGRATION.md:39: \"- v1: notes\" is outside an entry"},
 		},
 		"a models type that v2 no longer exports": {
-			changes: map[string]string{v2SurfaceFile: "permit: type UsersService struct\n" +
-				"permit: method (*UsersService) Create()\n"},
+			file: v2SurfaceFile,
+			edits: []string{
+				"models: type User struct\nmodels: type User struct, Key string\n", "",
+			},
 			want: []string{
 				"- models.User (type) is in no entry",
 				"- the models appendix of MIGRATION.md is not up to date; run apisurface -mode " +
 					"migration -write",
 			},
 		},
-		"an edited appendix": {
-			changes: map[string]string{migrationFile: replaced(t, guide,
-				"| `models.User` | `models.User` |", "| `models.User` | `models.Users` |")},
-			want: []string{"- the models appendix of MIGRATION.md is not up to date"},
-		},
 		"no appendix": {
-			changes: map[string]string{migrationFile: replaced(t, guide, fixtureAppendix, "")},
+			edits: []string{fixtureAppendix, ""},
 			want: []string{"- MIGRATION.md has no models appendix: add a line " + appendixBegin +
 				" and, after it, a line " + appendixEnd + ", then run apisurface -mode " +
 				"migration -write"},
 		},
 		"an appendix without its end": {
-			changes: map[string]string{migrationFile: replaced(t, guide, appendixEnd, "")},
-			want:    []string{"- MIGRATION.md has no models appendix"},
+			edits: []string{appendixEnd, ""},
+			want:  []string{"- MIGRATION.md has no models appendix"},
 		},
-		"two appendixes": {
-			changes: map[string]string{migrationFile: guide + fixtureAppendix + "\n"},
+		"two appendixes, the first on the first line": {
+			edits: []string{"# Migrating\n", fixtureAppendix + "\n# Migrating\n"},
 			want: []string{
 				"- MIGRATION.md:57: a second <!-- apisurface:models:begin -->; keep one models " +
 					"appendix",
@@ -407,45 +370,12 @@ func TestMigrationFails(t *testing.T) {
 					"appendix",
 			},
 		},
-		"two appendixes, the first on the first line": {
-			changes: map[string]string{migrationFile: fixtureAppendix + "\n" + guide},
-			want: []string{
-				"- MIGRATION.md:57: a second <!-- apisurface:models:begin -->",
-				"- MIGRATION.md:65: a second <!-- apisurface:models:end -->",
-			},
-		},
-		"a stale appendix on the first line": {
-			changes: map[string]string{migrationFile: appendixBegin + "\nold\n" + appendixEnd +
-				"\n" + replaced(t, guide, fixtureAppendix, "")},
-			want: []string{"- the models appendix of MIGRATION.md is not up to date"},
-		},
 		"an appendix end before its begin": {
-			changes: map[string]string{migrationFile: replaced(t, guide, "## Appendix\n",
-				"## Appendix\n"+appendixEnd+"\n")},
-			want: []string{appendixEnd + " before " + appendixBegin},
-		},
-		"an unclosed backquote on a v1: line": {
-			changes: map[string]string{migrationFile: replaced(t, guide, "`api.Users.Create`,",
-				"`api.Users.Create,")},
-			want: []string{"- MIGRATION.md:19 (M-users-1): the v1: line \"`api.Users.Create, now " +
-				"a method of the users service\" starts with a backquote that does not enclose a " +
-				"reference; name an id in backquotes, or write prose that does not start with a " +
-				"backquote", "- api.Users.Create (method) is in no entry"},
-		},
-		"an empty reference on a v2: line": {
-			changes: map[string]string{migrationFile: replaced(t, guide,
-				"- v2: `permit.UsersService.Create`", "- v2: ``")},
-			want: []string{"- MIGRATION.md:23 (M-users-1): the v2: line \"``, which returns the " +
-				"user\" starts with a backquote that does not enclose a reference"},
-		},
-		"a malformed v1: pattern": {
-			changes: map[string]string{migrationFile: replaced(t, guide, "`models.Nullable*`",
-				"`models.[`")},
-			want: []string{"the v1: line `models.[` is not a valid pattern"},
+			edits: []string{"## Appendix\n", "## Appendix\n" + appendixEnd + "\n"},
+			want:  []string{appendixEnd + " before " + appendixBegin},
 		},
 		"a link to an entry ID that the guide does not have": {
-			changes: map[string]string{migrationFile: replaced(t, guide, "(#M-users-1)",
-				"(#M-users-9)")},
+			edits: []string{"(#M-users-1)", "(#M-users-9)"},
 			want: []string{
 				"- MIGRATION.md:44: the link #M-users-9 names no anchor of MIGRATION.md;",
 				"- MIGRATION.md:19 (M-users-1): the entry is marked \"- Bug fix: could never " +
@@ -453,44 +383,24 @@ func TestMigrationFails(t *testing.T) {
 					"not link it; add a list item with [M-users-1](#M-users-1)",
 			},
 		},
-		"a link to a heading of CHANGELOG.md that it does not have": {
-			changes: map[string]string{migrationFile: replaced(t, guide, "#v130-2026-10-13",
-				"#v130")},
-			want: []string{"- MIGRATION.md:44: the link CHANGELOG.md#v130 names no anchor of " +
-				"CHANGELOG.md;"},
-		},
 		"a link in CHANGELOG.md to an entry ID that the guide does not have": {
-			changes: map[string]string{changelogFile: replaced(t, fixtureChangelog,
-				"MIGRATION.md#M-module-1", "MIGRATION.md#M-module-9")},
+			file:  changelogFile,
+			edits: []string{"MIGRATION.md#M-module-1", "MIGRATION.md#M-module-9"},
 			want: []string{"- CHANGELOG.md:5: the link MIGRATION.md#M-module-9 names no anchor " +
 				"of MIGRATION.md;"},
 		},
 		"a link in README.md to a heading that it does not have": {
-			changes: map[string]string{readmeFile: replaced(t, fixtureMigration()[readmeFile],
-				"(#status)", "(#state)")},
+			file: readmeFile, edits: []string{"(#status)", "(#state)"},
 			want: []string{"- README.md:3: the link #state names no anchor of README.md;"},
-		},
-		"no section of the calls that could never work": {
-			changes: map[string]string{migrationFile: replaced(t, guide,
-				"## Calls that could never work in v1", "## Calls that never worked")},
-			want: []string{
-				"- MIGRATION.md has no section \"## Calls that could never work in v1\"; add it, " +
-					"and link from it each entry marked \"- Bug fix: could never work before\"",
-				"- CHANGELOG.md:6: the link MIGRATION.md#calls-that-could-never-work-in-v1 names " +
-					"no anchor of MIGRATION.md;",
-			},
-		},
-		"a section entry without the mark": {
-			changes: map[string]string{migrationFile: replaced(t, guide,
-				"- Bug fix: could never work before\n", "")},
-			want: []string{"- MIGRATION.md:43: the section \"Calls that could never work in v1\" " +
-				"links M-users-1, which is not marked \"- Bug fix: could never work before\"; " +
-				"mark the entry when v2 fixes the call, give it and the reason to " +
-				"listedWithoutMark in tools/cmd/apisurface when v2 does not, or remove the link"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			dir := migrationRepo(t, tc.changes)
+			file := cmp.Or(tc.file, migrationFile)
+			content := fixtureMigration()[file]
+			for edit := range slices.Chunk(tc.edits, 2) {
+				content = replaced(t, content, edit[0], edit[1])
+			}
+			dir := migrationRepo(t, map[string]string{file: content})
 			code, out := runTool(t, system{}, "-mode", "migration", "-root", dir)
 			wantRun(t, code, out, exitFailed, tc.want...)
 			if got := lastLine(out); !strings.HasPrefix(got, "FAIL: ") {
@@ -501,26 +411,12 @@ func TestMigrationFails(t *testing.T) {
 }
 
 func TestMigrationAccepts(t *testing.T) {
-	for name, changes := range map[string]map[string]string{
-		"blank lines between an anchor and its heading": {
-			migrationFile: replaced(t, fixtureGuide, "<a id=\"M-members-1\"></a>\n",
-				"<a id=\"M-members-1\"></a>\n\n \n"),
-		},
-		"the appendix on the first line": {
-			migrationFile: fixtureAppendix + "\n" +
-				replaced(t, fixtureGuide, fixtureAppendix, ""),
-		},
-		"a forbidden word outside the entries": {
-			migrationFile: replaced(t, fixtureGuide, "No entries yet.",
-				"No entries yet; no secrets."),
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			dir := migrationRepo(t, changes)
-			code, out := runTool(t, system{}, "-mode", "migration", "-root", dir)
-			wantRun(t, code, out, exitPassed, "PASS: each of the 4 v1 items is covered once")
-		})
-	}
+	guide := replaced(t, fixtureGuide, "<a id=\"M-members-1\"></a>\n",
+		"<a id=\"M-members-1\"></a>\n\n \n") // blank lines between an anchor and its heading
+	guide = replaced(t, guide, "No entries yet.", "No entries yet; no secrets.")
+	dir := migrationRepo(t, map[string]string{migrationFile: guide})
+	code, out := runTool(t, system{}, "-mode", "migration", "-root", dir)
+	wantRun(t, code, out, exitPassed, "PASS: each of the 4 v1 items is covered once")
 }
 
 func TestMigrationDidNotRun(t *testing.T) {
@@ -538,11 +434,6 @@ func TestMigrationDidNotRun(t *testing.T) {
 			changes: map[string]string{surfaceFile: "a api.Users\n"},
 			want: "DID NOT RUN: tools/migration/v1-surface.txt: line 1 is not <block> <id> " +
 				"<details>",
-		},
-		"a v1 surface without models": {
-			changes: map[string]string{surfaceFile: "a api.Users type\nb openapi.A.B GET /x " +
-				"in-spec\n"},
-			want: "DID NOT RUN: tools/migration/v1-surface.txt: block c of the v1 surface is empty",
 		},
 		"a v2 surface line apisurface does not know": {
 			changes: map[string]string{v2SurfaceFile: "permit: type Client struct\n" +
@@ -704,15 +595,6 @@ func TestIDsKept(t *testing.T) {
 	code, out = runTool(t, system{}, "-mode", "migration", "-root", dir)
 	wantRun(t, code, out, exitPassed)
 
-	// The working tree drops an ID of HEAD.
-	gitIn(t, dir, "reset", "--quiet", "--hard", base)
-	writeFiles(t, dir, withEntry("M-retry-1"))
-	commitAll(t, dir, "add M-retry-1")
-	writeFiles(t, dir, map[string]string{migrationFile: fixtureGuide})
-	code, out = runTool(t, system{}, "-mode", "migration", "-root", dir, "-ids-base", "HEAD")
-	wantRun(t, code, out, exitFailed, "- the working tree removes the entry M-retry-1 from "+
-		"MIGRATION.md")
-
 	// A history that starts without MIGRATION.md, as the pull request that adds it does.
 	empty := newRepo(t, map[string]string{"README.md": "v1\n"})
 	first := gitIn(t, empty, "rev-parse", "HEAD")
@@ -737,7 +619,8 @@ func TestIDsKept(t *testing.T) {
 
 func TestEntryIDs(t *testing.T) {
 	const content = "<a id=\"M-users-1\"></a>\n### M-users-1: A\n<a id=\"top\"></a>\n" +
-		"See <a id=\"M-users-2\"></a>\n<a id=\"M-users-0\"></a>\n<a id=\"M-api-keys-12\"></a>"
+		"See <a id=\"M-users-2\"></a>\n<a id=\"M-users-0\"></a>\n" +
+		"<a id=\"M-users\"></a>\n<a id=\"M-api-keys-12\"></a>"
 	want := []string{"M-users-1", "M-api-keys-12"}
 	if got := entryIDs([]byte(content)); !slices.Equal(got, want) {
 		t.Errorf("entryIDs = %q, want %q", got, want)

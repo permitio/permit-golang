@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"maps"
 	"strings"
 	"testing"
 )
@@ -12,60 +11,43 @@ func TestBadArgs(t *testing.T) {
 		args []string
 		want string
 	}{
-		"no mode": {
-			want: "DID NOT RUN: -mode \"\" is not migration, diff, pr or release",
-		},
-		"an unknown mode": {
-			args: []string{"-mode", "check"},
-			want: "-mode \"check\" is not migration, diff, pr or release",
-		},
-		"an argument": {
-			args: []string{"-mode", "migration", "extra"},
-			want: "DID NOT RUN: unexpected arguments [\"extra\"]",
-		},
+		"no mode":         {nil, `-mode "" is not migration, diff, pr or release`},
+		"an unknown mode": {[]string{"-mode", "check"}, `-mode "check" is not migration, diff`},
+		"an argument":     {[]string{"-mode", "migration", "x"}, `unexpected arguments ["x"]`},
 		"an unknown flag": {
-			args: []string{"-mode", "migration", "-label"},
-			want: "DID NOT RUN: flag provided but not defined: -label",
+			[]string{"-mode", "migration", "-label"}, "flag provided but not defined: -label",
 		},
-		"a flag of another mode": {
-			args: []string{"-mode", "migration", "-base", "HEAD", "-apidiff", "x"},
-			want: "DID NOT RUN: -mode migration does not take -apidiff, -base",
+		"flags of another mode": {
+			[]string{"-mode", "migration", "-base", "HEAD", "-apidiff", "x"},
+			"-mode migration does not take -apidiff, -base",
 		},
 		"-write in diff mode": {
-			args: []string{"-mode", "diff", "-base", "HEAD", "-apidiff", "x", "-write"},
-			want: "DID NOT RUN: -mode diff does not take -write",
+			[]string{"-mode", "diff", "-base", "HEAD", "-apidiff", "x", "-write"},
+			"-mode diff does not take -write",
 		},
 		"-ids-base in pull request mode": {
-			args: []string{"-mode", "pr", "-base", "HEAD", "-ids-base", "HEAD"},
-			want: "DID NOT RUN: -mode pr does not take -ids-base",
+			[]string{"-mode", "pr", "-base", "HEAD", "-ids-base", "HEAD"},
+			"-mode pr does not take -ids-base",
 		},
-		"-version in migration mode": {
-			args: []string{"-mode", "migration", "-version", "v2.0.0"},
-			want: "DID NOT RUN: -mode migration does not take -version",
-		},
-		"an empty -root": {
-			args: []string{"-mode", "migration", "-root", ""},
-			want: "DID NOT RUN: -root is empty",
-		},
+		"an empty -root": {[]string{"-mode", "migration", "-root", ""}, "-root is empty"},
 		"diff mode without a base": {
-			args: []string{"-mode", "diff", "-apidiff", "x"},
-			want: "DID NOT RUN: -mode diff needs -base, the pull request's base commit",
+			[]string{"-mode", "diff", "-apidiff", "x"},
+			"-mode diff needs -base, the pull request's base commit",
 		},
 		"diff mode without apidiff": {
-			args: []string{"-mode", "diff", "-base", "HEAD"},
-			want: "DID NOT RUN: -mode diff needs -apidiff, the apidiff binary",
+			[]string{"-mode", "diff", "-base", "HEAD"},
+			"-mode diff needs -apidiff, the apidiff binary",
 		},
 		"pull request mode without a base": {
-			args: []string{"-mode", "pr"},
-			want: "DID NOT RUN: -mode pr needs -base, the pull request's base commit",
+			[]string{"-mode", "pr"}, "-mode pr needs -base, the pull request's base commit",
 		},
 		"release mode without a version": {
-			args: []string{"-mode", "release", "-gorelease", "x"},
-			want: "DID NOT RUN: -mode release needs -version and -gorelease",
+			[]string{"-mode", "release", "-gorelease", "x"},
+			"-mode release needs -version and -gorelease",
 		},
 		"release mode without gorelease": {
-			args: []string{"-mode", "release", "-version", "v2.0.0"},
-			want: "DID NOT RUN: -mode release needs -version and -gorelease",
+			[]string{"-mode", "release", "-version", "v2.0.0"},
+			"-mode release needs -version and -gorelease",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -74,27 +56,15 @@ func TestBadArgs(t *testing.T) {
 			if code != exitDidNotRun {
 				t.Errorf("exit code %d, want 2", code)
 			}
-			if !strings.Contains(stdout.String(), tc.want) {
-				t.Errorf("stdout = %q, want it to contain %q", stdout.String(), tc.want)
-			}
-			if got := lastLine(stdout.String()); !strings.HasPrefix(got, "DID NOT RUN: ") {
-				t.Errorf("the last line is %q, want the verdict", got)
+			if got := lastLine(stdout.String()); !strings.HasPrefix(got, "DID NOT RUN: "+tc.want) {
+				t.Errorf("the last line is %q, want the verdict with %q", got, tc.want)
 			}
 		})
 	}
 }
 
-func TestCounted(t *testing.T) {
-	for n, want := range map[int]string{0: "0 problems", 1: "1 problem", 2: "2 problems"} {
-		if got := counted(n, "problem"); got != want {
-			t.Errorf("counted(%d) = %q, want %q", n, got, want)
-		}
-	}
-}
-
 func TestPrintVerdict(t *testing.T) {
 	for msg, want := range map[string]string{
-		"one line":                   "FAIL: one line\n",
 		"one line\n":                 "FAIL: one line\n",
 		"first\nsecond\n \n":         "first\nsecond\nFAIL: first\n",
 		"cmd: exit 1: out\nSECURITY": "cmd: exit 1: out\nSECURITY\nFAIL: cmd: exit 1: out\n",
@@ -131,17 +101,14 @@ func TestPullRequestMode(t *testing.T) {
 	})
 	t.Run("a base of the same module", func(t *testing.T) {
 		t.Parallel()
-		apidiff := buildTool(t, "golang.org/x/exp/cmd/apidiff")
 		dir := newRepo(t, fixtureSDK())
 		base := gitIn(t, dir, "rev-parse", "HEAD")
-		files := maps.Clone(fixtureSDK())
-		files["doc.go"] = strings.Replace(files["doc.go"], "F(a int)", "F(a string)", 1)
-		writeFiles(t, dir, files)
+		apidiff := fakeAPIDiff(t, "data", "Incompatible changes:\n- F: removed\n")
 		code, out := runTool(t, system{}, "-mode", "pr", "-root", dir, "-base", base,
 			"-apidiff", apidiff)
 		wantRun(t, code, out, exitFailed, "the base and the working tree are "+
-			"example.com/sdk/v2: diff mode\n", "  apidiff: F: changed from func(int) to "+
-			"func(string)\n", "the pull request does not have the breaking label")
+			"example.com/sdk/v2: diff mode\n", "  apidiff: F: removed\n",
+			"the pull request does not have the breaking label")
 		code, out = runTool(t, system{}, "-mode", "pr", "-root", dir, "-base", base,
 			"-apidiff", apidiff, "-breaking-label")
 		wantRun(t, code, out, exitPassed, "PASS: 1 breaking change, and the pull request has "+

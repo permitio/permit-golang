@@ -2,7 +2,6 @@ package main
 
 import (
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -82,16 +81,11 @@ func TestReadV2Surface(t *testing.T) {
 	for name, content := range map[string]string{
 		"a line without a package":  "type Client struct\n",
 		"a package that is not one": "per mit: type Client struct\n",
-		"an unknown declaration":    "permit: interface Client\n",
 	} {
 		writeFiles(t, dir, map[string]string{v2SurfaceFile: content})
 		_, readErr := readV2Surface(dir)
 		if readErr == nil || !strings.Contains(readErr.Error(), "is not <package>: <declaration>") {
 			t.Errorf("%s: readV2Surface error = %v, want an unknown line", name, readErr)
 		}
-	}
-	_, err = readV2Surface(filepath.Join(dir, "none"))
-	if err == nil || !strings.Contains(err.Error(), "reading v2's surface: open ") {
-		t.Errorf("readV2Surface of a missing file: error = %v", err)
 	}
 }

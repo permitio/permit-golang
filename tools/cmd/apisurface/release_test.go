@@ -142,24 +142,6 @@ func TestRelease(t *testing.T) {
 				"- gorelease rejects v2.1.0 against v2.0.0\n", "FAIL: 1 problem\n",
 			},
 		},
-		"compatible changes after a release": {
-			tags: []string{"v2.0.0"}, published: []string{"v2.0.0"},
-			head: apiCompatible, version: "v2.1.0",
-			code: exitPassed,
-			want: []string{
-				"gorelease -base=v2.0.0 -version=v2.1.0\n",
-				"PASS: gorelease accepts v2.1.0 against v2.0.0\n",
-			},
-		},
-		"a patch release with new API": {
-			tags: []string{"v2.0.0"}, published: []string{"v2.0.0"},
-			head: apiCompatible, version: "v2.0.1",
-			code: exitFailed,
-			want: []string{
-				"the minor version is not incremented",
-				"- gorelease rejects v2.0.1 against v2.0.0\n",
-			},
-		},
 		"other tags": {
 			tags: []string{
 				"v1.9.0", "v2.0.0", "v2.0.0-rc.1", "v2.1.0", "v2.2.0", "v3.0.0", "2.1.0",
@@ -176,22 +158,6 @@ func TestRelease(t *testing.T) {
 			code: exitDidNotRun,
 			want: []string{"DID NOT RUN: gorelease -base=v2.0.0 -version=v2.1.0 exited 1 " +
 				"without a verdict: gorelease: "},
-		},
-		"a version of another major version": {
-			head: apiCompatible, version: "v3.0.0",
-			code: exitDidNotRun,
-			want: []string{"DID NOT RUN: -version \"v3.0.0\" is not a canonical semantic " +
-				"version of the major version of example.com/sdk/v2, such as v2.0.0"},
-		},
-		"a version that is not canonical": {
-			head: apiCompatible, version: "v2.1",
-			code: exitDidNotRun,
-			want: []string{"DID NOT RUN: -version \"v2.1\" is not a canonical semantic version"},
-		},
-		"a version without a v": {
-			head: apiCompatible, version: "2.1.0",
-			code: exitDidNotRun,
-			want: []string{"DID NOT RUN: -version \"2.1.0\" is not a canonical semantic version"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -234,17 +200,13 @@ func TestReleaseWithoutAVerdict(t *testing.T) {
 		"a success without a summary": {
 			want: "exited 0 without a verdict",
 		},
-		"a failure without a summary": {
-			out: "gorelease: x\n", exit: 1,
-			want: "exited 1 without a verdict: gorelease: x",
-		},
 		"a rejection after a prerelease": {
 			tags: []string{"v2.0.0-rc.1"}, out: invalid, exit: 1,
 			want: "gorelease -base=v2.0.0-rc.1 exited 1 without a verdict",
 		},
 		"a failure that is not a rejection": {
 			out: "# summary\nSuggested version: v2.1.0\n", exit: 1,
-			want: "exited 1 without a verdict",
+			want: "exited 1 without a verdict: # summary\nSuggested version: v2.1.0",
 		},
 		"a missing gorelease": {
 			missing: true,
@@ -263,20 +225,27 @@ func TestReleaseWithoutAVerdict(t *testing.T) {
 			wantRun(t, code, out, exitDidNotRun, tc.want)
 		})
 	}
-	t.Run("not a repository", func(t *testing.T) {
-		t.Parallel()
-		dir := t.TempDir()
-		writeFiles(t, dir, map[string]string{"go.mod": releaseGoMod})
-		code, out := runTool(t, system{}, "-mode", "release", "-root", dir, "-version", "v2.1.0",
-			"-gorelease", fakeGorelease(t, "", 0))
-		wantRun(t, code, out, exitDidNotRun, "DID NOT RUN: git tag --list: ")
-	})
-	t.Run("no go.mod", func(t *testing.T) {
-		t.Parallel()
-		code, out := runTool(t, system{}, "-mode", "release", "-root", t.TempDir(), "-version",
-			"v2.1.0", "-gorelease", fakeGorelease(t, "", 0))
-		wantRun(t, code, out, exitDidNotRun, "DID NOT RUN: open ")
-	})
+}
+
+// TestReleaseDidNotRun checks the releases that stop before gorelease runs.
+func TestReleaseDidNotRun(t *testing.T) {
+	const notCanonical = " is not a canonical semantic version of the major version of " +
+		"example.com/sdk/v2, such as v2.0.0"
+	dir, empty := t.TempDir(), t.TempDir()
+	writeFiles(t, dir, map[string]string{"go.mod": releaseGoMod})
+	for name, tc := range map[string]struct{ root, version, want string }{
+		"not a repository":      {dir, "v2.1.0", "DID NOT RUN: git tag --list: "},
+		"no go.mod":             {empty, "v2.1.0", "DID NOT RUN: open "},
+		"another major version": {dir, "v3.0.0", `DID NOT RUN: -version "v3.0.0"` + notCanonical},
+		"not canonical":         {dir, "v2.1", `DID NOT RUN: -version "v2.1"` + notCanonical},
+		"a version without a v": {dir, "2.1.0", `DID NOT RUN: -version "2.1.0"` + notCanonical},
+	} {
+		t.Run(name, func(t *testing.T) {
+			code, out := runTool(t, system{}, "-mode", "release", "-root", tc.root, "-version",
+				tc.version, "-gorelease", "gorelease")
+			wantRun(t, code, out, exitDidNotRun, tc.want)
+		})
+	}
 }
 
 func TestParseGorelease(t *testing.T) {

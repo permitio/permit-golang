@@ -12,7 +12,7 @@
 #
 #   PERMIT_E2E_PROJECT_KEY  a project-level API key, which can list and delete the environments
 #                           of its project; without it there is nothing to sweep
-#   PERMIT_E2E_API_URL      the URL of the Permit API; https://api.permit.io when it is not set
+#   PERMIT_E2E_API_URL      the URL of the Permit API, which ci.yml sets in its env
 #
 # It reads the project from the key's scope (GET /v2/api-key/scope), and refuses a key whose
 # scope is not a project, such as an environment-level or an organization-level key. It lists
@@ -71,7 +71,9 @@ if [[ -z $key ]]; then
   echo "sweep-envs: PERMIT_E2E_PROJECT_KEY is not set, so there is nothing to sweep"
   exit 0
 fi
-api=${PERMIT_E2E_API_URL:-https://api.permit.io}
+api=${PERMIT_E2E_API_URL:-}
+[[ -n $api ]] || fail "PERMIT_E2E_API_URL is not set; ci.yml sets it to the URL of the Permit" \
+  "API in its env, and a local run sets it as CONTRIBUTING.md says"
 api=${api%/}
 [[ $api =~ ^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$ ]] ||
   fail "PERMIT_E2E_API_URL is not an http or https URL of a host, without a path"

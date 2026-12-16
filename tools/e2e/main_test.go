@@ -4,11 +4,11 @@
 //
 // TestCloud runs the scenarios of the cloud lane in a scratch environment. With -e2e.dryrun it
 // runs offline against the fake of tools/e2e/fake, in an environment that it creates for the
-// run and deletes at its end. Otherwise it runs against the Permit API, or the one at
-// PERMIT_E2E_API_URL, with the project-level API key in PERMIT_E2E_PROJECT_KEY of the project in
-// PERMIT_E2E_PROJECT, in the environment that .github/scripts/e2e-env.sh created for the run and
-// deletes after it, whose API key the leg's container PDP uses too; it skips when
-// PERMIT_E2E_PROJECT_KEY is not set. A live run runs the scenarios of every PDP and those of the
+// run and deletes at its end. Otherwise it runs against the Permit API at PERMIT_E2E_API_URL, which
+// ci.yml sets in its env, with the project-level API key in PERMIT_E2E_PROJECT_KEY, in the scratch
+// environment of the key's project that .github/scripts/e2e-env.sh created for the run and deletes
+// after it, whose API key the leg's container PDP uses too; it skips when PERMIT_E2E_PROJECT_KEY is
+// not set. A live run runs the scenarios of every PDP and those of the
 // PDP that its leg's clients call, at PERMIT_PDP_URL: the cloud PDP on the leg cloudpdp, and the
 // PDP container on every other, pinned by default; a dry run runs those of the leg cloudpdp
 // against a fake cloud PDP, then the others against a fake PDP container, beside the fake of the
@@ -99,7 +99,6 @@ const (
 // three, the scratch environment's.
 const (
 	envProjectKey = "PERMIT_E2E_PROJECT_KEY"
-	envProject    = "PERMIT_E2E_PROJECT"
 	envAPIURL     = "PERMIT_E2E_API_URL"
 	envRun        = "GITHUB_RUN_ID"
 	envAttempt    = "GITHUB_RUN_ATTEMPT"
@@ -124,7 +123,7 @@ type config struct {
 	// apiURL is the URL of the Permit API, empty in a dry run, which starts a fake.
 	apiURL string
 
-	// project is the key or the ID of the project of the scratch environments.
+	// project is the ID of the project of the scratch environments, or a dry run's key of it.
 	project string
 
 	// projectKey is the project-level API key of the project.
@@ -308,28 +307,24 @@ func configure() (config, string, error) {
 	getenv := os.Getenv
 	if getenv(envProjectKey) == "" {
 		return config{}, "TestCloud runs with -e2e.dryrun, or live with " + envProjectKey +
-			" and " + envProject + " set", nil
+			" set", nil
 	}
 	for _, name := range []string{
-		envProject, envRun, envAttempt, envProjectID, envEnvID, envEnvAPIKey,
+		envAPIURL, envRun, envAttempt, envProjectID, envEnvID, envEnvAPIKey,
 	} {
 		if getenv(name) == "" {
 			return config{}, "", fmt.Errorf("%s is set, and %s is not; a live run needs %s, %s, "+
 				"%s and %s, and the scratch environment's %s, %s and %s, which "+
 				".github/scripts/e2e-env.sh create exports", envProjectKey, name, envProjectKey,
-				envProject, envRun, envAttempt, envProjectID, envEnvID, envEnvAPIKey)
+				envAPIURL, envRun, envAttempt, envProjectID, envEnvID, envEnvAPIKey)
 		}
 	}
 	prefix, err := framework.NewPrefix(getenv(envRun), getenv(envAttempt), *leg)
 	if err != nil {
 		return config{}, "", err
 	}
-	apiURL := getenv(envAPIURL)
-	if apiURL == "" {
-		apiURL = "https://api.permit.io"
-	}
 	return config{
-		mode: testhook.Live, apiURL: apiURL, project: getenv(envProject),
+		mode: testhook.Live, apiURL: getenv(envAPIURL), project: getenv(envProjectID),
 		projectKey: getenv(envProjectKey), prefix: prefix,
 		env: framework.ExistingEnvironment(getenv(envProjectID), getenv(envEnvID), string(prefix),
 			getenv(envEnvAPIKey)),
@@ -386,15 +381,16 @@ func TestVerdict(t *testing.T) {
 	}
 }
 
-// TestConfigure checks the settings of a run without -e2e.dryrun: a live run in the scratch
-// environment whose ID, project ID and API key .github/scripts/e2e-env.sh create exports, a run
-// that fails without one of them, and one that skips without the project's key.
+// TestConfigure checks the settings of a run without -e2e.dryrun: a live run, against the API at
+// PERMIT_E2E_API_URL, in the scratch environment whose ID, project ID and API key
+// .github/scripts/e2e-env.sh create exports, a run that fails without one of them or the API's
+// URL, and one that skips without the project's key.
 func TestConfigure(t *testing.T) {
 	saved := *dryRun
 	*dryRun = false
 	t.Cleanup(func() { *dryRun = saved })
 	live := map[string]string{
-		envProjectKey: "permit_key_FAKEproject", envProject: "gosdk-e2e", envAPIURL: "",
+		envProjectKey: "permit_key_FAKEproject", envAPIURL: "https://api.example.com",
 		envRun: "1234", envAttempt: "2", envProjectID: "project-id-1", envEnvID: "env-id-1",
 		envEnvAPIKey: "permit_key_FAKEenvironment",
 	}
@@ -415,8 +411,8 @@ func TestConfigure(t *testing.T) {
 		want := framework.ExistingEnvironment("project-id-1", "env-id-1", prefix,
 			"permit_key_FAKEenvironment")
 		if err != nil || skip != "" || cfg.mode != testhook.Live || cfg.env != want ||
-			string(cfg.prefix) != prefix || cfg.project != "gosdk-e2e" ||
-			cfg.projectKey != "permit_key_FAKEproject" || cfg.apiURL != "https://api.permit.io" ||
+			string(cfg.prefix) != prefix || cfg.project != "project-id-1" ||
+			cfg.projectKey != "permit_key_FAKEproject" || cfg.apiURL != "https://api.example.com" ||
 			cfg.pdp != legPDP(*leg) || cfg.syncTimeout != liveSync ||
 			cfg.syncInterval != liveSyncInterval {
 			t.Errorf("configure() = %+v (environment %s), %q, %v; want a live run in %s", cfg,
@@ -433,7 +429,7 @@ func TestConfigure(t *testing.T) {
 			t.Errorf("configure() = %+v, %v; want a live run of the cloud PDP", cfg, err)
 		}
 	})
-	for _, name := range []string{envEnvID, envProjectID, envEnvAPIKey, envRun} {
+	for _, name := range []string{envEnvID, envProjectID, envEnvAPIKey, envRun, envAPIURL} {
 		t.Run("without "+name, func(t *testing.T) {
 			setenv(t, name)
 			_, _, err := configure()

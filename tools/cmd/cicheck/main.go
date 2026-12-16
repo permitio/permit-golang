@@ -50,11 +50,21 @@
 //     decide. When a job runs pdp-up.sh up, a step after the first such step runs specsnap
 //     -check-pdp with the if: always() && steps.<id>.outcome == 'success', where <id> is the id:
 //     of the step that starts the PDP, so the PDP's spec is checked whatever the tests did.
-//   - Only a job in the integration environment reads a secret whose name starts with
-//     PERMIT_E2E_, and such a job reads no other secret: the environment holds the v1 lane's
-//     secrets too. No job reads PERMIT_API_KEY or PERMIT_ENV, the v1 lane's settings, as a secret
-//     or a variable. A workflow's top-level env and on: read neither such a secret nor those
-//     settings, as every job of the workflow would see them.
+//   - Only a job in the integration environment that E2E_JOBS of the CI workflow names, an
+//     end-to-end job, reads the organization secret PERMITIO_SDK_CI_PROJECT_API_KEY, the
+//     project-level API key of the CI project, and only in the env: of a step, so that only the
+//     steps that call the Permit API get it; such a job reads no other secret: an organization
+//     secret reaches every job of the repository. The only Slack and webhook secrets that a
+//     workflow reads are the organization's PERMITIO_RND_SLACK_WEBHOOK_URL and
+//     PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL. No workflow reads a setting of retiredSettings,
+//     as a secret or a variable. A workflow's top-level env and on: read none of these and not
+//     the key, as every job of the workflow would see them. GitHub matches the names of secrets
+//     and variables in any case, so these rules do too.
+//   - A job that calls a workflow passes no secrets: inherit. A call of the CI workflow passes
+//     only PERMITIO_SDK_CI_PROJECT_API_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}, in the
+//     modes e2e and release, which run the end-to-end jobs, and not in another mode: a called
+//     workflow gets only the secrets that its caller passes. A call of another workflow does not
+//     pass the key.
 //   - A workflow other than the CI one runs on pull_request only when pullRequestLanes lists
 //     it, as it is outside the check the ruleset requires: e2e-pr.yml, the pull request lane of
 //     the end-to-end tests. Each of its jobs that calls a workflow, runs in an environment or
@@ -204,10 +214,11 @@ const (
 	// e2e and in a release, and never on a pull request of the CI workflow.
 	e2eIf = "(!inputs.mode && github.event_name == 'push') || inputs.mode == 'e2e' || " +
 		"inputs.mode == 'release'"
-	// e2eEnvironment is the GitHub environment of the end-to-end jobs, which holds their
-	// secrets, and e2eSecrets starts the name of each of those secrets.
+	// e2eEnvironment is the GitHub environment of the end-to-end jobs, whose deployment branch
+	// policies decide which runs start them, and e2eKey the name of the organization secret that
+	// they read, the project-level API key of the CI project.
 	e2eEnvironment = "integration"
-	e2eSecrets     = "PERMIT_E2E_" //nolint:gosec // G101: the start of secrets' names.
+	e2eKey         = "PERMITIO_SDK_CI_PROJECT_API_KEY"
 	// sameRepoIf is the if: of a job of a pull request lane that reads secrets: it runs only for
 	// a pull request from a branch of this repository, in a run that Dependabot did not trigger,
 	// as GitHub gives the others no secrets.
@@ -282,9 +293,9 @@ var (
 	// refersToSchedule matches an if: that depends on the schedule.
 	refersToSchedule = regexp.MustCompile(
 		`github\.event\.schedule|github\.event_name\s*==\s*'schedule'`)
-	// settingRef matches a read of a secret or a variable, secrets.NAME or secrets['NAME'], and
-	// captures the context and the name.
-	settingRef = regexp.MustCompile(`\b(secrets|vars)\s*(?:\.\s*([A-Za-z_][A-Za-z0-9_]*)|` +
+	// settingRef matches a read of a secret or a variable, secrets.NAME or secrets['NAME'], in
+	// any case, and captures the context and the name.
+	settingRef = regexp.MustCompile(`(?i)\b(secrets|vars)\s*(?:\.\s*([A-Za-z_][A-Za-z0-9_]*)|` +
 		`\[\s*'([^']*)'\s*\])`)
 	// requiredTestsCall matches a command line that runs checkgotest with a list of the tests
 	// that a run must pass, and captures the list's path.
@@ -316,8 +327,24 @@ var pullRequestLanes = map[string]string{
 		"deployment to the integration environment pull requests into master need",
 }
 
-// v1Settings are the settings of the integration environment that only the v1 lane reads.
-var v1Settings = []string{"PERMIT_API_KEY", "PERMIT_ENV"}
+// retiredSettings are the secrets and variables that no workflow may read, by name, with why, or
+// what to read instead: the v1 lane's, and those that the organization secrets replaced.
+var retiredSettings = map[string]string{
+	"PERMIT_API_KEY":         "only the v1 lane reads it",
+	"PERMIT_ENV":             "only the v1 lane reads it",
+	"PERMIT_E2E_PROJECT_KEY": "the end-to-end jobs read the organization secret " + e2eKey,
+	"PERMIT_PROJECT": "the end-to-end jobs read the project from the scope of the secret " +
+		e2eKey,
+	"SLACK_WEBHOOK_URL":          "read the organization secret " + rndWebhook,
+	"SECURITY_SLACK_WEBHOOK_URL": "read the organization secret " + securityWebhook,
+}
+
+// The organization secrets of the Slack webhooks, the only Slack and webhook secrets that a
+// workflow reads: those of the R&D channel and of the security channel.
+const (
+	rndWebhook      = "PERMITIO_RND_SLACK_WEBHOOK_URL"
+	securityWebhook = "PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL"
+)
 
 // e2eLegs are the legs of the end-to-end jobs, one job each.
 var e2eLegs = []string{pinnedLeg, latestLeg, cloudPDPLeg}
@@ -711,6 +738,19 @@ type checker struct {
 	prefixes []groupPrefix
 	// cloudPDP is the URL of the cloud PDP, which the clients of the leg cloudpdp call.
 	cloudPDP string
+	// keyReads holds the reads of e2eKey in jobs of the integration environment, and e2eJobs
+	// the jobs that E2E_JOBS of the CI workflow names, by workflow and job.
+	keyReads []keyRead
+	e2eJobs  map[workflowJob]bool
+}
+
+// workflowJob is a job of a workflow, by the workflow's path and the job's id.
+type workflowJob struct{ path, job string }
+
+// keyRead is a read of e2eKey by a job, at a line.
+type keyRead struct {
+	workflowJob
+	line int
 }
 
 // groupPrefix is the literal start of a concurrency group.
@@ -741,7 +781,7 @@ type repository struct {
 func check(output io.Writer, workflows []workflow, scripts, files map[string]string,
 	repo repository,
 ) int {
-	c := &checker{cloudPDP: repo.cloudPDP}
+	c := &checker{cloudPDP: repo.cloudPDP, e2eJobs: map[workflowJob]bool{}}
 	var ciWorkflows []string
 	for _, w := range workflows {
 		if c.checkWorkflow(w, scripts) {
@@ -749,6 +789,7 @@ func check(output io.Writer, workflows []workflow, scripts, files map[string]str
 		}
 	}
 	c.checkCalls(workflows)
+	c.checkKeyReads()
 	// Without any job there is nothing to check, which the verdict reports as not having run.
 	switch len(ciWorkflows) {
 	case 0:
@@ -895,9 +936,10 @@ func granted(permissions *yaml.Node, scope string) int {
 	return permissionLevels[level]
 }
 
-// checkCalls checks that each job that calls a workflow of this repository grants every
-// permission that a job of that workflow asks for: GitHub refuses to start the call otherwise,
-// whatever the if: of the called job.
+// checkCalls checks the jobs that call a workflow. Each passes no secrets: inherit, and only
+// a call of the CI workflow passes the key of the end-to-end jobs (checkCallSecrets). Each that
+// calls a workflow of this repository grants every permission that a job of that workflow asks
+// for: GitHub refuses to start the call otherwise, whatever the if: of the called job.
 func (c *checker) checkCalls(workflows []workflow) {
 	byPath := map[string]workflow{}
 	for _, w := range workflows {
@@ -905,12 +947,22 @@ func (c *checker) checkCalls(workflows []workflow) {
 	}
 	for _, w := range workflows {
 		for _, job := range pairs(field(w.doc, "jobs")) {
-			uses, _ := scalar(field(job.value, "uses"))
+			uses, calls := scalar(field(job.value, "uses"))
+			if !calls {
+				continue
+			}
+			if passed, _ := scalar(field(job.value, "secrets")); passed == "inherit" {
+				c.add(w.path, job.line, "job %s passes secrets: inherit to %s, which gives each "+
+					"of its jobs every secret, the key of the CI project too; pass the secrets "+
+					"that it needs by name", job.key, uses)
+			}
 			path, local := strings.CutPrefix(uses, "./")
+			called, ok := byPath[path]
+			c.checkCallSecrets(w.path, job, local && ok && field(field(called.doc, "jobs"),
+				ciJob) != nil)
 			if !local {
 				continue
 			}
-			called, ok := byPath[path]
 			if !ok {
 				c.add(w.path, job.line, "job %s calls %s, but the workflows directory holds no "+
 					"such workflow", job.key, uses)
@@ -938,6 +990,75 @@ func (c *checker) checkCalls(workflows []workflow) {
 	}
 }
 
+// checkCallSecrets checks the secrets that a job that calls a workflow passes to it. A call of
+// the CI workflow passes only e2eKey, from the secret of that name, in the modes e2e and release,
+// which run the end-to-end jobs, and not in another mode. A call of another workflow does not
+// pass e2eKey, which only the end-to-end jobs read.
+func (c *checker) checkCallSecrets(path string, job pair, callsCI bool) {
+	uses, _ := scalar(field(job.value, "uses"))
+	passed := field(job.value, "secrets")
+	if !callsCI {
+		if slices.ContainsFunc(settingRefs(passed), isKeyRead) {
+			c.add(path, job.line, "job %s passes the secret %s to %s; only the end-to-end jobs "+
+				"of the CI workflow read it", job.key, e2eKey, uses)
+		}
+		return
+	}
+	want := "${{ secrets." + e2eKey + " }}"
+	passesKey := false
+	for _, p := range pairs(passed) {
+		value, _ := scalar(p.value)
+		switch {
+		case !strings.EqualFold(p.key, e2eKey):
+			c.add(path, p.line, "job %s passes the secret %s to %s; a call of the CI workflow "+
+				"passes only %s", job.key, p.key, uses, e2eKey)
+		case !readsOnlyKey(value):
+			c.add(path, p.line, "job %s passes %s to %s as %q; pass %s", job.key, e2eKey, uses,
+				value, want)
+		default:
+			passesKey = true
+		}
+	}
+	mode, _ := scalar(field(field(job.value, "with"), "mode"))
+	switch runsE2E := mode == "e2e" || mode == "release"; {
+	case runsE2E && !passesKey:
+		c.add(path, job.line, "job %s calls %s in the mode %s without the secret %s; a called "+
+			"workflow gets only the secrets that its caller passes, so its end-to-end jobs would "+
+			"have no key: pass %s: %s", job.key, uses, mode, e2eKey, e2eKey, want)
+	case !runsE2E && mode != "" && passesKey:
+		c.add(path, job.line, "job %s passes the secret %s to %s in the mode %s, which runs no "+
+			"end-to-end job; pass it only in the modes e2e and release", job.key, e2eKey, uses,
+			mode)
+	}
+}
+
+// isKeyRead reports whether ref reads the secret e2eKey.
+func isKeyRead(ref setting) bool {
+	return ref.context == "secrets" && ref.name == e2eKey
+}
+
+// readsOnlyKey reports whether value is ${{ secrets.<e2eKey> }} and nothing else, in either form,
+// secrets.NAME or secrets['NAME'], in any case.
+func readsOnlyKey(value string) bool {
+	text := strings.TrimSpace(value)
+	inner := expression(text)
+	m := settingRef.FindStringSubmatch(inner)
+	return inner != text && m != nil && m[0] == inner && isKeyRead(newSetting(m, 0))
+}
+
+// checkKeyReads checks that each job of the integration environment that reads e2eKey is an
+// end-to-end job, one that E2E_JOBS of the CI workflow names.
+func (c *checker) checkKeyReads() {
+	for _, read := range c.keyReads {
+		if !c.e2eJobs[read.workflowJob] {
+			c.add(read.path, read.line, "job %s reads the secret %s, but it is not an end-to-end "+
+				"job, one that E2E_JOBS of the CI workflow names; an organization secret reaches "+
+				"every job of the repository, so only the end-to-end jobs may read it", read.job,
+				e2eKey)
+		}
+	}
+}
+
 // environment returns the name of the GitHub environment that a job runs in, or "".
 func environment(job *yaml.Node) string {
 	env := field(job, "environment")
@@ -955,6 +1076,14 @@ type setting struct {
 	line          int
 }
 
+// newSetting returns the read that a match of settingRef captures, at line: its context in lower
+// case and its name in upper case, as GitHub matches both in any case.
+func newSetting(match []string, line int) setting {
+	return setting{
+		context: strings.ToLower(match[1]), name: strings.ToUpper(match[2] + match[3]), line: line,
+	}
+}
+
 // settingRefs returns the secrets and variables that the scalars under n read, in their order.
 func settingRefs(n *yaml.Node) []setting {
 	n = resolve(n)
@@ -964,7 +1093,7 @@ func settingRefs(n *yaml.Node) []setting {
 	if n.Kind == yaml.ScalarNode {
 		var found []setting
 		for _, m := range settingRef.FindAllStringSubmatch(n.Value, -1) {
-			found = append(found, setting{context: m[1], name: m[2] + m[3], line: n.Line})
+			found = append(found, newSetting(m, n.Line))
 		}
 		return found
 	}
@@ -975,44 +1104,110 @@ func settingRefs(n *yaml.Node) []setting {
 	return found
 }
 
-// checkSettings checks the secrets and variables that a job reads: a secret of the end-to-end
-// jobs only in their environment, no other secret in that environment, which holds the v1
-// lane's secrets too, and none of the v1 lane's settings anywhere.
+// checkSettingName checks the name of a secret or a variable that reader, such as job test,
+// reads: not one of retiredSettings, and no Slack or webhook secret but the organization's two.
+// It reports whether it found a rule that does not hold.
+func (c *checker) checkSettingName(path, reader string, ref setting) bool {
+	if instead, retired := retiredSettings[ref.name]; retired {
+		c.add(path, ref.line, "%s reads %s.%s, which no workflow may read: %s", reader,
+			ref.context, ref.name, instead)
+		return true
+	}
+	webhook := strings.Contains(ref.name, "SLACK") || strings.Contains(ref.name, "WEBHOOK")
+	if ref.context == "secrets" && webhook && ref.name != rndWebhook &&
+		ref.name != securityWebhook {
+		c.add(path, ref.line, "%s reads the secret %s; the only Slack and webhook secrets that a "+
+			"workflow reads are %s, of the R&D channel, and %s, of the security channel", reader,
+			ref.name, rndWebhook, securityWebhook)
+		return true
+	}
+	return false
+}
+
+// jobRead is a read of a secret or a variable by a job, and where in the job it is: where names
+// the key that holds it, such as "its env:" or "the run: of a step"; stepEnv tells a read in the
+// env: of a step, and passed one under the secrets: of a job that calls a workflow.
+type jobRead struct {
+	setting
+	where           string
+	stepEnv, passed bool
+}
+
+// jobReads returns the secrets and variables that a job reads, with where it reads each.
+func jobReads(job *yaml.Node) []jobRead {
+	_, calls := scalar(field(job, "uses"))
+	var reads []jobRead
+	for _, p := range pairs(job) {
+		if p.key != "steps" {
+			for _, ref := range settingRefs(p.value) {
+				reads = append(reads, jobRead{
+					setting: ref, where: "its " + p.key + ":", passed: calls && p.key == "secrets",
+				})
+			}
+			continue
+		}
+		for _, step := range items(p.value) {
+			for _, sp := range pairs(step) {
+				where, stepEnv := "the "+sp.key+": of a step", sp.key == "env"
+				for _, ref := range settingRefs(sp.value) {
+					reads = append(reads, jobRead{setting: ref, where: where, stepEnv: stepEnv})
+				}
+			}
+		}
+	}
+	return reads
+}
+
+// checkSettings checks the secrets and variables that a job reads: their names
+// (checkSettingName), e2eKey only in the integration environment and only in the env: of a step,
+// where it records the read for checkKeyReads, and no other secret in that environment. A job
+// that calls a workflow passes e2eKey under secrets:, not as an input; what it passes there
+// reaches only the called workflow, whose jobs read it, so checkCalls checks it instead.
 func (c *checker) checkSettings(path string, job pair) {
 	env := environment(job.value)
-	for _, ref := range settingRefs(job.value) {
-		e2e := strings.HasPrefix(ref.name, e2eSecrets)
-		switch {
-		case slices.Contains(v1Settings, ref.name):
-			c.add(path, ref.line, "job %s reads %s.%s, which only the v1 lane reads; the "+
-				"end-to-end jobs read the secrets %s* and the variable PERMIT_PROJECT", job.key,
-				ref.context, ref.name, e2eSecrets)
-		case ref.context != "secrets":
-		case e2e && env != e2eEnvironment:
+	_, calls := scalar(field(job.value, "uses"))
+	for _, read := range jobReads(job.value) {
+		ref := read.setting
+		if c.checkSettingName(path, "job "+job.key, ref) || ref.context != "secrets" ||
+			read.passed {
+			continue
+		}
+		switch key := ref.name == e2eKey; {
+		case key && calls:
+			c.add(path, ref.line, "job %s reads the secret %s in %s; pass %s under secrets:, not "+
+				"as an input", job.key, ref.name, read.where, e2eKey)
+		case key && env != e2eEnvironment:
 			c.add(path, ref.line, "job %s reads the secret %s outside the %s environment; give "+
 				"it environment: %s, so that only the runs that environment allows get it",
 				job.key, ref.name, e2eEnvironment, e2eEnvironment)
-		case !e2e && env == e2eEnvironment:
+		case key && !read.stepEnv:
+			c.add(path, ref.line, "job %s reads the secret %s in %s; read it only in the env: of "+
+				"a step that calls the Permit API, so that only that step gets it", job.key,
+				ref.name, read.where)
+		case key:
+			c.keyReads = append(c.keyReads, keyRead{
+				workflowJob: workflowJob{path: path, job: job.key}, line: ref.line,
+			})
+		case env == e2eEnvironment:
 			c.add(path, ref.line, "job %s runs in the %s environment and reads the secret %s; "+
-				"read only the secrets %s* there", job.key, e2eEnvironment, ref.name, e2eSecrets)
+				"read only the secret %s there", job.key, e2eEnvironment, ref.name, e2eKey)
 		}
 	}
 }
 
 // checkWorkflowSettings checks the secrets and variables that a workflow's top-level env and on:
-// read, which reach every job of the workflow: neither reads a secret of the end-to-end jobs or
-// a setting of the v1 lane.
+// read, which reach every job of the workflow: their names (checkSettingName), and not e2eKey.
 func (c *checker) checkWorkflowSettings(w workflow) {
 	for _, key := range []string{"env", "on"} {
 		for _, ref := range settingRefs(field(w.doc, key)) {
-			switch {
-			case slices.Contains(v1Settings, ref.name):
-				c.add(w.path, ref.line, "the workflow's %s: reads %s.%s, which only the v1 lane "+
-					"reads", key, ref.context, ref.name)
-			case ref.context == "secrets" && strings.HasPrefix(ref.name, e2eSecrets):
-				c.add(w.path, ref.line, "the workflow's %s: reads the secret %s, which would "+
-					"reach every job of the workflow; read it in the env of a step of a job in "+
-					"the %s environment", key, ref.name, e2eEnvironment)
+			reader := "the workflow's " + key + ":"
+			if c.checkSettingName(w.path, reader, ref) {
+				continue
+			}
+			if isKeyRead(ref) {
+				c.add(w.path, ref.line, "%s reads the secret %s, which would reach every job of "+
+					"the workflow; read it in the env of a step of a job in the %s environment",
+					reader, ref.name, e2eEnvironment)
 			}
 		}
 	}
@@ -1419,6 +1614,7 @@ func (c *checker) checkCI(w workflow, jobs []pair, env map[string]envVar) {
 					"failure, and its if: must be %s", job.key, afterCIIf)
 			}
 		case e2e[job.key]:
+			c.e2eJobs[workflowJob{path: w.path, job: job.key}] = true
 			if cond, _ := scalar(field(job.value, "if")); expression(cond) != e2eIf {
 				c.add(w.path, job.line, "job %s is in E2E_JOBS, so its if: must be %s", job.key,
 					e2eIf)

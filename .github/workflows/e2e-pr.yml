@@ -1,7 +1,9 @@
 # The pull request lane of the end-to-end tests. On a pull request from a branch of this
 # repository, in a run that Dependabot did not trigger, it calls ci.yml in the mode e2e, which
 # runs the end-to-end jobs against Permit in the integration environment, whose deployment
-# branch policies allow pull requests, and the CI job of that run decides the lane. The lane is
+# branch policies allow pull requests, and the CI job of that run decides the lane. A called
+# workflow gets only the secrets that its caller passes, so the lane passes the one the jobs need,
+# the organization secret PERMITIO_SDK_CI_PROJECT_API_KEY, by name, and no other. The lane is
 # outside the check the ruleset requires, CI of ci.yml's own pull request run, and cicheck lists
 # it in pullRequestLanes; but a pull request into master also needs a successful deployment to
 # the integration environment, which this lane makes, so a failing lane blocks the merge. A
@@ -35,6 +37,8 @@ jobs:
     uses: ./.github/workflows/ci.yml  # zizmor: ignore[self-repository]
     with:
       mode: e2e
+    secrets:
+      PERMITIO_SDK_CI_PROJECT_API_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
     # GitHub starts a called workflow only when the caller grants every permission that its jobs
     # ask for, those that the mode e2e skips too; the e2e jobs ask for contents: read only.
     permissions:

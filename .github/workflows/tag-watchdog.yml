@@ -10,8 +10,9 @@
 # every tag whatever its commit: that is the run to rely on. It also runs on a push of a tag v*,
 # from the tagged commit's own workflows, which build releasecheck and read accepted-tags.txt from
 # that commit; a tag on a commit that has no tag-watchdog.yml, such as a v1 commit, starts no
-# run. A finding, or a check that did not run, posts to the security channel,
-# SECURITY_SLACK_WEBHOOK_URL, and fails the job.
+# run. A finding, or a check that did not run, posts to the security channel, the organization
+# secret PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL, and fails the job. ci.yml passes that secret
+# by name; a run on a push of a tag reads it itself.
 name: tag-watchdog
 
 on:
@@ -19,7 +20,7 @@ on:
     tags: ["v*"]
   workflow_call:
     secrets:
-      SECURITY_SLACK_WEBHOOK_URL:
+      PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL:
         description: The incoming webhook of the security channel
         required: false
 
@@ -124,7 +125,7 @@ jobs:
       - name: Post the result
         if: failure()
         env:
-          SECURITY_SLACK_WEBHOOK_URL: ${{ secrets.SECURITY_SLACK_WEBHOOK_URL }}
+          SECURITY_SLACK_WEBHOOK_URL: ${{ secrets.PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL }}
           CHECK_EXIT: ${{ steps.check.outputs.code }}
         run: |
           token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')

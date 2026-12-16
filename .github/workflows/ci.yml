@@ -30,6 +30,28 @@ on:
         description: Which jobs to run; release.yml passes release
         type: string
         required: true
+    # A called workflow gets only the secrets that its caller passes. A call in the mode e2e or
+    # release passes PERMITIO_SDK_CI_PROJECT_API_KEY, which the end-to-end jobs need, by name,
+    # and no other secret; cicheck checks that. actionlint types the secrets of the whole
+    # workflow from this list, its own runs too, so it names every secret that the workflow reads.
+    secrets:
+      PERMITIO_SDK_CI_PROJECT_API_KEY:
+        description: The project-level API key of the CI project of the end-to-end jobs
+        required: false
+      PERMITIO_RND_SLACK_WEBHOOK_URL:
+        description: The incoming webhook of the R&D channel; a call does not pass it
+        required: false
+      PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL:
+        description: The incoming webhook of the security channel; a call does not pass it
+        required: false
+      DEPENDABOT_ALERTS_TOKEN:
+        description: The token of the security-scan environment; a call does not pass it
+        required: false
+      GITLEAKS_HISTORY_ACCEPT_SHA256:
+        description: >-
+          The digests of the accepted history findings, a secret of the security-scan environment;
+          a call does not pass it
+        required: false
 
 permissions: {}
 
@@ -66,6 +88,9 @@ env:
   PDP_IMAGE_PINNED_DIGEST: sha256:e3cf30794ec2d256636b4714641df46e51ee58a3f1f0d24c606e214e0bf8669a
   # The container PDP of the advisory e2e-latest job: the newest release, by tag.
   PDP_IMAGE_LATEST: permitio/pdp-v2:latest
+  # The Permit API of the end-to-end jobs, which e2e-env.sh, sweep-envs.sh, pdp-up.sh and the
+  # tests read; none of them has a default.
+  PERMIT_E2E_API_URL: https://api.permit.io
 
 jobs:
   # Checks the workflows with cicheck, runs every hook in .pre-commit-config.yaml on every file,
@@ -844,7 +869,7 @@ jobs:
       - name: Post the result
         if: always()
         env:
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SLACK_WEBHOOK_URL: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
           OUTCOME: ${{ steps.mutation.outcome }}
         run: |
           token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
@@ -907,7 +932,7 @@ jobs:
           TRUFFLEHOG: ${{ github.event_name == 'workflow_dispatch' && 'run' || 'skip' }}
           DEPENDABOT_ALERTS_TOKEN: ${{ secrets.DEPENDABOT_ALERTS_TOKEN }}
           GITLEAKS_HISTORY_ACCEPT_SHA256: ${{ secrets.GITLEAKS_HISTORY_ACCEPT_SHA256 }}
-          SECURITY_SLACK_WEBHOOK_URL: ${{ secrets.SECURITY_SLACK_WEBHOOK_URL }}
+          SECURITY_SLACK_WEBHOOK_URL: ${{ secrets.PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL }}
         run: .github/scripts/security-scan.sh --trufflehog "$TRUFFLEHOG"
 
   # Twice a week (SECURITY_CRON) and in the security mode: .github/workflows/tag-watchdog.yml,
@@ -923,7 +948,8 @@ jobs:
       actions: read  # the runs of release.yml and of ci.yml
       attestations: read  # the attestations of the module zips of the v2 releases
     secrets:
-      SECURITY_SLACK_WEBHOOK_URL: ${{ secrets.SECURITY_SLACK_WEBHOOK_URL }}
+      PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL: >-
+        ${{ secrets.PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL }}
 
   # Weekly: .github/scripts/digest.sh posts the security digest to SECURITY_SLACK_WEBHOOK_URL,
   # even when nothing needs attention: the open Dependabot pull requests, the accepted
@@ -950,7 +976,7 @@ jobs:
       - name: Write and post the digest
         env:
           GH_TOKEN: ${{ github.token }}
-          SECURITY_SLACK_WEBHOOK_URL: ${{ secrets.SECURITY_SLACK_WEBHOOK_URL }}
+          SECURITY_SLACK_WEBHOOK_URL: ${{ secrets.PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL }}
         run: .github/scripts/digest.sh
 
   # Weekly: tools/cmd/specsnap -check-live fetches the control plane's and the cloud PDP's
@@ -1034,7 +1060,7 @@ jobs:
       - name: Post the result
         if: always()
         env:
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SLACK_WEBHOOK_URL: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
           OUTCOME: ${{ steps.drift.outcome }}
           MODELS: ${{ steps.models.outcome }}
         run: |
@@ -1220,7 +1246,7 @@ jobs:
       - name: Post the result
         if: always()
         env:
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SLACK_WEBHOOK_URL: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
           OUTCOME: ${{ steps.report.outcome }}
         run: |
           token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
@@ -1255,14 +1281,16 @@ jobs:
           [[ $result == REGRESSION ]]
 
   # On a push to master, in the mode e2e and in a release: the end-to-end scenarios of tools/e2e
-  # against Permit, with the container PDP pinned by digest. The mode e2e runs from a manual run,
-  # and from e2e-pr.yml, which calls CI with it on a pull request from a branch of this
-  # repository. The job runs in the integration environment, which holds the secret
-  # PERMIT_E2E_PROJECT_KEY, a project-level API key of the project that its variable
-  # PERMIT_PROJECT names; only the steps that call the Permit API get the key. It sweeps the
-  # project's scratch environments older than 24 hours, those of the legs and those that the
-  # scenarios create, whose keys start with a run prefix (sweep-envs.sh), then creates the leg's
-  # own, gosdk-ci-<run>-<attempt>-pinned (e2e-env.sh create), and exports its API key once it is
+  # against Permit, at PERMIT_E2E_API_URL, with the container PDP pinned by digest. The mode e2e
+  # runs from a manual run, and from e2e-pr.yml, which calls CI with it on a pull request from a
+  # branch of this repository. The job runs in the integration environment. It reads the
+  # organization secret PERMITIO_SDK_CI_PROJECT_API_KEY, a project-level API key of the CI
+  # project, as PERMIT_E2E_PROJECT_KEY; the scripts read the project from the key's scope. Only
+  # the steps that call the Permit API get the key, and a workflow that calls CI passes it, as a
+  # called workflow gets only the secrets its caller passes. It sweeps the project's scratch
+  # environments older than 24 hours, those of the legs and those that the scenarios create,
+  # whose keys start with a run prefix (sweep-envs.sh), then creates the leg's own,
+  # gosdk-ci-<run>-<attempt>-pinned (e2e-env.sh create), and exports its API key once it is
   # masked. Without the secret, a pull request and a manual run from a ref other than master,
   # such as a release/* branch, pass with a notice, and a push to master, a release and a manual
   # run from master fail. pdp-up.sh starts the PDP as a step with the environment's key, on
@@ -1302,13 +1330,12 @@ jobs:
           cache: false
       - name: Sweep the scratch environments older than 24 hours
         env:
-          PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMIT_E2E_PROJECT_KEY }}
+          PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
         run: .github/scripts/sweep-envs.sh
       - name: Create the scratch environment
         id: env
         env:
-          PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMIT_E2E_PROJECT_KEY }}
-          PERMIT_E2E_PROJECT: ${{ vars.PERMIT_PROJECT }}
+          PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
           MODE: ${{ inputs.mode }}
         run: .github/scripts/e2e-env.sh create "$LEG"
       - name: Start the PDP
@@ -1321,8 +1348,7 @@ jobs:
         id: tests
         if: steps.env.outputs.created == 'true'
         env:
-          PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMIT_E2E_PROJECT_KEY }}
-          PERMIT_E2E_PROJECT: ${{ vars.PERMIT_PROJECT }}
+          PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
           PERMIT_PDP_URL: http://127.0.0.1:7766
         run: |
           token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
@@ -1392,8 +1418,7 @@ jobs:
       - name: Delete the scratch environment
         if: always()
         env:
-          PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMIT_E2E_PROJECT_KEY }}
-          PERMIT_E2E_PROJECT: ${{ vars.PERMIT_PROJECT }}
+          PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
         run: .github/scripts/e2e-env.sh delete "$LEG"
 
   # Advisory, in the runs that run e2e: the scenarios against Permit with the newest release of
@@ -1434,8 +1459,7 @@ jobs:
       - name: Create the scratch environment
         id: env
         env:
-          PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMIT_E2E_PROJECT_KEY }}
-          PERMIT_E2E_PROJECT: ${{ vars.PERMIT_PROJECT }}
+          PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
           MODE: ${{ inputs.mode }}
         run: .github/scripts/e2e-env.sh create "$LEG"
       - name: Start the PDP
@@ -1448,8 +1472,7 @@ jobs:
         id: tests
         if: steps.env.outputs.created == 'true'
         env:
-          PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMIT_E2E_PROJECT_KEY }}
-          PERMIT_E2E_PROJECT: ${{ vars.PERMIT_PROJECT }}
+          PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
           PERMIT_PDP_URL: http://127.0.0.1:7766
         run: |
           token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
@@ -1490,8 +1513,7 @@ jobs:
       - name: Delete the scratch environment
         if: always()
         env:
-          PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMIT_E2E_PROJECT_KEY }}
-          PERMIT_E2E_PROJECT: ${{ vars.PERMIT_PROJECT }}
+          PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
         run: .github/scripts/e2e-env.sh delete "$LEG"
 
   # Advisory, in the runs that run e2e: the scenarios against Permit with the cloud PDP, at the
@@ -1528,15 +1550,13 @@ jobs:
       - name: Create the scratch environment
         id: env
         env:
-          PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMIT_E2E_PROJECT_KEY }}
-          PERMIT_E2E_PROJECT: ${{ vars.PERMIT_PROJECT }}
+          PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
           MODE: ${{ inputs.mode }}
         run: .github/scripts/e2e-env.sh create "$LEG"
       - name: Run the end-to-end tests
         if: steps.env.outputs.created == 'true'
         env:
-          PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMIT_E2E_PROJECT_KEY }}
-          PERMIT_E2E_PROJECT: ${{ vars.PERMIT_PROJECT }}
+          PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
           PERMIT_PDP_URL: https://cloudpdp.api.permit.io
         run: |
           token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
@@ -1555,8 +1575,7 @@ jobs:
       - name: Delete the scratch environment
         if: always()
         env:
-          PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMIT_E2E_PROJECT_KEY }}
-          PERMIT_E2E_PROJECT: ${{ vars.PERMIT_PROJECT }}
+          PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
         run: .github/scripts/e2e-env.sh delete "$LEG"
 
   # The one check to require. It runs whatever happened to the jobs it needs, since GitHub counts
@@ -1622,11 +1641,11 @@ jobs:
 
   # After CI, when CI failed on a push to master or in a release. On master it posts one line to
   # the ops channel, SLACK_WEBHOOK_URL, that names the check and links the run. A release passes
-  # no secret to the CI it calls, so here notify only warns that it has no webhook, and the
-  # notify-failure job of release.yml posts the failure. A pull request, a scheduled run and a
-  # manual run post nothing here; each scheduled job posts its own result, and a failed scheduled
-  # run is red in Actions. This job needs CI, so CI does not need it, and a pull request never
-  # runs it or reads its secret.
+  # the CI it calls only the key of the end-to-end jobs, no webhook, so here notify only warns
+  # that it has no webhook, and the notify-failure job of release.yml posts the failure. A pull
+  # request, a scheduled run and a manual run post nothing here; each scheduled job posts its own
+  # result, and a failed scheduled run is red in Actions. This job needs CI, so CI does not need
+  # it, and a pull request never runs it or reads its secret.
   notify-gate-failure:
     name: notify-gate-failure
     needs: ci
@@ -1647,7 +1666,7 @@ jobs:
           cache: false
       - name: Post the failure
         env:
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SLACK_WEBHOOK_URL: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
           MODE: ${{ inputs.mode || github.event_name }}
         run: |
           token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')

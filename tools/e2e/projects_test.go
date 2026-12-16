@@ -9,11 +9,12 @@ import (
 )
 
 // getProject checks that a client with the project-level API key of the run, and no WithScope,
-// gets the project of the scratch environment by its ID and by the key or the ID that the run
-// names it with: the same project, with the scratch environment's project ID, a key, a name and
-// its organization. local-only.txt lists the other calls of the projects: List, All and Create
-// need an organization-level API key, which the cloud lane does not have, and Update and Delete
-// would change the project that the lane runs in.
+// gets the project of the scratch environment by its ID and by its key: the same project, with
+// the scratch environment's project ID, a key, a name and its organization, whose key or ID the
+// run names it with. A live run names it by its ID, and a dry run by its key. local-only.txt
+// lists the other calls of the projects: List, All and Create need an organization-level API key,
+// which the cloud lane does not have, and Update and Delete would change the project that the
+// lane runs in.
 func getProject(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		c := s.client(t, s.cfg.projectKey)
@@ -22,9 +23,12 @@ func getProject(s *suite) func(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Get of the project %s by its ID: %v", s.env.ProjectID, err)
 		}
-		named, err := c.Projects.Get(ctx, s.cfg.project)
+		if byID.Key == "" {
+			t.Fatalf("Get of the project %s by its ID returned no key", s.env.ProjectID)
+		}
+		named, err := c.Projects.Get(ctx, byID.Key)
 		if err != nil {
-			t.Fatalf("Get of the project %s: %v", s.cfg.project, err)
+			t.Fatalf("Get of the project %s by its key %s: %v", s.env.ProjectID, byID.Key, err)
 		}
 		for _, p := range []*models.ProjectRead{byID, named} {
 			if p.ID != s.env.ProjectID || p.Key == "" || p.Name == "" || p.OrganizationID == "" {
@@ -33,9 +37,9 @@ func getProject(s *suite) func(t *testing.T) {
 					p.OrganizationID, s.env.ProjectID)
 			}
 		}
-		if s.cfg.project != named.Key && s.cfg.project != named.ID {
-			t.Errorf("Get of the project %s returned the project %q (ID %q), whose key and ID "+
-				"differ from it", s.cfg.project, named.Key, named.ID)
+		if s.cfg.project != byID.Key && s.cfg.project != byID.ID {
+			t.Errorf("the run names its project %s, but the project's key is %q and its ID %q",
+				s.cfg.project, byID.Key, byID.ID)
 		}
 	}
 }

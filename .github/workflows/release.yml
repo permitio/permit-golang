@@ -112,15 +112,19 @@ jobs:
           if-no-files-found: error
 
   # GitHub starts a called workflow only when the caller grants every permission that its jobs
-  # ask for, those that the mode release skips too; cicheck checks that this job does. The e2e
-  # jobs read their secrets in their own environment. No secret is passed: the called
-  # notify-gate-failure warns that it has no webhook, and notify-failure below posts instead.
+  # ask for, those that the mode release skips too; cicheck checks that this job does. A called
+  # workflow gets only the secrets that its caller passes, so this job passes the key of the
+  # end-to-end jobs, the organization secret PERMITIO_SDK_CI_PROJECT_API_KEY, by name, and no
+  # webhook: the called notify-gate-failure warns that it has none, and notify-failure below
+  # posts instead.
   gates:
     needs: validate
     # The workflow of the release's own commit, by its path, which cicheck and actionlint read.
     uses: ./.github/workflows/ci.yml  # zizmor: ignore[self-repository]
     with:
       mode: release
+    secrets:
+      PERMITIO_SDK_CI_PROJECT_API_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
     permissions:
       contents: read
       pull-requests: write  # vuln, which comments only on a pull request, and three skipped jobs
@@ -382,7 +386,7 @@ jobs:
       - name: Post the result
         if: always()
         env:
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SLACK_WEBHOOK_URL: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
           VERIFIED: ${{ steps.verify.outcome }}
           VERIFY_EXIT: ${{ steps.verify.outputs.code }}
           ATTESTED: ${{ steps.attest.outcome }}
@@ -439,7 +443,7 @@ jobs:
           cache: false
       - name: Post the failure
         env:
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SLACK_WEBHOOK_URL: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
           RESULTS: >-
             validate ${{ needs.validate.result }}, gates ${{ needs.gates.result }}, coverage
             ${{ needs.coverage.result }}, draft ${{ needs.draft.result }}, publish

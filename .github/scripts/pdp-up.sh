@@ -6,8 +6,7 @@
 #
 #   PDP_IMAGE               up: the image, such as permitio/pdp-v2:<version>@sha256:<digest>
 #   PERMIT_E2E_ENV_API_KEY  up: the API key of the scratch environment
-#   PERMIT_E2E_API_URL      up: the Permit API the PDP syncs from; https://api.permit.io when it
-#                           is not set
+#   PERMIT_E2E_API_URL      up: the Permit API the PDP syncs from, which ci.yml sets in its env
 #   PDP_PORT                the port of 127.0.0.1 that the PDP listens on; 7766 when it is not
 #                           set, the port that the SDK's default PDP URL names
 #   PDP_HEALTH_TIMEOUT      up: the seconds that the PDP has to become healthy; 300 when it is
@@ -92,7 +91,9 @@ image=${PDP_IMAGE:-}
   fail "PDP_IMAGE is not an image reference such as permitio/pdp-v2:<tag>@sha256:<digest>"
 [[ -n ${PERMIT_E2E_ENV_API_KEY:-} ]] ||
   fail "PERMIT_E2E_ENV_API_KEY is not set; e2e-env.sh create exports it"
-control_plane=${PERMIT_E2E_API_URL:-https://api.permit.io}
+control_plane=${PERMIT_E2E_API_URL:-}
+[[ -n $control_plane ]] || fail "PERMIT_E2E_API_URL is not set; ci.yml sets it to the URL of" \
+  "the Permit API in its env, and a local run sets it as CONTRIBUTING.md says"
 timeout=${PDP_HEALTH_TIMEOUT:-300}
 [[ $timeout =~ ^[1-9][0-9]{0,3}$ ]] || fail "PDP_HEALTH_TIMEOUT is not a number of seconds"
 command -v curl >/dev/null 2>&1 || fail "curl is not installed"

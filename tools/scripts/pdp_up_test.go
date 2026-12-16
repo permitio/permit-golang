@@ -60,7 +60,7 @@ type pdpRun struct {
 }
 
 // runPDPUp runs pdp-up.sh with args and the stub docker first on PATH: with the pinned image,
-// the environment's key, the PDP's port at port and vars replacing or adding to that.
+// the environment's key, an API URL, the PDP's port at port and vars replacing or adding to that.
 func runPDPUp(t *testing.T, port string, vars map[string]string, args ...string) pdpRun {
 	t.Helper()
 	root := t.TempDir()
@@ -72,7 +72,7 @@ func runPDPUp(t *testing.T, port string, vars map[string]string, args ...string)
 		"PATH":     filepath.Join(root, "stub") + string(os.PathListSeparator) + inherited,
 		"STUB_LOG": log, "STUB_STATE": "", "STUB_RM": "", "PDP_IMAGE": pinnedImage,
 		"PDP_PORT": port, "PDP_HEALTH_TIMEOUT": "", "PERMIT_E2E_ENV_API_KEY": fakeEnvKey,
-		"PERMIT_E2E_API_URL": "",
+		"PERMIT_E2E_API_URL": "https://api.example.com",
 	}
 	maps.Copy(all, loopbackEnv)
 	maps.Copy(all, vars)
@@ -147,7 +147,7 @@ func TestPDPUp(t *testing.T) {
 	health := startHealth(t, 1)
 	port := health.port
 
-	run := runPDPUp(t, port, map[string]string{"PERMIT_E2E_API_URL": "https://api.example.com"},
+	run := runPDPUp(t, port, map[string]string{"PERMIT_E2E_API_URL": "https://api.example.test"},
 		"up")
 
 	if run.exit != 0 {
@@ -158,7 +158,7 @@ func TestPDPUp(t *testing.T) {
 	}
 	wantRun := "run --detach --name permit-e2e-pdp --publish 127.0.0.1:" + port +
 		":7000 --env PDP_API_KEY --env PDP_CONTROL_PLANE " + pinnedImage + "|PDP_API_KEY=" +
-		fakeEnvKey + "|PDP_CONTROL_PLANE=https://api.example.com\n"
+		fakeEnvKey + "|PDP_CONTROL_PLANE=https://api.example.test\n"
 	if !strings.Contains(run.docker, "pull --quiet "+pinnedImage+"|") ||
 		!strings.Contains(run.docker, wantRun) {
 		t.Errorf("docker was run with:\n%s\nwant a pull, and the line %q", run.docker, wantRun)
@@ -180,10 +180,9 @@ func TestPDPUp(t *testing.T) {
 	assertNoSecret(t, run.scriptResult)
 }
 
-// TestPDPUpDefaults checks the settings that up takes when they are not set: the PDP syncs from
-// https://api.permit.io, listens on 127.0.0.1:7766, the port of the SDK's default PDP URL, and
-// has 300 seconds to become healthy. The container has stopped, so up fails before it asks
-// /healthy on that fixed port.
+// TestPDPUpDefaults checks the settings that up takes when they are not set: the PDP listens on
+// 127.0.0.1:7766, the port of the SDK's default PDP URL, and has 300 seconds to become healthy.
+// The container has stopped, so up fails before it asks /healthy on that fixed port.
 func TestPDPUpDefaults(t *testing.T) {
 	t.Parallel()
 
@@ -194,7 +193,7 @@ func TestPDPUpDefaults(t *testing.T) {
 	}
 	wantRun := "run --detach --name permit-e2e-pdp --publish 127.0.0.1:7766:7000 --env " +
 		"PDP_API_KEY --env PDP_CONTROL_PLANE " + pinnedImage + "|PDP_API_KEY=" + fakeEnvKey +
-		"|PDP_CONTROL_PLANE=https://api.permit.io\n"
+		"|PDP_CONTROL_PLANE=https://api.example.com\n"
 	if !strings.Contains(run.docker, wantRun) {
 		t.Errorf("docker was run with:\n%s\nwant the line %q", run.docker, wantRun)
 	}
@@ -347,6 +346,12 @@ func TestPDPUpDidNotRun(t *testing.T) {
 			name: "no key", args: []string{"up"},
 			vars: map[string]string{"PERMIT_E2E_ENV_API_KEY": ""},
 			want: "PERMIT_E2E_ENV_API_KEY is not set; e2e-env.sh create exports it",
+		},
+		{
+			name: "no API URL", args: []string{"up"},
+			vars: map[string]string{"PERMIT_E2E_API_URL": ""},
+			want: "PERMIT_E2E_API_URL is not set; ci.yml sets it to the URL of the Permit API in " +
+				"its env, and a local run sets it as CONTRIBUTING.md says",
 		},
 		{
 			name: "no image", args: []string{"up"}, vars: map[string]string{"PDP_IMAGE": ""},

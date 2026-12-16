@@ -37,8 +37,8 @@ const e2eJob = "  e2e:\n" + e2eIfLines +
 	"    runs-on: ubuntu-24.04\n    timeout-minutes: 30\n    environment: integration\n" +
 	"    env:\n      LEG: pinned\n" +
 	"    steps:\n      - name: Create the scratch environment\n        env:\n" +
-	"          PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMIT_E2E_PROJECT_KEY }}\n" +
-	"          PERMIT_E2E_PROJECT: ${{ vars.PERMIT_PROJECT }}\n" +
+	"          PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}\n" +
+	"          MODE: ${{ inputs.mode }}\n" +
 	"        run: .github/scripts/e2e-env.sh create pinned\n" +
 	"      - name: Start the PDP\n        id: pdp\n        env:\n" +
 	"          PDP_IMAGE: " + pinnedPDP + "\n" +
@@ -53,13 +53,18 @@ const e2eJob = "  e2e:\n" + e2eIfLines +
 	"      - name: Delete the scratch environment\n        if: always()\n" +
 	"        run: .github/scripts/e2e-env.sh delete pinned\n"
 
+// passKey passes the key of the CI project, the one secret of the end-to-end jobs, to a call of
+// the CI workflow, as a called workflow gets only the secrets its caller passes.
+const passKey = "    secrets:\n" +
+	"      PERMITIO_SDK_CI_PROJECT_API_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}\n"
+
 // e2ePR is the pull request lane of the end-to-end tests, which follows every rule.
 const e2ePR = "name: e2e (pull request)\non:\n  pull_request:\npermissions: {}\n" +
 	"concurrency:\n  group: e2e-pr-${{ github.event.pull_request.number }}\njobs:\n" +
 	"  e2e:\n    if: >-\n" +
 	"      github.event.pull_request.head.repo.full_name == github.repository &&\n" +
 	"      github.actor != 'dependabot[bot]'\n" +
-	"    uses: ./.github/workflows/ci.yml\n    with:\n      mode: e2e\n" +
+	"    uses: ./.github/workflows/ci.yml\n    with:\n      mode: e2e\n" + passKey +
 	"  skipped:\n    if: >-\n" +
 	"      github.event.pull_request.head.repo.full_name != github.repository ||\n" +
 	"      github.actor == 'dependabot[bot]'\n" +
@@ -76,7 +81,7 @@ const (
 	releaseCall = "name: release\non: workflow_dispatch\npermissions: {}\n" +
 		"concurrency:\n  group: release-${{ github.sha }}\njobs:\n" +
 		"  gates:\n    uses: ./.github/workflows/ci.yml\n    with:\n      mode: release\n" +
-		"    permissions:\n      contents: read\n"
+		passKey + "    permissions:\n      contents: read\n"
 )
 
 // withRelease returns the changes that add the e2e job and the pull request lane, make the test
@@ -114,7 +119,7 @@ func withE2E(from, to string) []change {
 func TestCheckE2E(t *testing.T) {
 	const (
 		ciE2E      = ".github/workflows/ci.yml"
-		secretRead = "${{ secrets.PERMIT_E2E_PROJECT_KEY }}"
+		secretRead = "${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}"
 		sameRepo   = "github.event.pull_request.head.repo.full_name == github.repository && " +
 			"github.actor != 'dependabot[bot]'"
 		laneIf = "      github.event.pull_request.head.repo.full_name == github.repository &&\n" +
@@ -307,8 +312,9 @@ func TestCheckE2E(t *testing.T) {
 			name:    "an e2e job reading the secret outside the integration environment",
 			changes: withE2E("    environment: integration\n", ""), wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: " + ciE2E + ":87: job e2e reads the secret PERMIT_E2E_PROJECT_KEY " +
-					"outside the integration environment; give it environment: integration",
+				"cicheck: " + ciE2E + ":87: job e2e reads the secret " +
+					"PERMITIO_SDK_CI_PROJECT_API_KEY outside the integration environment; give " +
+					"it environment: integration",
 			},
 		},
 		{
@@ -316,8 +322,8 @@ func TestCheckE2E(t *testing.T) {
 			changes:  withE2E("environment: integration", "environment: production"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"job e2e reads the secret PERMIT_E2E_PROJECT_KEY outside the integration " +
-					"environment",
+				"job e2e reads the secret PERMITIO_SDK_CI_PROJECT_API_KEY outside the " +
+					"integration environment",
 			},
 		},
 		{
@@ -358,12 +364,12 @@ func TestCheckE2E(t *testing.T) {
 		{
 			name: "another secret in the integration environment",
 			changes: withE2E(secretRead, secretRead+"\n          WEBHOOK: "+
-				"${{ secrets.SLACK_WEBHOOK_URL }}"),
+				"${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}"),
 			wantExit: exitFailed,
 			wantStdout: []string{
 				"cicheck: " + ciE2E + ":89: job e2e runs in the integration environment and " +
-					"reads the secret SLACK_WEBHOOK_URL; read only the secrets PERMIT_E2E_* " +
-					"there\n",
+					"reads the secret PERMITIO_RND_SLACK_WEBHOOK_URL; read only the secret " +
+					"PERMITIO_SDK_CI_PROJECT_API_KEY there\n",
 			},
 		},
 		{
@@ -372,7 +378,8 @@ func TestCheckE2E(t *testing.T) {
 				"${{ secrets.PERMIT_API_KEY }}"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"job e2e reads secrets.PERMIT_API_KEY, which only the v1 lane reads",
+				"job e2e reads secrets.PERMIT_API_KEY, which no workflow may read: only the v1 " +
+					"lane reads it",
 			},
 		},
 		{
@@ -381,30 +388,30 @@ func TestCheckE2E(t *testing.T) {
 				"GO_VERSION: ${{ env[matrix.go] }}\n          ENV: ${{ vars.PERMIT_ENV }}")},
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: " + ciE2E + ":43: job test reads vars.PERMIT_ENV, which only the v1 " +
-					"lane reads",
+				"cicheck: " + ciE2E + ":43: job test reads vars.PERMIT_ENV, which no workflow " +
+					"may read: only the v1 lane reads it",
 			},
 		},
 		{
 			name: "the secret in brackets in a job without an environment",
 			changes: []change{inCI("GO_VERSION: ${{ env[matrix.go] }}",
 				"GO_VERSION: ${{ env[matrix.go] }}\n          KEY: "+
-					"${{ secrets[ 'PERMIT_E2E_PROJECT_KEY' ] }}")},
+					"${{ secrets[ 'PERMITIO_SDK_CI_PROJECT_API_KEY' ] }}")},
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"job test reads the secret PERMIT_E2E_PROJECT_KEY outside the integration " +
-					"environment",
+				"job test reads the secret PERMITIO_SDK_CI_PROJECT_API_KEY outside the " +
+					"integration environment",
 			},
 		},
 		{
 			name: "the secret after another read in one value",
 			changes: []change{inCI("GO_VERSION: ${{ env[matrix.go] }}",
 				"GO_VERSION: ${{ env[matrix.go] }}\n          KEY: "+
-					"${{ vars.PERMIT_PROJECT }}-${{ secrets.PERMIT_E2E_PROJECT_KEY }}")},
+					"${{ vars.NAME }}-${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}")},
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"job test reads the secret PERMIT_E2E_PROJECT_KEY outside the integration " +
-					"environment",
+				"job test reads the secret PERMITIO_SDK_CI_PROJECT_API_KEY outside the " +
+					"integration environment",
 			},
 		},
 		{
@@ -414,8 +421,9 @@ func TestCheckE2E(t *testing.T) {
 			wantExit: exitFailed,
 			wantStdout: []string{
 				"cicheck: " + ciE2E + ":20: the workflow's env: reads the secret " +
-					"PERMIT_E2E_PROJECT_KEY, which would reach every job of the workflow; read " +
-					"it in the env of a step of a job in the integration environment\n",
+					"PERMITIO_SDK_CI_PROJECT_API_KEY, which would reach every job of the " +
+					"workflow; read it in the env of a step of a job in the integration " +
+					"environment\n",
 			},
 		},
 		{
@@ -424,8 +432,8 @@ func TestCheckE2E(t *testing.T) {
 				"  WEEKLY_CRON: \"0 1 * * 1\"\n  V1: ${{ vars.PERMIT_ENV }}\n")},
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: " + ciE2E + ":20: the workflow's env: reads vars.PERMIT_ENV, which " +
-					"only the v1 lane reads\n",
+				"cicheck: " + ciE2E + ":20: the workflow's env: reads vars.PERMIT_ENV, which no " +
+					"workflow may read: only the v1 lane reads it\n",
 			},
 		},
 		{
@@ -435,7 +443,7 @@ func TestCheckE2E(t *testing.T) {
 			wantExit: exitFailed,
 			wantStdout: []string{
 				"cicheck: " + ciE2E + ":13: the workflow's on: reads secrets.PERMIT_API_KEY, " +
-					"which only the v1 lane reads\n",
+					"which no workflow may read: only the v1 lane reads it\n",
 			},
 		},
 		{
@@ -613,6 +621,346 @@ func TestCheckE2E(t *testing.T) {
 	}
 }
 
+// TestCheckSecrets checks which secrets and variables the workflows read: the key of the CI
+// project, an organization secret that reaches every job of the repository, only in the
+// end-to-end jobs, and in a call of the CI workflow that runs them, passed there by name; only
+// the two Slack webhooks of the organization; and none of the retired settings.
+func TestCheckSecrets(t *testing.T) {
+	const (
+		ciE2E     = ".github/workflows/ci.yml"
+		goVersion = "GO_VERSION: ${{ env[matrix.go] }}"
+		keyRead   = "${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}"
+		laneCall  = "      mode: e2e\n" + passKey
+		otherFile = ".github/workflows/other.yml"
+		calledYML = ".github/workflows/called.yml"
+		called    = "on:\n  workflow_call:\npermissions: {}\njobs:\n  x:\n" +
+			"    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n" +
+			"      - run: .github/scripts/wrap.sh\n"
+		caller = "on: push\npermissions: {}\njobs:\n  call:\n" +
+			"    uses: ./.github/workflows/called.yml\n"
+	)
+	inTest := func(line string) change {
+		return inCI(goVersion, goVersion+"\n          "+line)
+	}
+	inLane := func(from, to string) change { return change{file: e2ePRFile, from: from, to: to} }
+	retired := func(read, reason string) string {
+		return "cicheck: " + ciE2E + ":43: job test reads " + read + ", which no workflow " +
+			"may read: " + reason + "\n"
+	}
+	lowerKey := "job test reads the secret PERMITIO_SDK_CI_PROJECT_API_KEY outside the " +
+		"integration environment"
+	tests := []checkCase{
+		{
+			name:       "the key in lower case in a job that is not an end-to-end job",
+			changes:    []change{inTest("KEY: ${{ secrets.permitio_sdk_ci_project_api_key }}")},
+			wantExit:   exitFailed,
+			wantStdout: []string{"cicheck: " + ciE2E + ":43: " + lowerKey},
+		},
+		{
+			name:       "the key in lower case by index",
+			changes:    []change{inTest("KEY: ${{ secrets['permitio_sdk_ci_project_api_key'] }}")},
+			wantExit:   exitFailed,
+			wantStdout: []string{"cicheck: " + ciE2E + ":43: " + lowerKey},
+		},
+		{
+			name:       "the key under the context in upper case",
+			changes:    []change{inTest("KEY: ${{ SECRETS.PERMITIO_SDK_CI_PROJECT_API_KEY }}")},
+			wantExit:   exitFailed,
+			wantStdout: []string{"cicheck: " + ciE2E + ":43: " + lowerKey},
+		},
+		{
+			name: "the support channel's webhook in lower case", changes: []change{
+				inTest("HOOK: ${{ secrets.permitio_support_github_slack_webhook_url }}"),
+			},
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: " + ciE2E + ":43: job test reads the secret " +
+					"PERMITIO_SUPPORT_GITHUB_SLACK_WEBHOOK_URL; the only Slack and webhook",
+			},
+		},
+		{
+			name:     "the R&D channel's old webhook in lower case",
+			changes:  []change{inTest("HOOK: ${{ secrets.slack_webhook_url }}")},
+			wantExit: exitFailed,
+			wantStdout: []string{retired("secrets.SLACK_WEBHOOK_URL",
+				"read the organization secret PERMITIO_RND_SLACK_WEBHOOK_URL")},
+		},
+		{
+			name:     "the project as a variable in lower case",
+			changes:  []change{inTest("PROJECT: ${{ vars.permit_project }}")},
+			wantExit: exitFailed,
+			wantStdout: []string{retired("vars.PERMIT_PROJECT", "the end-to-end jobs read the "+
+				"project from the scope of the secret PERMITIO_SDK_CI_PROJECT_API_KEY")},
+		},
+		{
+			name: "a call of another workflow with the key in lower case",
+			changes: []change{
+				{file: calledYML, to: called},
+				{file: otherFile, to: caller + "    secrets:\n      KEY: " +
+					"${{ secrets.permitio_sdk_ci_project_api_key }}\n"},
+			},
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: " + otherFile + ":4: job call passes the secret " +
+					"PERMITIO_SDK_CI_PROJECT_API_KEY to ./.github/workflows/called.yml",
+			},
+		},
+		{
+			name: "the pull request lane passes the key in lower case", wantExit: exitPassed,
+			changes: append(withE2E("", ""), inLane(passKey, "    secrets:\n"+
+				"      permitio_sdk_ci_project_api_key: "+
+				"${{ secrets['permitio_sdk_ci_project_api_key'] }}\n")),
+		},
+		{
+			name: "the key in the env of the e2e job",
+			changes: withE2E("    env:\n      LEG: pinned\n",
+				"    env:\n      LEG: pinned\n      KEY: "+keyRead+"\n"),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: " + ciE2E + ":85: job e2e reads the secret " +
+					"PERMITIO_SDK_CI_PROJECT_API_KEY in its env:; read it only in the env: of a " +
+					"step that calls the Permit API, so that only that step gets it\n",
+			},
+		},
+		{
+			name: "the key in an input of a step of the e2e job",
+			changes: withE2E("        run: .github/scripts/e2e-env.sh create pinned\n",
+				"        run: .github/scripts/e2e-env.sh create pinned\n"+
+					"      - uses: ./.github/actions/setup\n        with:\n          key: "+
+					keyRead+"\n"),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"job e2e reads the secret PERMITIO_SDK_CI_PROJECT_API_KEY in the with: of a " +
+					"step; read it only in the env: of a step",
+			},
+		},
+		{
+			name: "the R&D channel's old webhook", changes: []change{
+				inTest("HOOK: ${{ secrets.SLACK_WEBHOOK_URL }}"),
+			},
+			wantExit: exitFailed,
+			wantStdout: []string{retired("secrets.SLACK_WEBHOOK_URL",
+				"read the organization secret PERMITIO_RND_SLACK_WEBHOOK_URL")},
+		},
+		{
+			name: "the security channel's old webhook", changes: []change{
+				inTest("HOOK: ${{ secrets.SECURITY_SLACK_WEBHOOK_URL }}"),
+			},
+			wantExit: exitFailed,
+			wantStdout: []string{retired("secrets.SECURITY_SLACK_WEBHOOK_URL",
+				"read the organization secret PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL")},
+		},
+		{
+			name: "the old key of the end-to-end jobs as a secret",
+			changes: append(withE2E(keyRead, "${{ secrets.PERMIT_E2E_PROJECT_KEY }}"),
+				inTest("KEY: ${{ secrets.PERMIT_E2E_PROJECT_KEY }}")),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: " + ciE2E + ":89: job e2e reads secrets.PERMIT_E2E_PROJECT_KEY, which " +
+					"no workflow may read: the end-to-end jobs read the organization secret " +
+					"PERMITIO_SDK_CI_PROJECT_API_KEY\n",
+				retired("secrets.PERMIT_E2E_PROJECT_KEY", "the end-to-end jobs read the "+
+					"organization secret PERMITIO_SDK_CI_PROJECT_API_KEY"),
+			},
+		},
+		{
+			name:     "the project as a variable",
+			changes:  []change{inTest("PROJECT: ${{ vars.PERMIT_PROJECT }}")},
+			wantExit: exitFailed,
+			wantStdout: []string{retired("vars.PERMIT_PROJECT", "the end-to-end jobs read the "+
+				"project from the scope of the secret PERMITIO_SDK_CI_PROJECT_API_KEY")},
+		},
+		{
+			name: "the workflow's env reads the old webhook",
+			changes: []change{inCI("  WEEKLY_CRON: \"0 1 * * 1\"\n",
+				"  WEEKLY_CRON: \"0 1 * * 1\"\n  HOOK: ${{ secrets.SLACK_WEBHOOK_URL }}\n")},
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: " + ciE2E + ":20: the workflow's env: reads secrets.SLACK_WEBHOOK_URL, " +
+					"which no workflow may read: read the organization secret " +
+					"PERMITIO_RND_SLACK_WEBHOOK_URL\n",
+			},
+		},
+		{
+			name: "the support channel's webhook", changes: []change{
+				inTest("HOOK: ${{ secrets.PERMITIO_SUPPORT_GITHUB_SLACK_WEBHOOK_URL }}"),
+			},
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: " + ciE2E + ":43: job test reads the secret " +
+					"PERMITIO_SUPPORT_GITHUB_SLACK_WEBHOOK_URL; the only Slack and webhook " +
+					"secrets that a workflow reads are PERMITIO_RND_SLACK_WEBHOOK_URL, of the " +
+					"R&D channel, and PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL, of the " +
+					"security channel\n",
+			},
+		},
+		{
+			name:       "another webhook",
+			changes:    []change{inTest("HOOK: ${{ secrets.DEPLOY_WEBHOOK }}")},
+			wantExit:   exitFailed,
+			wantStdout: []string{"job test reads the secret DEPLOY_WEBHOOK; the only Slack and"},
+		},
+		{
+			name: "another Slack secret in the workflow's on:",
+			changes: []change{inCI("        options: [pr, weekly]\n",
+				"        options: [pr, weekly]\n        default: ${{ secrets.SLACK_TOKEN }}\n")},
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: " + ciE2E + ":13: the workflow's on: reads the secret SLACK_TOKEN; " +
+					"the only Slack and webhook secrets that a workflow reads are",
+			},
+		},
+		{
+			name: "the two webhooks of the organization", wantExit: exitPassed,
+			changes: []change{inTest("RND: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}\n" +
+				"          SECURITY: ${{ secrets.PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL }}")},
+		},
+		{
+			name: "a job of another workflow in the integration environment reads the key",
+			changes: append(withE2E("", ""), change{
+				file: otherFile,
+				to: "on: push\npermissions: {}\njobs:\n  leak:\n    runs-on: ubuntu-24.04\n" +
+					"    timeout-minutes: 5\n    environment: integration\n    steps:\n" +
+					"      - env:\n          KEY: " + keyRead + "\n" +
+					"        run: .github/scripts/wrap.sh\n",
+			}),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: " + otherFile + ":10: job leak reads the secret " +
+					"PERMITIO_SDK_CI_PROJECT_API_KEY, but it is not an end-to-end job, one that " +
+					"E2E_JOBS of the CI workflow names; an organization secret reaches every job " +
+					"of the repository, so only the end-to-end jobs may read it\n",
+			},
+		},
+		{
+			name: "a call of CI passes the key as an input",
+			changes: append(withE2E("", ""), inLane("      mode: e2e\n",
+				"      mode: e2e\n      key: "+keyRead+"\n")),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: " + e2ePRFile + ":15: job e2e reads the secret " +
+					"PERMITIO_SDK_CI_PROJECT_API_KEY in its with:; pass " +
+					"PERMITIO_SDK_CI_PROJECT_API_KEY under secrets:, not as an input\n",
+			},
+		},
+		{
+			name:     "the pull request lane without the key",
+			changes:  append(withE2E("", ""), inLane(laneCall, "      mode: e2e\n")),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: " + e2ePRFile + ":8: job e2e calls ./.github/workflows/ci.yml in the " +
+					"mode e2e without the secret PERMITIO_SDK_CI_PROJECT_API_KEY; a called " +
+					"workflow gets only the secrets that its caller passes, so its end-to-end " +
+					"jobs would have no key: pass PERMITIO_SDK_CI_PROJECT_API_KEY: " +
+					"${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}\n",
+			},
+		},
+		{
+			name: "the pull request lane passes every secret",
+			changes: append(withE2E("", ""), inLane(laneCall,
+				"      mode: e2e\n    secrets: inherit\n")),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: " + e2ePRFile + ":8: job e2e passes secrets: inherit to " +
+					"./.github/workflows/ci.yml, which gives each of its jobs every secret, the " +
+					"key of the CI project too; pass the secrets that it needs by name\n",
+			},
+		},
+		{
+			name: "the pull request lane passes a webhook too",
+			changes: append(withE2E("", ""), inLane(laneCall, laneCall+
+				"      HOOK: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}\n")),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: " + e2ePRFile + ":17: job e2e passes the secret HOOK to " +
+					"./.github/workflows/ci.yml; a call of the CI workflow passes only " +
+					"PERMITIO_SDK_CI_PROJECT_API_KEY\n",
+			},
+		},
+		{
+			name: "the pull request lane passes another secret as the key",
+			changes: append(withE2E("", ""), inLane(passKey, "    secrets:\n"+
+				"      PERMITIO_SDK_CI_PROJECT_API_KEY: ${{ secrets.OTHER_KEY }}\n")),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: " + e2ePRFile + ":16: job e2e passes PERMITIO_SDK_CI_PROJECT_API_KEY " +
+					"to ./.github/workflows/ci.yml as \"${{ secrets.OTHER_KEY }}\"; pass " +
+					"${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}\n",
+			},
+		},
+		{
+			name: "a release without the key",
+			changes: withRelease(strings.Replace(releaseCall, passKey, "", 1) +
+				"      pull-requests: write\n"),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: " + releaseFile + ":7: job gates calls ./.github/workflows/ci.yml in " +
+					"the mode release without the secret PERMITIO_SDK_CI_PROJECT_API_KEY",
+			},
+		},
+		{
+			name: "a call of CI in the mode pr with the key",
+			changes: withRelease(strings.Replace(releaseCall, "mode: release", "mode: pr", 1) +
+				"      pull-requests: write\n"),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: " + releaseFile + ":7: job gates passes the secret " +
+					"PERMITIO_SDK_CI_PROJECT_API_KEY to ./.github/workflows/ci.yml in the mode " +
+					"pr, which runs no end-to-end job; pass it only in the modes e2e and release\n",
+			},
+		},
+		{
+			name: "a call of another workflow with the key",
+			changes: []change{
+				{file: calledYML, to: called},
+				{file: otherFile, to: caller + "    secrets:\n      KEY: " + keyRead + "\n"},
+			},
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: " + otherFile + ":4: job call passes the secret " +
+					"PERMITIO_SDK_CI_PROJECT_API_KEY to ./.github/workflows/called.yml; only the " +
+					"end-to-end jobs of the CI workflow read it\n",
+			},
+		},
+		{
+			name: "a call of another workflow with every secret",
+			changes: []change{
+				{file: calledYML, to: called},
+				{file: otherFile, to: caller + "    secrets: inherit\n"},
+			},
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: " + otherFile + ":4: job call passes secrets: inherit to " +
+					"./.github/workflows/called.yml",
+			},
+		},
+		{
+			name: "a call of another workflow with a webhook", wantExit: exitPassed,
+			changes: []change{
+				{file: calledYML, to: called},
+				{file: otherFile, to: caller + "    secrets:\n      HOOK: >-\n" +
+					"        ${{ secrets.PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL }}\n"},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			workflows := writeRepository(t, withChanges(t, tt.changes))
+
+			exit, stdout, _ := runCicheck(t, "-workflows", workflows)
+
+			if exit != tt.wantExit {
+				t.Errorf("exit = %d, want %d; stdout:\n%s", exit, tt.wantExit, stdout)
+			}
+			for _, want := range tt.wantStdout {
+				if !strings.Contains(stdout, want) {
+					t.Errorf("stdout does not contain %q:\n%s", want, stdout)
+				}
+			}
+		})
+	}
+}
+
 // stopRun is the start of a run: that stops workflow commands, in a step of a job of ci.yml.
 const stopRun = "          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \\n')\n" +
 	"          echo \"::stop-commands::$token\"\n" +
@@ -627,7 +975,7 @@ const advisoryLegStart = e2eIfLines +
 // createStep and deleteStep create and delete the scratch environment of a job's leg.
 const (
 	createStep = "      - name: Create the scratch environment\n        env:\n" +
-		"          PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMIT_E2E_PROJECT_KEY }}\n" +
+		"          PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}\n" +
 		"        run: .github/scripts/e2e-env.sh create \"$LEG\"\n"
 	deleteStep = "      - name: Delete the scratch environment\n        if: always()\n" +
 		"        run: .github/scripts/e2e-env.sh delete \"$LEG\"\n"
@@ -938,8 +1286,8 @@ func TestCheckE2ELegs(t *testing.T) {
 			name: "the cloud leg reading the secret outside the integration environment",
 			job:  cloudJob, from: noDeploy, to: "", wantExit: exitFailed,
 			wantStdout: []string{
-				at + "167: job e2e-cloudpdp reads the secret PERMIT_E2E_PROJECT_KEY outside the " +
-					"integration environment",
+				at + "167: job e2e-cloudpdp reads the secret PERMITIO_SDK_CI_PROJECT_API_KEY " +
+					"outside the integration environment",
 			},
 		},
 		{

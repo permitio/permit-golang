@@ -31,8 +31,8 @@ import (
 
 var dryRun = flag.Bool("upgrade.dryrun", false, "run offline against the fake of tools/e2e/fake")
 
-// The settings of a live run: the scratch environment of an end-to-end job, which
-// .github/scripts/e2e-env.sh create exports, and the URL of the Permit API.
+// The settings of a live run: the URL of the Permit API, which ci.yml sets in its env, and the
+// scratch environment of an end-to-end job, which .github/scripts/e2e-env.sh create exports.
 const (
 	envAPIURL    = "PERMIT_E2E_API_URL"
 	envProjectID = "PERMIT_E2E_PROJECT_ID"
@@ -125,17 +125,15 @@ func start(t *testing.T) *run {
 			t.Skip("TestUpgrade runs with -upgrade.dryrun, or live in the scratch environment " +
 				"that .github/scripts/e2e-env.sh create exports")
 		}
-		for _, name := range []string{envProjectID, envEnvID} {
+		for _, name := range []string{envAPIURL, envProjectID, envEnvID} {
 			if getenv(name) == "" {
-				t.Fatalf("%s is set, and %s is not; a live run needs %s, %s and %s, which "+
-					".github/scripts/e2e-env.sh create exports", envEnvAPIKey, name, envProjectID,
-					envEnvID, envEnvAPIKey)
+				t.Fatalf("%s is set, and %s is not; a live run needs %s, the URL of the Permit "+
+					"API, which ci.yml sets in its env, and %s, %s and %s, which "+
+					".github/scripts/e2e-env.sh create exports", envEnvAPIKey, name, envAPIURL,
+					envProjectID, envEnvID, envEnvAPIKey)
 			}
 		}
 		r.apiURL = getenv(envAPIURL)
-		if r.apiURL == "" {
-			r.apiURL = "https://api.permit.io"
-		}
 		r.env = framework.ExistingEnvironment(getenv(envProjectID), getenv(envEnvID), "",
 			getenv(envEnvAPIKey))
 		r.registerTeardown(t)

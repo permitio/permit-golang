@@ -1605,10 +1605,13 @@ github.com/permitio/permit-golang/v2/tools/scripts TestGitEnvTurnsOffMaintenance
 github.com/permitio/permit-golang/v2/tools/scripts TestScriptsFindTheirRootByLink
 
 github.com/permitio/permit-golang/v2/tools/cmd/cicheck TestCheckE2E
+github.com/permitio/permit-golang/v2/tools/cmd/cicheck TestCheckSecrets
 github.com/permitio/permit-golang/v2/tools/scripts TestCIAggregateE2EJobs
 github.com/permitio/permit-golang/v2/tools/scripts TestE2EEnvCreate
 github.com/permitio/permit-golang/v2/tools/scripts TestE2EEnvMasksBeforeExport
 github.com/permitio/permit-golang/v2/tools/scripts TestE2EEnvCreateFails
+github.com/permitio/permit-golang/v2/tools/scripts TestE2EEnvRefusesAKeyNotOfAProject
+github.com/permitio/permit-golang/v2/tools/scripts TestE2EEnvFollowsNoRedirect
 github.com/permitio/permit-golang/v2/tools/scripts TestE2EEnvWithoutTheSecret
 github.com/permitio/permit-golang/v2/tools/scripts TestE2EEnvDelete
 github.com/permitio/permit-golang/v2/tools/scripts TestE2EEnvDidNotRun

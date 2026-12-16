@@ -746,8 +746,10 @@ When you add or remove a git hook, change `EXPECTED_HOOKS`.
 
 cicheck checks these rules and the workflows' hardening: every action pinned to a commit SHA with
 a version comment, `persist-credentials: false`, `cache: false` and an exact Go version on every
-`setup-go`, a pinned runner and a timeout on every job, no `${{` in a `run:`, the secrets of the
-end-to-end jobs read only in the `integration` environment, an end-to-end job that sets its leg
+`setup-go`, a pinned runner and a timeout on every job, no `${{` in a `run:`, the key of the
+end-to-end jobs read only by them, in the `integration` environment and in the `env:` of a step, and
+passed by name to a called workflow, never with `secrets: inherit`, no Slack or webhook secret but
+the organization's two, whatever the case of the names, an end-to-end job that sets its leg
 as `LEG`, runs the tests of that leg, checks the list of required tests of that leg, deletes its
 environment under `if: always()` and, when required, starts a PDP pinned by digest (the rules of
 each leg are in [The advisory legs](#the-advisory-legs)), `e2e-pr.yml` as the one workflow
@@ -1039,13 +1041,13 @@ post names the owner and the day, 7 days on, by which a pull request must fix it
 
 | Job | When | Channel |
 | --- | --- | --- |
-| `security-scan` | Mondays and Thursdays (`SECURITY_CRON`), and in a manual run with the mode `security` | `SECURITY_SLACK_WEBHOOK_URL` |
-| `tag-watchdog` | A push of a tag `v*`, Mondays and Thursdays, and in the mode `security`, when a tag was not published by the release rules or the check did not run | `SECURITY_SLACK_WEBHOOK_URL` |
-| `digest` | Mondays (`WEEKLY_CRON`), and in the mode `weekly` | `SECURITY_SLACK_WEBHOOK_URL` |
-| `mutation (weekly)` | Mondays, and in the mode `weekly` | `SLACK_WEBHOOK_URL` |
-| `spec-drift` | Mondays, and in the mode `weekly` | `SLACK_WEBHOOK_URL` |
-| `bench` | A push to `master`, Mondays and the mode `weekly`, when the benchmarks regressed or their report did not complete | `SLACK_WEBHOOK_URL` |
-| `notify-gate-failure` | After `CI`, when it failed on a push to `master`, such as when `e2e` failed; in a release, the `notify-failure` job of `release.yml` posts the failure instead | `SLACK_WEBHOOK_URL` |
+| `security-scan` | Mondays and Thursdays (`SECURITY_CRON`), and in a manual run with the mode `security` | `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` |
+| `tag-watchdog` | A push of a tag `v*`, Mondays and Thursdays, and in the mode `security`, when a tag was not published by the release rules or the check did not run | `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` |
+| `digest` | Mondays (`WEEKLY_CRON`), and in the mode `weekly` | `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` |
+| `mutation (weekly)` | Mondays, and in the mode `weekly` | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
+| `spec-drift` | Mondays, and in the mode `weekly` | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
+| `bench` | A push to `master`, Mondays and the mode `weekly`, when the benchmarks regressed or their report did not complete | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
+| `notify-gate-failure` | After `CI`, when it failed on a push to `master`, such as when `e2e` failed; in a release, the `notify-failure` job of `release.yml` posts the failure instead | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 
 Each post starts with one line, `<repo> <check>: <result>. <details>. <run URL>`, which
 `tools/cmd/notify` writes and posts; the security scan and the digest put their report under it,
@@ -1099,7 +1101,8 @@ Keep in the file only the lines of the findings to accept, set the secret from i
 file:
 
 ```sh
-gh secret set GITLEAKS_HISTORY_ACCEPT_SHA256 -R permitio/permit-golang < "$digests"
+gh secret set GITLEAKS_HISTORY_ACCEPT_SHA256 --env security-scan -R permitio/permit-golang \
+  < "$digests"
 trash "$digests"
 ```
 
@@ -1114,16 +1117,23 @@ GITHUB_REPOSITORY=permitio/permit-golang DEPENDABOT_ALERTS_TOKEN="$(gh auth toke
 
 The scan needs these settings, which a maintainer makes before its first run on `master`:
 
-- the secrets `SECURITY_SLACK_WEBHOOK_URL` and `SLACK_WEBHOOK_URL`, the incoming webhooks of the
-  security channel and of the channel for releases, failures, the weekly mutation report, spec
-  drift and benchmark regressions;
-- the environment `security-scan`, which deploys only from `master`, with the secret
-  `DEPENDABOT_ALERTS_TOKEN`: a fine-grained token that can read this repository's Dependabot
-  alerts and nothing else. Create the environment before the job first runs, since GitHub
+- the organization secrets `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` and
+  `PERMITIO_RND_SLACK_WEBHOOK_URL`, the incoming webhooks of the security channel and of the
+  channel for releases, failures, the weekly mutation report, spec drift and benchmark
+  regressions, which the organization shares with this repository. The steps that post read
+  them as `SECURITY_SLACK_WEBHOOK_URL` and `SLACK_WEBHOOK_URL`, the names that notify reads;
+- the environment `security-scan`, which deploys only from `master`, with two secrets:
+  `DEPENDABOT_ALERTS_TOKEN`, a fine-grained token that can read this repository's Dependabot
+  alerts and nothing else, and `GITLEAKS_HISTORY_ACCEPT_SHA256`, once the secrets of the findings
+  it accepts are revoked. Create the environment before the job first runs, since GitHub
   creates an environment that a job names without any rule. Until the token is set,
-  `dependabot-alerts` does not complete and the job fails;
-- the secret `GITLEAKS_HISTORY_ACCEPT_SHA256`, once the secrets of the findings it accepts are
-  revoked. Without it, every finding is new.
+  `dependabot-alerts` does not complete and the job fails; without the list of digests, every
+  finding is new.
+
+The other settings of the workflows are the `integration` environment and the organization
+secret `PERMITIO_SDK_CI_PROJECT_API_KEY` of the end-to-end jobs (see
+[Against Permit](#against-permit)), and the `release` environment of a release (see
+[Releases](#releases)).
 
 ### Digest
 
@@ -1230,7 +1240,8 @@ runs `specsnap -check-live`, which fetches the control plane's and the cloud PDP
 their snapshots as `-refresh` does, and compares them with the committed ones, and compares the
 digest of Docker Hub's `latest` `permitio/pdp-v2` with the image of `pdp-container.json`. It
 uploads the live snapshots as the `spec-snapshots` artifact, and posts the result to
-`SLACK_WEBHOOK_URL`. When something drifted, the post names the owner, `@permitio/r-d`, and the
+`PERMITIO_RND_SLACK_WEBHOOK_URL`. When something drifted, the post names the owner,
+`@permitio/r-d`, and the
 day, 7 days on, by which a pull request must refresh `tools/specs`; when specsnap exits 2, it
 says the check did not complete. The job fails in both cases. A step after the check runs the
 [API coverage](#api-coverage) report with `-live`, against the live snapshots, and adds it to
@@ -1613,14 +1624,14 @@ go -C tools test -c -race -tags e2e -o ../bin/e2e.test ./e2e
 (cd tools/e2e && ../../bin/e2e.test -e2e.dryrun)
 ```
 
-Without `-e2e.dryrun`, `TestCloud` runs against the Permit API, or the one at
-`PERMIT_E2E_API_URL`, such as a local stack, with the project-level key in
-`PERMIT_E2E_PROJECT_KEY`, in the project that `PERMIT_E2E_PROJECT` names, with the run and the
-attempt in `GITHUB_RUN_ID` and `GITHUB_RUN_ATTEMPT` and the leg that `-e2e.leg` gives, by default
-`pinned`, the leg of the pinned PDP container that the `e2e` job runs, and skips when the key is
-not set. It runs in the scratch environment that
-`.github/scripts/e2e-env.sh create` made for the run, which exports its ID, its project's ID
-and its API key, and deletes it afterwards (see [Against Permit](#against-permit)); the SDK's
+Without `-e2e.dryrun`, `TestCloud` runs against the Permit API at `PERMIT_E2E_API_URL`, which
+`ci.yml` sets in its `env`, or another such as a local stack, with the project-level key in
+`PERMIT_E2E_PROJECT_KEY`, with the run and the attempt in `GITHUB_RUN_ID` and
+`GITHUB_RUN_ATTEMPT` and the leg that `-e2e.leg` gives, by default `pinned`, the leg of the
+pinned PDP container that the `e2e` job runs, and skips when the key is not set. It runs in the
+scratch environment that `.github/scripts/e2e-env.sh create` made for the run in the key's
+project, which exports its ID, its project's ID, `PERMIT_E2E_PROJECT_ID`, and its API key, and
+deletes it afterwards (see [Against Permit](#against-permit)); the SDK's
 clients reach the PDP at `PERMIT_PDP_URL`. `-e2e.record` keeps its request record for
 apicoverage. `tools/e2e/required.txt` lists the tests that every run of the scenarios against
 the PDP container must run and pass, and `tools/e2e/required-cloudpdp.txt` those of a run of the
@@ -1721,11 +1732,14 @@ API and a stub `docker`, for its leg, `pinned`:
   delete. It deletes no other environment, at any age, and fails on a key that is not
   project-level or that the API refuses. A delete that fails, or a scope or a list that it cannot
   read for another reason, is a warning, and the job goes on: the sweep of a later run tries again.
-- `.github/scripts/e2e-env.sh create <leg>`: creates the leg's scratch environment, reads its API
-  key, masks it with `::add-mask::` before anything else, and then exports it with the
-  environment's ID and its project's ID. Without `PERMIT_E2E_PROJECT_KEY`, a pull request and a
-  manual run from a ref other than `master` pass with a notice, and a push to `master`, a release
-  and a manual run from `master` fail, so that they never pass without the tests.
+- `.github/scripts/e2e-env.sh create <leg>`: reads the key's project from its scope,
+  `GET /v2/api-key/scope`, as the sweep does, and fails on a key whose scope is not a project,
+  such as an environment-level or an organization-level key; creates the leg's scratch
+  environment in that project, reads its API key, masks it with `::add-mask::` before anything
+  else, and then exports it with the environment's ID and its project's ID. Without
+  `PERMIT_E2E_PROJECT_KEY`, a pull request and a manual run from a ref other than `master` pass
+  with a notice, and a push to `master`, a release and a manual run from `master` fail, so that
+  they never pass without the tests.
 - `.github/scripts/pdp-up.sh up`: starts the container PDP as a step, with the environment's API
   key, on `127.0.0.1:7766`, and waits up to 300 seconds of elapsed time for `/healthy`. A
   service container would start before any step, when no key of the run exists yet. `pdp-up.sh
@@ -1742,33 +1756,48 @@ API and a stub `docker`, for its leg, `pinned`:
   an image other than the one that `lock.json` records for it. cicheck checks that the step
   comes after the one that starts the PDP, under
   `if: always() && steps.<id>.outcome == 'success'` with that step's `id`.
-- `.github/scripts/e2e-env.sh delete <leg>`: deletes the environment, and warns that it leaked
-  when the delete fails; a later sweep deletes it.
+- `.github/scripts/e2e-env.sh delete <leg>`: reads the project from the key's scope again,
+  deletes the environment, and warns that it leaked when the scope or the delete fails; a later
+  sweep deletes it.
 
 Runs of the job do not wait for each other: each works in a scratch environment of its own, and
 the sweep deletes only environments older than 24 hours. A failure of `e2e` on a push to
 `master` or in a release fails `CI`, which is posted to Slack: on `master` by
 `notify-gate-failure`; in a release by the `notify-failure` job of `release.yml`.
 
-The job runs in the GitHub environment `integration`, to which a maintainer adds the secret
-before the lane's first run. It deploys from `master`, from pull requests (`refs/pull/*/merge`)
-and from `release/*` branches: a manual run from another branch fails before its first step,
-and one from a `release/*` branch passes with a notice while the secret is missing. It holds:
+The job runs in the GitHub environment `integration`, which deploys from `master`, from pull
+requests (`refs/pull/*/merge`) and from `release/*` branches: a manual run from another branch fails
+before its first step, and one from a `release/*` branch passes with a notice while the key is
+missing. The jobs read the key from the organization secret `PERMITIO_SDK_CI_PROJECT_API_KEY`, which
+the organization shares with this repository, as `PERMIT_E2E_PROJECT_KEY`: a project-level API key
+of the CI project, one that can create, read and delete the project's environments and read their
+API keys. An environment-level key cannot; `e2e-env.sh` names the key level that is missing when the
+API answers 401 or 403. The lane has no organization-level key (`tools/e2e/keys.yaml`). The scripts
+read the project from the key's scope, so no setting names it. They and the tests read the URL of
+the API from `PERMIT_E2E_API_URL`, which `ci.yml` sets in its `env`, and have no default.
 
-- the secret `PERMIT_E2E_PROJECT_KEY`: a project-level API key of the project of these tests, one
-  that can create, read and delete the project's environments and read their API keys. An
-  environment-level key cannot; `e2e-env.sh` names the key level that is missing when the API
-  answers 401 or 403. The lane has no organization-level key (`tools/e2e/keys.yaml`);
-- the variable `PERMIT_PROJECT`: the key of that project.
+A called workflow gets only the secrets that its caller passes, whatever their level, so
+`e2e-pr.yml` and the `gates` job of `release.yml` each pass `ci.yml` that one secret by name,
+`PERMITIO_SDK_CI_PROJECT_API_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}`. `ci.yml`
+declares it under `on.workflow_call.secrets`, with the other secrets that it reads, which no call
+passes: actionlint types the secrets of the whole workflow, its own runs too, from that list. A
+secret of the same name in the `integration` environment would take precedence over the
+organization's, so the environment holds no secret of that name.
 
-cicheck checks that only a job in that environment reads a secret named `PERMIT_E2E_*`, and that
-no workflow reads `PERMIT_API_KEY` or `PERMIT_ENV`, the v1 lane's settings, which the environment
-holds too. To run a leg from your machine with such a key, against Permit, or against a local
-stack at `PERMIT_E2E_API_URL` that the PDP container reaches too, such as one at
-`host.docker.internal`, as `pdp-up.sh` gives the container that URL:
+An organization secret reaches every job of the repository, so cicheck checks that only an
+end-to-end job, in the `integration` environment, reads `PERMITIO_SDK_CI_PROJECT_API_KEY`, and only
+in the `env:` of a step, so that only the steps that call the API get it; that such a job reads no
+other secret; that a call of `ci.yml` passes only that secret, by name, in the modes `e2e` and
+`release`, and that no call passes `secrets: inherit`; and that no workflow reads a retired setting:
+`PERMIT_API_KEY` or `PERMIT_ENV`, the v1 lane's, the secret `PERMIT_E2E_PROJECT_KEY`, the variable
+`PERMIT_PROJECT`, or the webhooks `SLACK_WEBHOOK_URL` and `SECURITY_SLACK_WEBHOOK_URL`. GitHub
+matches the names of secrets and variables in any case, and so does cicheck. To run a leg from your
+machine with such a key, against Permit, or against a local stack at `PERMIT_E2E_API_URL` that the
+PDP container reaches too, such as one at `host.docker.internal`, as `pdp-up.sh` gives the container
+that URL:
 
 ```sh
-export PERMIT_E2E_PROJECT_KEY=... PERMIT_E2E_PROJECT=<project key>
+export PERMIT_E2E_PROJECT_KEY=... PERMIT_E2E_API_URL=https://api.permit.io
 export GITHUB_RUN_ID=<a number of your own> GITHUB_RUN_ATTEMPT=1 GITHUB_ENV="$(mktemp)"
 .github/scripts/e2e-env.sh create local
 set -a && . "$GITHUB_ENV" && set +a
@@ -1804,7 +1833,7 @@ environments of every leg.
 
 Both are in `ADVISORY_JOBS`, so a new release of the PDP or a change of the cloud PDP that fails
 them makes `CI` warn and never fails it, on `master`, in a release or on a pull request. Each uses
-the `integration` environment with `deployment: false`: it gets the secret, under the
+the `integration` environment with `deployment: false`: it gets the key, under the
 environment's branch policies, but makes no deployment, so that a failure of it cannot stand in
 the way of the successful deployment to `integration` that a pull request into `master` needs,
 which the `e2e` job makes.
@@ -1815,7 +1844,7 @@ scratch environment by the leg. It runs `go test` on `./e2e` with `-e2e.leg "$LE
 `PERMIT_PDP_URL` of its leg's PDP: `http://127.0.0.1:7766`, the container that `pdp-up.sh` starts,
 or on the leg `cloudpdp` the origin of the URL of the `pdp-cloud` entry of
 `tools/specs/lock.json`. It checks the list of required tests of its leg, deletes its environment
-under `if: always()`, reads the secret only in `integration`, and checks the spec of the PDP
+under `if: always()`, reads the key only in `integration`, and checks the spec of the PDP
 container that it starts. The legs `latest` and `cloudpdp` are in `ADVISORY_JOBS`, and an advisory
 leg sets `deployment: false`; the leg `latest` starts an image with a tag and no digest; and the
 leg `cloudpdp` starts no container and uploads no artifact.
@@ -1852,11 +1881,12 @@ HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 \
   go -C tools/upgrade test -race -count=1 -p 2 -timeout 5m ./... -args -upgrade.dryrun
 ```
 
-Without it, `TestUpgrade` runs against the Permit API, or the one at `PERMIT_E2E_API_URL`, in the
-scratch environment whose API key, ID and project ID `.github/scripts/e2e-env.sh create` exports
-as `PERMIT_E2E_ENV_API_KEY`, `PERMIT_E2E_ENV_ID` and `PERMIT_E2E_PROJECT_ID`, and skips without
-the key. The `e2e` job runs it so after the end-to-end tests, in the same environment, and checks
-its output against `tools/upgrade/required.txt`.
+Without it, `TestUpgrade` runs against the Permit API at `PERMIT_E2E_API_URL`, which `ci.yml`
+sets in its `env`, in the scratch environment whose API key, ID and project ID
+`.github/scripts/e2e-env.sh create` exports as `PERMIT_E2E_ENV_API_KEY`, `PERMIT_E2E_ENV_ID` and
+`PERMIT_E2E_PROJECT_ID`, and skips without the key. The `e2e` job runs it so after the
+end-to-end tests, in the same environment, and checks its output against
+`tools/upgrade/required.txt`.
 
 The module pins v1.3.0 on purpose, so its Dependabot entry ignores that requirement and updates
 the rest. The requirement took v1.3.0, this repository's own release, without the 7-day
@@ -2296,10 +2326,12 @@ Its jobs run in order, and each stops the release when it fails, except `gates`,
 
 The workflow reads these settings by name: the `release` environment and its reviewers, which
 hold the variable `RELEASE_APP_CLIENT_ID` and the secret `RELEASE_APP_PRIVATE_KEY` of the release
-GitHub App; the `integration` environment of the end-to-end jobs; and the secret
-`SLACK_WEBHOOK_URL`. Without the App's settings, `publish` fails before it asks for a token, and
-the draft stays a draft. A run that fails before `publish` leaves at most a draft, which only
-maintainers see: delete it, fix the cause in a pull request, and run the workflow again.
+GitHub App; the `integration` environment of the end-to-end jobs and the organization secret
+`PERMITIO_SDK_CI_PROJECT_API_KEY`, which `gates` passes to the CI it calls; and the
+organization secret `PERMITIO_RND_SLACK_WEBHOOK_URL`. Without the App's settings, `publish`
+fails before it asks for a token, and the draft stays a draft. A run that fails before `publish`
+leaves at most a draft, which only maintainers see: delete it, fix the cause in a pull request,
+and run the workflow again.
 
 ### Checking a release
 
@@ -2417,7 +2449,8 @@ commit and a reason, within the retention period, as v1.3.0 is. The file also li
 published before these rules, v0 and v1 up to v1.2.8, each at its commit.
 
 On a finding, or when it could not read or check the tags, the releases, the runs or the
-attestations, it posts to `SECURITY_SLACK_WEBHOOK_URL` and fails. When a release run of a v2 tag
+attestations, it posts to `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` and fails.
+When a release run of a v2 tag
 published it and then failed, as when `verify` failed, the zip has no attestation yet, and the
 watchdog names that run and its conclusion: re-run its failed jobs, as the `verify` row above
 says, and the tag passes once `verify` attests the zip; when `verify` cannot pass, go to step 2

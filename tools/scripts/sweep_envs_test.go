@@ -383,6 +383,13 @@ func TestSweepEnvsDidNotRun(t *testing.T) {
 			vars:  map[string]string{"PERMIT_E2E_API_URL": "https://api.example.com/v2"},
 			want:  "PERMIT_E2E_API_URL is not an http or https URL of a host",
 		},
+		{
+			name:  "no API URL",
+			reply: sweepReplies(t, projectScope, envs, nil),
+			vars:  map[string]string{"PERMIT_E2E_API_URL": ""},
+			want: "PERMIT_E2E_API_URL is not set; ci.yml sets it to the URL of the Permit API in " +
+				"its env, and a local run sets it as CONTRIBUTING.md says",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -417,12 +424,14 @@ func TestSweepEnvsDidNotRun(t *testing.T) {
 }
 
 // TestSweepEnvsWithoutTheKey checks that without PERMIT_E2E_PROJECT_KEY there is nothing to
-// sweep, and the sweep sends no request.
+// sweep, whatever PERMIT_E2E_API_URL is, and the sweep sends no request.
 func TestSweepEnvsWithoutTheKey(t *testing.T) {
 	t.Parallel()
 	fake, url := startFakePermit(t, sweepReplies(t, projectScope, nil, nil))
 
-	result := runSweep(t, url, map[string]string{"PERMIT_E2E_PROJECT_KEY": ""})
+	result := runSweep(t, url, map[string]string{
+		"PERMIT_E2E_PROJECT_KEY": "", "PERMIT_E2E_API_URL": "",
+	})
 
 	if result.exit != 0 || !strings.Contains(result.stdout,
 		"PERMIT_E2E_PROJECT_KEY is not set, so there is nothing to sweep") {

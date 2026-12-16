@@ -1428,6 +1428,8 @@ literal:
   v1's `Scope`, which held resource roles and not a filter, as
   [M-environments-11](#M-environments-11) says. A nil
   `Include` or `Exclude` is left out, and an empty list that is not nil sends `[]`.
+- `DeleteTargetOnlyConditionSets` is new: v1 could not send it. False, its zero value, is left
+  out, and the copy deletes no condition set of the target.
 
 `Copy` is sent again only after a 429, as [M-wire-5](#M-wire-5) says, as the API may have copied
 the environment when a request got no complete reply. It needs a project-level API key, or an

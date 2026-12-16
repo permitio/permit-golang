@@ -687,7 +687,7 @@ requires: it fails unless every job it needs succeeded, or was not selected for 
 | `dependency-review` | Pull requests only: fails when the pull request adds a dependency with a known vulnerability of high or critical severity; see [Secret scan and dependency review](#secret-scan-and-dependency-review). |
 | `api-surface` | Pull requests only: checks that `MIGRATION.md` covers the v1 API while the base is v1, and otherwise fails on a breaking change to the API without the `breaking` label; see [Public surface and migration](#public-surface-and-migration). |
 | `release-dryrun` | Pull requests only: the checks of a release that need no release, on the pull request's head, through `.github/scripts/release-dryrun.sh`, offline. It never tags, creates a release or reads a secret; see [Checking a release](#checking-a-release). |
-| `security-scan-pr` | Pull requests only: the [security scan](#scheduled-scans-and-alerts), TruffleHog included, without its secrets: it does not read the Dependabot alerts, and it counts each finding in the history as new. It posts nothing. |
+| `security-scan-pr` | Pull requests only: the [security scan](#scheduled-scans-and-alerts), TruffleHog included, without its secrets: it does not read the Dependabot alerts, and it says that the history was scanned, not what is in it. It posts nothing. |
 | `spec-drift-pr` | Pull requests only: the checks of `spec-drift`, through `.github/scripts/spec-drift-report.sh`. A difference adds a notice and passes; a check that did not complete fails. |
 | `prek-upstream` | Weekly: runs every hook with prek's built-in versions of the pre-commit-hooks hooks and with the upstream hooks (`PREK_NO_FAST_PATH=1`), and fails when they report a hook differently. |
 | `mutation (weekly)` | Weekly: mutation tests of every Go file of both modules, of `tools/upgrade` and of `skills/permit-golang-v2-migration`, with no threshold; it reports the efficacy in the job summary, uploads what mutationgate printed as the artifact `mutation-report`, and fails only when the run does not complete. |
@@ -1168,14 +1168,16 @@ manual run, the post of where the secrets are, the open Dependabot pull requests
 Dependabot alerts and the newer releases. A missing summary is an alert that says why, never a
 clean result.
 
-The history scan prints counts only: `history: N findings, M accepted, K new`; without
-`GITLEAKS_HISTORY_ACCEPT_SHA256` its state says that every finding is new. Where a new finding is
-goes to the file that `LOCATIONS_FILE` names only. A finding is accepted when the sha256 of its gitleaks fingerprint
-is in the secret `GITLEAKS_HISTORY_ACCEPT_SHA256`, one digest per line. The list is a secret, not
-a file, so the repository names no commit or file of an accepted finding. Every digest must match
-a finding, or the source did not complete: the scan may have missed part of the history. Accept a
-finding only once the secret it holds is revoked. TruffleHog's log must count a scan that read
-something and verified as many secrets as it printed, or `verified-secrets` did not complete.
+The history scan prints counts only: `history: N findings, M accepted, K new`. Without
+`GITLEAKS_HISTORY_ACCEPT_SHA256`, as on a pull request, nothing says which findings are known, so
+a scan that found something prints only that it completed, and the report leaves it out; one that
+did not complete still fails. Where a new finding is goes to the file that `LOCATIONS_FILE` names
+only. A finding is accepted when the sha256 of its gitleaks fingerprint is in the secret
+`GITLEAKS_HISTORY_ACCEPT_SHA256`, one digest per line. The list is a secret, not a file, so the
+repository names no commit or file of an accepted finding. Every digest must match a finding, or
+the source did not complete: the scan may have missed part of the history. Accept a finding only
+once the secret it holds is revoked. TruffleHog's log must count a scan that read something and
+verified as many secrets as it printed, or `verified-secrets` did not complete.
 
 To list the digests of the findings, with where each is, run this on your own clone with the full
 history. It refuses to run in GitHub Actions, whose log is public, and to write the file inside
@@ -1219,7 +1221,7 @@ The scan needs these settings, which a maintainer makes before its first run on 
   it accepts are revoked. Create the environment before the job first runs, since GitHub
   creates an environment that a job names without any rule. Until the token is set,
   `dependabot-alerts` does not run and the Slack message has no part for it; without the list of
-  digests, every finding is new.
+  digests, the Slack message counts every finding as new.
 
 The other settings of the workflows are the `integration` environment and the organization
 secret `PERMITIO_SDK_CI_PROJECT_API_KEY` of the end-to-end jobs (see

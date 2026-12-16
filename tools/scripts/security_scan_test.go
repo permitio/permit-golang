@@ -258,9 +258,8 @@ func TestSecurityScan(t *testing.T) {
 		t.Fatal(err)
 	}
 	const (
-		notSet = "history: 0 findings, 0 accepted, 0 new; GITLEAKS_HISTORY_ACCEPT_SHA256 is not " +
-			"set, so every finding is new"
-		noCount = "security-scan: TruffleHog's log does not count a scan that read something " +
+		noFinding = "history: 0 findings, 0 accepted, 0 new"
+		noCount   = "security-scan: TruffleHog's log does not count a scan that read something " +
 			"and verified the "
 	)
 	tests := []scanCase{
@@ -273,14 +272,14 @@ func TestSecurityScan(t *testing.T) {
 				"security-scan: consumer-v2-latest\nsecurity-scan: " + module +
 					" has no release yet\n",
 				cleanLog,
-				" scanned 1 commits of every ref\n" + notSet + "\n",
+				" scanned 1 commits of every ref\n" + noFinding + "\n",
 				"secreport: Clean: all 6 scans completed, and none found anything.\n" +
 					"secreport: Security scan: PASS\n",
 			},
 			wantSummary: []string{
 				"## Security scan: PASS\n\nClean: all 6 scans completed, and none found anything.",
 				"| consumer-v2-latest | PASS; no release yet |\n",
-				"| history-secrets | PASS; " + notSet + " |\n",
+				"| history-secrets | PASS; " + noFinding + " |\n",
 			},
 			wantJSON: []string{
 				`"trees":[{"name":"master-floor"` + clean + `,{"name":"master-ceiling"` + clean +
@@ -354,8 +353,8 @@ func TestSecurityScan(t *testing.T) {
 		},
 		{
 			// Values that secreport would reject are cut or dropped, so no finding is lost.
-			name: "an alert and a key with values longer than the report accepts", keys: 1,
-			keyDir: strings.Repeat("d/", 150),
+			name: "an alert and a key with values longer than the report accepts", keys: 2,
+			accepted: 1, keyDir: strings.Repeat("d/", 150),
 			files: map[string]string{
 				"alerts.json": `[{"security_advisory":{"ghsa_id":"GHSA-(x)","severity":` +
 					`"critical"},"security_vulnerability":{"package":{"name":"` +
@@ -365,14 +364,33 @@ func TestSecurityScan(t *testing.T) {
 			wantExit: 0,
 			wantStdout: []string{
 				"secreport: dependabot-alerts: FINDINGS (exit 1); 1 open alerts\n",
-				"secreport: history-secrets: FINDINGS (exit 1); history: 1 findings, 0 " +
+				"secreport: history-secrets: FINDINGS (exit 1); history: 2 findings, 1 " +
 					"accepted, 1 new",
 			},
 			wantLocations: []string{
 				"new history finding permit-api-key: " +
-					(strings.Repeat("d/", 150) + "key1.go:1")[:197] + "..., commit ",
+					(strings.Repeat("d/", 150) + "key2.go:1")[:197] + "..., commit ",
 			},
 			private: []string{"GHSA-(x)", strings.Repeat("p", 197)},
+		},
+		{
+			// A pull request has no accepted digests, and its log is public. The outputs, which
+			// the log doesn't show, still hold the counts.
+			name: "findings in the history without the accepted digests", keys: 3, wantExit: 0,
+			wantStdout: []string{
+				" scanned 4 commits of every ref\nhistory: the scan completed; " +
+					"GITLEAKS_HISTORY_ACCEPT_SHA256 is not set, so what it found is not " +
+					"reported\n",
+				"secreport: Clean: all 5 scans completed, and none found anything.\n" +
+					"secreport: Security scan: PASS\n",
+			},
+			wantOutputs: "history_exit=1\nhistory_findings=3\nhistory_new=3\nalerts_exit=0\n" +
+				"alerts=0\n",
+			wantLocations: []string{"new history finding permit-api-key: key3.go:1, commit "},
+			wantNot: []string{
+				"leaks found", "3 findings", "3 new;", "history-secrets:", "private findings",
+				"::warning",
+			},
 		},
 		{
 			name: "an accepted digest that matches no finding", keys: 2, accepted: 2,

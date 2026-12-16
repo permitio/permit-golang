@@ -42,11 +42,12 @@
 # Its log and the report print counts only: "history: N findings, M accepted, K new". A finding
 # is accepted when the sha256 of its fingerprint is in GITLEAKS_HISTORY_ACCEPT_SHA256. Every
 # accepted digest must match a finding: one that matches none makes the source exit 2, since the
-# scan may have missed part of the history. Without the variable, every finding is new, and the
-# source's state says so. TruffleHog's output and log are never printed. TruffleHog's log must
-# count a scan that read something and verified as many secrets as it printed, or the source exits
-# 2. A value that a scanner or GitHub reports is cut to fit the report, so that no finding is
-# lost.
+# scan may have missed part of the history. Without the variable, as on a pull request, nothing
+# says which findings are known: the log says only that the scan completed, and the report leaves
+# the source out, when it found something. TruffleHog's output and log are never printed.
+# TruffleHog's log must count a scan that read something and verified as many secrets as it
+# printed, or the source exits 2. A value that a scanner or GitHub reports is cut to fit the
+# report, so that no finding is lost.
 #
 # secreport (tools/cmd/secreport) reports the sources with -findings report: findings are listed
 # and pass, a source that did not complete fails, and so does a verified secret (-fail-on
@@ -400,9 +401,11 @@ TOML
     --report-format json --report-path "$work/history.json" \
     "--log-opts=--full-history --all --text" "$work/mirror.git") >"$work/gitleaks.log" 2>&1 ||
     code=$?
-  # The log without the colors gitleaks gives it, which the job summary would show as text.
+  # The log without the colors gitleaks gives it, which the job summary would show as text, and
+  # without its count of findings, which check_history prints when it may.
   esc=$'\033'
-  plain=$(sed "s/$esc\\[[0-9;]*m//g" "$work/gitleaks.log") || return 2
+  plain=$(sed -e "s/$esc\\[[0-9;]*m//g" -e '/ WRN leaks found: /d' "$work/gitleaks.log") ||
+    return 2
   if [[ -n $plain ]]; then
     printf '%s\n' "$plain"
   fi
@@ -432,9 +435,11 @@ TOML
 }
 
 # check_history compares the history's findings with the accepted digests, and returns the
-# source's exit code.
+# source's exit code. It sets history_reported to false when it completed, found something and
+# has no accepted digest, so that the report leaves the source out.
 check_history() {
-  local name=history-secrets total accepted=0 unmatched new_list='' index=0 digest note='' state
+  local name=history-secrets total accepted=0 unmatched new_list='' index=0 digest state
+  local reported=true
   scan_history || return 2
   printf '%s\n' "$accept_list" | tr -d ' \t\r' | sed '/^$/d' >"$work/accepted" || return 2
   if grep -Evq '^[0-9a-f]{64}$' "$work/accepted"; then
@@ -445,9 +450,6 @@ check_history() {
   if [[ -n $(sort "$work/accepted" | uniq -d) ]]; then
     echo "security-scan: GITLEAKS_HISTORY_ACCEPT_SHA256 lists a digest twice"
     return 2
-  fi
-  if [[ ! -s $work/accepted ]]; then
-    note="; GITLEAKS_HISTORY_ACCEPT_SHA256 is not set, so every finding is new"
   fi
   : >"$work/matched"
   while IFS= read -r digest; do
@@ -470,9 +472,15 @@ check_history() {
   fi
   history_findings=$total
   history_new=$((total - accepted))
-  state="history: $total findings, $accepted accepted, $history_new new$note"
-  echo "$state"
-  echo "$state" >"$results/$name.state"
+  if [[ $total -gt 0 && ! -s $work/accepted ]]; then
+    reported=false
+    echo "history: the scan completed; GITLEAKS_HISTORY_ACCEPT_SHA256 is not set, so what it" \
+      "found is not reported"
+  else
+    state="history: $total findings, $accepted accepted, $history_new new"
+    echo "$state"
+    echo "$state" >"$results/$name.state"
+  fi
   if [[ $unmatched -gt 0 ]]; then
     echo "security-scan: $unmatched accepted digests in GITLEAKS_HISTORY_ACCEPT_SHA256 match" \
       "no finding: the scan may have missed part of the history, or the list is out of date"
@@ -482,6 +490,7 @@ check_history() {
     package: ("\(.File):\(.StartLine)" | clip(200)), version: (.Commit // "" | .[0:12]),
     fix: "revoke the secret, then add the sha256 of its fingerprint to the accepted digests",
     private: true}' "$work/history.json" >"$results/$name.findings" || return 2
+  history_reported=$reported
   [[ $total -eq $accepted ]] || return 1
 }
 
@@ -607,6 +616,7 @@ go -C tools build -o "$root/bin/secreport" ./cmd/secreport || fail "building sec
 
 history_findings=''
 history_new=''
+history_reported=true
 verified_count=''
 alerts_count=''
 echo "security-scan: preparing govulncheck, vulnscan, Trivy and the ceiling with vuln.sh"
@@ -630,7 +640,9 @@ else
     "not read; the GITHUB_TOKEN cannot read them"
 fi
 run_source history-secrets check_history
-names+=(history-secrets)
+if [[ $history_reported == true ]]; then
+  names+=(history-secrets)
+fi
 report=(bin/secreport -id security-scan -title "Security scan" -dir "$results" -findings report)
 if [[ $trufflehog == run ]]; then
   run_source verified-secrets check_verified

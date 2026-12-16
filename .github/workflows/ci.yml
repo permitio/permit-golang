@@ -1016,10 +1016,11 @@ jobs:
 
   # Pull requests only: the scan of security-scan, TruffleHog included, so that a change that
   # breaks it shows before the merge. It runs in no environment and reads no secret, as a pull
-  # request may come from a fork, so it doesn't read the Dependabot alerts, and it counts each
-  # finding in the history as new. Findings are reported and pass; a source that did not complete
-  # fails the job, and so does a secret that TruffleHog verified. The log gives the count of
-  # verified secrets only: to see where one is, run the script on a clone with LOCATIONS_FILE set.
+  # request may come from a fork, so it doesn't read the Dependabot alerts, and the log says that
+  # the history was scanned, not what is in it: the secrets job reports what the pull request
+  # adds. Other findings are reported and pass; a source that did not complete fails the job, and
+  # so does a secret that TruffleHog verified. The log gives the count of verified secrets only:
+  # to see where one is, run the script on a clone with LOCATIONS_FILE set.
   security-scan-pr:
     name: security-scan (pull request)
     if: >-

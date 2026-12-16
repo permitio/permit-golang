@@ -22,8 +22,8 @@
 // scripts as they are, stripping the types, and needs no package: fetch, fs and the test
 // runner are Node's own. Only `tsc` comes from package.json, to check the types in CI.
 //
-// The webhook is never printed: only an https://hooks.slack.com/services/ URL with no
-// user, password or port is posted to, and an error names the secret, never its value.
+// The webhook is never printed: only an https://hooks.slack.com/services/ URL whose path is
+// letters, digits, `_`, `-` and `/` is posted to, and an error names the secret, never its value.
 
 import { readFile } from "node:fs/promises";
 
@@ -32,8 +32,8 @@ const SLACK_ATTEMPTS = 3;
 const SLACK_RETRY_DELAY_MS = 2000;
 // The longest a 429's Retry-After makes the next attempt wait.
 export const SLACK_MAX_RETRY_AFTER_MS = 30_000;
-const SLACK_WEBHOOK_HOST = "hooks.slack.com";
-const SLACK_WEBHOOK_PATH_PREFIX = "/services/";
+// The webhook as the last step of each job that posts takes it, in bash: the two apply one rule.
+const SLACK_WEBHOOK = /^https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9_/-]+$/;
 // Slack answers a refused post with a short code such as `invalid_token`. Any other body
 // (a proxy's error page) could echo the request URL, which is the credential.
 const SLACK_ERROR_CODE = /^[a-z_]{1,64}$/;
@@ -585,18 +585,12 @@ export function runContext(env: Env): RunContext {
 // Posting
 
 /**
- * Only `https://hooks.slack.com/services/...` with no user, password or port, so a
- * misconfigured secret cannot send the message anywhere else.
+ * Only `https://hooks.slack.com/services/...` whose path is letters, digits, `_`, `-` and `/`:
+ * no user, password, port, query or fragment, so a misconfigured secret cannot send the message
+ * anywhere else. The last step of each job that posts takes the same form.
  */
 export function parseWebhookUrl(raw: string): URL | null {
-  const url = parseHttps(raw);
-  const isSlackWebhook =
-    url !== null &&
-    url.host === SLACK_WEBHOOK_HOST &&
-    url.pathname.startsWith(SLACK_WEBHOOK_PATH_PREFIX) &&
-    url.username === "" &&
-    url.password === "";
-  return isSlackWebhook ? url : null;
+  return SLACK_WEBHOOK.test(raw) ? new URL(raw) : null;
 }
 
 export type Fetch = (url: URL, init: RequestInit) => Promise<Response>;

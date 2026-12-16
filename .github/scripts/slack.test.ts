@@ -407,6 +407,9 @@ describe("parseWebhookUrl", () => {
     "https://user:pass@hooks.slack.com/services/T000/B000/x",
     "https://hooks.slack.com:8443/services/T000/B000/x",
     "https://hooks.slack.com/workflows/T000/x",
+    "https://hooks.slack.com/services/",
+    "https://hooks.slack.com/services/T000/B000/x?y=1",
+    "https://hooks.slack.com/services/T000/B000/x#y",
     "hooks.slack.com/services/T000/B000/x",
     "not a url",
   ]) {

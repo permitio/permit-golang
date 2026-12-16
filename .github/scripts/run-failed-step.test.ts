@@ -6,7 +6,14 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { fillExpressions, type PostingJob, runFailedStep } from "./run-failed-step.ts";
-import { ended, JOB_RESULTS, type SlackPayload, TRUNCATED, validatePayload } from "./slack.ts";
+import {
+  ended,
+  JOB_RESULTS,
+  parseWebhookUrl,
+  type SlackPayload,
+  TRUNCATED,
+  validatePayload,
+} from "./slack.ts";
 import { posted, recordingIo, RUNNER_ENV, WEBHOOK } from "./slack-testing.ts";
 
 // Each job that posts to Slack, the secret of its webhook, and how its step ended in words.
@@ -89,6 +96,24 @@ const HOSTILE = [
   { name: "ampersands", value: "&".repeat(3000) },
   { name: "emoji", value: "\u{1F680}".repeat(3000) },
   { name: "angle brackets after text", value: `release-${"<".repeat(3000)}` },
+];
+
+// Secrets that are not a Slack incoming webhook. The bash of the step and slack.ts's
+// parseWebhookUrl refuse each one, as they apply one rule.
+const NOT_SLACK_WEBHOOKS = [
+  "https://evil.example/services/T000/B000/planted",
+  "http://hooks.slack.com/services/T000/B000/planted",
+  "https://hooks.slack.com:8443/services/T000/B000/planted",
+  "https://hooks.slack.com:443/services/T000/B000/planted",
+  "https://user:pass@hooks.slack.com/services/T000/B000/planted",
+  "https://hooks.slack.com.evil.example/services/T000/B000/planted",
+  "https://HOOKS.SLACK.COM/services/T000/B000/planted",
+  "https://hooks.slack.com/api/T000",
+  "https://hooks.slack.com/services/",
+  "https://hooks.slack.com/services/T000/B000/x evil.example",
+  "https://hooks.slack.com/services/T000/B000/planted?evil=1",
+  "https://hooks.slack.com/services/T000/B000/planted#evil",
+  "https://hooks.slack.com/services/T000/B000/%65vil",
 ];
 
 async function runStep(
@@ -184,15 +209,7 @@ describe("the post that the run failed", () => {
       assert.deepEqual(urls, [WEBHOOK]);
     });
 
-    for (const webhook of [
-      "https://evil.example/services/T000/B000/planted",
-      "http://hooks.slack.com/services/T000/B000/planted",
-      "https://hooks.slack.com:8443/services/T000/B000/planted",
-      "https://user:pass@hooks.slack.com/services/T000/B000/planted",
-      "https://hooks.slack.com.evil.example/services/T000/B000/planted",
-      "https://hooks.slack.com/api/T000",
-      "https://hooks.slack.com/services/T000/B000/x evil.example",
-    ]) {
+    for (const webhook of NOT_SLACK_WEBHOOKS) {
       it(`${name}: refuses ${webhook}, which is not a Slack webhook`, async () => {
         const { status, payloads, lines } = await runStep(posting, { [secret]: webhook });
 
@@ -240,6 +257,13 @@ describe("the post that the run failed", () => {
     assert.deepEqual(validatePayload(payload), payload);
     assert.match(sectionText(payload), /^The release run of &lt;!channel&gt; @​here &amp; /);
     assert.doesNotMatch(sectionText(payload), /[\n\t\u0007‮]/u);
+  });
+
+  it("takes the webhook that slack.ts takes, and refuses those it refuses", () => {
+    assert.equal(parseWebhookUrl(WEBHOOK)?.href, WEBHOOK);
+    for (const webhook of NOT_SLACK_WEBHOOKS) {
+      assert.equal(parseWebhookUrl(webhook), null, webhook);
+    }
   });
 
   it("throws when Slack refuses the post, which the stand-in curl cannot show", async () => {

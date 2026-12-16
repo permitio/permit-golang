@@ -12,8 +12,7 @@
 // step of the job, in bash, posts in place of its script's message; run-failed-step.ts runs
 // that step from the workflow.
 
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { main as ciFailureMain, SECRET_NAME as CI_FAILURE_SECRET } from "./ci-failure-slack.ts";
@@ -32,7 +31,7 @@ import {
   type SecuritySummary,
 } from "./security-slack.ts";
 import { type Io, type SlackPayload, validatePayload } from "./slack.ts";
-import { posted, recordingIo, RUNNER_ENV, WEBHOOK } from "./slack-testing.ts";
+import { RUNNER_ENV, runMain, WEBHOOK } from "./slack-testing.ts";
 import { main as watchdogMain, SECRET_NAME as WATCHDOG_SECRET } from "./tag-watchdog-slack.ts";
 
 const TESTDATA = join(import.meta.dirname, "testdata");
@@ -97,6 +96,8 @@ export interface Preview {
 const SPECIAL =
   "<!channel> @here & *bold* _it_ ~s~ `code` |pipe| <https://evil.example|click> " +
   "\u202Ertl\u200B\nnext line \u{1F680}";
+// SPECIAL on one line, for a report that is read line by line.
+const SPECIAL_LINE = SPECIAL.replaceAll("\n", " ");
 const LONG_BRANCH = `${SPECIAL}/${"a-very-long-branch-name-".repeat(9)}`;
 // A path no case writes: a report that the job did not leave.
 const NO_FILE = join(TESTDATA, "no-such-report.txt");
@@ -251,7 +252,7 @@ const NEWER_RELEASES_WORST = JSON.stringify({
 // More locations of secrets than the message lists, each in a file whose name is special.
 const LOCATIONS_WORST = Array.from({ length: 30 }, (_, index) => {
   const kind = index % 2 === 0 ? "verified secret PermitIO" : "new history finding permit-api-key";
-  const name = `${index}/${SPECIAL.replaceAll("\n", " ")}`.repeat(5);
+  const name = `${index}/${SPECIAL_LINE}`.repeat(5);
   return `${kind}: ${name}:12, commit 0123456789ab\n`;
 }).join("");
 
@@ -411,8 +412,10 @@ export const MESSAGES: readonly PreviewMessage[] = [
         env: { MUTATION_RESULT: "failure", GITHUB_REF_NAME: LONG_BRANCH },
         files: {
           MUTATION_REPORT:
+            // A module's heading ends its directory at the first backtick.
+            mutationModule(SPECIAL_LINE.replaceAll("`", ""), "DID NOT RUN", SPECIAL) +
             mutationModule(`a/${"long-directory/".repeat(8)}`, "DID NOT RUN", SPECIAL) +
-            mutationModule("tools", "DID NOT RUN", `${SPECIAL.replaceAll("\n", " ")} `.repeat(20)) +
+            mutationModule("tools", "DID NOT RUN", `${SPECIAL_LINE} `.repeat(20)) +
             "mutationgate: DID NOT RUN\n",
         },
       },
@@ -520,10 +523,10 @@ export const MESSAGES: readonly PreviewMessage[] = [
           GITHUB_REF_NAME: LONG_BRANCH,
         },
         files: {
-          SPECS_REPORT: `FAIL: ${`${SPECIAL.replaceAll("\n", " ")} `.repeat(20)}\n`,
+          SPECS_REPORT: `FAIL: ${`${SPECIAL_LINE} `.repeat(20)}\n`,
           MODELS_REPORT:
             "--- FAIL: TestX (0.00s)\n    x_test.go:1: DRIFT: a finding\n" +
-            `    x_test.go:1: DID NOT RUN: ${SPECIAL.replaceAll("\n", " ")}\n`,
+            `    x_test.go:1: DID NOT RUN: ${SPECIAL_LINE}\n`,
         },
       },
       {
@@ -1011,50 +1014,38 @@ function defined(env: CaseEnv): Record<string, string> {
  * What the message's script posts for the case: run as a step, with its webhook set. The
  * step must pass, or fail when the case has Slack refuse the post.
  */
-async function runCase(message: PreviewMessage, entry: PreviewCase): Promise<Preview> {
-  const dir = await mkdtemp(join(tmpdir(), "slack-previews-"));
-  try {
-    const files: Record<string, string> = {};
-    for (const [name, content] of Object.entries(entry.files ?? {})) {
-      const path = join(dir, name);
-      await writeFile(path, content);
-      files[name] = path;
-    }
-    const env = defined({
-      ...RUNNER_ENV,
-      [message.secretName]: WEBHOOK,
-      ...message.env,
-      ...entry.env,
-      ...files,
-    });
-    const answer = entry.slackAnswer;
-    const { io, recorded } = recordingIo(
-      env,
+export async function runCase(message: PreviewMessage, entry: PreviewCase): Promise<Preview> {
+  const env = defined({
+    ...RUNNER_ENV,
+    [message.secretName]: WEBHOOK,
+    ...message.env,
+    ...entry.env,
+  });
+  const answer = entry.slackAnswer;
+  const main = entry.lastStep === true ? runFailedStep(message.job) : message.main;
+  const run = await runMain(main, env, {
+    files: entry.files,
+    answers:
       answer === undefined ? undefined : [new Response(answer.body, { status: answer.status })],
+  });
+  const expected = answer === undefined || (answer.status >= 200 && answer.status < 300) ? 0 : 1;
+  // A post Slack answers with a 5xx is tried again, with the same payload.
+  const payloads = new Set(run.payloads.map((payload) => JSON.stringify(payload)));
+  if (run.status !== expected || payloads.size > 1) {
+    throw new Error(
+      `${message.message}--${entry.case}: exit ${run.status}, not ${expected}, and ` +
+        `${payloads.size} different posts. ${run.lines.join(" | ")}`,
     );
-    const main = entry.lastStep === true ? runFailedStep(message.job) : message.main;
-    const status = await main(io);
-    const expected = answer === undefined || (answer.status >= 200 && answer.status < 300) ? 0 : 1;
-    // A post Slack answers with a 5xx is tried again, with the same payload.
-    const payloads = new Set(posted(recorded).map((payload) => JSON.stringify(payload)));
-    if (status !== expected || payloads.size > 1) {
-      throw new Error(
-        `${message.message}--${entry.case}: exit ${status}, not ${expected}, and ` +
-          `${payloads.size} different posts. ${recorded.lines.join(" | ")}`,
-      );
-    }
-    const [payload] = posted(recorded);
-    return {
-      message: message.message,
-      case: entry.case,
-      channel: message.channel,
-      when: entry.when,
-      payload: payload === undefined ? null : validatePayload(payload),
-      ...(answer === undefined ? {} : { slackAnswer: answer, log: recorded.lines }),
-    };
-  } finally {
-    await rm(dir, { recursive: true, force: true });
   }
+  const [payload] = run.payloads;
+  return {
+    message: message.message,
+    case: entry.case,
+    channel: message.channel,
+    when: entry.when,
+    payload: payload === undefined ? null : validatePayload(payload),
+    ...(answer === undefined ? {} : { slackAnswer: answer, log: run.lines }),
+  };
 }
 
 /** Every case of every message, in the order MESSAGES lists them. */

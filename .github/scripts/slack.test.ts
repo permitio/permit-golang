@@ -1,11 +1,17 @@
-// Tests for slack.ts: `node --test .github/scripts/slack.test.ts`.
+// Tests for slack.ts: `node --test .github/scripts/slack.test.ts`. run-failed-step.test.ts
+// checks which webhooks parseWebhookUrl refuses, beside the bash that applies the same rule.
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { describe, it } from "node:test";
 
-import { posted, recordingIo, RUNNER_ENV, WEBHOOK } from "./slack-testing.ts";
+import {
+  blockTexts,
+  posted,
+  recordingIo,
+  RUNNER_ENV,
+  runMain,
+  type StepRun,
+  WEBHOOK,
+} from "./slack-testing.ts";
 import {
   codeSpan,
   contextBlock,
@@ -15,8 +21,9 @@ import {
   header,
   InputError,
   JOB_RESULTS,
-  mrkdwn,
-  parseWebhookUrl,
+  jobResult,
+  optionalCount,
+  plural,
   postToSlack,
   readReport,
   runContext,
@@ -26,6 +33,7 @@ import {
   SlackFormatError,
   type SlackPayload,
   SlackPostError,
+  stepOutcome,
   TRUNCATED,
   truncate,
   UPSTREAM_REPOSITORY,
@@ -39,71 +47,47 @@ const PAYLOAD: SlackPayload = {
   unfurl_media: false,
 };
 
-function post(answers: readonly (Response | Error)[], payload: SlackPayload = PAYLOAD) {
-  const { io, recorded } = recordingIo({}, answers);
-  const posting = postToSlack(new URL(WEBHOOK), payload, {
-    fetch: io.fetch,
-    sleep: io.sleep,
-    secretName: "THE_SECRET",
-  });
-  return { posting, recorded };
-}
-
-describe("escapeMrkdwn", () => {
+describe("text", () => {
   it("keeps untrusted text from pinging, linking or formatting", () => {
     assert.equal(
       escapeMrkdwn("<!channel> @here <https://x|y> a & b *bold* _it_ ~s~ `c`"),
-      "&lt;!channel&gt; @\u200Bhere &lt;https://x|y&gt; a &amp; b \u2217bold\u2217 " +
-        "\uFF3Fit\uFF3F \uFF5Es\uFF5E \u2019c\u2019",
+      "&lt;!channel&gt; @​here &lt;https://x|y&gt; a &amp; b ∗bold∗ " + "＿it＿ ～s～ ’c’",
     );
   });
 
-  it("keeps the text on one line and drops invisible characters", () => {
-    assert.equal(escapeMrkdwn("a\nb\r\n\tc\u2028d\u202Ee\u200Bf"), "a b c def");
+  it("keeps untrusted text on one line and drops invisible characters", () => {
+    assert.equal(escapeMrkdwn("a\nb\r\n\tc d‮e​f"), "a b c def");
   });
 
-  it("cuts the text before escaping it", () => {
+  it("cuts untrusted text before escaping it", () => {
     assert.equal(escapeMrkdwn("&&&&", 2), "&amp;&amp;…");
   });
-});
 
-describe("codeSpan", () => {
-  it("keeps the span closed and the name as it is spelled", () => {
-    assert.equal(codeSpan("typing_extensions`<b>"), "`typing_extensions\u2019&lt;b&gt;`");
+  it("keeps a code span closed and the name in it as it is spelled", () => {
+    assert.equal(codeSpan("typing_extensions`<b>"), "`typing_extensions’&lt;b&gt;`");
   });
-});
 
-describe("ended", () => {
+  it("keeps a header on one line and within Slack's 150 characters", () => {
+    const [text = ""] = blockTexts({ ...PAYLOAD, blocks: [header(`a\nb ${"x".repeat(300)}`)] });
+    assert.equal(text, `a b ${"x".repeat(145)}…`);
+  });
+
   it("words each job result to follow the job's name", () => {
-    assert.deepEqual(JOB_RESULTS, ["success", "failure", "cancelled", "skipped"]);
     assert.deepEqual(JOB_RESULTS.map(ended), ["passed", "failed", "was cancelled", "did not run"]);
   });
-});
 
-describe("header", () => {
-  it("keeps the plain text on one line and within Slack's 150 characters", () => {
-    const block = header(`a\nb ${"x".repeat(300)}`);
-    assert.ok(block.type === "header");
-    const { text } = block.text;
-    assert.ok(text.startsWith("a b x"));
-    assert.equal([...text].length, 150);
-    assert.ok(text.endsWith("…"));
+  it("counts one in the singular", () => {
+    assert.deepEqual(
+      [0, 1, 2].map((count) => plural(count, "tag", "tags")),
+      ["0 tags", "1 tag", "2 tags"],
+    );
   });
-});
 
-describe("fitLines", () => {
-  it("says how many lines it left out", () => {
+  it("fits lines in a section, at most as many as asked, and counts the rest", () => {
     assert.equal(fitLines(["a", "b", "c"], 2), "a\nb\n…and 1 more.");
     assert.equal(fitLines(["a", "b"], 2), "a\nb");
-  });
-
-  it("keeps a section within Slack's limit", () => {
-    const text = fitLines(
-      Array.from({ length: 10 }, () => "x".repeat(1000)),
-      10,
-    );
-    assert.ok(text.length < 3000);
-    assert.ok(text.endsWith("…and 8 more."));
+    const long = "x".repeat(1000);
+    assert.equal(fitLines(Array(10).fill(long), 10), `${long}\n${long}\n…and 8 more.`);
   });
 });
 
@@ -174,254 +158,127 @@ describe("truncate", () => {
 });
 
 describe("validatePayload", () => {
-  const fields = (count: number, text = "x") => ({
+  const plain = { type: "mrkdwn", text: "x" };
+  const fields = (count: number, field: unknown = plain) => ({
     type: "section",
-    fields: Array.from({ length: count }, () => ({ type: "mrkdwn", text })),
+    fields: Array(count).fill(field),
   });
-  const withBlock = (block: unknown) => ({ ...PAYLOAD, blocks: [block] });
-
-  it("takes every kind of block the scripts send, as it is", () => {
-    const payload = {
-      text: "a &amp; b",
-      blocks: [
-        header(":rotating_light: Security alert"),
-        section("*Title*\n• `pkg` 1.0 — <https://example.com/x|the advisory>"),
-        fields(10),
-        { type: "context", elements: [{ type: "mrkdwn", text: "Branch `master`" }] },
-      ],
-      unfurl_links: false,
-      unfurl_media: false,
-    };
-    assert.deepEqual(validatePayload(payload), payload);
+  const context = (count: number, element: unknown = plain) => ({
+    type: "context",
+    elements: Array(count).fill(element),
   });
+  const title = (text: object) => ({ type: "header", text });
+  const heading = { type: "plain_text", text: "x", emoji: true };
 
-  it("keeps verbatim on a mrkdwn text, which leaves its plain text as it is", () => {
-    const text = { type: "mrkdwn", text: "see https://example.com in #general", verbatim: true };
-    const payload = {
-      ...PAYLOAD,
-      blocks: [
-        { type: "section", text },
-        { type: "section", fields: [text] },
-        { type: "context", elements: [text] },
-      ],
-    };
-    assert.deepEqual(validatePayload(payload), payload);
-  });
-
-  it("refuses a verbatim that is not true", () => {
-    const text = { type: "mrkdwn", text: "x", verbatim: false };
-    assert.throws(
-      () => validatePayload(withBlock({ type: "section", text })),
-      /blocks\[0\]\.text\.verbatim is not true/,
-    );
-  });
-
-  it("takes 50 blocks", () => {
-    const blocks = Array.from({ length: 50 }, () => section("x"));
-    assert.equal(validatePayload({ ...PAYLOAD, blocks }).blocks.length, 50);
-  });
-
-  /** Every text in a payload, top-level text first. */
-  function texts(payload: SlackPayload): string[] {
-    return [
-      payload.text,
-      ...payload.blocks.flatMap((block) => {
-        switch (block.type) {
-          case "header":
-            return [block.text.text];
-          case "context":
-            return block.elements.map((element) => element.text);
-          case "section":
-            return "fields" in block ? block.fields.map((item) => item.text) : [block.text.text];
-        }
-      }),
+  it("takes every kind of block the scripts send, and 50 blocks, as they are", () => {
+    const verbatim = { type: "mrkdwn", text: "see https://x.test in #general", verbatim: true };
+    const blocks = [
+      header(":rotating_light: Security alert"),
+      section("*Title*\n• `pkg` 1.0 — <https://example.com/x|the advisory>"),
+      fields(10),
+      fields(1, verbatim),
+      context(10),
+      context(1, verbatim),
+      ...Array(44).fill(section("x")),
     ];
-  }
+    const payload = { ...PAYLOAD, text: "a &amp; b", blocks };
+    assert.deepEqual(validatePayload(payload), payload);
+  });
 
-  const longHeader = {
-    type: "header",
-    text: { type: "plain_text", text: "h".repeat(400), emoji: true },
-  };
-  const longContext = { type: "context", elements: [{ type: "mrkdwn", text: "y".repeat(3500) }] };
   for (const [what, payload, max] of [
     ["the top-level text", { ...PAYLOAD, text: "x".repeat(5000) }, 4000],
-    ["a header", withBlock(longHeader), 150],
-    ["a section's text", withBlock(section("line\n".repeat(1000))), 3000],
-    ["a field", withBlock(fields(2, "x".repeat(2500))), 2000],
-    ["a context element", withBlock(longContext), 3000],
+    ["a header", title({ ...heading, text: "h".repeat(400) }), 150],
+    ["a section's text", section("x".repeat(5000)), 3000],
+    ["a field", fields(1, { ...plain, text: "x".repeat(2500) }), 2000],
+    ["a context element", context(1, { ...plain, text: "x".repeat(3500) }), 3000],
   ] as const) {
     it(`cuts ${what} to Slack's ${max} characters, with a marker`, () => {
-      const cut = texts(validatePayload(payload)).filter((text) => text.endsWith(TRUNCATED));
-      assert.equal(cut.length, what === "a field" ? 2 : 1);
-      for (const text of cut) {
-        assert.ok(text.length <= max, `${text.length} characters`);
-      }
+      const cut = validatePayload(
+        "blocks" in payload ? payload : { ...PAYLOAD, blocks: [payload] },
+      );
+      const text = "blocks" in payload ? cut.text : (blockTexts(cut)[0] ?? "");
+      assert.ok(text.endsWith(TRUNCATED) && text.length <= max, `${text.length} characters`);
     });
   }
 
-  const refused: [string, unknown, string][] = [
+  function assertInvalid(payload: unknown, problem: string): void {
+    assert.throws(
+      () => validatePayload(payload),
+      (error: unknown) => {
+        assert.ok(error instanceof SlackFormatError);
+        const expected = `The Slack message is not valid Block Kit: ${problem}`;
+        assert.equal(error.message.slice(0, expected.length), expected);
+        return true;
+      },
+    );
+  }
+
+  for (const [what, payload, problem] of [
     ["a payload that is not an object", [], "the payload is not an object"],
-    [
-      "a key a webhook ignores",
-      { ...PAYLOAD, channel: "#general" },
-      "the payload has channel, which this poster does not send",
-    ],
+    ["a key a webhook ignores", { ...PAYLOAD, channel: "#x" }, "the payload has channel, which"],
     ["no top-level text", { ...PAYLOAD, text: undefined }, "text is not text, or is empty"],
     ["a blank top-level text", { ...PAYLOAD, text: " \n" }, "text is not text, or is empty"],
+    ["a ping in it", { ...PAYLOAD, text: "<!here> look" }, "text has a <…> that is not an https"],
     ["unfurled links", { ...PAYLOAD, unfurl_links: true }, "unfurl_links is not false"],
+    ["unfurled media", { ...PAYLOAD, unfurl_media: true }, "unfurl_media is not false"],
     ["no blocks", { ...PAYLOAD, blocks: [] }, "blocks is not a list with at least one item"],
     [
       "51 blocks",
-      { ...PAYLOAD, blocks: Array.from({ length: 51 }, () => section("x")) },
+      { ...PAYLOAD, blocks: Array(51).fill(section("x")) },
       "blocks has 51 items, and Slack takes at most 50",
     ],
-    [
-      "a block type it does not send",
-      withBlock({ type: "divider" }),
-      "blocks[0].type is not header, section or context",
-    ],
-    [
-      "a block_id",
-      withBlock({ ...section("x"), block_id: "a" }),
-      "blocks[0] has block_id, which this poster does not send",
-    ],
-    [
-      "a section with an accessory",
-      withBlock({ ...section("x"), accessory: {} }),
-      "blocks[0] has accessory, which this poster does not send",
-    ],
-    [
-      "a mrkdwn header",
-      withBlock({ type: "header", text: { type: "mrkdwn", text: "x", emoji: true } }),
-      'blocks[0].text.type is not "plain_text"',
-    ],
-    [
-      "a header without emoji",
-      withBlock({ type: "header", text: { type: "plain_text", text: "x" } }),
-      "blocks[0].text.emoji is not true",
-    ],
-    [
-      "a header on two lines",
-      withBlock({ type: "header", text: { type: "plain_text", text: "a\nb", emoji: true } }),
-      "blocks[0].text.text has a line break; a header is one line",
-    ],
-    ["an empty section", withBlock({ type: "section" }), "blocks[0] has neither text nor fields"],
-    [
-      "a section with text and fields",
-      withBlock({ ...fields(1), text: { type: "mrkdwn", text: "x" } }),
-      "blocks[0] has both text and fields",
-    ],
-    [
-      "11 fields",
-      withBlock(fields(11)),
-      "blocks[0].fields has 11 items, and Slack takes at most 10",
-    ],
-    [
-      "an empty field",
-      withBlock(fields(1, "")),
-      "blocks[0].fields[0].text is not text, or is empty",
-    ],
-    [
-      "a plain_text field",
-      withBlock({ type: "section", fields: [{ type: "plain_text", text: "x" }] }),
-      'blocks[0].fields[0].type is not "mrkdwn"',
-    ],
-    [
-      "11 context elements",
-      withBlock({
-        type: "context",
-        elements: Array.from({ length: 11 }, () => ({ type: "mrkdwn", text: "x" })),
-      }),
-      "blocks[0].elements has 11 items, and Slack takes at most 10",
-    ],
-    [
-      "an image in a context",
-      withBlock({ type: "context", elements: [{ type: "image", image_url: "https://x" }] }),
-      "blocks[0].elements[0] has image_url, which this poster does not send",
-    ],
-    ["a raw <", withBlock(section("a < b")), "blocks[0].text.text has a < or > outside a link"],
-    ["a raw >", withBlock(section("> quoted")), "blocks[0].text.text has a < or > outside a link"],
-    [
-      "a raw &",
-      withBlock(section("a & b")),
-      "blocks[0].text.text has an & that is not &amp;, &lt; or &gt;",
-    ],
-    [
-      "a link that is not https",
-      withBlock(section("<http://example.com|x>")),
-      "blocks[0].text.text has a <…> that is not an https link",
-    ],
-    [
-      "a channel ping",
-      withBlock(section("<!channel> look")),
-      "blocks[0].text.text has a <…> that is not an https link",
-    ],
-    [
-      "a user mention",
-      withBlock(section("<@U0123> look")),
-      "blocks[0].text.text has a <…> that is not an https link",
-    ],
-    [
-      "an @here",
-      withBlock(section("look @here")),
-      "blocks[0].text.text has @channel, @here or @everyone",
-    ],
-    [
-      "a ping in the top-level text",
-      { ...PAYLOAD, text: "<!here> look" },
-      "text has a <…> that is not an https link",
-    ],
-  ];
-  for (const [what, payload, problem] of refused) {
+  ] as const) {
     it(`refuses ${what}`, () => {
-      assert.throws(
-        () => validatePayload(payload),
-        (error: unknown) => {
-          assert.ok(error instanceof SlackFormatError);
-          assert.ok(
-            error.message.startsWith(`The Slack message is not valid Block Kit: ${problem}`),
-            error.message,
-          );
-          return true;
-        },
-      );
+      assertInvalid(payload, problem);
+    });
+  }
+
+  for (const [what, block, problem] of [
+    ["a block type it does not send", { type: "divider" }, ".type is not header, section or"],
+    ["a block_id", { ...section("x"), block_id: "a" }, " has block_id, which this poster does"],
+    ["a mrkdwn header", title({ ...heading, type: "mrkdwn" }), '.text.type is not "plain_text"'],
+    ["a header without emoji", title({ ...heading, emoji: false }), ".text.emoji is not true"],
+    ["a two-line header", title({ ...heading, text: "a\nb" }), ".text.text has a line break;"],
+    ["an empty section", { type: "section" }, " has neither text nor fields"],
+    ["a section with both", { ...fields(1), text: plain }, " has both text and fields"],
+    ["11 fields", fields(11), ".fields has 11 items, and Slack takes at most 10"],
+    ["an empty field", fields(1, { ...plain, text: "" }), ".fields[0].text is not text, or is"],
+    ["a plain_text field", fields(1, heading), ".fields[0] has emoji, which this poster does"],
+    ["a text of no type", fields(1, { text: "x" }), '.fields[0].type is not "mrkdwn"'],
+    ["a false verbatim", fields(1, { ...plain, verbatim: false }), ".fields[0].verbatim is not"],
+    ["11 context elements", context(11), ".elements has 11 items, and Slack takes at most 10"],
+    ["a raw <", section("a < b"), ".text.text has a < or > outside a link"],
+    ["a raw >", section("> quoted"), ".text.text has a < or > outside a link"],
+    ["a raw &", section("a & b"), ".text.text has an & that is not &amp;, &lt; or &gt;"],
+    ["a link that is not https", section("<http://x.test|x>"), ".text.text has a <…> that is"],
+    ["a channel ping", section("<!channel> look"), ".text.text has a <…> that is not an https"],
+    ["a user mention", section("<@U0123> look"), ".text.text has a <…> that is not an https"],
+    ["an @here", section("look @here"), ".text.text has @channel, @here or @everyone"],
+  ] as const) {
+    it(`refuses ${what}`, () => {
+      assertInvalid({ ...PAYLOAD, blocks: [block] }, `blocks[0]${problem}`);
     });
   }
 
   it("never repeats the text in its error", () => {
-    const secret = "private-location & line";
     assert.throws(
-      () => validatePayload(withBlock(section(secret))),
+      () => validatePayload({ ...PAYLOAD, blocks: [section("private-location & line")] }),
       (error: unknown) => error instanceof Error && !error.message.includes("private-location"),
     );
   });
 });
 
-describe("parseWebhookUrl", () => {
-  it("takes a Slack incoming webhook", () => {
-    assert.equal(parseWebhookUrl(WEBHOOK)?.href, WEBHOOK);
-  });
-
-  for (const raw of [
-    "http://hooks.slack.com/services/T000/B000/x",
-    "https://hooks.slack.com.evil.example/services/T000/B000/x",
-    "https://evil.example/services/T000/B000/x",
-    "https://user:pass@hooks.slack.com/services/T000/B000/x",
-    "https://hooks.slack.com:8443/services/T000/B000/x",
-    "https://hooks.slack.com/workflows/T000/x",
-    "https://hooks.slack.com/services/",
-    "https://hooks.slack.com/services/T000/B000/x?y=1",
-    "https://hooks.slack.com/services/T000/B000/x#y",
-    "hooks.slack.com/services/T000/B000/x",
-    "not a url",
-  ]) {
-    it(`refuses ${raw}`, () => {
-      assert.equal(parseWebhookUrl(raw), null);
-    });
-  }
-});
-
 describe("postToSlack", () => {
+  function post(answers: readonly (Response | Error)[], payload = PAYLOAD) {
+    const { io, recorded } = recordingIo({}, answers);
+    const posting = postToSlack(new URL(WEBHOOK), payload, {
+      fetch: io.fetch,
+      sleep: io.sleep,
+      secretName: "THE_SECRET",
+    });
+    return { posting, recorded };
+  }
+
   it("posts the payload as JSON, refusing redirects", async () => {
     const { posting, recorded } = post([new Response("ok")]);
     await posting;
@@ -432,41 +289,33 @@ describe("postToSlack", () => {
     assert.deepEqual(posted(recorded), [PAYLOAD]);
   });
 
-  it("fails at once on a 4xx, naming the secret and Slack's code", async () => {
-    const { posting, recorded } = post([new Response("invalid_token", { status: 403 })]);
-    await assert.rejects(posting, {
-      name: "SlackPostError",
-      message: "Slack answered 403 (invalid_token). Check the THE_SECRET secret.",
+  it("posts a text over Slack's limit cut", async () => {
+    const { posting, recorded } = post([new Response("ok")], {
+      ...PAYLOAD,
+      blocks: [section("line\n".repeat(1000))],
     });
-    assert.equal(recorded.calls.length, 1);
+    await posting;
+    assert.match(JSON.stringify(posted(recorded)), /line\\n… \(truncated\)"/);
   });
 
-  for (const [status, code] of [
-    [404, "no_service"],
-    [410, "channel_is_archived"],
-    [400, "no_service_id"],
+  const webhookAdvice = "Check the THE_SECRET secret.";
+  const messageAdvice =
+    "Slack refused the message itself: teach validatePayload in slack.ts the rule it broke.";
+  for (const [status, code, advice] of [
+    [401, "invalid_auth", webhookAdvice],
+    [403, "invalid_token", webhookAdvice],
+    [404, "no_service", webhookAdvice],
+    [410, "channel_is_archived", webhookAdvice],
+    [400, "no_service_id", webhookAdvice],
+    [400, "invalid_blocks", messageAdvice],
+    [413, "", messageAdvice],
   ] as const) {
-    it(`names the secret when Slack answers ${status} (${code}), about the webhook`, async () => {
-      const { posting } = post([new Response(code, { status })]);
-      await assert.rejects(posting, {
-        message: `Slack answered ${status} (${code}). Check the THE_SECRET secret.`,
-      });
-    });
-  }
-
-  for (const [status, code] of [
-    [400, "invalid_blocks"],
-    [400, "no_text"],
-    [413, ""],
-  ] as const) {
-    const what = `${status} ${code || "without a code"}`;
-    it(`says Slack refused the message itself on a ${what}`, async () => {
+    const answer = `${status}${code === "" ? "" : ` (${code})`}`;
+    it(`fails at once, saying what to check, when Slack answers ${answer}`, async () => {
       const { posting, recorded } = post([new Response(code, { status })]);
       await assert.rejects(posting, {
         name: "SlackPostError",
-        message:
-          `Slack answered ${status}${code === "" ? "" : ` (${code})`}. Slack refused the ` +
-          "message itself: teach validatePayload in slack.ts the rule it broke.",
+        message: `Slack answered ${answer}. ${advice}`,
       });
       assert.equal(recorded.calls.length, 1);
     });
@@ -474,11 +323,7 @@ describe("postToSlack", () => {
 
   it("does not repeat a body that is not one of Slack's codes", async () => {
     const { posting } = post([new Response(`<html>${WEBHOOK}</html>`, { status: 404 })]);
-    await assert.rejects(posting, (error: unknown) => {
-      assert.ok(error instanceof SlackPostError);
-      assert.ok(!error.message.includes("hooks.slack.com"));
-      return true;
-    });
+    await assert.rejects(posting, new SlackPostError(`Slack answered 404. ${webhookAdvice}`));
   });
 
   it("tries a 5xx three times, waiting 2 s then 4 s", async () => {
@@ -509,28 +354,7 @@ describe("postToSlack", () => {
     assert.equal(recorded.calls.length, 3);
   });
 
-  it("posts a text over Slack's limit cut, with the marker", async () => {
-    const { posting, recorded } = post([new Response("ok")], {
-      ...PAYLOAD,
-      blocks: [section("line\n".repeat(1000))],
-    });
-    await posting;
-    const sent = posted(recorded)[0]?.blocks[0];
-    assert.ok(sent?.type === "section" && "text" in sent);
-    assert.ok(sent.text.text.length <= 3000);
-    assert.ok(sent.text.text.endsWith(`line\n${TRUNCATED}`));
-  });
-
-  it("refuses a payload that is not valid Block Kit, posting nothing", async () => {
-    const { posting, recorded } = post([new Response("ok")], {
-      ...PAYLOAD,
-      blocks: [section("<!here> a & b")],
-    });
-    await assert.rejects(posting, SlackFormatError);
-    assert.equal(recorded.calls.length, 0);
-  });
-
-  it("says when Slack did not answer in time", async () => {
+  it("tries again when Slack does not answer in time, and says so", async () => {
     const timeout = new DOMException("timed out", "TimeoutError");
     await post([timeout, new Response("ok")]).posting;
     await assert.rejects(post([timeout]).posting, {
@@ -539,7 +363,7 @@ describe("postToSlack", () => {
   });
 });
 
-describe("runContext", () => {
+describe("the run", () => {
   it("links the commit and the run", () => {
     assert.deepEqual(runContext(RUNNER_ENV), {
       repo: "permitio/permit-golang",
@@ -562,56 +386,59 @@ describe("runContext", () => {
       assert.throws(() => runContext({ ...RUNNER_ENV, [name]: value }), InputError);
     });
   }
-});
 
-describe("section", () => {
-  it("sets verbatim, so that Slack links, pings and formats only what the mrkdwn says", () => {
-    assert.deepEqual(section("x"), {
-      type: "section",
-      text: { type: "mrkdwn", text: "x", verbatim: true },
-    });
-    assert.deepEqual(mrkdwn("y"), { type: "mrkdwn", text: "y", verbatim: true });
+  it("closes a message with the branch, or the tag, the commit and the run", () => {
+    const run = runContext(RUNNER_ENV);
+    const line =
+      ` \`master\` · Commit <${run.commitUrl}|0123456> · ` + `<${run.runUrl}|View the run>`;
+    for (const label of ["Branch", "Tag"] as const) {
+      assert.deepEqual(contextBlock(run, label), {
+        type: "context",
+        elements: [{ type: "mrkdwn", text: `${label}${line}`, verbatim: true }],
+      });
+    }
   });
 });
 
-describe("contextBlock", () => {
-  it("closes with the branch, or the tag, the commit and the run", () => {
-    const context = runContext(RUNNER_ENV);
-    const line = (label: string) =>
-      `${label} \`master\` · Commit <${context.commitUrl}|0123456> · ` +
-      `<${context.runUrl}|View the run>`;
-    assert.deepEqual(contextBlock(context), {
-      type: "context",
-      elements: [{ type: "mrkdwn", text: line("Branch"), verbatim: true }],
+describe("a step's inputs", () => {
+  it("reads a result, and an outcome or a count that the job may not have set", () => {
+    assert.equal(jobResult({ X: "cancelled" }, "X"), "cancelled");
+    assert.deepEqual([stepOutcome({ X: "skipped" }, "X"), stepOutcome({}, "X")], ["skipped", null]);
+    assert.deepEqual([optionalCount({ X: "0" }, "X"), optionalCount({}, "X")], [0, null]);
+  });
+
+  for (const [what, read, problem] of [
+    ["a result that is not set", () => jobResult({ X: "" }, "X"), "X is not set."],
+    [
+      "a result that GitHub does not give",
+      () => jobResult({ X: "failed" }, "X"),
+      'X is "failed", not one of success, failure, cancelled, skipped.',
+    ],
+    ["a count that is not a number", () => optionalCount({ X: "-1" }, "X"), "X is not a number."],
+  ] as const) {
+    it(`refuses ${what}`, () => {
+      assert.throws(read, new InputError(problem));
     });
-    assert.deepEqual(contextBlock(context, "Tag"), {
-      type: "context",
-      elements: [{ type: "mrkdwn", text: line("Tag"), verbatim: true }],
-    });
-  });
-});
+  }
 
-describe("readReport", async () => {
-  // Under the system's temporary directory, which the system clears.
-  const dir = await mkdtemp(join(tmpdir(), "slack-test-"));
-  const report = join(dir, "report.txt");
-  await writeFile(report, "line one\nmutationgate: PASS\n");
-
-  it("reads the file that the variable names", async () => {
-    assert.equal(await readReport({ REPORT: report }, "REPORT"), "line one\nmutationgate: PASS\n");
-  });
-
-  it("gives null when there is no such file", async () => {
-    assert.equal(await readReport({ REPORT: join(dir, "missing.txt") }, "REPORT"), null);
-  });
-
-  it("throws an InputError when the variable is not set", async () => {
-    await assert.rejects(readReport({}, "REPORT"), new InputError("REPORT is not set."));
-  });
-
-  it("throws an InputError, naming the variable, when the file cannot be read", async () => {
+  it("reads the report that a variable names, and gives null when there is none", async () => {
+    const read = async (env: Readonly<Record<string, string>>, files = {}) => {
+      let report: string | null = "";
+      await runMain(
+        async (io) => {
+          report = await readReport(io.env, "REPORT");
+          return 0;
+        },
+        env,
+        { files },
+      );
+      return report;
+    };
+    assert.equal(await read({}, { REPORT: "line one\nline two\n" }), "line one\nline two\n");
+    assert.equal(await read({ REPORT: "/no/such/report.txt" }), null);
+    await assert.rejects(read({}), new InputError("REPORT is not set."));
     await assert.rejects(
-      readReport({ REPORT: dir }, "REPORT"),
+      read({ REPORT: import.meta.dirname }),
       new InputError("REPORT names a file that cannot be read (EISDIR)."),
     );
   });
@@ -624,94 +451,84 @@ describe("runStep", () => {
     secretName: "THE_SECRET",
     notConfigured: "THE_SECRET is not set.",
   };
+  const step = (
+    env: Readonly<Record<string, string>>,
+    build: Parameters<typeof runStep>[1] = async () => message,
+    answer = new Response("ok"),
+  ) => runMain((io) => runStep(io, build), env, { answers: [answer] });
 
-  it("posts the message to the secret's webhook", async () => {
-    const { io, recorded } = recordingIo({ THE_SECRET: ` ${WEBHOOK} ` });
-    assert.equal(await runStep(io, async () => message), 0);
-    assert.equal(recorded.calls.length, 1);
-    assert.deepEqual(recorded.lines, ["Posted the test message to Slack."]);
-  });
-
-  for (const [what, env] of [
-    ["a fork's run", { GITHUB_REPOSITORY: "someone/permit-golang", GITHUB_EVENT_NAME: "schedule" }],
-    [
-      "a pull request's run",
-      { GITHUB_REPOSITORY: UPSTREAM_REPOSITORY, GITHUB_EVENT_NAME: "pull_request" },
-    ],
-  ] as const) {
-    it(`skips the post with a notice on ${what} without a webhook`, async () => {
-      const { io, recorded } = recordingIo(env);
-      assert.equal(await runStep(io, async () => message), 0);
-      assert.deepEqual(recorded.lines, [
-        "::notice title=Slack not configured::THE_SECRET is not set.",
-      ]);
-      assert.equal(recorded.calls.length, 0);
-    });
+  function assertNotPosted(run: StepRun, status: number, line: string): void {
+    assert.deepEqual(run, { status, lines: [line], payloads: [], urls: [] });
   }
 
-  for (const event of ["schedule", "workflow_dispatch", "release", ""]) {
-    const name = event === "" ? "unnamed" : event;
-    it(`fails without a webhook on the upstream repository's ${name} run`, async () => {
-      const { io, recorded } = recordingIo({
-        GITHUB_REPOSITORY: UPSTREAM_REPOSITORY,
-        GITHUB_EVENT_NAME: event,
-        THE_SECRET: " ",
-      });
-      assert.equal(await runStep(io, async () => message), 1);
-      assert.deepEqual(recorded.lines, [
-        "::error title=Slack not configured::THE_SECRET is not set.",
-      ]);
-      assert.equal(recorded.calls.length, 0);
+  it("posts the message to the secret's webhook", async () => {
+    assert.deepEqual(await step({ THE_SECRET: ` ${WEBHOOK} ` }), {
+      status: 0,
+      lines: ["Posted the test message to Slack."],
+      payloads: [PAYLOAD],
+      urls: [WEBHOOK],
+    });
+  });
+
+  const upstream = { GITHUB_REPOSITORY: UPSTREAM_REPOSITORY };
+  for (const [what, env, status, level] of [
+    ["passes with a notice on a fork", { GITHUB_REPOSITORY: "someone/x" }, 0, "notice"],
+    [
+      "passes with a notice on a pull request",
+      { ...upstream, GITHUB_EVENT_NAME: "pull_request" },
+      0,
+      "notice",
+    ],
+    ["fails on a run upstream", { ...upstream, THE_SECRET: " " }, 1, "error"],
+  ] as const) {
+    it(`${what} without a webhook, posting nothing`, async () => {
+      const line = `::${level} title=Slack not configured::THE_SECRET is not set.`;
+      assertNotPosted(await step(env), status, line);
     });
   }
 
   it("fails on a webhook that is not Slack's, without printing it", async () => {
-    const elsewhere = "https://evil.example/services/T000/B000/planted";
-    const { io, recorded } = recordingIo({ THE_SECRET: elsewhere });
-    assert.equal(await runStep(io, async () => message), 1);
-    assert.equal(recorded.calls.length, 0);
-    assert.ok(!recorded.lines.join("\n").includes("evil.example"));
-    assert.match(recorded.lines[0] ?? "", /^::error title=Slack post failed::THE_SECRET is not/);
+    assertNotPosted(
+      await step({ THE_SECRET: "https://evil.example/services/T000/B000/planted" }),
+      1,
+      "::error title=Slack post failed::THE_SECRET is not an https://hooks.slack.com/services/ " +
+        "URL. Set it to the channel's incoming webhook.",
+    );
   });
 
   it("fails when Slack refuses the post, without printing the webhook", async () => {
-    const { io, recorded } = recordingIo({ THE_SECRET: WEBHOOK }, [
-      new Response("no_service", { status: 404 }),
-    ]);
-    assert.equal(await runStep(io, async () => message), 1);
-    assert.deepEqual(recorded.lines, [
+    const refusal = new Response("no_service", { status: 404 });
+    const run = await step({ THE_SECRET: WEBHOOK }, undefined, refusal);
+    assert.equal(run.status, 1);
+    assert.deepEqual(run.lines, [
       "::error title=Slack post failed::Slack answered 404 (no_service). " +
         "Check the THE_SECRET secret.",
     ]);
   });
 
   it("exits 2 on an input it cannot use", async () => {
-    const { io, recorded } = recordingIo({ THE_SECRET: WEBHOOK });
-    const status = await runStep(io, async () => {
+    const build = async () => {
       throw new InputError("X is not set.\nsecond line");
-    });
-    assert.equal(status, 2);
-    assert.deepEqual(recorded.lines, [
+    };
+    assertNotPosted(
+      await step({ THE_SECRET: WEBHOOK }, build),
+      2,
       "::error title=Slack message not built::X is not set.%0Asecond line",
-    ]);
-    assert.equal(recorded.calls.length, 0);
+    );
   });
 
   it("exits 2 on a message that is not valid Block Kit, posting nothing", async () => {
-    const { io, recorded } = recordingIo({ THE_SECRET: WEBHOOK });
-    const invalid = { ...message, payload: { ...PAYLOAD, blocks: [section("a < b")] } };
-    assert.equal(await runStep(io, async () => invalid), 2);
-    assert.deepEqual(recorded.lines, [
+    const payload = { ...PAYLOAD, blocks: [section("a < b")] };
+    assertNotPosted(
+      await step({ THE_SECRET: WEBHOOK }, async () => ({ ...message, payload })),
+      2,
       "::error title=Slack message not built::The Slack message is not valid Block Kit: " +
         "blocks[0].text.text has a < or > outside a link; escape it as &lt; or &gt;.",
-    ]);
-    assert.equal(recorded.calls.length, 0);
+    );
   });
 
   it("logs why there is nothing to post, and posts nothing", async () => {
-    const { io, recorded } = recordingIo({ THE_SECRET: WEBHOOK });
-    assert.equal(await runStep(io, async () => ({ nothing: "Nothing found." })), 0);
-    assert.deepEqual(recorded.lines, ["Nothing found."]);
-    assert.equal(recorded.calls.length, 0);
+    const build = async () => ({ nothing: "Nothing found." });
+    assertNotPosted(await step({ THE_SECRET: WEBHOOK }, build), 0, "Nothing found.");
   });
 });

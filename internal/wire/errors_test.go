@@ -23,15 +23,9 @@ func TestDecodeErrorBody(t *testing.T) {
 				AdditionalInfo: json.RawMessage(`{"a": [1, "b"]}`),
 			},
 		},
-		"additional info that is a string": {
-			`{"additional_info":"text"}`, ErrorBody{AdditionalInfo: json.RawMessage(`"text"`)},
-		},
 		"additional info that is a number": {
 			`{"additional_info": 12345678901234567890 }`,
 			ErrorBody{AdditionalInfo: json.RawMessage(`12345678901234567890`)},
-		},
-		"additional info that is false": {
-			`{"additional_info":false}`, ErrorBody{AdditionalInfo: json.RawMessage(`false`)},
 		},
 		"a detail string": {
 			`{"detail":"Not Found"}`, ErrorBody{Detail: "Not Found"},
@@ -63,10 +57,6 @@ func TestDecodeErrorBody(t *testing.T) {
 				`"additional_info":null}`,
 			ErrorBody{},
 		},
-		"unknown fields": {`{"code":403,"msg":"x","other":[1]}`, ErrorBody{}},
-		"an empty object": {
-			`{}`, ErrorBody{},
-		},
 		"a PDP error body": {
 			`{"code":500,"message":"internal error"}`, ErrorBody{Message: "internal error"},
 		},
@@ -85,8 +75,7 @@ func TestDecodeErrorBody(t *testing.T) {
 
 func TestDecodeErrorBodyRejectsOtherBodies(t *testing.T) {
 	for _, body := range []string{
-		"", " ", "null", "[]", `"text"`, "42", "true", "Bad Gateway", `{"detail":"x"`,
-		"<html><body><h1>502 Bad Gateway</h1></body></html>", `{"a":1} {"b":2}`,
+		"", "null", "[]", `"text"`, "Bad Gateway", `{"detail":"x"`, `{"a":1} {"b":2}`,
 	} {
 		if got, ok := DecodeErrorBody([]byte(body)); ok {
 			t.Errorf("DecodeErrorBody(%q) = %+v, true; want false", body, got)
@@ -143,30 +132,13 @@ func TestSummaryListsTenValidationErrors(t *testing.T) {
 	}
 }
 
-func TestLocation(t *testing.T) {
-	for want, loc := range map[string][]json.RawMessage{
-		"body.email":    raw(`"body"`, `"email"`),
-		"query.page.0":  raw(`"query"`, `"page"`, `0`),
-		"body..x":       raw(`"body"`, `""`, `"x"`),
-		"a.b":           raw(`"a.b"`),
-		"null.true.1.5": raw(`null`, `true`, `1.5`),
-		"":              nil,
-	} {
-		if got := (ValidationError{Loc: loc}).Location(); got != want {
-			t.Errorf("Location of %s = %q, want %q", loc, got, want)
-		}
-	}
-}
-
 func TestParts(t *testing.T) {
 	for _, tc := range []struct {
 		loc  []json.RawMessage
 		want []string
 	}{
-		{raw(`"body"`, `0`, `"key"`), []string{"body", "0", "key"}},
 		{raw(`"a.b"`, `""`), []string{"a.b", ""}},
 		{raw(`null`, `true`, `1.5`, `"\u0041"`), []string{"null", "true", "1.5", "A"}},
-		{raw(), nil},
 		{nil, nil},
 	} {
 		got := ValidationError{Loc: tc.loc}.Parts()

@@ -114,7 +114,8 @@ func ExampleTime() {
 }
 
 // The audience of a token is one string or a list: a StringOrList keeps the form that it was
-// decoded in, so a configuration read from a reply is sent back as it came.
+// decoded in, so a configuration read from a reply is sent back as it came. A JwksConfig holds
+// each in an Optional, as an update sends null to clear it.
 func ExampleStringOrList() {
 	var config models.JwksConfig
 	reply := []byte(`{"audience":"app","issuer":["https://a.example.com","https://b.example.com"]}`)
@@ -122,9 +123,11 @@ func ExampleStringOrList() {
 		fmt.Println(err)
 		return
 	}
-	fmt.Println(config.Audience.Values(), config.Audience.IsList())
-	fmt.Println(config.Issuer.Values(), config.Issuer.IsList())
-	config.Audience = models.StringList("app", "admin")
+	audience, _ := config.Audience.Get()
+	issuer, _ := config.Issuer.Get()
+	fmt.Println(audience.Values(), audience.IsList())
+	fmt.Println(issuer.Values(), issuer.IsList())
+	config.Audience = models.Some(models.StringList("app", "admin"))
 	body, err := json.Marshal(config)
 	if err != nil {
 		fmt.Println(err)

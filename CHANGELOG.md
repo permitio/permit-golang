@@ -262,9 +262,11 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   Web Key Sets, which v1 could not send. In `models.EnvironmentUpdate`, `Description`,
   `CustomBranchName`, `JWKS` and `Settings` are `models.Optional` fields: unset leaves the field
   out, `models.Null` sends null and `models.Some` sends the value; `Name` is left out when empty.
-- `models.JwksConfig.Audience` and `Issuer` are a `models.StringOrList` (see Models). A reply
-  whose audience or issuer is neither a string nor a list of strings is an error that names the
-  model.
+- `models.JwksConfig.Audience` and `Issuer` are each a
+  `models.Optional[models.StringOrList]` (see Models): unset leaves the field out, and an update
+  keeps the stored one, `models.Null` sends null, which clears it, and `models.Some` of
+  `models.OneString` or `models.StringList` sends the value. A reply whose audience or issuer is
+  neither null, a string nor a list of strings is an error that names the model.
 - `models.JwksConfig.UserKeyClaim` is the claim of a token whose value is the key of the Permit
   user, which the login of Permit Elements and the approval of a user invite read; the API reads
   `sub` when the configuration has none. It is a `models.Optional[string]`: unset leaves it out,
@@ -1283,13 +1285,13 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
 
 - `models.Optional[T]` is the type of a field of an update model that the API accepts null for,
   and of the key, the names and the resource instance of `models.ElementsUserInviteCreate` and
-  `models.JwksConfig.UserKeyClaim`, which the API accepts null for too. Its zero value leaves the
-  field out of the body, `models.Null[T]()` sends null and `models.Some(v)` sends `v`, also when
-  `v` is `""`, `0` or `false`. `Get`, `IsNull` and `IsZero` tell the three states apart, and
-  `Equal` reports whether two are in the same state with equal values, which go-cmp uses to
-  compare models that hold an `Optional`. A field of this type is tagged `omitzero`; encoding an
-  unset `Optional` without it fails rather than sending null, and so does `Some` of a value that
-  encodes as null, such as a nil slice.
+  the audience, the issuer and the claim of the user key of `models.JwksConfig`, which the API
+  accepts null for too. Its zero value leaves the field out of the body, `models.Null[T]()` sends
+  null and `models.Some(v)` sends `v`, also when `v` is `""`, `0` or `false`. `Get`, `IsNull` and
+  `IsZero` tell the three states apart, and `Equal` reports whether two are in the same state with
+  equal values, which go-cmp uses to compare models that hold an `Optional`. A field of this type
+  is tagged `omitzero`; encoding an unset `Optional` without it fails rather than sending null,
+  and so does `Some` of a value that encodes as null, such as a nil slice.
 - Enums are open: `models.AttributeType` is a string type with a constant for each value the SDK
   knows, such as `models.AttributeTypeString`, and a `Known` method. A value that the API adds
   later decodes as it is, and `Known` reports false for it.
@@ -1299,9 +1301,10 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   `models.EnvironmentUpdate.Settings` is a `models.Optional[models.Attributes]` instead.
 - `models.Time` embeds `time.Time` and reads an RFC 3339 timestamp with or without a zone; one
   without a zone is in UTC.
-- `models.StringOrList` is the type of a property that is a string or a list of strings:
-  `models.OneString` sends a JSON string and `models.StringList` a JSON array, a value read from
-  a reply keeps the form that the reply gave it, and `Values` returns its strings in either form.
+- `models.StringOrList` is the type of a property that is a string or a list of strings, held
+  in a `models.Optional` where the API accepts null: `models.OneString` sends a JSON string and
+  `models.StringList` a JSON array, a value read from a reply keeps the form that the reply gave
+  it, and `Values` returns its strings in either form.
 - `models.APIKeyScopeRead` is the scope of an API key: the IDs of its organization, project and
   environment.
 

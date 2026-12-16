@@ -35,18 +35,20 @@ const (
 )
 
 // StringOrList is a value that the API takes and returns as either a JSON string or a JSON
-// array of strings, such as the [JwksConfig.Audience] of a token. It keeps the form that it was
-// made or decoded in, so that a value read from a reply is sent back as it came:
+// array of strings, such as the audience of a token, which [JwksConfig.Audience] holds in an
+// [Optional], so that an update can send null to clear it. It keeps the form that it was made or
+// decoded in, so that a value read from a reply is sent back as it came:
 //
-//   - the zero StringOrList is unset: a field tagged omitzero, as every field of this type in
-//     package models is, leaves it out of the body;
+//   - the zero StringOrList is unset, which has no JSON value: a field of this type tagged
+//     omitzero leaves it out of the body, and [Some] of it fails to encode;
 //   - [OneString] holds one string, and encodes as a JSON string;
 //   - [StringList] holds a list, and encodes as a JSON array, also when it holds one string or
 //     none.
 //
 // Decoding reads a JSON string as one string and a JSON array of strings as a list, and fails on
-// any other JSON value; null leaves the value unset. [StringOrList.Values] returns the strings in
-// either form. A StringOrList holds a slice, so compare two with [StringOrList.Equal], not ==.
+// any other JSON value; null leaves the value unset, and an Optional that holds a StringOrList
+// reads null as [Null] itself. [StringOrList.Values] returns the strings in either form. A
+// StringOrList holds a slice, so compare two with [StringOrList.Equal], not ==.
 type StringOrList struct {
 	values []string
 	form   stringsForm

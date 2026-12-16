@@ -213,3 +213,71 @@ func TestNullOfARequiredReplyField(t *testing.T) {
 			invite, err)
 	}
 }
+
+// TestJwksConfigAudienceAndIssuer checks the three states of the Audience and of the Issuer of a
+// JwksConfig, each on its own: unset leaves the field out, and a body without it decodes unset;
+// Null sends null, which decodes as null; and Some sends one string or a list, which decodes in
+// its form. Some of an unset StringOrList fails to encode, as it has no JSON value.
+func TestJwksConfigAudienceAndIssuer(t *testing.T) {
+	null := models.Null[models.StringOrList]
+	for _, tc := range []struct {
+		name   string
+		config models.JwksConfig
+		body   string
+	}{
+		{"both unset", models.JwksConfig{}, `{}`},
+		{
+			"both null",
+			models.JwksConfig{Audience: null(), Issuer: null()},
+			`{"audience":null,"issuer":null}`,
+		},
+		{"a null audience", models.JwksConfig{Audience: null()}, `{"audience":null}`},
+		{"a null issuer", models.JwksConfig{Issuer: null()}, `{"issuer":null}`},
+		{
+			"one string each",
+			models.JwksConfig{
+				Audience: models.Some(models.OneString("app")),
+				Issuer:   models.Some(models.OneString("https://issuer.example.com")),
+			},
+			`{"audience":"app","issuer":"https://issuer.example.com"}`,
+		},
+		{
+			"a list each",
+			models.JwksConfig{
+				Audience: models.Some(models.StringList("app", "admin")),
+				Issuer:   models.Some(models.StringList()),
+			},
+			`{"audience":["app","admin"],"issuer":[]}`,
+		},
+		{
+			"a list and null",
+			models.JwksConfig{
+				Audience: models.Some(models.StringList("app")), Issuer: null(),
+			},
+			`{"audience":["app"],"issuer":null}`,
+		},
+	} {
+		got, err := wire.Encode(tc.config)
+		if err != nil || string(got) != tc.body {
+			t.Errorf("%s: Encode = %s, %v; want %s", tc.name, got, err, tc.body)
+		}
+		var decoded models.JwksConfig
+		if err := wire.Decode([]byte(tc.body), &decoded); err != nil {
+			t.Errorf("%s: %s does not decode: %v", tc.name, tc.body, err)
+			continue
+		}
+		if diff := cmp.Diff(tc.config, decoded); diff != "" {
+			t.Errorf("%s: %s decodes to another state or value (-want +got):\n%s", tc.name,
+				tc.body, diff)
+		}
+	}
+	for name, config := range map[string]models.JwksConfig{
+		"audience": {Audience: models.Some(models.StringOrList{})},
+		"issuer":   {Issuer: models.Some(models.StringOrList{})},
+	} {
+		if got, err := wire.Encode(config); err == nil {
+			t.Errorf("Encode of Some of an unset StringOrList as the %s = %s, want an error", name,
+				got)
+		}
+	}
+}

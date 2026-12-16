@@ -107,8 +107,8 @@ type EnvironmentUpdate struct {
 
 	// JWKS is the environment's new configuration of its JSON Web Key Sets: unset leaves it out,
 	// and the environment keeps its configuration; [Null] sends null, and [Some] sends the
-	// configuration with the fields that it sets. A configuration that leaves out the audience
-	// keeps the stored audience, as the API answers it.
+	// configuration with the fields that it sets. A configuration that leaves out the audience,
+	// the issuer or the claim of the user key keeps the stored one, and null clears it.
 	JWKS Optional[JwksConfig] `json:"jwks,omitzero"`
 
 	// Settings are the environment's new settings: unset leaves them out, and the environment
@@ -122,15 +122,19 @@ type EnvironmentUpdate struct {
 // URL) is left out of the request. The API answers a configuration with neither a URL nor a key
 // in JWKS with 422, as it verifies no token.
 type JwksConfig struct {
-	// Audience is the audience that the aud claim of a token is expected to name: one string,
-	// from [OneString], or a list, from [StringList]. Unset leaves it out. The login of Permit
-	// Elements checks it: with it set, the environment's JWKSUnpinned does not list audience.
-	Audience StringOrList `json:"audience,omitzero"`
+	// Audience is the audience that the aud claim of a token is expected to name: [Some] of
+	// [OneString] sends one string, and Some of [StringList] a list. Unset, the zero value, leaves
+	// it out, and an update keeps the stored audience; [Null] sends null, which clears it. The
+	// login of Permit Elements checks it: with it set, the environment's JWKSUnpinned does not
+	// list audience.
+	Audience Optional[StringOrList] `json:"audience,omitzero"`
 
-	// Issuer is the issuer that the iss claim of a token is expected to name: one string, from
-	// [OneString], or a list, from [StringList]. Unset leaves it out. The login of Permit
-	// Elements checks it: with it set, the environment's JWKSUnpinned does not list issuer.
-	Issuer StringOrList `json:"issuer,omitzero"`
+	// Issuer is the issuer that the iss claim of a token is expected to name: [Some] of
+	// [OneString] sends one string, and Some of [StringList] a list. Unset, the zero value, leaves
+	// it out, and an update keeps the stored issuer; [Null] sends null, which clears it. The
+	// login of Permit Elements checks it: with it set, the environment's JWKSUnpinned does not
+	// list issuer.
+	Issuer Optional[StringOrList] `json:"issuer,omitzero"`
 
 	// JWKS holds the key sets themselves, in place of a URL. Nil leaves it out.
 	JWKS *JwksObj `json:"jwks,omitzero"`

@@ -50,8 +50,8 @@ func environmentLifecycle(s *suite) func(t *testing.T) {
 		c := s.client(t, s.cfg.projectKey)
 		ctx := s.ctx(t)
 		jwks := &models.JwksConfig{
-			Audience: models.StringList("gosdk-e2e", "gosdk-e2e-admin"),
-			Issuer:   models.OneString("https://issuer.example.com"),
+			Audience: models.Some(models.StringList("gosdk-e2e", "gosdk-e2e-admin")),
+			Issuer:   models.Some(models.OneString("https://issuer.example.com")),
 			JWKS:     &models.JwksObj{Keys: []models.Attributes{publicJWK(t)}},
 		}
 		created, err := c.Environments.Create(ctx, s.cfg.project, models.EnvironmentCreate{
@@ -120,7 +120,8 @@ func environmentLifecycle(s *suite) func(t *testing.T) {
 }
 
 // checkEnvironment checks that got, the environment that call returned, has the key, the
-// settings that the scenario created it with, and the audience and the issuer of jwks.
+// settings that the scenario created it with, and the audience and the issuer of jwks, each set
+// to the same strings, in either form.
 func checkEnvironment(t *testing.T, call string, got *models.EnvironmentRead, key string,
 	jwks *models.JwksConfig,
 ) {
@@ -129,10 +130,23 @@ func checkEnvironment(t *testing.T, call string, got *models.EnvironmentRead, ke
 		t.Errorf("%s returned the environment %q with the settings %v, want %s with the "+
 			"settings run %s", call, got.Key, got.Settings, key, key)
 	}
-	if got.JWKS == nil || !slices.Equal(got.JWKS.Audience.Values(), jwks.Audience.Values()) ||
-		!slices.Equal(got.JWKS.Issuer.Values(), jwks.Issuer.Values()) {
-		t.Errorf("%s returned the JWKS configuration %+v, want the audience %q and the issuer %q",
-			call, got.JWKS, jwks.Audience.Values(), jwks.Issuer.Values())
+	if got.JWKS == nil {
+		t.Errorf("%s returned no JWKS configuration", call)
+		return
+	}
+	for _, claim := range []struct {
+		name      string
+		got, want models.Optional[models.StringOrList]
+	}{
+		{"audience", got.JWKS.Audience, jwks.Audience},
+		{"issuer", got.JWKS.Issuer, jwks.Issuer},
+	} {
+		gotValue, set := claim.got.Get()
+		wantValue, _ := claim.want.Get()
+		if !set || !slices.Equal(gotValue.Values(), wantValue.Values()) {
+			t.Errorf("%s returned the %s %q (set %t), want %q", call, claim.name,
+				gotValue.Values(), set, wantValue.Values())
+		}
 	}
 }
 

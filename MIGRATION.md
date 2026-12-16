@@ -1363,9 +1363,12 @@ Build the environment as a struct literal, such as
 the request when empty, in place of v1's `*string`. `Settings`, a `models.Attributes`, and
 `JWKS`, a `*models.JwksConfig`, are new, each left out when nil; an empty `Settings` that is not
 nil sends `{}`. The `Audience` and the `Issuer` of a `models.JwksConfig` are each a
-`models.StringOrList`: `models.OneString("app")` sends a JSON string, and
-`models.StringList("app", "admin")` a JSON array, and one read from a reply keeps the form that
-the reply gave it.
+`models.Optional[models.StringOrList]`: `models.Some(models.OneString("app"))` sends a JSON
+string, and `models.Some(models.StringList("app", "admin"))` a JSON array, and one read from a
+reply keeps the form that the reply gave it; `models.Null` sends null, which clears it in an
+update, and unset leaves it out, so an update keeps the stored one. Its `UserKeyClaim`, the claim
+of a token whose value is the key of the Permit user, is a `models.Optional[string]` that does
+the same.
 
 <a id="M-environments-8"></a>
 ### M-environments-8: models.EnvironmentUpdate has Optional fields, settings and JWKS

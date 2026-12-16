@@ -173,7 +173,7 @@ func TestOptionalEqualComparesValuesDeeply(t *testing.T) {
 // that hold an Optional, whose fields are unexported, through Equal rather than panic.
 func TestCmpComparesModelsThatHoldAnOptional(t *testing.T) {
 	claim := models.JwksConfig{
-		Audience: models.OneString("app"), UserKeyClaim: models.Some("email"),
+		Audience: models.Some(models.OneString("app")), UserKeyClaim: models.Some("email"),
 	}
 	cleared := claim
 	cleared.UserKeyClaim = models.Null[string]()

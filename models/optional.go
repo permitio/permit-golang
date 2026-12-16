@@ -45,9 +45,9 @@ const (
 // The Key, the FirstName, the LastName and the ResourceInstanceID of [ElementsUserInviteCreate]
 // and of [ElementsUserInviteUpdate] are each an Optional because the API takes null there, but
 // the spec requires each field and what the API does when one is left out is not confirmed yet,
-// so set each with [Some] or [Null]. The UserKeyClaim of [JwksConfig] is an Optional in each
-// model that holds a JwksConfig, as an update of an environment sends null there to clear the
-// claim.
+// so set each with [Some] or [Null]. The Audience, the Issuer and the UserKeyClaim of
+// [JwksConfig] are each an Optional in each model that holds a JwksConfig, as an update of an
+// environment sends null there to clear one.
 //
 // A field of type Optional is tagged omitzero, such as `json:"description,omitzero"`, so that
 // encoding/json calls [Optional.IsZero] and leaves the field out when it is unset. Encoding an

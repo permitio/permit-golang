@@ -479,16 +479,18 @@ func TestDeleteEnvironmentThatIsGone(t *testing.T) {
 // an audience that is one string, an issuer that is a list and text that an encoder may escape;
 // the zero update, which changes nothing; an update that sends null for each field that takes
 // null; one that sets each field, the empty description, empty settings and an empty list of
-// audiences among them; and one whose JWKS configuration sends null for the claim of the user
-// key, which clears it. Each update body decodes back into an EnvironmentUpdate with the same
-// state of each field, which encodes as the same body.
+// audiences among them; one whose JWKS configuration sends null for the claim of the user key,
+// which clears it; and one whose JWKS configuration sends null for the audience and the issuer,
+// which clears them. Each update body decodes back into an EnvironmentUpdate with the same state
+// of each field, which encodes as the same body.
 func TestEnvironmentBodies(t *testing.T) {
 	every := models.EnvironmentCreate{
 		Key: "e", Name: "<E> & F", Description: "a" + fixtures.LineSeparator + "b",
 		CustomBranchName: "b",
 		JWKS: &models.JwksConfig{
-			Audience: models.OneString("aud"), Issuer: models.StringList("i1", "i2"),
-			JWKS: &models.JwksObj{Keys: []models.Attributes{{"kid": "k"}}}, TTL: 60,
+			Audience: models.Some(models.OneString("aud")),
+			Issuer:   models.Some(models.StringList("i1", "i2")),
+			JWKS:     &models.JwksObj{Keys: []models.Attributes{{"kid": "k"}}}, TTL: 60,
 			URL: "https://example.com/jwks", UserKeyClaim: models.Some("email"),
 		},
 		Settings: models.Attributes{"n": fixtures.TwoPow53Plus1},
@@ -531,7 +533,7 @@ func TestEnvironmentBodies(t *testing.T) {
 			update(models.EnvironmentUpdate{
 				Name: "E", Description: models.Some(""), CustomBranchName: models.Some("b"),
 				JWKS: models.Some(models.JwksConfig{
-					Audience: models.StringList(), URL: "https://example.com/jwks",
+					Audience: models.Some(models.StringList()), URL: "https://example.com/jwks",
 				}),
 				Settings: models.Some(models.Attributes{}),
 			}),
@@ -541,6 +543,15 @@ func TestEnvironmentBodies(t *testing.T) {
 			update(models.EnvironmentUpdate{
 				JWKS: models.Some(models.JwksConfig{
 					URL: "https://example.com/jwks", UserKeyClaim: models.Null[string](),
+				}),
+			}),
+		},
+		{
+			"update_environment.clear-audience-and-issuer.golden", updateEnvironmentRoute,
+			update(models.EnvironmentUpdate{
+				JWKS: models.Some(models.JwksConfig{
+					Audience: models.Null[models.StringOrList](),
+					Issuer:   models.Null[models.StringOrList](), URL: "https://example.com/jwks",
 				}),
 			}),
 		},

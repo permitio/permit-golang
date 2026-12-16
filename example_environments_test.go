@@ -45,7 +45,9 @@ func ExampleEnvironmentsService() {
 	}
 	fmt.Println(environment.Description)
 	if environment.JWKS != nil {
-		fmt.Println("audience:", environment.JWKS.Audience.Values())
+		if audience, ok := environment.JWKS.Audience.Get(); ok {
+			fmt.Println("audience:", audience.Values())
+		}
 	}
 	// Output:
 	// production - Production
@@ -74,7 +76,7 @@ func ExampleEnvironmentsService_Update() {
 			Name:        "Live",
 			Description: models.Null[string](),
 			JWKS: models.Some(models.JwksConfig{
-				Audience: models.OneString("app"), TTL: 600,
+				Audience: models.Some(models.OneString("app")), TTL: 600,
 			}),
 			Settings: models.Some(models.Attributes{"limit": 10}),
 		})

@@ -264,8 +264,8 @@ func newProject() models.ProjectCreate {
 		InitialEnvironments: []models.EnvironmentCreate{{
 			Key: "qa", Name: "QA", Description: "Checks by hand", CustomBranchName: "qa-policy",
 			JWKS: &models.JwksConfig{
-				Audience: models.StringList("app", "admin"),
-				Issuer:   models.OneString("https://issuer.example.com"),
+				Audience: models.Some(models.StringList("app", "admin")),
+				Issuer:   models.Some(models.OneString("https://issuer.example.com")),
 				JWKS:     &models.JwksObj{Keys: []models.Attributes{{"kty": "RSA", "kid": "k1"}}},
 				TTL:      60, URL: "https://issuer.example.com/jwks.json",
 			},

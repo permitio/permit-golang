@@ -45,8 +45,10 @@ func fixtureEnvironment() *models.EnvironmentReadWithEmailConfig {
 			Name: "Production", Description: "Live traffic",
 			CustomBranchName: "production-policy",
 			JWKS: &models.JwksConfig{
-				Audience: models.OneString("app"),
-				Issuer:   models.StringList("https://a.example.com", "https://b.example.com"),
+				Audience: models.Some(models.OneString("app")),
+				Issuer: models.Some(models.StringList(
+					"https://a.example.com", "https://b.example.com",
+				)),
 				JWKS: &models.JwksObj{Keys: []models.Attributes{
 					{"kid": "k1", "kty": "RSA"},
 				}},
@@ -78,7 +80,9 @@ func listedEnvironments() []models.EnvironmentReadWithEmailConfig {
 				ProjectID: exampleProjectID, CreatedAt: at("2026-10-15T08:00:00Z"),
 				UpdatedAt: at("2026-10-15T08:00:00Z"), Name: "Staging",
 				Description: "Tests before a release",
-				JWKS:        &models.JwksConfig{Audience: models.StringList("app", "admin")},
+				JWKS: &models.JwksConfig{
+					Audience: models.Some(models.StringList("app", "admin")),
+				},
 			},
 			EmailConfiguration: exampleEmailConfigID,
 		},
@@ -212,7 +216,7 @@ func environmentCases() []wireCase {
 					Name:        "Live",
 					Description: models.Null[string](),
 					JWKS: models.Some(models.JwksConfig{
-						Audience: models.OneString("app"), TTL: 600,
+						Audience: models.Some(models.OneString("app")), TTL: 600,
 					}),
 					Settings: models.Some(models.Attributes{"limit": 10}),
 				})
@@ -401,7 +405,7 @@ func fixtureStats() *models.EnvironmentStats {
 			Name: "Production", Description: "Live traffic",
 			CustomBranchName: "production-policy",
 			JWKS: &models.JwksConfig{
-				Audience: models.StringList("app", "admin"), TTL: 600,
+				Audience: models.Some(models.StringList("app", "admin")), TTL: 600,
 			},
 			JWKSUnpinned: []string{"k0"},
 			Settings:     models.Attributes{"limit": json.Number("9007199254740993")},
@@ -476,8 +480,8 @@ func newEnvironment() models.EnvironmentCreate {
 	return models.EnvironmentCreate{
 		Key: "qa", Name: "QA", Description: "Checks by hand", CustomBranchName: "qa-policy",
 		JWKS: &models.JwksConfig{
-			Audience: models.StringList("app", "admin"),
-			Issuer:   models.OneString("https://issuer.example.com"),
+			Audience: models.Some(models.StringList("app", "admin")),
+			Issuer:   models.Some(models.OneString("https://issuer.example.com")),
 			JWKS:     &models.JwksObj{Keys: []models.Attributes{{"kty": "RSA", "kid": "k1"}}},
 			TTL:      60, URL: "https://issuer.example.com/jwks.json",
 		},
@@ -499,8 +503,8 @@ func createdEnvironment() *models.EnvironmentRead {
 		ProjectID: exampleProjectID, CreatedAt: at("2026-10-15T11:00:00Z"),
 		UpdatedAt: at("2026-10-15T11:00:00Z"), Name: "QA", Description: "Checks by hand",
 		JWKS: &models.JwksConfig{
-			Audience: models.StringList("app", "admin"),
-			Issuer:   models.OneString("https://issuer.example.com"), TTL: 60,
+			Audience: models.Some(models.StringList("app", "admin")),
+			Issuer:   models.Some(models.OneString("https://issuer.example.com")), TTL: 60,
 			URL: "https://issuer.example.com/jwks.json",
 		},
 		Settings: models.Attributes{"debug": true},
@@ -513,7 +517,7 @@ func updatedEnvironment() *models.EnvironmentRead {
 		Key: "production", ID: exampleEnvironmentID, OrganizationID: exampleOrganizationID,
 		ProjectID: exampleProjectID, CreatedAt: at("2026-10-14T09:30:00Z"),
 		UpdatedAt: at("2026-10-15T12:00:00Z"), Name: "Live",
-		JWKS:     &models.JwksConfig{Audience: models.OneString("app"), TTL: 600},
+		JWKS:     &models.JwksConfig{Audience: models.Some(models.OneString("app")), TTL: 600},
 		Settings: models.Attributes{"limit": json.Number("10")},
 	}
 }

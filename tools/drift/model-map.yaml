@@ -590,14 +590,16 @@ models:
       id: {required: true, null_policy: n/a}
       key: {required: true, null_policy: n/a}
   # The configuration of the JSON Web Key Sets of an environment, as a create and an update of
-  # the environment send it and as the API returns it. Its claim of the user key takes null, which
-  # clears it, as the API's documentation says; the null policy of each other field is that of
-  # the create of an environment. The phase api.environments of the local harness confirms them.
+  # the environment send it and as the API returns it. Its audience, its issuer and its claim of
+  # the user key take null, which clears each, as the API's documentation says, and an update that
+  # leaves one out keeps the stored one: the phase api.environments of the local harness measured
+  # both for the audience. The null policy of each other field is that of the create of an
+  # environment, which the same phase confirms.
   JwksConfig:
     schema: JwksConfig
     fields:
-      audience: {required: false, null_policy: ignores}
-      issuer: {required: false, null_policy: ignores}
+      audience: {required: false, null_policy: accepts}
+      issuer: {required: false, null_policy: accepts}
       jwks: {required: false, null_policy: ignores}
       ttl: {required: false, null_policy: ignores}
       url: {required: false, null_policy: ignores}

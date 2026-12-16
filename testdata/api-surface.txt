@@ -587,8 +587,8 @@ models: type GroupUserReadSchema struct
 models: type GroupUserReadSchema struct, ID string
 models: type GroupUserReadSchema struct, Key string
 models: type JwksConfig struct
-models: type JwksConfig struct, Audience StringOrList
-models: type JwksConfig struct, Issuer StringOrList
+models: type JwksConfig struct, Audience Optional[StringOrList]
+models: type JwksConfig struct, Issuer Optional[StringOrList]
 models: type JwksConfig struct, JWKS *JwksObj
 models: type JwksConfig struct, TTL int
 models: type JwksConfig struct, URL string

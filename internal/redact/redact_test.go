@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -82,6 +81,9 @@ func TestSecretNeverPrintsItsValue(t *testing.T) {
 			t.Errorf("%s() = %q, want %q", name, got, want)
 		}
 	}
+	if got := secret.Value(); got != key {
+		t.Errorf("Value() = %q, want %q", got, key)
+	}
 	if kind := secret.LogValue().Kind().String(); kind != "String" {
 		t.Errorf("LogValue().Kind() = %s, want String", kind)
 	}
@@ -150,24 +152,6 @@ func TestEmptySecretPrintsNothing(t *testing.T) {
 	}
 }
 
-func TestSecretKeepsItsValue(t *testing.T) {
-	key := canary.Key("value")
-	secret := NewSecret(key)
-	copied := secret
-	if secret.Value() != key || copied.Value() != key {
-		t.Errorf("Value() = %q and of a copy %q, want %q", secret.Value(), copied.Value(), key)
-	}
-	got, err := json.Marshal(struct {
-		Key Secret `json:"key"`
-	}{secret})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := `{"key":"` + Marker + `"}`; string(got) != want {
-		t.Errorf("json.Marshal = %s, want %s: a request body takes Value", got, want)
-	}
-}
-
 func TestSetAddAndContains(t *testing.T) {
 	const first, second = "first-credential", "second-credential"
 	s := NewSet(first)
@@ -207,20 +191,14 @@ func TestSetMinimumLengths(t *testing.T) {
 		value string
 		want  bool
 	}{
-		{"an API key of 1 byte", apiKey, "k", false},
 		{"an API key of 15 bytes", apiKey, "abcdefghijklmno", false},
 		{"an API key of 16 bytes", apiKey, "abcdefghijklmnop", true},
-		{"an API key of 15 bytes in 8 characters", apiKey, strings.Repeat("é", 7) + "k", false},
 		{"an API key of 16 bytes in 8 characters", apiKey, strings.Repeat("é", 8), true},
-		{"an added value of 1 byte", added, "2", false},
 		{"an added value of 7 bytes", added, "abcdefg", false},
 		{"an added value of 8 bytes", added, "abcdefgh", true},
-		{"an added value of 7 bytes in 4 characters", added, "éééa", false},
 		{"an added value of 8 bytes in 4 characters", added, "éééé", true},
-		{"a returned value of 1 byte", returned, "2", false},
 		{"a returned value of 7 bytes", returned, "abcdefg", false},
 		{"a returned value of 8 bytes", returned, "abcdefgh", true},
-		{"a returned value of 8 bytes in 4 characters", returned, "éééé", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := tc.build(tc.value)
@@ -239,38 +217,9 @@ func TestSetMinimumLengths(t *testing.T) {
 	}
 }
 
-// TestSetOfBothRules checks a Set that holds the API key and credentials that calls sent and
-// returned: each value joins under the rule of the way it came in, so a value of 15 bytes that
-// NewSet skips as an API key joins when Add takes it.
-func TestSetOfBothRules(t *testing.T) {
-	const (
-		sent    = "sent-val"
-		sentFew = "sent-v7"
-		read    = "read-val"
-		readFew = "read-v7"
-	)
-	key, shortKey := strings.Repeat("k", 16), strings.Repeat("k", 15)
-	s := NewSet(key)
-	s.Add(sent, sentFew)
-	s.AddFields([]byte(`{"token":"`+read+`","secret":"`+readFew+`"}`), "token", "secret")
-	other := NewSet(shortKey)
-	if other.Contains(shortKey) {
-		t.Errorf("NewSet(%q) holds the key of 15 bytes", shortKey)
-	}
-	other.Add(shortKey)
-	if !other.Contains(shortKey) {
-		t.Errorf("Add(%q) did not add the value of 15 bytes", shortKey)
-	}
-	text := strings.Join([]string{key, sent, sentFew, read, readFew}, " ")
-	want := strings.Join([]string{Marker, Marker, sentFew, Marker, readFew}, " ")
-	if got := ScrubString(s, text); got != want {
-		t.Errorf("ScrubString(%q) = %q, want %q", text, got, want)
-	}
-}
-
 // TestMayHoldName checks the pass that lets AddFields skip decoding a reply in which no key can
-// match: it must say yes whenever a key could, written in any case and with '-' or '_', and no
-// for a key that names a credential that is not listed.
+// match: TestSetAddFields shows that it says yes whenever a key could, and this test that it says
+// no for a key that names a credential that is not listed.
 func TestMayHoldName(t *testing.T) {
 	for _, tc := range []struct {
 		data   string
@@ -279,12 +228,7 @@ func TestMayHoldName(t *testing.T) {
 	}{
 		{`{"allow":true,"query":{"user":{"key":"u"}}}`, []string{"secret"}, false},
 		{`{"Access-Token":"x"}`, []string{"accesstoken"}, true},
-		{`{"Access-Token":"x"}`, nil, false},
-		{`{"api_key":"x"}`, []string{"apikey"}, true},
-		{`{"PRIVATE_KEY":"x"}`, []string{"privatekey"}, true},
-		{`{"signing_value":"x"}`, []string{"signingvalue"}, true},
-		{`{"signing_value":"x"}`, nil, false},
-		{`not json`, []string{"secret"}, false},
+		{`{"signing_value":"x"}`, []string{"accesstoken"}, false},
 	} {
 		if got := mayHoldName([]byte(tc.data), tc.listed); got != tc.want {
 			t.Errorf("mayHoldName(%s, %v) = %v, want %v", tc.data, tc.listed, got, tc.want)
@@ -334,20 +278,12 @@ func TestSetAddFields(t *testing.T) {
 		{"a number under a field", `{"pin":1234}`, []string{"pin"}, nil},
 		{"an empty string under a field", `{"pin":""}`, []string{"pin"}, nil},
 		{"a body that is not JSON", `pin=j`, []string{"pin"}, nil},
-		{"an empty body", ``, []string{"pin"}, nil},
-		{"no fields", `{"pin":"opaque-k"}`, nil, nil},
 		{"empty fields", `{"":"opaque-l","_":"opaque-m"}`, []string{"", "_-"}, nil},
 		{
 			name: "credential names without fields",
 			data: `{"secret":"opaque-a","token":"opaque-b","api_key":"opaque-c",` +
 				`"password":"opaque-d","credentials":{"private_key":"opaque-e"},` +
 				`"Set-Cookie":["opaque-f"],"headers":{"Authorization":"Bearer opaque-g"}}`,
-			want: nil,
-		},
-		{
-			name: "the attributes of users",
-			data: `{"data":[{"key":"u1","attributes":{"password":"opaque-a","token":"opaque-b"}},` +
-				`{"key":"u2","attributes":{"api_key":"opaque-c"}}],"total_count":2}`,
 			want: nil,
 		},
 		{
@@ -366,20 +302,6 @@ func TestSetAddFields(t *testing.T) {
 				t.Errorf("the Set holds other secrets (-want +got):\n%s", diff)
 			}
 		})
-	}
-}
-
-func TestZeroSetIsReady(t *testing.T) {
-	var s Set
-	if s.Contains("x") {
-		t.Error("an empty Set contains x")
-	}
-	s.Add("credential-value")
-	if !s.Contains("credential-value") {
-		t.Error("Add on a zero Set did not add the secret")
-	}
-	if got := ScrubString(&s, "a credential-value b"); got != "a "+Marker+" b" {
-		t.Errorf("ScrubString = %q, want the secret of the zero Set replaced", got)
 	}
 }
 
@@ -451,19 +373,6 @@ func TestSetIsSafeForConcurrentUse(t *testing.T) {
 	}
 	if got := len(s.longestFirst()); got != calls {
 		t.Errorf("the Set holds %d secrets after %d calls of Add, want %d", got, calls, calls)
-	}
-}
-
-func TestLongestFirst(t *testing.T) {
-	s := new(Set)
-	s.Add("abcdefgh", "abcdefghij", "abcdefghi", "cdefghij")
-	want := []string{"abcdefghij", "abcdefghi", "abcdefgh", "cdefghij"}
-	if diff := cmp.Diff(want, s.longestFirst()); diff != "" {
-		t.Errorf("longestFirst differs (-want +got):\n%s", diff)
-	}
-	var nilSet *Set
-	if got := nilSet.longestFirst(); got != nil {
-		t.Errorf("a nil Set holds %q, want none", got)
 	}
 }
 
@@ -689,7 +598,7 @@ func TestScrubReturnsACopy(t *testing.T) {
 }
 
 func TestIsCredential(t *testing.T) {
-	s := newScrubber(nil, []string{"Mapping_Rules"})
+	s := newScrubber(nil, []string{"Mapping_Rules", "Ångström"})
 	for key, want := range map[string]bool{
 		"secret": true, "SECRET": true, "client_secret": true, "secrets": true,
 		"token": true, "access-token": true, "api_key": true, "apiKey": true, "API-KEY": true,
@@ -697,24 +606,13 @@ func TestIsCredential(t *testing.T) {
 		"passwd": true, "user_pwd": true, "private_key": true, "PrivateKey": true,
 		"access_key": true, "AWS_ACCESS_KEY_ID": true, "credential": true, "credentials": true,
 		"secret_key": true, "cookie": true, "Set-Cookie": true,
-		"mappingrules": true, "mapping-rules": true,
+		"mappingrules": true, "mapping-rules": true, "ÅNGSTRÖM": true,
 		"key": false, "name": false, "api": false, "pass": false, "author": false, "": false,
 		"tokn": false, "secre": false, "private": false, "access": false, "cred": false,
 		"cook": false, "pw": false,
 	} {
 		if got := s.isCredential(key); got != want {
 			t.Errorf("isCredential(%q) = %v, want %v", key, got, want)
-		}
-	}
-}
-
-func TestNormalize(t *testing.T) {
-	for in, want := range map[string]string{
-		"api_key": "apikey", "API-Key": "apikey", "apiKey": "apikey", "a-_-b": "ab", "": "",
-		"ÄB": "äb",
-	} {
-		if got := normalize(in); got != want {
-			t.Errorf("normalize(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

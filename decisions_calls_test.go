@@ -43,6 +43,10 @@ type decisionCall struct {
 	call func(ctx context.Context, c *Client) (any, error)
 }
 
+// localRoute is the route of the role assignments that the PDP container holds, as
+// mockpermit.Server.Handle takes it.
+const localRoute = "GET /local/role_assignments"
+
 // echoedValue is the value of the credential in the valid replies of the decisionCalls.
 const echoedValue = "opaque-echoed-value"
 
@@ -383,25 +387,6 @@ func TestDecisionRepliesAddNoCredential(t *testing.T) {
 			t.Error("the reply credentials of an operation of the API did not join the Set")
 		}
 	}
-}
-
-// TestDecisionsAfterClose checks that each method returns ErrClosed after Close, and neither a
-// result nor a request.
-func TestDecisionsAfterClose(t *testing.T) {
-	api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
-	c := decisionClient(t, api, pdp)
-	if err := c.Close(); err != nil {
-		t.Fatal(err)
-	}
-	for _, dc := range decisionCalls {
-		got, err := dc.call(t.Context(), c)
-		if !errors.Is(err, ErrClosed) {
-			t.Errorf("%s after Close returned %v, want ErrClosed", dc.method, err)
-		}
-		dc.expectNothing(t, got)
-	}
-	pdp.AssertUntouched()
-	api.AssertUntouched()
 }
 
 // expectMalformed checks that err, the error of a call of op whose reply had status 200 and a

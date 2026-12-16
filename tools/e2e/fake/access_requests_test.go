@@ -152,3 +152,41 @@ func TestAccessRequests(t *testing.T) {
 			approvals)
 	}
 }
+
+// TestLevelOf checks that levelOf returns the lowest level under which a config of Permit Elements
+// lists one of the roles, skips a key that names no level, and returns 0 when no level lists one.
+func TestLevelOf(t *testing.T) {
+	roles := func(ids ...string) []any {
+		var list []any
+		for _, id := range ids {
+			list = append(list, object{"id": id})
+		}
+		return list
+	}
+	config := object{"roles_to_levels": object{
+		"LEVEL_1": roles("a"),
+		"LEVEL_2": roles("c"),
+		"LEVEL_3": roles("b"),
+		"LEVEL_x": roles("a", "z"),
+	}}
+	for _, tc := range []struct {
+		roleIDs []string
+		want    int
+	}{
+		{roleIDs: []string{"b"}, want: 3},
+		{roleIDs: []string{"b", "a"}, want: 1},
+		{roleIDs: []string{"b", "c"}, want: 2},
+		{roleIDs: []string{"a"}, want: 1},
+		{roleIDs: []string{"z"}, want: 0},
+		{roleIDs: nil, want: 0},
+	} {
+		for range 20 {
+			if got := levelOf(config, tc.roleIDs); got != tc.want {
+				t.Fatalf("levelOf of the roles %v is %d, want %d", tc.roleIDs, got, tc.want)
+			}
+		}
+	}
+	if got := levelOf(object{}, []string{"a"}); got != 0 {
+		t.Errorf("levelOf of a config without roles_to_levels is %d, want 0", got)
+	}
+}

@@ -2,6 +2,7 @@ package fake
 
 import (
 	"maps"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -161,19 +162,19 @@ func isNamed(o object, ident string) bool {
 // of them.
 func levelOf(config object, roleIDs []string) int {
 	levels, _ := config["roles_to_levels"].(object)
-	lowest := 0
+	lowest := math.MaxInt
 	for name, held := range levels {
 		n, err := strconv.Atoi(strings.TrimPrefix(name, "LEVEL_"))
 		list, _ := held.([]any)
-		if err != nil || lowest != 0 && n >= lowest {
-			continue
-		}
-		if slices.ContainsFunc(list, func(r any) bool {
+		if err == nil && slices.ContainsFunc(list, func(r any) bool {
 			entry, _ := r.(object)
 			return slices.Contains(roleIDs, text(entry, "id"))
 		}) {
-			lowest = n
+			lowest = min(lowest, n)
 		}
+	}
+	if lowest == math.MaxInt {
+		return 0
 	}
 	return lowest
 }

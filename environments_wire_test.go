@@ -55,7 +55,7 @@ func fixtureEnvironment() *models.EnvironmentReadWithEmailConfig {
 				TTL: 600, URL: "https://issuer.example.com/jwks.json",
 				UserKeyClaim: models.Some("email"),
 			},
-			JWKSUnpinned: []string{"k0"},
+			JWKSUnpinned: []string{},
 			Settings:     models.Attributes{"limit": json.Number("9007199254740993")},
 		},
 		EmailConfiguration: exampleEmailConfigID,
@@ -408,7 +408,7 @@ func fixtureStats() *models.EnvironmentStats {
 			JWKS: &models.JwksConfig{
 				Audience: models.Some(models.StringList("app", "admin")), TTL: 600,
 			},
-			JWKSUnpinned: []string{"k0"},
+			JWKSUnpinned: []string{"issuer"},
 			Settings:     models.Attributes{"limit": json.Number("9007199254740993")},
 		},
 		PDPConfigs: []models.PDPConfigRead{{

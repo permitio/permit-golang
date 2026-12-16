@@ -37,9 +37,10 @@ var (
 )
 
 // TestPolicyGuardBodies checks the bodies that the wire cases do not send byte for byte against
-// the golden files in testdata/golden: a scope with its key only; a rule with its required fields
-// only, which sends is_allowed false, and one with every field, with text that an encoder may
-// escape; and the same two forms of a rule to delete.
+// the golden files in testdata/golden: a scope with its key only, and one with an empty list of
+// projects, which sends []; a rule with its required fields only, which sends is_allowed false,
+// and one with every field, with text that an encoder may escape; and the same two forms of a rule
+// to delete.
 func TestPolicyGuardBodies(t *testing.T) {
 	set := func(key string) *models.PolicyGuardConditionSet {
 		return &models.PolicyGuardConditionSet{
@@ -49,6 +50,12 @@ func TestPolicyGuardBodies(t *testing.T) {
 	every := models.PolicyGuardRuleCreate{
 		IsAllowed: true, ResourceKey: "document", RoleKey: "viewer", ActionKey: "read",
 		ResourceSet: set("finance_docs"), UserSet: set("finance" + fixtures.LineSeparator),
+	}
+	createScope := func(scope models.PolicyGuardScopeCreate) func(c *Client) error {
+		return func(c *Client) error {
+			_, err := c.PolicyGuards.CreateScope(t.Context(), scope)
+			return err
+		}
 	}
 	createRule := func(rule models.PolicyGuardRuleCreate) func(c *Client) error {
 		return func(c *Client) error {
@@ -61,6 +68,7 @@ func TestPolicyGuardBodies(t *testing.T) {
 			return c.PolicyGuards.DeleteRule(t.Context(), "production", rule)
 		}
 	}
+	scope := mockpermit.Reply{Body: policyGuardScopeBody}
 	task := mockpermit.Reply{Body: policyGuardTaskBody}
 	gone := mockpermit.Reply{Status: http.StatusNoContent}
 	for _, tc := range []struct {
@@ -70,13 +78,14 @@ func TestPolicyGuardBodies(t *testing.T) {
 		call   func(c *Client) error
 	}{
 		{
-			"create_policy_guard_scope.required.golden", createPolicyGuardScopeRoute,
-			mockpermit.Reply{Body: policyGuardScopeBody},
-			func(c *Client) error {
-				_, err := c.PolicyGuards.CreateScope(t.Context(),
-					models.PolicyGuardScopeCreate{Key: "production"})
-				return err
-			},
+			"create_policy_guard_scope.required.golden", createPolicyGuardScopeRoute, scope,
+			createScope(models.PolicyGuardScopeCreate{Key: "production"}),
+		},
+		{
+			"create_policy_guard_scope.no-projects.golden", createPolicyGuardScopeRoute, scope,
+			createScope(models.PolicyGuardScopeCreate{
+				Key: "production", Details: []models.PolicyGuardScopeDetailCreate{},
+			}),
 		},
 		{
 			"create_policy_guard_rule.required.golden", createPolicyGuardRuleRoute, task,

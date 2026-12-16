@@ -30,21 +30,28 @@ const environmentBody = `{"key":"production","id":"00000000-0000-4000-8000-00000
 	`"email_configuration":"00000000-0000-4000-8000-000000000007"}`
 
 // TestEnvironmentBodies checks the bodies of Create and Update byte for byte against the golden
-// files in testdata/golden: an environment with the required fields only; the zero update, which
-// changes nothing; an update that sends null for each field that takes null; and one that sets
-// each field, the empty description, empty settings and an empty list of audiences among them.
+// files in testdata/golden: an environment with the required fields only, and one with empty
+// settings, which sends {}; the zero update, which changes nothing; an update that sends null for
+// each field that takes null; and one that sets each field, the empty description, empty settings
+// and an empty list of audiences among them.
 // Each update body decodes back into an EnvironmentUpdate, which encodes as the same body. The
 // wire case of Create sends every field, and the tests of models.JwksConfig check its own fields
 // that take null.
 func TestEnvironmentBodies(t *testing.T) {
-	t.Run("create_environment.required.golden", func(t *testing.T) {
-		checkGolden(t, "create_environment.required.golden", createEnvironmentRoute,
-			mockpermit.Reply{Body: environmentBody}, func(c *Client) error {
-				_, err := c.Environments.Create(t.Context(), "p",
-					models.EnvironmentCreate{Key: "e", Name: "E"})
-				return err
-			})
-	})
+	for golden, environment := range map[string]models.EnvironmentCreate{
+		"create_environment.required.golden": {Key: "e", Name: "E"},
+		"create_environment.empty-settings.golden": {
+			Key: "e", Name: "E", Settings: models.Attributes{},
+		},
+	} {
+		t.Run(golden, func(t *testing.T) {
+			checkGolden(t, golden, createEnvironmentRoute, mockpermit.Reply{Body: environmentBody},
+				func(c *Client) error {
+					_, err := c.Environments.Create(t.Context(), "p", environment)
+					return err
+				})
+		})
+	}
 	for golden, update := range map[string]models.EnvironmentUpdate{
 		"update_environment.unset.golden": {},
 		"update_environment.null.golden": {

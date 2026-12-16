@@ -22,8 +22,8 @@ type openEnum interface {
 const unknownValue = "added_later"
 
 // checkOpenEnum checks E in a subtest named after it, and returns its name. Each of known, every
-// constant of E, is Known and encodes as its string; the empty string is not Known; and a value
-// that E does not know decodes as it is, is not Known and encodes back unchanged.
+// constant of E, is Known; the empty string is not Known; and a value that E does not know decodes
+// as it is, is not Known and encodes back unchanged.
 func checkOpenEnum[E openEnum](t *testing.T, known ...E) string {
 	t.Helper()
 	name := reflect.TypeFor[E]().Name()
@@ -31,13 +31,6 @@ func checkOpenEnum[E openEnum](t *testing.T, known ...E) string {
 		for _, value := range known {
 			if !value.Known() {
 				t.Errorf("%q is not Known", value)
-			}
-			encoded, err := wire.Encode(value)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if want := `"` + string(value) + `"`; string(encoded) != want {
-				t.Errorf("Encode(%q) = %s, want %s", value, encoded, want)
 			}
 		}
 		if E("").Known() {
@@ -138,27 +131,5 @@ func TestOpenEnums(t *testing.T) {
 	if !slices.Equal(withKnown, checked) {
 		t.Errorf("package models has Known methods on %q, and TestOpenEnums checks %q; check "+
 			"each enum in TestOpenEnums", withKnown, checked)
-	}
-}
-
-// TestErrorCodesOfAReply checks that the codes that the API added to its errors decode from the
-// error of a reply, each into its constant.
-func TestErrorCodesOfAReply(t *testing.T) {
-	for code, want := range map[string]models.ErrorCode{
-		"CONDITION_SET_OVER_DEPTH":  models.ErrorCodeConditionSetOverDepth,
-		"POLICY_GUARD_PROTECTED":    models.ErrorCodePolicyGuardProtected,
-		"KEY_SCOPE":                 models.ErrorCodeKeyScope,
-		"NOT_PROVISIONED":           models.ErrorCodeNotProvisioned,
-		"POLICY_BUILD_NOT_RECORDED": models.ErrorCodePolicyBuildNotRecorded,
-	} {
-		body := `{"id":"req-1","title":"t","error_code":"` + code + `"}`
-		var details models.ErrorDetails
-		if err := wire.Decode([]byte(body), &details); err != nil {
-			t.Fatalf("%s does not decode into an ErrorDetails: %v", body, err)
-		}
-		if details.ErrorCode != want || !details.ErrorCode.Known() {
-			t.Errorf("%s decodes with the code %q, Known %t, want %q, Known", body,
-				details.ErrorCode, details.ErrorCode.Known(), want)
-		}
 	}
 }

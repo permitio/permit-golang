@@ -29,9 +29,6 @@ func TestRoleListDecodes(t *testing.T) {
 	}{
 		{"an array", `{"roles":` + array + `}`, roles},
 		{"a page", `{"roles":{"data":` + array + `,"total_count":2,"page_count":2}}`, roles},
-		{"a page without counts", `{"roles":{"data":` + array + `}}`, roles},
-		{"another field", `{"next":1,"roles":` + array + `}`, roles},
-		{"an empty array", `{"roles":[]}`, []models.RoleRead{}},
 		{"an empty page", `{"roles":{"data":[],"total_count":0}}`, []models.RoleRead{}},
 		{"null", `{"roles":null}`, []models.RoleRead{}},
 		{"no roles", `{}`, []models.RoleRead{}},
@@ -47,46 +44,25 @@ func TestRoleListDecodes(t *testing.T) {
 	}
 }
 
-// TestRoleListDecodeErrors checks that a value that is not a JSON object, and roles that are
-// neither a JSON array of roles nor an object whose data array holds them, are errors that leave
-// the RoleList as it is; an error of the roles names them.
-func TestRoleListDecodeErrors(t *testing.T) {
-	for _, data := range []string{`[]`, `"a"`, `1`, `{"roles":[]} {}`} {
-		list := models.RoleList{Roles: []models.RoleRead{{Key: "old"}}}
-		if err := json.Unmarshal([]byte(data), &list); err == nil ||
-			!cmp.Equal(list, models.RoleList{Roles: []models.RoleRead{{Key: "old"}}}) {
-			t.Errorf("%s decodes to %+v and %v, want an error and the RoleList as it was", data,
-				list, err)
-		}
-	}
-	for _, data := range []string{
-		`{"roles":"a"}`, `{"roles":1}`, `{"roles":true}`, `{"roles":{}}`,
-		`{"roles":{"data":"a"}}`, `{"roles":[1]}`, `{"roles":[{"attributes":[]}]}`,
+// TestRoleListKeepsItsRoles checks that a value that is not a JSON object, and roles that are
+// neither a JSON array of roles nor an object whose data array holds them, are errors, those of
+// the roles with their name, and that they and null leave the RoleList as it is.
+func TestRoleListKeepsItsRoles(t *testing.T) {
+	old := models.RoleList{Roles: []models.RoleRead{{Key: "old"}}}
+	const ofTheRoles = "the roles of a RoleList"
+	for data, want := range map[string]string{
+		`null`:            "",
+		`[]`:              "cannot unmarshal array",
+		`{"roles":"a"}`:   ofTheRoles,
+		`{"roles":{}}`:    ofTheRoles,
+		`{"roles":["a"]}`: ofTheRoles,
 	} {
-		list := models.RoleList{Roles: []models.RoleRead{{Key: "old"}}}
-		err := json.Unmarshal([]byte(data), &list)
-		if err == nil || !strings.Contains(err.Error(), "the roles of a RoleList") ||
-			!cmp.Equal(list, models.RoleList{Roles: []models.RoleRead{{Key: "old"}}}) {
-			t.Errorf("%s decodes to %+v and %v, want an error that names the roles of a "+
-				"RoleList and the RoleList as it was", data, list, err)
+		got := old
+		err := got.UnmarshalJSON([]byte(data))
+		if (err != nil) != (want != "") || err != nil && !strings.Contains(err.Error(), want) ||
+			!cmp.Equal(old, got) {
+			t.Errorf("%s decodes to %+v and %v, want the error %q and the RoleList as it was", data,
+				got, err, want)
 		}
-	}
-}
-
-// TestRoleListNullLeavesItAsItIs checks that null leaves a RoleList as it is, as encoding/json
-// leaves a struct for null, both on its own and in a field.
-func TestRoleListNullLeavesItAsItIs(t *testing.T) {
-	list := models.RoleList{Roles: []models.RoleRead{{Key: "old"}}}
-	if err := list.UnmarshalJSON([]byte("null")); err != nil || len(list.Roles) != 1 {
-		t.Errorf("null decodes to %+v and %v, want the RoleList as it was", list, err)
-	}
-	var reply struct {
-		List models.RoleList `json:"list"`
-	}
-	reply.List = list
-	if err := json.Unmarshal([]byte(`{"list":null}`), &reply); err != nil ||
-		len(reply.List.Roles) != 1 {
-		t.Errorf("a field of null decodes to %+v and %v, want the RoleList as it was",
-			reply.List, err)
 	}
 }

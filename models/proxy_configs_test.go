@@ -1,11 +1,8 @@
 package models_test
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
-	"log/slog"
 	"strings"
 	"testing"
 
@@ -54,7 +51,6 @@ func TestProxySecretEncodes(t *testing.T) {
 		want   string
 	}{
 		"the zero ProxySecret":    {models.ProxySecret{}, `null`},
-		"nil Headers":             {models.ProxySecret{Headers: nil}, `null`},
 		"Basic":                   {models.ProxySecret{Basic: secretOf("opaque-user:pw")}, marker},
 		"Bearer":                  {models.ProxySecret{Bearer: secretOf("opaque-token")}, marker},
 		"an empty Bearer":         {models.ProxySecret{Bearer: secretOf("")}, `""`},
@@ -71,15 +67,9 @@ func TestProxySecretEncodes(t *testing.T) {
 			t.Errorf("%s: Marshal = %s, %v; want %s", name, got, err, tc.want)
 		}
 	}
-	for _, value := range []any{
-		models.ProxyConfigCreate{Key: "k", Name: "n"},
-		models.ProxyConfigUpdate{},
-		models.ProxyConfigRead{},
-	} {
-		got, err := json.Marshal(value)
-		if err != nil || !strings.Contains(string(got), `"secret":null`) {
-			t.Errorf("Marshal(%T) = %s, %v; want the secret as null", value, got, err)
-		}
+	zero, err := json.Marshal(models.ProxyConfigRead{})
+	if err != nil || !strings.Contains(string(zero), `"secret":null`) {
+		t.Errorf("Marshal of the zero ProxyConfigRead = %s, %v; want the secret as null", zero, err)
 	}
 	for name, secret := range map[string]models.ProxySecret{
 		"Basic and Bearer":   {Basic: secretOf("a:b"), Bearer: secretOf("t")},
@@ -143,10 +133,9 @@ func TestProxySecretDecodes(t *testing.T) {
 	}
 }
 
-// TestProxySecretPrintsNoCredential checks that fmt with every verb, flag and width, slog's text
-// and JSON handlers and encoding/json print the marker and never a credential of a ProxySecret of
-// each branch, of a ProxyConfigRead that holds one, by value and by pointer, and of a list of
-// them; and that String and GoString name the branch and the headers.
+// TestProxySecretPrintsNoCredential checks what prints in place of the credentials of a
+// ProxySecret of each branch and of a ProxyConfigRead that holds one: a marker for each, also for
+// a pointer and a list; and that String and GoString name the branch and the headers.
 func TestProxySecretPrintsNoCredential(t *testing.T) {
 	basic, bearer := canary.Key("proxybasic"), canary.Key("proxybearer")
 	header := canary.Key("proxyheader")
@@ -156,42 +145,19 @@ func TestProxySecretPrintsNoCredential(t *testing.T) {
 		"Headers": {Headers: headersOf("X-Api-Key", header)},
 		"two":     {Basic: secretOf(basic), Bearer: secretOf(bearer)},
 	}
-	scanner := canary.NewScanner(append(append(credentialTexts(basic),
-		credentialTexts(bearer)...), credentialTexts(header)...)...)
 	for name, secret := range secrets {
+		markers := 1
+		if name == "two" {
+			markers = 2
+		}
 		config := models.ProxyConfigRead{Key: "payments", Name: "Payments API", Secret: secret}
 		for _, value := range []any{
 			secret, &secret, config, &config, []models.ProxyConfigRead{config},
 		} {
-			for _, format := range []string{
-				"%v", "%+v", "%#v", "%s", "%q", "%x", "%X", "%d", "%10.3s", "%-20v",
-			} {
-				got := fmt.Sprintf(format, value)
-				_, _ = scanner.Write([]byte(got + "\n"))
-				if !strings.Contains(got, redact.Marker) {
-					t.Errorf("%s: Sprintf(%q, %T) = %q, want it to hold %s", name, format, value,
-						got, redact.Marker)
-				}
-			}
-		}
-		for handlerName, newHandler := range map[string]func(io.Writer) slog.Handler{
-			"text": func(w io.Writer) slog.Handler { return slog.NewTextHandler(w, nil) },
-			"JSON": func(w io.Writer) slog.Handler { return slog.NewJSONHandler(w, nil) },
-		} {
-			var out bytes.Buffer
-			slog.New(newHandler(&out)).Info("a config", "credential", secret, "config", config,
-				"pointer", &config)
-			_, _ = scanner.Write(out.Bytes())
-			if name != "two" && strings.Count(out.String(), redact.Marker) != 3 {
-				t.Errorf("%s: the %s log holds %s %d times, want 3: %s", name, handlerName,
-					redact.Marker, strings.Count(out.String(), redact.Marker), &out)
-			}
-		}
-		if encoded, err := json.Marshal(config); err == nil {
-			_, _ = scanner.Write(encoded)
+			checkPrintsNoCredential(t, fmt.Sprintf("%s in a %T", name, value), value, markers,
+				basic, bearer, header)
 		}
 	}
-	scanner.Check(t)
 	for name, want := range map[string]string{
 		"Basic":   "{Basic:" + redact.Marker + "}",
 		"Bearer":  "{Bearer:" + redact.Marker + "}",

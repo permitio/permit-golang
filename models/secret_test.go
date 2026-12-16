@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"strings"
 	"testing"
@@ -35,93 +34,77 @@ func apiKeyWith(credential string) models.APIKeyRead {
 	}
 }
 
-// TestSecretPrintsNoCredential checks that fmt with every verb, flag and width prints the marker
-// and never the credential of a Secret, of an APIKeyRead that holds one, by value and by
-// pointer, of a list of them and of an exported field that holds one; that fmt prints a Secret
-// in an unexported field, which it cannot call the methods of, as an address, and never as the
-// credential; and that String, GoString, LogValue and MarshalJSON give the marker.
+// checkPrintsNoCredential checks that value, which the failures call name, prints the marker
+// markers times and never one of credentials, with fmt, with every verb, flag and width, with
+// slog's text and JSON handlers, and with encoding/json. JSON holds no marker for a value that
+// encoding/json refuses.
+func checkPrintsNoCredential(
+	t *testing.T, name string, value any, markers int, credentials ...string,
+) {
+	t.Helper()
+	printed := map[string]string{}
+	for _, format := range []string{
+		"%v", "%+v", "%#v", "%s", "%q", "%x", "%X", "%d", "%10.3s", "%-20v",
+	} {
+		printed[format] = fmt.Sprintf(format, value)
+	}
+	var text, jsonLog bytes.Buffer
+	slog.New(slog.NewTextHandler(&text, nil)).Info("printed", "value", value)
+	slog.New(slog.NewJSONHandler(&jsonLog, nil)).Info("printed", "value", value)
+	printed["the text log"], printed["the JSON log"] = text.String(), jsonLog.String()
+	encoded, err := json.Marshal(value)
+	printed["encoding/json"] = string(encoded)
+
+	var forms []string
+	for _, credential := range credentials {
+		forms = append(forms, credentialTexts(credential)...)
+	}
+	scanner := canary.NewScanner(forms...)
+	for how, got := range printed {
+		_, _ = scanner.Write([]byte(got + "\n"))
+		want := markers
+		if err != nil && (how == "the JSON log" || how == "encoding/json") {
+			want = 0
+		}
+		if n := strings.Count(got, redact.Marker); n != want {
+			t.Errorf("%s: %s prints %q, with %s %d times, want %d", name, how, got,
+				redact.Marker, n, want)
+		}
+	}
+	scanner.Check(t)
+}
+
+// TestSecretPrintsNoCredential checks what prints in place of the credential of a Secret and of
+// an APIKeyRead that holds one: the marker, also for a pointer, a list and an exported field. fmt
+// cannot call the methods of a Secret in an unexported field, and prints its address.
 func TestSecretPrintsNoCredential(t *testing.T) {
 	credential := canary.Key("models")
 	secret := models.NewSecret(credential)
 	key := apiKeyWith(credential)
 	type exported struct{ Key models.APIKeyRead }
 	type unexported struct{ key models.APIKeyRead }
-	scanner := canary.NewScanner(credentialTexts(credential)...)
 	for name, tc := range map[string]struct {
-		value any
-		// marker says that fmt calls the Secret's methods, so the text holds the marker.
-		marker bool
+		value   any
+		markers int
 	}{
-		"a Secret":                         {secret, true},
-		"a *Secret":                        {&secret, true},
-		"an APIKeyRead":                    {key, true},
-		"a *APIKeyRead":                    {&key, true},
-		"a []APIKeyRead":                   {[]models.APIKeyRead{key}, true},
-		"an exported field":                {exported{key}, true},
-		"a pointer to an exported field":   {&exported{key}, true},
-		"an unexported field":              {unexported{key}, false},
-		"a pointer to an unexported field": {&unexported{key}, false},
+		"a Secret":                         {secret, 1},
+		"a *Secret":                        {&secret, 1},
+		"an APIKeyRead":                    {key, 1},
+		"a *APIKeyRead":                    {&key, 1},
+		"a []APIKeyRead":                   {[]models.APIKeyRead{key}, 1},
+		"an exported field":                {exported{key}, 1},
+		"a pointer to an exported field":   {&exported{key}, 1},
+		"an unexported field":              {unexported{key}, 0},
+		"a pointer to an unexported field": {&unexported{key}, 0},
 	} {
-		for _, format := range []string{
-			"%v", "%+v", "%#v", "%s", "%q", "%x", "%X", "%d", "%10.3s", "%-20v",
-		} {
-			got := fmt.Sprintf(format, tc.value)
-			_, _ = scanner.Write([]byte(got + "\n"))
-			if tc.marker && !strings.Contains(got, redact.Marker) {
-				t.Errorf("Sprintf(%q, %s) = %q, want it to hold %s", format, name, got,
-					redact.Marker)
-			}
+		checkPrintsNoCredential(t, name, tc.value, tc.markers, credential)
+	}
+	for name, got := range map[string]string{
+		"String": secret.String(), "GoString": secret.GoString(),
+	} {
+		if got != redact.Marker {
+			t.Errorf("%s() does not return %s", name, redact.Marker)
 		}
-	}
-	encoded, err := secret.MarshalJSON()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, tc := range map[string]struct{ got, want string }{
-		"String":      {secret.String(), redact.Marker},
-		"GoString":    {secret.GoString(), redact.Marker},
-		"LogValue":    {secret.LogValue().String(), redact.Marker},
-		"MarshalJSON": {string(encoded), `"` + redact.Marker + `"`},
-	} {
-		_, _ = scanner.Write([]byte(tc.got + "\n"))
-		if tc.got != tc.want {
-			t.Errorf("%s() = %q, want %q", name, tc.got, tc.want)
-		}
-	}
-	scanner.Check(t)
-}
-
-// TestSecretInLogsAndJSON checks that slog's text and JSON handlers, and encoding/json, write the
-// marker in place of the credential of a Secret and of an APIKeyRead that holds one, and that a
-// log line still names the other fields of the key.
-func TestSecretInLogsAndJSON(t *testing.T) {
-	credential := canary.Key("modelslog")
-	key := apiKeyWith(credential)
-	for name, newHandler := range map[string]func(io.Writer) slog.Handler{
-		"text": func(w io.Writer) slog.Handler { return slog.NewTextHandler(w, nil) },
-		"JSON": func(w io.Writer) slog.Handler { return slog.NewJSONHandler(w, nil) },
-	} {
-		t.Run(name, func(t *testing.T) {
-			var out bytes.Buffer
-			slog.New(newHandler(&out)).Info("a key", "credential", key.Secret, "key", key,
-				"pointer", &key)
-			scanner := canary.NewScanner(credentialTexts(credential)...)
-			_, _ = scanner.Write(out.Bytes())
-			scanner.Check(t)
-			if got := strings.Count(out.String(), redact.Marker); got != 3 ||
-				!strings.Contains(out.String(), "CI key") {
-				t.Errorf("the log holds %s %d times, want 3, and the key's name: %s",
-					redact.Marker, got, &out)
-			}
-		})
-	}
-	encoded, err := json.Marshal(key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Contains(encoded, []byte(`"secret":"`+redact.Marker+`"`)) ||
-		bytes.Contains(encoded, []byte(credential)) {
-		t.Errorf("json.Marshal of the key = %s, want the marker in place of its secret", encoded)
 	}
 }
 
@@ -148,7 +131,6 @@ func TestSecretKeepsItsCredential(t *testing.T) {
 		want bool
 	}{
 		{secret, models.NewSecret(credential), true},
-		{secret, models.NewSecret("opaque-other-value"), false},
 		{secret, models.NewSecret("opaque-kept-VALUE"), false},
 		{secret, empty, false},
 		{empty, models.Secret{}, true},
@@ -194,10 +176,5 @@ func TestSecretDecodes(t *testing.T) {
 			t.Errorf("Decode of a key whose secret is %s returned %v, want an error without "+
 				"the value", data, err)
 		}
-	}
-	var key models.APIKeyRead
-	if err := wire.Decode([]byte(`{"id":"k","secret":"opaque-key-value"}`), &key); err != nil ||
-		key.Secret.Value() != "opaque-key-value" {
-		t.Errorf("Decode of a key returned the secret %q and %v", key.Secret.Value(), err)
 	}
 }

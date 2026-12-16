@@ -15,8 +15,9 @@ import (
 )
 
 // loginSession logs user in to tenant with c and returns the ElementsSession of the login on the
-// config of Permit Elements whose key is config. It fails t when the login fails.
-func loginSession(ctx context.Context, t *testing.T, c *permit.Client, user, tenant,
+// config of Permit Elements whose key is config. The login's credentials join the secrets that
+// no Debug log of the run may hold, as scanLogin says. It fails t when the login fails.
+func (s *suite) loginSession(ctx context.Context, t *testing.T, c *permit.Client, user, tenant,
 	config string,
 ) permit.ElementsSession {
 	t.Helper()
@@ -27,6 +28,7 @@ func loginSession(ctx context.Context, t *testing.T, c *permit.Client, user, ten
 		t.Fatalf("LoginAs of the user %s in the tenant %s returned %v and the error %q, want a "+
 			"login with a bearer token", user, tenant, err, login.Error)
 	}
+	s.scanLogin(t, login)
 	return permit.ElementsSession{ElementsConfigKey: config, Token: login.ElementBearerToken}
 }
 
@@ -92,8 +94,8 @@ func elementsSessionAccessRequests(s *suite) func(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Get of the user %s: %v", k.requester, err)
 		}
-		asRequester := loginSession(ctx, t, c, k.requester, k.tenant, k.config)
-		asReviewer := loginSession(ctx, t, c, k.reviewer, k.tenant, k.config)
+		asRequester := s.loginSession(ctx, t, c, k.requester, k.tenant, k.config)
+		asReviewer := s.loginSession(ctx, t, c, k.reviewer, k.tenant, k.config)
 		fileAndApproveAsLogins(ctx, t, s, c, k, requester.ID, asRequester, asReviewer)
 		denied, canceled := denyAndCancelAsLogins(ctx, t, c, k, asRequester, asReviewer)
 		got := map[string]models.RequestStatus{}
@@ -325,8 +327,8 @@ func operationApprovalLifecycle(s *suite) func(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("Create of the Elements config %s: %v", k.config, err)
 		}
-		asRequester := loginSession(ctx, t, c, k.requester, k.tenant, k.config)
-		asReviewer := loginSession(ctx, t, c, k.reviewer, k.tenant, k.config)
+		asRequester := s.loginSession(ctx, t, c, k.requester, k.tenant, k.config)
+		asReviewer := s.loginSession(ctx, t, c, k.reviewer, k.tenant, k.config)
 		approved := fileAndApproveOperation(ctx, t, s, c, k, asRequester, asReviewer)
 		want := decideOperations(ctx, t, c, k, asRequester, asReviewer)
 		want[approved] = models.RequestStatusApproved

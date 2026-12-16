@@ -1826,7 +1826,6 @@ github.com/permitio/permit-golang/v2/tools/scripts TestE2EEnvCreateFails
 github.com/permitio/permit-golang/v2/tools/scripts TestE2EEnvRefusesAKeyNotOfAProject
 github.com/permitio/permit-golang/v2/tools/scripts TestE2EEnvFollowsNoRedirect
 github.com/permitio/permit-golang/v2/tools/scripts TestE2EEnvWithoutTheSecret
-github.com/permitio/permit-golang/v2/tools/scripts TestE2EEnvDelete
 github.com/permitio/permit-golang/v2/tools/scripts TestE2EEnvDidNotRun
 github.com/permitio/permit-golang/v2/tools/scripts TestPDPUp
 github.com/permitio/permit-golang/v2/tools/scripts TestPDPUpDefaults

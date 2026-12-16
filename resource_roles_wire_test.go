@@ -268,11 +268,11 @@ func resourceRoleCases() []wireCase {
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
 				return c.ResourceRoles.AssignPermissions(ctx, "50|é", "editor",
-					[]string{"share"})
+					[]string{"write", "share"})
 			},
 			Request: wireRequest{
 				RawPath: schema + "50%7C%C3%A9/roles/editor/permissions",
-				Body:    `{"permissions":["share"]}`,
+				Body:    `{"permissions":["write","share"]}`,
 			},
 			Reply: mockpermit.Reply{
 				Body: replyFixture("assign_permissions_to_resource_role.200.json"),

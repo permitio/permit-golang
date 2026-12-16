@@ -273,11 +273,12 @@ func roleCases() []wireCase {
 			Route:  "POST " + permissionsRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.Roles.AssignPermissions(ctx, "a b", []string{"document:share"})
+				return c.Roles.AssignPermissions(ctx, "a b",
+					[]string{"document:write", "document:share"})
 			},
 			Request: wireRequest{
 				RawPath: roles + "/a%20b/permissions",
-				Body:    `{"permissions":["document:share"]}`,
+				Body:    `{"permissions":["document:write","document:share"]}`,
 			},
 			Reply: mockpermit.Reply{Body: replyFixture("assign_permissions_to_role.200.json")},
 			WantResult: editorAt("2026-10-15T14:00:00Z",

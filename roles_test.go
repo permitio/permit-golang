@@ -69,8 +69,10 @@ func TestRoleBodies(t *testing.T) {
 		}),
 		"update_role.values": update(models.RoleUpdate{
 			Name: "R", Description: models.Some(description),
-			Permissions: []string{"document:read"}, Attributes: models.Some(models.Attributes{}),
-			Extends: []string{"viewer"}, GrantedTo: models.Some(derivedFromFolderOwner),
+			Permissions: []string{"document:write", "document:read"},
+			Attributes:  models.Some(models.Attributes{}),
+			Extends:     []string{"viewer", "commenter"},
+			GrantedTo:   models.Some(derivedFromFolderOwner),
 		}),
 		"assign_permissions_to_role.nil": func(ctx context.Context, c *Client) error {
 			_, err := c.Roles.AssignPermissions(ctx, "editor", nil)

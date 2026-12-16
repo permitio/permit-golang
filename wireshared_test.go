@@ -1058,8 +1058,8 @@ var largePages = map[string]int{
 }
 
 // TestEveryListAsksForTheLargestPage checks that the All method of nil options asks for the
-// largest number of items that the route accepts, and that a second loop over its iterator reads
-// the list again from the first page.
+// largest number of items that the route accepts, and that each loop over its iterator reads the
+// list from the first page, also after a loop that read the whole list and one whose page failed.
 func TestEveryListAsksForTheLargestPage(t *testing.T) {
 	for l, mode := range wireListModes(t) {
 		t.Run(l.all.Method+"/"+string(mode), func(t *testing.T) {
@@ -1072,17 +1072,23 @@ func TestEveryListAsksForTheLargestPage(t *testing.T) {
 				if !paged {
 					loop = append(loop, listReply(paged, nil, 0))
 				}
-				s := serveCase(t, l.all.wireCase, mode, slices.Concat(loop, loop)...)
+				failed := mockpermit.Reply{Status: http.StatusForbidden, Body: noBody}
+				loops := [][]mockpermit.Reply{loop, {failed}, loop}
+				s := serveCase(t, l.all.wireCase, mode, slices.Concat(loops...)...)
 				fn, _ := l.all.bind(t, s.client(t, mode, inWireScope))
 				seq := fn.Call(l.all.args(t, fn))[0]
 				var want []string
-				for range 2 {
-					if o := drain(t, seq); len(o.items) != 1 || o.errs != nil {
-						t.Errorf("a loop over paged replies (%t) yielded %d items and the errors "+
-							"%v, want 1 item", paged, len(o.items), o.errs)
+				for i, replies := range loops {
+					items, errs := 1, 0
+					if i == 1 {
+						items, errs = 0, 1
 					}
-					for i := range loop {
-						want = append(want, fmt.Sprintf("page=%d&per_page=%d", i+1, perPage))
+					if o := drain(t, seq); len(o.items) != items || len(o.errs) != errs {
+						t.Errorf("loop %d over paged replies (%t) yielded %d items and the errors "+
+							"%v, want %d and %d", i+1, paged, len(o.items), o.errs, items, errs)
+					}
+					for page := range replies {
+						want = append(want, fmt.Sprintf("page=%d&per_page=%d", page+1, perPage))
 					}
 				}
 				var got []string
@@ -1090,7 +1096,7 @@ func TestEveryListAsksForTheLargestPage(t *testing.T) {
 					got = append(got, r.RawQuery)
 				}
 				if diff := cmp.Diff(want, got); diff != "" {
-					t.Errorf("the queries of two loops differ (-want +got):\n%s", diff)
+					t.Errorf("the queries of the loops differ (-want +got):\n%s", diff)
 				}
 			}
 		})

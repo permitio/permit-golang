@@ -333,25 +333,40 @@ The PDP decides for the user whose key is the ID of the subject; the subject's p
 attributes. The ID of a resource is the key of the resource instance, its property `tenant` is
 the key of its tenant, and its other properties are its attributes. The SDK sends each request as
 it is given: it adds no tenant, and `permit.WithDefaultTenant` does not apply, so give the tenant
-in the resource's property `tenant`.
+in the resource's property `tenant`. A resource without it is decided as
+`permit.WithoutDefaultTenant` says, and the two PDPs differ there.
 
 An evaluation of `Evaluations` without a subject, a resource or an action takes that of the
 batch. The batch's `Options` are sent as they are given; AuthZEN defines `evaluations_semantic`,
 whose values are the constants of `permit.AuthZENSemantic`. With `deny_on_first_deny` or
 `permit_on_first_permit`, a PDP may stop at the first decision that settles the batch, so the
-reply may hold fewer decisions than the batch has evaluations. The PDP container reads no option,
-and decides every evaluation.
+reply may hold fewer decisions than the batch has evaluations. A reply with fewer decisions ends
+with the decision that stopped the batch, or the call returns an error that matches
+`permit.ErrMalformedDecision`. At the time of this release, the PDP container and the cloud PDP
+read no option, and decide every evaluation.
 
 A search returns a page, a `*permit.AuthZENPage`: its results in `Results`, and in `NextToken`
 the token of the next page, or the empty string after the last one. The request's `Page`, a
 `*permit.AuthZENPageRequest`, asks for a page by the token and the number of results; nil asks for
 the first. The `All` methods return an iterator, as the other `All` methods do, which follows the
 tokens and stops after a page without one, and yields an error for a token that it sent already.
-The PDP container answers each search on one page, without a next token.
+At the time of this release, the PDP container and the cloud PDP answer each search on one page,
+without a next token, and read neither the token nor the number of results of the request.
 
-The AuthZEN API answers an error with a text body rather than JSON: the `*permit.Error` holds the
-text in `Body`, and its `Detail` is empty. A reply in 200-299 that does not hold what the call
-reads is an error that matches `permit.ErrMalformedDecision`, as for the other decisions.
+At the time of this release, both PDPs answer the searches of resources and of actions from the
+roles of the subject on resource instances. A search of resources returns every instance of the
+type on which the subject has a role, whatever the action of the request, so ask `Evaluation` or
+`Evaluations` about a result before the application acts on it. A search of actions returns the
+permissions that those roles grant, each named `<type>:<action>`, such as `document:read`; the
+text after the colon is the action's key. Neither finds what a role of the subject in a tenant
+grants. For the PDP container, leave the property `tenant` and the ID out of the resource of these
+two searches: with them it does not find what the cloud PDP finds.
+
+The handlers of the AuthZEN API answer an error with a text body rather than JSON: the
+`*permit.Error` holds the text in `Body`, and its `Detail` is empty. A reply that a PDP gives
+before the request reaches them has the body of its other routes. A reply in 200-299 that does
+not hold what the call reads is an error that matches `permit.ErrMalformedDecision`, as for the
+other decisions.
 
 <!-- compile -->
 ```go

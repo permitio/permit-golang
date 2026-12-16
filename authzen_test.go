@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -286,7 +287,7 @@ func TestAuthZENBodies(t *testing.T) {
 		},
 		{
 			"evaluations with defaults and options", authzenEvaluationsRoute,
-			`{"evaluations":[{"decision":true}]}`, "access_evaluations_handler.defaults.golden",
+			`{"evaluations":[{"decision":false}]}`, "access_evaluations_handler.defaults.golden",
 			func(ctx context.Context, c *Client) error {
 				_, err := c.AuthZEN.Evaluations(ctx, defaults)
 				return err
@@ -495,49 +496,60 @@ func TestAuthZENReplies(t *testing.T) {
 	}
 }
 
-// TestAuthZENEvaluationsCount checks the number of decisions that Evaluations reads: one for
-// each evaluation, without options, with the semantic execute_all or with a semantic that is not
-// a string; and from one to one for each evaluation with deny_on_first_deny or
-// permit_on_first_permit, an AuthZENSemantic or a string, as a PDP may stop at the first decision
-// that settles the batch. Any other number is an *Error that matches ErrMalformedDecision.
+// TestAuthZENEvaluationsCount checks the number of decisions that Evaluations reads for a batch
+// of three, by the value of the last decision of the reply: three, whatever its decisions,
+// without options, with the semantic execute_all or with a semantic that is not a string; and
+// with deny_on_first_deny or permit_on_first_permit, an AuthZENSemantic or a string, one or two
+// too when the last decision is the one that stops the batch, false or true, as a PDP may stop
+// at it. Any other reply is an *Error that matches ErrMalformedDecision.
 func TestAuthZENEvaluationsCount(t *testing.T) {
-	decisions := func(n int) string {
-		return `{"evaluations":[` + strings.Join(slices.Repeat([]string{`{"decision":true}`}, n),
-			",") + `]}`
+	decisions := func(n int, last bool) string {
+		items := slices.Repeat([]string{`{"decision":` + strconv.FormatBool(!last) + `}`}, n)
+		if n > 0 {
+			items[n-1] = `{"decision":` + strconv.FormatBool(last) + `}`
+		}
+		return `{"evaluations":[` + strings.Join(items, ",") + `]}`
 	}
 	key := canary.Key("count")
 	for _, tc := range []struct {
 		semantic any
-		valid    []int
+		// whenFalse and whenTrue are the numbers of decisions of a valid reply whose last
+		// decision is false and true.
+		whenFalse, whenTrue []int
 	}{
-		{nil, []int{3}},
-		{AuthZENSemanticExecuteAll, []int{3}},
-		{1, []int{3}},
-		{AuthZENSemanticDenyOnFirstDeny, []int{1, 2, 3}},
-		{"deny_on_first_deny", []int{1, 2, 3}},
-		{AuthZENSemanticPermitOnFirstPermit, []int{1, 2, 3}},
-		{"permit_on_first_permit", []int{1, 2, 3}},
+		{nil, []int{3}, []int{3}},
+		{AuthZENSemanticExecuteAll, []int{3}, []int{3}},
+		{1, []int{3}, []int{3}},
+		{AuthZENSemanticDenyOnFirstDeny, []int{1, 2, 3}, []int{3}},
+		{"deny_on_first_deny", []int{1, 2, 3}, []int{3}},
+		{AuthZENSemanticPermitOnFirstPermit, []int{3}, []int{1, 2, 3}},
+		{"permit_on_first_permit", []int{3}, []int{1, 2, 3}},
 	} {
 		for n := range 5 {
-			api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
-			body := decisions(n)
-			pdp.Handle(authzenEvaluationsRoute, mockpermit.Reply{Body: body})
-			r := zenEvaluations(3)
-			if tc.semantic != nil {
-				r.Options = map[string]any{"evaluations_semantic": tc.semantic}
-			}
-			got, err := decisionClient(t, api, pdp).AuthZEN.Evaluations(t.Context(), r)
-			switch {
-			case slices.Contains(tc.valid, n):
-				if err != nil || len(got) != n {
-					t.Errorf("%v: the reply of %d decisions gave %d, %v; want %d decisions",
-						tc.semantic, n, len(got), err, n)
+			for _, last := range []bool{false, true} {
+				api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
+				body := decisions(n, last)
+				pdp.Handle(authzenEvaluationsRoute, mockpermit.Reply{Body: body})
+				r := zenEvaluations(3)
+				if tc.semantic != nil {
+					r.Options = map[string]any{"evaluations_semantic": tc.semantic}
 				}
-			default:
-				expectMalformed(t, err, opAuthZENEvaluations, body, key)
-				if got != nil {
-					t.Errorf("%v: the reply of %d decisions gave %v with the error", tc.semantic,
-						n, got)
+				got, err := decisionClient(t, api, pdp).AuthZEN.Evaluations(t.Context(), r)
+				valid := tc.whenFalse
+				if last {
+					valid = tc.whenTrue
+				}
+				switch {
+				case slices.Contains(valid, n):
+					if err != nil || len(got) != n || got[n-1].Decision != last {
+						t.Errorf("%v: the reply %s gave %v, %v; want its %d decisions", tc.semantic,
+							body, got, err, n)
+					}
+				default:
+					expectMalformed(t, err, opAuthZENEvaluations, body, key)
+					if got != nil {
+						t.Errorf("%v: the reply %s gave %v with the error", tc.semantic, body, got)
+					}
 				}
 			}
 		}
@@ -621,8 +633,9 @@ func TestMalformedAuthZENReplies(t *testing.T) {
 }
 
 // TestMalformedAuthZENItem checks that the error of a reply with a malformed decision or result
-// names it by its position from 1, and that of a batch the number of decisions of the reply and
-// of the evaluations.
+// names it by its position from 1, that of a batch the number of decisions of the reply and of
+// the evaluations, and that of a short batch whose last decision does not stop it those numbers
+// and the semantic of the batch.
 func TestMalformedAuthZENItem(t *testing.T) {
 	for _, tc := range []struct {
 		call       authzenCall
@@ -647,6 +660,34 @@ func TestMalformedAuthZENItem(t *testing.T) {
 			},
 			`{"evaluations":[{"decision":true},{"decision":false}]}`,
 			"the number of decisions in the reply, 2, is not that of the evaluations, 3",
+		},
+		{
+			authzenCall{
+				op: opAuthZENEvaluations, route: authzenEvaluationsRoute,
+				call: func(ctx context.Context, c *Client) (any, error) {
+					r := zenEvaluations(3)
+					r.Options = map[string]any{"evaluations_semantic": "deny_on_first_deny"}
+					return c.AuthZEN.Evaluations(ctx, r)
+				},
+			},
+			`{"evaluations":[{"decision":true},{"decision":true}]}`,
+			"the reply holds 2 decisions for 3 evaluations, and its last decision is not the " +
+				"one that stops a batch of deny_on_first_deny",
+		},
+		{
+			authzenCall{
+				op: opAuthZENEvaluations, route: authzenEvaluationsRoute,
+				call: func(ctx context.Context, c *Client) (any, error) {
+					r := zenEvaluations(3)
+					r.Options = map[string]any{
+						"evaluations_semantic": AuthZENSemanticPermitOnFirstPermit,
+					}
+					return c.AuthZEN.Evaluations(ctx, r)
+				},
+			},
+			`{"evaluations":[{"decision":false}]}`,
+			"the reply holds 1 decisions for 3 evaluations, and its last decision is not the " +
+				"one that stops a batch of permit_on_first_permit",
 		},
 		{
 			authzenCalls[3], `{"results":[{"type":"user","id":"a"},{"type":"user","id":"b"},` +

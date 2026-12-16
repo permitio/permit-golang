@@ -115,11 +115,13 @@ func TestAuthZENEvaluations(t *testing.T) {
 
 // TestAuthZENSearches checks the searches of the AuthZEN API, each on one page without a next
 // page, and each result once: of the users whose role assignments in the resource's tenant allow
-// the action on it, of the instances on which a resource role of the subject allows the action,
-// and of the permissions of the resource's type that the roles of the subject grant, in the
-// resource's tenant and on the resource when the request names them. Beyond the harness's seed,
-// u1 is also a viewer of document:d1, u2 also a keeper of it, whose resource role grants read, and
-// u3 also a clerk in t2, whose role grants document:read and folder:open.
+// the action on it; of the instances of the resource's type on which the subject has a resource
+// role, whatever the action; and of the permissions of the resource's type, sorted, that the
+// resource roles of the subject on its instances grant, in the resource's tenant and on the
+// resource when the request names them. A role in a tenant finds neither an instance nor an
+// action. Beyond the harness's seed, u1 is also a viewer of document:d1, u2 also a keeper of it,
+// whose resource role grants read, u3 also a clerk in t2, whose role grants document:read and
+// folder:open, and u4 the owner of scroll:atlas, whose resource role grants read and lend.
 func TestAuthZENSearches(t *testing.T) {
 	h := newPDPHarness(t)
 	for _, seed := range []struct{ path, body string }{
@@ -133,10 +135,20 @@ func TestAuthZENSearches(t *testing.T) {
 		{"/v2/facts/proj/dev/role_assignments", `{"user": "u2", "role": "keeper", ` +
 			`"tenant": "t1", "resource_instance": "document:d1"}`},
 		{"/v2/facts/proj/dev/role_assignments", `{"user": "u3", "role": "clerk", "tenant": "t2"}`},
+		{"/v2/schema/proj/dev/resources", `{"key": "scroll", "actions": {"read": {}, "lend": {}}}`},
+		{"/v2/schema/proj/dev/resources/scroll/roles", `{"key": "owner", "permissions": ` +
+			`["read", "lend"]}`},
+		{"/v2/facts/proj/dev/users", `{"key": "u4"}`},
+		{"/v2/facts/proj/dev/resource_instances", `{"resource": "scroll", "key": "atlas", ` +
+			`"tenant": "t1"}`},
+		{"/v2/facts/proj/dev/role_assignments", `{"user": "u4", "role": "owner", ` +
+			`"tenant": "t1", "resource_instance": "scroll:atlas"}`},
 	} {
 		h.expect(http.StatusOK, http.MethodPost, seed.path, seed.body, projectKey)
 	}
-	const read, write = `{"name": "document:read"}`, `{"name": "document:write"}`
+	const read = `{"name": "document:read"}`
+	scrolls := `{"subject": {"type": "user", "id": "u4"}, "resource": {"type": "scroll"}}`
+	d1 := `[{"type": "document", "id": "d1"}]`
 	for _, tc := range []struct {
 		path, body, want string
 	}{
@@ -149,26 +161,22 @@ func TestAuthZENSearches(t *testing.T) {
 			`[{"type": "user", "id": "u1"}]`,
 		},
 		{"/access/v1/search/subject", zenBody("", "share", "d1", "t1"), `[]`},
-		{
-			"/access/v1/search/resource", zenBody("u2", "read", "", ""),
-			`[{"type": "document", "id": "d1"}]`,
-		},
-		{
-			"/access/v1/search/resource", zenBody("u2", "read", "", "t1"),
-			`[{"type": "document", "id": "d1"}]`,
-		},
+		{"/access/v1/search/resource", zenBody("u2", "read", "", ""), d1},
+		{"/access/v1/search/resource", zenBody("u2", "read", "", "t1"), d1},
 		{"/access/v1/search/resource", zenBody("u2", "read", "", "t2"), `[]`},
-		{"/access/v1/search/resource", zenBody("u2", "write", "", ""), `[]`},
+		{"/access/v1/search/resource", zenBody("u2", "write", "", ""), d1},
+		{"/access/v1/search/resource", zenBody("u2", "share", "", ""), d1},
 		{"/access/v1/search/resource", zenBody("u3", "read", "", ""), `[]`},
-		{"/access/v1/search/action", zenBody("u1", "", "", "t1"), `[` + read + `, ` + write + `]`},
-		{
-			"/access/v1/search/action", zenBody("u1", "", "d1", "t1"),
-			`[` + read + `, ` + write + `]`,
-		},
+		{"/access/v1/search/action", zenBody("u1", "", "", "t1"), `[` + read + `]`},
+		{"/access/v1/search/action", zenBody("u1", "", "d1", "t1"), `[` + read + `]`},
 		{"/access/v1/search/action", zenBody("u1", "", "", "t2"), `[]`},
 		{"/access/v1/search/action", zenBody("u2", "", "d1", ""), `[` + read + `]`},
 		{"/access/v1/search/action", zenBody("u2", "", "d2", ""), `[]`},
-		{"/access/v1/search/action", zenBody("u3", "", "", ""), `[` + read + `, ` + write + `]`},
+		{"/access/v1/search/action", zenBody("u3", "", "", ""), `[]`},
+		{
+			"/access/v1/search/action", scrolls,
+			`[{"name": "scroll:lend"}, {"name": "scroll:read"}]`,
+		},
 	} {
 		want := decoded(t, `{"results": `+tc.want+`, "page": {}}`)
 		if got := h.ask(http.MethodPost, tc.path, tc.body); !reflect.DeepEqual(got, want) {

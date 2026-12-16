@@ -4161,7 +4161,9 @@ the resources and the actions that the policy allows, one page at a time with `S
 method takes a `context.Context` first, then its request, such as a
 `permit.AuthZENEvaluationRequest`, and needs an environment-level API key. The PDP container and
 the cloud PDP both serve each route. The SDK sends each request as it is given, without the
-client's default tenant: the tenant of a resource is its property `tenant`.
+client's default tenant: the tenant of a resource is its property `tenant`. What the two PDPs
+answer to the searches at the time of this release is in the README's section on the AuthZEN
+API.
 
 <a id="M-user-invites-1"></a>
 ### M-user-invites-1: Client.UserInvites is new: v1 had no call of the user invites

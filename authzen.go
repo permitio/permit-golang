@@ -42,10 +42,13 @@ const (
 // attributes of the user. The ID of a resource is the key of the resource instance, its property
 // tenant is the key of its tenant, and its other properties are its attributes. The SDK sends
 // each request as it is given: unlike [Client.Check], it adds no tenant, and [WithDefaultTenant]
-// does not apply, so give the tenant of a resource in its property tenant.
+// does not apply, so give the tenant of a resource in its property tenant. The PDP decides a
+// resource without that property as [WithoutDefaultTenant] says of a resource without a tenant.
 //
-// The AuthZEN API answers an error with a text body, not with JSON: the [Error] of such a reply
-// has the text in its Body, and no Detail.
+// The handlers of the AuthZEN API answer an error with a text body, not with JSON: the [Error] of
+// such a reply has the text in its Body, and no Detail. A reply that a PDP gives before the
+// request reaches them, such as the cloud PDP's to an API key that it does not accept, has the
+// body of the PDP's other routes.
 type AuthZENService struct {
 	client *Client
 }
@@ -118,7 +121,8 @@ func (r AuthZENResource) zero() bool {
 // AuthZENAction is the action of a request of the AuthZEN API, and an action that a search of
 // actions returns.
 type AuthZENAction struct {
-	// Name is the key of the action, such as read.
+	// Name is the key of the action, such as read. An action that a search of actions returns
+	// has the name that the PDP gives it, as [AuthZENService.SearchActions] says.
 	Name string `json:"name"`
 
 	// Properties are the properties of the action, with any JSON values. Nil or empty sends none.
@@ -331,7 +335,10 @@ type AuthZENActionSearchRequest struct {
 	Page *AuthZENPageRequest `json:"page,omitzero"`
 }
 
-// AuthZENPageRequest asks for a page of the results of a search of the AuthZEN API.
+// AuthZENPageRequest asks for a page of the results of a search of the AuthZEN API. The SDK sends
+// it under the names of the PDP's schema, page.next_token and page.size. At the time of this
+// release, the PDP container and the cloud PDP read neither: each answers a search with every
+// result on one page, without a next token, whatever the Size.
 type AuthZENPageRequest struct {
 	// NextToken is the NextToken of the page before the one to read, or empty for the first
 	// page.
@@ -425,8 +432,11 @@ func (s *AuthZENService) Evaluation(ctx context.Context, r AuthZENEvaluationRequ
 // With the semantic execute_all of AuthZEN, as without options, the reply holds a decision for
 // each evaluation. With deny_on_first_deny or permit_on_first_permit, a PDP may stop at the first
 // decision that denies or allows, and the reply holds the decisions up to it: at least one, and
-// at most one for each evaluation. The PDP container reads no option, and answers with a decision
-// for each evaluation.
+// at most one for each evaluation. A reply with fewer decisions than evaluations ends with the
+// decision that stopped the batch, false with deny_on_first_deny and true with
+// permit_on_first_permit; one that ends otherwise is an [Error] that matches
+// [ErrMalformedDecision]. At the time of this release, the PDP container and the cloud PDP read
+// no option, and answer with a decision for each evaluation.
 //
 // Evaluations sends one request, POST /access/v1/evaluations, to the PDP at the PDP URL,
 // [WithPDPURL]: the PDP container and the cloud PDP both serve it. It needs an environment-level
@@ -520,6 +530,14 @@ func (s *AuthZENService) SearchSubjectsAll(ctx context.Context, r AuthZENSubject
 // properties. The page of r picks the page, as it does for [AuthZENService.SearchSubjects], and
 // [AuthZENService.SearchResourcesAll] reads every page.
 //
+// At the time of this release, the PDP container and the cloud PDP do not read the action of r.
+// Each answers from the roles of the subject on the instances of the type: with every instance
+// on which the subject has a role, whatever that role grants, and with none for a role of the
+// subject in a tenant. So a result is not a decision: ask [AuthZENService.Evaluation] or
+// [AuthZENService.Evaluations] whether the subject may do the action on it. Leave the property
+// tenant out of the resource of a search that the PDP container answers: with it, the container
+// does not find what the cloud PDP finds.
+//
 // SearchResources sends one request, POST /access/v1/search/resource, to the PDP at the PDP URL,
 // [WithPDPURL]: the PDP container and the cloud PDP both serve it. It needs an environment-level
 // API key. The call changes nothing, so it sends its request again as [Client.Check] does.
@@ -545,6 +563,15 @@ func (s *AuthZENService) SearchResourcesAll(ctx context.Context, r AuthZENResour
 // SearchActions asks the PDP for the actions that the subject of r may do on the resource of r,
 // and returns a page of them. The page of r picks the page, as it does for
 // [AuthZENService.SearchSubjects], and [AuthZENService.SearchActionsAll] reads every page.
+//
+// At the time of this release, the PDP container and the cloud PDP name each action of the reply
+// as a permission, <type>:<action>, such as document:read, as the Permissions of an
+// [ObjectPermissions] hold it, and SearchActions returns each name as the reply holds it: the
+// text after the colon is the key of the action, the Name that an evaluation takes. Each answers
+// from the roles of the subject on the instances of the type, the cloud PDP from those on the
+// instance of the ID when the resource has one, and with nothing of what a role of the subject in
+// a tenant grants. Leave the property tenant and the ID out of the resource of a search that the
+// PDP container answers: with them, the container does not find what the cloud PDP finds.
 //
 // SearchActions sends one request, POST /access/v1/search/action, to the PDP at the PDP URL,
 // [WithPDPURL]: the PDP container and the cloud PDP both serve it. It needs an environment-level
@@ -794,8 +821,10 @@ func authzenDecisionOf(data []byte) (AuthZENDecision, bool) {
 // readAuthZENDecisions returns the decisions that reply, the reply in 200-299 to a batch of n
 // evaluations of op with semantic, holds, in order: a JSON object whose one key evaluations, as
 // fieldOf reads it, is a list of decisions, each as authzenDecisionOf reads it, one for each
-// evaluation, or with deny_on_first_deny or permit_on_first_permit from one to n. Any other reply
-// is an Error that matches ErrMalformedDecision.
+// evaluation, whatever its decisions, or with deny_on_first_deny or permit_on_first_permit from
+// one to n, of which a list of fewer than n ends with the decision that stops the batch, false
+// with deny_on_first_deny and true with permit_on_first_permit. Any other reply is an Error that
+// matches ErrMalformedDecision, whose message holds nothing of the body.
 func readAuthZENDecisions(op rest.Op, reply transport.Reply, n int, semantic AuthZENSemantic,
 ) ([]AuthZENDecision, error) {
 	failed := opCall(op)
@@ -827,6 +856,12 @@ func readAuthZENDecisions(op rest.Op, reply transport.Reply, n int, semantic Aut
 				" of the reply is not a JSON object with one key decision whose value is true "+
 				"or false, and a context that is a JSON object or null")
 		}
+	}
+	if len(decisions) < n &&
+		decisions[len(decisions)-1].Decision != (semantic == AuthZENSemanticPermitOnFirstPermit) {
+		return nil, failed.malformedDecision(reply.Status, "the reply holds "+
+			strconv.Itoa(len(decisions))+" decisions for "+strconv.Itoa(n)+" evaluations, and "+
+			"its last decision is not the one that stops a batch of "+string(semantic))
 	}
 	return decisions, nil
 }

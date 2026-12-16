@@ -227,17 +227,25 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   order. `SearchSubjects`, `SearchResources` and `SearchActions` return one page of the subjects,
   the resources or the actions that the policy allows, as a `*permit.AuthZENPage`, and
   `SearchSubjectsAll`, `SearchResourcesAll` and `SearchActionsAll` read every page, following the
-  next token of each. `Metadata` reads `GET /.well-known/authzen-configuration`. The PDP container
-  and the cloud PDP both serve each route, with an environment-level API key.
+  next token of each. The page of a request is sent as `page.next_token` and `page.size`, the
+  names of the PDP's schema. `Metadata` reads `GET /.well-known/authzen-configuration`. The PDP
+  container and the cloud PDP both serve each route, with an environment-level API key.
 - The SDK sends each request as it is given: it adds no tenant, and `WithDefaultTenant` does not
   apply. A subject without an ID, a resource without a type, an action without a name and a batch
   without evaluations are errors that match `ErrInvalidConfig`, and send no request. A reply in
   200-299 that does not hold the decisions, the results or the metadata, such as a decision whose
   value is not a boolean, a batch with another number of decisions, or a result without its type,
   is an error that matches `ErrMalformedDecision`; a batch with the semantic `deny_on_first_deny`
-  or `permit_on_first_permit` may hold fewer decisions, from one. An error reply's text body is
-  in the `Body` of the `*permit.Error`. The calls change nothing, so they are sent again after a
-  500, 502, 503 or 504 reply or a failed connection, as a check is.
+  or `permit_on_first_permit` may hold fewer decisions, from one, when its last decision is the
+  one that stops the batch. An error reply's text body is in the `Body` of the `*permit.Error`.
+  The calls change nothing, so they are sent again after a 500, 502, 503 or 504 reply or a failed
+  connection, as a check is.
+- At the time of this release, on the PDP container and the cloud PDP: each search answers on one
+  page; `Evaluations` gets a decision for each evaluation, whatever its `Options`;
+  `SearchResources` returns every instance of the type on which the subject has a role, whatever
+  the action; `SearchActions` names each action `<type>:<action>`; and neither of the two finds
+  what a role in a tenant grants. The README's section on the AuthZEN API says what to do about
+  each.
 
 ### Projects
 

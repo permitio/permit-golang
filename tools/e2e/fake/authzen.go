@@ -117,10 +117,11 @@ func (f *Fake) authzenSubjects(_ PDPKind, s scope, body []byte, _ url.Values) (i
 }
 
 // authzenResources answers POST /access/v1/search/resource: each instance of the resource's type,
-// once, in the order of the first of its role assignments, on which a resource role of the
-// subject allows the action, in the tenant of the resource's property tenant when it has one, on
-// one page without a next page. A role in a tenant finds no instance, as the PDP container finds
-// the instances of the resource roles only.
+// once, on which the subject has a resource role, whatever the action of the request, as both
+// PDPs answer at the time of this release, in the order of the first of its role assignments, in
+// the tenant of the resource's property tenant when it has one, on one page without a next page.
+// A role in a tenant finds no instance, as both PDPs find the instances of the resource roles
+// only.
 func (f *Fake) authzenResources(_ PDPKind, s scope, body []byte, _ url.Values) (int, any) {
 	var request zenEvaluation
 	if !f.decode(body, &request) {
@@ -131,11 +132,9 @@ func (f *Fake) authzenResources(_ PDPKind, s scope, body []byte, _ url.Values) (
 	var instances []string
 	for _, a := range f.assignments(s) {
 		resourceType, key, onInstance := strings.Cut(a.instance, ":")
-		r := pdpResource{Type: resourceType, Key: key, Tenant: a.tenant}
 		switch {
 		case !onInstance, a.user != request.Subject.ID, resourceType != request.Resource.Type,
-			tenant != "" && a.tenant != tenant, !a.grants(request.Action.Name, r),
-			slices.Contains(instances, a.instance):
+			tenant != "" && a.tenant != tenant, slices.Contains(instances, a.instance):
 			continue
 		}
 		instances = append(instances, a.instance)
@@ -145,29 +144,35 @@ func (f *Fake) authzenResources(_ PDPKind, s scope, body []byte, _ url.Values) (
 }
 
 // authzenActions answers POST /access/v1/search/action: each permission of the resource's type,
-// once, that a role of the subject grants, a role in the tenant of the resource's property tenant
-// when it has one, and a resource role on the resource when the resource has an ID, each named
-// <type>:<action>, as the PDP container names them, on one page without a next page.
+// once and sorted, as both PDPs sort them, that a resource role of the subject on an instance of
+// the type grants, in the tenant of the resource's property tenant when it has one, and on the
+// resource when the resource has an ID, as the cloud PDP filters them, each named <type>:<action>,
+// as both PDPs name them, on one page without a next page. A role in a tenant grants no action, as
+// both PDPs list the searched type only.
 func (f *Fake) authzenActions(_ PDPKind, s scope, body []byte, _ url.Values) (int, any) {
 	var request zenEvaluation
 	if !f.decode(body, &request) {
 		return http.StatusUnprocessableEntity, badBody
 	}
 	r := request.Resource.resource()
-	results := []object{}
 	var names []string
 	for _, a := range f.assignments(s) {
+		resourceType, _, _ := strings.Cut(a.instance, ":")
 		switch {
-		case a.user != request.Subject.ID, r.Tenant != "" && a.tenant != r.Tenant,
-			r.Key != "" && a.instance != "" && a.instance != r.Type+":"+r.Key:
+		case a.user != request.Subject.ID, resourceType != r.Type,
+			r.Tenant != "" && a.tenant != r.Tenant, r.Key != "" && a.instance != r.Type+":"+r.Key:
 			continue
 		}
 		for _, p := range a.permissions {
 			if strings.HasPrefix(p, r.Type+":") && !slices.Contains(names, p) {
 				names = append(names, p)
-				results = append(results, object{"name": p})
 			}
 		}
+	}
+	slices.Sort(names)
+	results := []object{}
+	for _, name := range names {
+		results = append(results, object{"name": name})
 	}
 	return http.StatusOK, object{"results": results, "page": object{}}
 }

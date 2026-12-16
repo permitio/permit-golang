@@ -1,7 +1,8 @@
 // Package framework holds what the end-to-end scenarios of tools/e2e share: the run prefix that
-// names what a run creates, a client of the Permit API in plain net/http that retries a reply
-// with status 429, the ledger of what a run creates and must delete, polling bounded by elapsed
-// time, and the scratch environment that each run creates and deletes. It does not use the SDK,
+// names what a run creates, a client of the Permit API in plain net/http that retries no reply
+// and a reply with status 408, 429, 500, 502, 503 or 504, the ledger of what a run creates and
+// must delete, polling bounded by elapsed time, and the scratch environment that each run creates
+// and deletes. It does not use the SDK,
 // so what it creates and checks does not depend on the code under test.
 package framework
 

@@ -12,6 +12,11 @@ import (
 // AbsenceTimeout bounds the check that a deleted object is gone.
 const AbsenceTimeout = time.Minute
 
+// EnvironmentTimeout bounds the check that a deleted environment is gone by its ID and by its
+// key. The API may find a deleted environment by its key for a while after a get of its ID
+// answers 404, so it is longer than AbsenceTimeout.
+const EnvironmentTimeout = 3 * time.Minute
+
 // Environment is a scratch environment: one that a run creates for itself in the project of the
 // end-to-end tests, and deletes at its end. It prints without its API key.
 type Environment struct {
@@ -51,15 +56,72 @@ func ExistingEnvironment(projectID, id, key, apiKey string) Environment {
 	return Environment{ProjectID: projectID, ID: id, Key: key, apiKey: apiKey}
 }
 
+// RegisterEnvironment registers in l the environment key of project, the key or the ID of a
+// project, with api, whose API key may delete it; id returns the environment's ID once a reply
+// to its create gave one, and "" before. The removal deletes the environment by its ID, and by
+// its key when it has no ID yet or its ID answers 404; it succeeds on 200, 204 or 404. The check
+// sends GET by the ID, when there is one, and by the key until both answer 404, for at most
+// EnvironmentTimeout, and fails on a status other than 200 and 404: an environment is gone only
+// when neither finds it. Call it before the request that creates the environment.
+func RegisterEnvironment(l *Ledger, api *API, project, key string, id func() string) {
+	envs := "/v2/projects/" + url.PathEscape(project) + "/envs/"
+	byKey := envs + url.PathEscape(key)
+	remove := func(ctx context.Context) error {
+		if envID := id(); envID != "" {
+			r := Request{Method: http.MethodDelete, Path: envs + url.PathEscape(envID)}
+			reply, err := api.Do(ctx, r)
+			switch {
+			case err != nil:
+				return err
+			case reply.Status == http.StatusOK || reply.Status == http.StatusNoContent:
+				return nil
+			case reply.Status != http.StatusNotFound:
+				return statusError(r, reply)
+			}
+		}
+		return api.Remover(byKey)(ctx)
+	}
+	check := func(ctx context.Context) error {
+		paths := []string{byKey}
+		if envID := id(); envID != "" {
+			paths = []string{envs + url.PathEscape(envID), byKey}
+		}
+		var found string
+		err := Poll(ctx, api.environmentTimeout, api.interval,
+			func(ctx context.Context) (bool, error) {
+				for _, path := range paths {
+					r := Request{Method: http.MethodGet, Path: path}
+					reply, err := api.Do(ctx, r)
+					switch {
+					case err != nil:
+						return false, err
+					case reply.Status == http.StatusOK:
+						found = r.String()
+						return false, nil
+					case reply.Status != http.StatusNotFound:
+						return false, statusError(r, reply)
+					}
+				}
+				return true, nil
+			})
+		if err != nil && found != "" {
+			return fmt.Errorf("%w; the last check that found the environment: %s", err, found)
+		}
+		return err
+	}
+	l.Register("environment "+key, remove, check)
+}
+
 // CreateEnvironment creates the environment key in project, the key or the ID of a project, with
 // api, whose API key may create environments in it, and returns it with its API key. It registers
-// the environment's deletion and the check that it is gone in l before it sends the create.
+// the environment with RegisterEnvironment in l before it sends the create, with the ID of a
+// reply that names the key.
 func CreateEnvironment(ctx context.Context, api *API, l *Ledger, project, key string) (
 	Environment, error,
 ) {
 	envs := "/v2/projects/" + url.PathEscape(project) + "/envs"
-	self := envs + "/" + url.PathEscape(key)
-	l.Register("environment "+key, api.Remover(self), api.Absence(self, AbsenceTimeout))
+	var id string
+	RegisterEnvironment(l, api, project, key, func() string { return id })
 	var created struct {
 		ID        string `json:"id"`
 		Key       string `json:"key"`
@@ -71,6 +133,9 @@ func CreateEnvironment(ctx context.Context, api *API, l *Ledger, project, key st
 	err := api.Call(ctx, Request{Method: http.MethodPost, Path: envs, Body: body}, &created)
 	if err != nil {
 		return Environment{}, err
+	}
+	if created.Key == key {
+		id = created.ID
 	}
 	if created.ID == "" || created.Key != key || created.ProjectID == "" {
 		return Environment{}, fmt.Errorf("framework: the environment %s was created as key %q, "+

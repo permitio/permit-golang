@@ -3,7 +3,6 @@
 package e2e
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -11,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
-	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -34,20 +32,16 @@ import (
 // ID matches ErrNotFound, and deletes it again, which returns nil.
 //
 // A get by key is not trusted to answer 404 right after a delete, as the API may find a deleted
-// environment by its key for a while. So the scenario waits on a get by ID, and its teardown
-// removes the environment and checks that it is gone by its ID once Create returned one, and by
-// its key only when Create failed.
+// environment by its key for a while. So the scenario waits on a get by ID, and its teardown,
+// which framework.RegisterEnvironment registers, removes the environment by its ID once Create
+// returned one, and checks that it is gone by its ID and by its key, within
+// framework.EnvironmentTimeout.
 func environmentLifecycle(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		key := s.cfg.prefix.Key("sdk-environment")
-		envs := "/v2/projects/" + url.PathEscape(s.cfg.project) + "/envs/"
 		var createdID string
-		self := func() string { return envs + url.PathEscape(cmp.Or(createdID, key)) }
-		s.ledger.Register("environment "+key,
-			func(ctx context.Context) error { return s.api.Remover(self())(ctx) },
-			func(ctx context.Context) error {
-				return s.api.Absence(self(), framework.AbsenceTimeout)(ctx)
-			})
+		framework.RegisterEnvironment(s.ledger, s.api, s.cfg.project, key,
+			func() string { return createdID })
 		c := s.client(t, s.cfg.projectKey)
 		ctx := s.ctx(t)
 		jwks := &models.JwksConfig{
@@ -229,8 +223,9 @@ const copyWait = 5 * time.Second
 // CopyResult, with a wait, until the task ends; in a dry run, the task that CopyAsync returns has
 // succeeded, as the fake copies at once, within the wait. Each new environment's key starts with
 // the run's prefix, and the scenario registers it with the ledger before the copy, deletes it by
-// its ID, and waits until a get of its ID matches ErrNotFound. The ledger removes and checks it by
-// its ID once a copy returned one, and by its key only when the copy failed.
+// its ID, and waits until a get of its ID matches ErrNotFound. The ledger removes it by its ID
+// once a copy returned one, and by its key when the copy failed, and checks that it is gone by
+// both, as framework.RegisterEnvironment says.
 func environmentStatsAndCopy(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		c := s.client(t, s.cfg.projectKey)
@@ -302,19 +297,14 @@ func environmentStatsAndCopy(s *suite) func(t *testing.T) {
 // copyInto registers the environment key with the ledger of s, then copies the scratch
 // environment into a new environment with that key with send, which returns the ID of the
 // environment that the copy went into, and returns that ID. The ledger removes the environment
-// and checks that it is gone by that ID, or by key when send fails, which fails t.
+// by that ID, or by key when send fails, which fails t, and checks that it is gone by both, as
+// framework.RegisterEnvironment says.
 func copyInto(t *testing.T, s *suite, key string,
 	send func(models.EnvironmentCopy) (string, error),
 ) string {
 	t.Helper()
-	envs := "/v2/projects/" + url.PathEscape(s.cfg.project) + "/envs/"
 	var id string
-	self := func() string { return envs + url.PathEscape(cmp.Or(id, key)) }
-	s.ledger.Register("environment "+key,
-		func(ctx context.Context) error { return s.api.Remover(self())(ctx) },
-		func(ctx context.Context) error {
-			return s.api.Absence(self(), framework.AbsenceTimeout)(ctx)
-		})
+	framework.RegisterEnvironment(s.ledger, s.api, s.cfg.project, key, func() string { return id })
 	got, err := send(models.EnvironmentCopy{
 		TargetEnv: models.EnvironmentCopyTarget{New: &models.EnvironmentCreate{
 			Key: key, Name: key,

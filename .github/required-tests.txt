@@ -1612,6 +1612,8 @@ github.com/permitio/permit-golang/v2/tools/e2e/framework TestNewAPIErrors
 github.com/permitio/permit-golang/v2/tools/e2e/framework TestAPIDo
 github.com/permitio/permit-golang/v2/tools/e2e/framework TestAPIDoRetries429
 github.com/permitio/permit-golang/v2/tools/e2e/framework TestAPIDoGivesUp
+github.com/permitio/permit-golang/v2/tools/e2e/framework TestAPIDoRetriesNoReplyAnd5xx
+github.com/permitio/permit-golang/v2/tools/e2e/framework TestAPIDoGivesUpWithoutAReply
 github.com/permitio/permit-golang/v2/tools/e2e/framework TestAPIDoOutlastsAMinuteOf429s
 github.com/permitio/permit-golang/v2/tools/e2e/framework TestAPIDoBacksOffToMax
 github.com/permitio/permit-golang/v2/tools/e2e/framework TestRetryAfter
@@ -1626,6 +1628,9 @@ github.com/permitio/permit-golang/v2/tools/e2e/framework TestReadKeys
 github.com/permitio/permit-golang/v2/tools/e2e/framework TestCreateEnvironment
 github.com/permitio/permit-golang/v2/tools/e2e/framework TestCreateEnvironmentRegistersFirst
 github.com/permitio/permit-golang/v2/tools/e2e/framework TestCreateEnvironmentChecksReplies
+github.com/permitio/permit-golang/v2/tools/e2e/framework TestCreateEnvironmentRecordsTheID
+github.com/permitio/permit-golang/v2/tools/e2e/framework TestRegisterEnvironment
+github.com/permitio/permit-golang/v2/tools/e2e/framework TestRegisterEnvironmentGivesUp
 github.com/permitio/permit-golang/v2/tools/e2e/framework/seed TestBuilder
 github.com/permitio/permit-golang/v2/tools/e2e/framework/seed TestBuilderChecksUnappliedRemovals
 github.com/permitio/permit-golang/v2/tools/e2e/framework/seed TestBuilderRegistersFailedWrites

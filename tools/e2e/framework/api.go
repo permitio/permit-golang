@@ -17,15 +17,26 @@ import (
 // maxReplyBytes bounds the body of a reply that API reads.
 const maxReplyBytes = 8 << 20
 
-// retryPolicy says how API retries a request that the API answers with status 429: this retry is
-// the test layer's own, apart from the SDK's, so that the scenarios survive the rate limits of a
-// project that the legs of a run, and the runs of CI, share.
+// retried holds the statuses of a reply after which API sends the request again: 429, which the
+// rate limits of the Permit API answer, and 408, 500, 502, 503 and 504, which a busy or restarting
+// server or proxy answers.
+var retried = map[int]bool{
+	http.StatusRequestTimeout: true, http.StatusTooManyRequests: true,
+	http.StatusInternalServerError: true, http.StatusBadGateway: true,
+	http.StatusServiceUnavailable: true, http.StatusGatewayTimeout: true,
+}
+
+// retryPolicy says how API retries a request that gets no reply, or a reply with a status of
+// retried: this retry is the test layer's own, apart from the SDK's, so that the scenarios and
+// their teardowns survive the rate limits of a project that the legs of a run, and the runs of
+// CI, share.
 type retryPolicy struct {
 	// Attempts is the most attempts of one request, the first one included.
 	Attempts int
 
-	// Base is the backoff after the first 429 whose reply has no Retry-After header. It doubles
-	// after each 429, up to Max, and each wait is half of it plus a random part of the other half.
+	// Base is the backoff after the first retried attempt whose reply has no Retry-After header.
+	// It doubles after each such attempt, up to Max, and each wait is half of it plus a random
+	// part of the other half.
 	Base time.Duration
 
 	// Max bounds each wait, also one that a Retry-After header asks for.
@@ -47,6 +58,9 @@ type API struct {
 
 	// interval is the wait between two tries of a check that Absence returns.
 	interval time.Duration
+
+	// environmentTimeout bounds the check of an environment that RegisterEnvironment registers.
+	environmentTimeout time.Duration
 
 	// sleep waits d, or returns the error of ctx when ctx ends first.
 	sleep func(ctx context.Context, d time.Duration) error
@@ -75,7 +89,7 @@ func NewAPI(baseURL, key string, client *http.Client) (*API, error) {
 	}
 	return &API{
 		base: u.String(), key: key, client: client, retry: defaultRetry, interval: time.Second,
-		sleep: sleep, jitter: rand.Float64,
+		environmentTimeout: EnvironmentTimeout, sleep: sleep, jitter: rand.Float64,
 	}, nil
 }
 
@@ -118,11 +132,12 @@ type Response struct {
 	Body []byte
 }
 
-// Do sends r and returns the reply. After a reply with status 429 it waits as the reply's
-// Retry-After header says, in seconds or as a date, or else for a backoff with jitter that
-// starts at a second and doubles, each wait at most 30 seconds, and sends r again, up to 10
-// attempts in all. It returns an error when the body cannot be encoded, no reply came, ctx
-// ended, or the last attempt got 429.
+// Do sends r and returns the reply. After no reply, or a reply with status 408, 429, 500, 502,
+// 503 or 504, it waits as the reply's Retry-After header says, in seconds or as a date, or else
+// for a backoff with jitter that starts at a second and doubles, each wait at most 30 seconds,
+// and sends r again, up to 10 attempts in all. It returns an error when the body cannot be
+// encoded or the request built, ctx ended, or the last attempt got no reply or one of those
+// statuses.
 func (a *API) Do(ctx context.Context, r Request) (Response, error) {
 	var body []byte
 	if r.Body != nil {
@@ -131,17 +146,29 @@ func (a *API) Do(ctx context.Context, r Request) (Response, error) {
 			return Response{}, fmt.Errorf("framework: %s: encoding the body: %w", r, err)
 		}
 	}
+	req, err := http.NewRequestWithContext(ctx, r.Method, a.base+r.Path, nil)
+	if err != nil {
+		return Response{}, fmt.Errorf("framework: %s: %w", r, err)
+	}
 	backoff := a.retry.Base
 	for attempt := 1; ; attempt++ {
-		reply, header, err := a.send(ctx, r, body)
-		if err != nil {
-			return Response{}, err
-		}
-		if reply.Status != http.StatusTooManyRequests {
+		reply, header, err := a.send(req, body)
+		var what string
+		switch {
+		case err != nil && ctx.Err() != nil:
+			return Response{}, fmt.Errorf("framework: %s: %w", r, err)
+		case err != nil && attempt >= a.retry.Attempts:
+			return Response{}, fmt.Errorf("framework: %s: no reply after %d attempts: %w", r,
+				attempt, err)
+		case err != nil:
+			what = "no reply"
+		case !retried[reply.Status]:
 			return reply, nil
-		}
-		if attempt >= a.retry.Attempts {
-			return reply, fmt.Errorf("framework: %s: still 429 after %d attempts", r, attempt)
+		case attempt >= a.retry.Attempts:
+			return reply, fmt.Errorf("framework: %s: still %d after %d attempts", r, reply.Status,
+				attempt)
+		default:
+			what = "a " + strconv.Itoa(reply.Status)
 		}
 		wait, ok := retryAfter(header.Get("Retry-After"), time.Now())
 		if !ok {
@@ -149,34 +176,33 @@ func (a *API) Do(ctx context.Context, r Request) (Response, error) {
 			backoff = min(2*backoff, a.retry.Max)
 		}
 		if err := a.sleep(ctx, min(wait, a.retry.Max)); err != nil {
-			return Response{}, fmt.Errorf("framework: %s: waiting to retry a 429: %w", r, err)
+			return Response{}, fmt.Errorf("framework: %s: waiting to retry %s: %w", r, what, err)
 		}
 	}
 }
 
-// send sends one attempt of r with body, and returns its reply and the reply's header.
-func (a *API) send(ctx context.Context, r Request, body []byte) (Response, http.Header, error) {
-	var reader io.Reader
+// send sends one attempt of req with body, and returns its reply and the reply's header, or the
+// error of an attempt that got no reply.
+func (a *API) send(req *http.Request, body []byte) (Response, http.Header, error) {
+	req = req.Clone(req.Context())
 	if body != nil {
-		reader = bytes.NewReader(body)
-	}
-	req, err := http.NewRequestWithContext(ctx, r.Method, a.base+r.Path, reader)
-	if err != nil {
-		return Response{}, nil, fmt.Errorf("framework: %s: %w", r, err)
+		req.Body = io.NopCloser(bytes.NewReader(body))
+		req.GetBody = func() (io.ReadCloser, error) {
+			return io.NopCloser(bytes.NewReader(body)), nil
+		}
+		req.ContentLength = int64(len(body))
+		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Authorization", "Bearer "+a.key)
 	req.Header.Set("Accept", "application/json")
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
 	resp, err := a.client.Do(req)
 	if err != nil {
-		return Response{}, nil, fmt.Errorf("framework: %s: %w", r, err)
+		return Response{}, nil, err
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxReplyBytes))
 	if err != nil {
-		return Response{}, nil, fmt.Errorf("framework: %s: reading the reply: %w", r, err)
+		return Response{}, nil, fmt.Errorf("reading the reply: %w", err)
 	}
 	return Response{Status: resp.StatusCode, Body: data}, resp.Header, nil
 }

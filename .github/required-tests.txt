@@ -574,6 +574,8 @@ github.com/permitio/permit-golang/v2 TestReadmeTableRegions
 github.com/permitio/permit-golang/v2 TestReadmeRewriteTables
 github.com/permitio/permit-golang/v2 TestPublicTextBans
 github.com/permitio/permit-golang/v2 TestPublicTextProblems
+github.com/permitio/permit-golang/v2 TestReadmeReleaseExample
+github.com/permitio/permit-golang/v2 TestReleaseExampleProblems
 
 github.com/permitio/permit-golang/v2 TestReplyErrorStatusesAndBodies
 github.com/permitio/permit-golang/v2 TestErrorText

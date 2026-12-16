@@ -959,7 +959,7 @@ the zip with the [GitHub CLI](https://cli.github.com), signed in with `gh auth l
 `version` to the version you use:
 
 ```sh
-version=v2.1.0
+version=v2.0.0
 gh release download "$version" --repo permitio/permit-golang \
   --pattern "permit-golang-$version.zip"
 gh attestation verify "permit-golang-$version.zip" --repo permitio/permit-golang \

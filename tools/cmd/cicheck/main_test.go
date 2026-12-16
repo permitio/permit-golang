@@ -37,6 +37,22 @@ curl --proxy http://127.0.0.1:9 https://example.com/
 done <<<"$listed"
 `
 
+// alwaysCleanupStep is a step under always() that removes a scratch environment, and
+// alwaysSlackStep one that posts its result to Slack, each with the stop-commands lines.
+const (
+	alwaysCleanupStep = "      - name: Remove the scratch environment\n" +
+		"        if: always()\n        run: |\n" +
+		"          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \\n')\n" +
+		"          echo \"::stop-commands::$token\"\n" +
+		"          trap 'echo \"::$token::\"' EXIT\n" +
+		"          go -C tools run ./cmd/scratchenvs delete\n"
+	alwaysSlackStep = "      - name: Post the result\n        if: always()\n        run: |\n" +
+		"          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \\n')\n" +
+		"          echo \"::stop-commands::$token\"\n" +
+		"          trap 'echo \"::$token::\"' EXIT\n" +
+		"          \"$RUNNER_TEMP/notify\" -channel ops -result PASS\n"
+)
+
 const validLock = `# The lock.
 [fake-tool]
 version = 1.2.3
@@ -281,6 +297,39 @@ func TestCheck(t *testing.T) {
 			name:     "the CI job's if: in an expression",
 			changes:  []change{inCI("if: always()", "if: ${{ always() }}")},
 			wantExit: exitPassed,
+		},
+		{
+			name: "a step under always() that runs neither a cleanup nor a Slack post",
+			changes: []change{inCI("      - name: Test\n        env:\n",
+				"      - name: Test\n        if: always()\n        env:\n")},
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"a step under if: always() runs neither a cleanup nor a Slack post, so a " +
+					"cancelled run would still run it; use if: !cancelled() instead",
+			},
+		},
+		{
+			name: "a step under always() that removes the scratch environment with scratchenvs",
+			changes: []change{inCI("          go test ./...\n  weekly:\n",
+				"          go test ./...\n"+alwaysCleanupStep+"  weekly:\n")},
+			wantExit: exitPassed,
+		},
+		{
+			name: "a step under always() that posts to Slack",
+			changes: []change{inCI("          go test ./...\n  weekly:\n",
+				"          go test ./...\n"+alwaysSlackStep+"  weekly:\n")},
+			wantExit: exitPassed,
+		},
+		{
+			name: "a job under always() other than CI",
+			changes: []change{inCI(
+				"  weekly:\n    if: (!inputs.mode && github.event.schedule == '0 1 * * 1') || "+
+					"inputs.mode == 'weekly'\n",
+				"  weekly:\n    if: always()\n")},
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"job weekly runs under if: always(), which only the CI job may use",
+			},
 		},
 		{
 			name:     "no CI job",

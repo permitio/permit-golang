@@ -48,8 +48,11 @@
 //     deployment: false, so that it makes no deployment: a pull request into master needs a
 //     successful deployment to the integration environment, which a job that may fail must not
 //     decide. When a job runs pdp-up.sh up, a step after the first such step runs specsnap
-//     -check-pdp with the if: always() && steps.<id>.outcome == 'success', where <id> is the id:
-//     of the step that starts the PDP, so the PDP's spec is checked whatever the tests did.
+//     -check-pdp with the if: !cancelled() && steps.<id>.outcome == 'success', where <id> is the
+//     id: of the step that starts the PDP, so the PDP's spec is checked whatever the tests did.
+//   - A job or a step whose if: contains always() runs after a cancelled run too, so only the
+//     CI job, and a step that runs a cleanup command or posts to Slack, may use it: the commands
+//     of cleanupCalls and slackCalls, which are named lists beside the rule.
 //   - Only a job in the integration environment that E2E_JOBS of the CI workflow names, an
 //     end-to-end job, reads the organization secret PERMITIO_SDK_CI_PROJECT_API_KEY, the
 //     project-level API key of the CI project, and only in the env: of a step, so that only the
@@ -318,6 +321,25 @@ var (
 	pdpSpecCall = regexp.MustCompile(`^"?[^\s"]*specsnap"?\s(?:[^&|;]*\s)?-check-pdp[\s=]`)
 	// envExpression matches a read of the env context, ${{ env.NAME }}, and captures the name.
 	envExpression = regexp.MustCompile(`\$\{\{\s*env\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}`)
+	// scratchenvsDelete matches a command line that runs the delete command of the scratch
+	// environment tool, built to a binary or run with go run.
+	scratchenvsDelete = regexp.MustCompile(`(?:^|[\s/])scratchenvs"?\s+delete(?:\s|$)`)
+	// notifyCall matches a command line that runs the notify tool, which posts to Slack.
+	notifyCall = regexp.MustCompile(`^"?(?:[^\s"]*/)?notify"?\s`)
+)
+
+// cleanupCalls match the command lines that a step under if: always() may run: the removal of the
+// PDP, and the deletion of a scratch environment, by e2e-env.sh or by scratchenvs, which must run
+// after a cancelled run too. slackCalls match the command lines that post a result to Slack, which
+// such a step may run as well. These two named lists are the rule's whole vocabulary: retarget
+// them when a command changes.
+var (
+	cleanupCalls = []func(command string) bool{
+		func(command string) bool { return runsScript(command, "pdp-up.sh", "down") },
+		func(command string) bool { return runsScript(command, "e2e-env.sh", "delete") },
+		scratchenvsDelete.MatchString,
+	}
+	slackCalls = []func(command string) bool{notifyCall.MatchString}
 )
 
 // pullRequestLanes are the workflows that run on pull requests outside the CI workflow, so
@@ -1317,6 +1339,7 @@ func (c *checker) checkPrefixes() {
 func (c *checker) checkJob(w workflow, job pair, env map[string]envVar,
 	scripts map[string]string,
 ) {
+	c.checkAlwaysJob(w.path, job)
 	c.collectPrefix(w.path, field(job.value, "concurrency"))
 	c.checkSettings(w.path, job)
 	if uses := field(job.value, "uses"); uses != nil {
@@ -1340,6 +1363,7 @@ func (c *checker) checkJob(w workflow, job pair, env map[string]envVar,
 func (c *checker) checkStep(w workflow, job, step *yaml.Node, env map[string]envVar,
 	scripts map[string]string,
 ) {
+	c.checkAlwaysStep(w.path, step)
 	if uses := field(step, "uses"); uses != nil {
 		c.checkUses(w.path, uses)
 		with := field(step, "with")
@@ -1802,9 +1826,9 @@ func stepRuns(step *yaml.Node, match func(command string) bool) bool {
 
 // checkPDPSpec checks that an end-to-end job that starts the PDP container checks that the PDP
 // serves the spec of its snapshot: a step after the first one that runs pdp-up.sh up runs
-// specsnap -check-pdp with the if: always() && steps.<id>.outcome == 'success', where <id> is the
-// id: of the step that starts the PDP, so the check runs once the PDP started, whatever the tests
-// did.
+// specsnap -check-pdp with the if: !cancelled() && steps.<id>.outcome == 'success', where <id>
+// is the id: of the step that starts the PDP, so the check runs once the PDP started, whatever
+// the tests did.
 func (c *checker) checkPDPSpec(path string, job pair) {
 	var up *yaml.Node
 	for _, step := range items(field(job.value, "steps")) {
@@ -1816,21 +1840,58 @@ func (c *checker) checkPDPSpec(path string, job pair) {
 		case up != nil && stepRuns(step, pdpSpecCall.MatchString):
 			id, _ := scalar(field(up, "id"))
 			if cond, _ := scalar(field(step, "if")); expression(cond) !=
-				"always() && steps."+id+".outcome == 'success'" {
+				"!cancelled() && steps."+id+".outcome == 'success'" {
 				c.add(path, step.Line, "job %s checks the PDP's spec in a step whose if: is not "+
-					"always() && steps.<id>.outcome == 'success', where <id> is the id: of the "+
-					"step that starts the PDP, %q, so the check would not run when the tests "+
-					"fail, or would run without a PDP", job.key, id)
+					"!cancelled() && steps.<id>.outcome == 'success', where <id> is the id: "+
+					"of the step that starts the PDP, %q, so the check would not run when the "+
+					"tests fail, or would run without a PDP", job.key, id)
 			}
 			return
 		}
 	}
 	if up != nil {
 		c.add(path, job.line, "job %s starts the PDP container, so a step after the one that "+
-			"starts it runs specsnap -check-pdp with the if: always() && steps.<id>.outcome == "+
-			"'success', where <id> is that step's id:, which fails when the PDP does not serve "+
-			"the spec of tools/specs/pdp-container.json", job.key)
+			"starts it runs specsnap -check-pdp with the if: !cancelled() && "+
+			"steps.<id>.outcome == 'success', where <id> is that step's id:, which fails when "+
+			"the PDP does not serve the spec of tools/specs/pdp-container.json", job.key)
 	}
+}
+
+// checkAlwaysJob checks that only the CI job runs under if: always(), the job that reports the
+// result of every job it needs, and so must run after a cancelled run.
+func (c *checker) checkAlwaysJob(path string, job pair) {
+	if job.key == ciJob {
+		return
+	}
+	cond, _ := scalar(field(job.value, "if"))
+	if strings.Contains(expression(cond), "always()") {
+		c.add(path, job.line, "job %s runs under if: always(), which only the CI job may use; "+
+			"use if: !cancelled(), which still runs after a failure", job.key)
+	}
+}
+
+// checkAlwaysStep checks that a step under if: always() runs a cleanup command or posts to Slack,
+// the two things that must run after a cancelled run. Any other step uses if: !cancelled().
+func (c *checker) checkAlwaysStep(path string, step *yaml.Node) {
+	cond, _ := scalar(field(step, "if"))
+	if !strings.Contains(expression(cond), "always()") {
+		return
+	}
+	script, _ := scalar(field(step, "run"))
+	for _, command := range commandLines(script) {
+		if matchesAny(command, cleanupCalls) || matchesAny(command, slackCalls) {
+			return
+		}
+	}
+	c.add(path, step.Line, "a step under if: always() runs neither a cleanup nor a Slack post, "+
+		"so a cancelled run would still run it; use if: !cancelled() instead")
+}
+
+// matchesAny reports whether one of the matches accepts the command line.
+func matchesAny(command string, matches []func(command string) bool) bool {
+	return slices.ContainsFunc(matches, func(match func(command string) bool) bool {
+		return match(command)
+	})
 }
 
 // runsScript reports whether a command line runs the script name of .github/scripts with the

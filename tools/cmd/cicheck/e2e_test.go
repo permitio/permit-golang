@@ -25,7 +25,7 @@ const imageRule = ", which is not <image>:<tag>@sha256:<64 hex digits>; an end-t
 
 // specStep is the step of e2eJob that checks the PDP's spec.
 const specStep = "      - name: Check the PDP's spec\n" +
-	"        if: always() && steps.pdp.outcome == 'success'\n        run: |\n" +
+	"        if: ${{ !cancelled() && steps.pdp.outcome == 'success' }}\n        run: |\n" +
 	"          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \\n')\n" +
 	"          echo \"::stop-commands::$token\"\n" +
 	"          trap 'echo \"::$token::\"' EXIT\n" +
@@ -283,8 +283,9 @@ func TestCheckE2E(t *testing.T) {
 			wantExit: exitFailed,
 			wantStdout: []string{
 				"cicheck: " + ciE2E + ":76: job e2e starts the PDP container, so a step after " +
-					"the one that starts it runs specsnap -check-pdp with the if: always() && " +
-					"steps.<id>.outcome == 'success', where <id> is that step's id:, which fails " +
+					"the one that starts it runs specsnap -check-pdp with the if: " +
+					"!cancelled() && steps.<id>.outcome == 'success', where <id> is that step's " +
+					"id:, which fails " +
 					"when the PDP does not serve the spec of tools/specs/pdp-container.json\n",
 			},
 		},
@@ -298,14 +299,14 @@ func TestCheckE2E(t *testing.T) {
 		},
 		{
 			name: "an e2e job that checks the PDP's spec only when the tests pass",
-			changes: withE2E("if: always() && steps.pdp.outcome",
-				"if: steps.pdp.outcome"),
+			changes: withE2E("if: ${{ !cancelled() && steps.pdp.outcome",
+				"if: ${{ steps.pdp.outcome"),
 			wantExit: exitFailed,
 			wantStdout: []string{
 				"cicheck: " + ciE2E + ":106: job e2e checks the PDP's spec in a step whose if: " +
-					"is not always() && steps.<id>.outcome == 'success', where <id> is the id: " +
-					"of the step that starts the PDP, \"pdp\", so the check would not run when " +
-					"the tests fail, or would run without a PDP\n",
+					"is not !cancelled() && steps.<id>.outcome == 'success', where <id> is the " +
+					"id: of the step that starts the PDP, \"pdp\", so the check would not run " +
+					"when the tests fail, or would run without a PDP\n",
 			},
 		},
 		{
@@ -313,7 +314,7 @@ func TestCheckE2E(t *testing.T) {
 			changes:  withE2E("steps.pdp.outcome", "steps.tests.outcome"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"job e2e checks the PDP's spec in a step whose if: is not always() && " +
+				"job e2e checks the PDP's spec in a step whose if: is not !cancelled() && " +
 					"steps.<id>.outcome == 'success', where <id> is the id: of the step that " +
 					"starts the PDP, \"pdp\"",
 			},
@@ -324,8 +325,8 @@ func TestCheckE2E(t *testing.T) {
 			wantExit: exitFailed,
 			wantStdout: []string{
 				"cicheck: " + ciE2E + ":105: job e2e checks the PDP's spec in a step whose if: " +
-					"is not always() && steps.<id>.outcome == 'success', where <id> is the id: " +
-					"of the step that starts the PDP, \"\", so",
+					"is not !cancelled() && steps.<id>.outcome == 'success', where <id> is the " +
+					"id: of the step that starts the PDP, \"\", so",
 			},
 		},
 		{
@@ -1424,7 +1425,8 @@ func TestCheckE2ELegs(t *testing.T) {
 		},
 		{
 			name: "the latest leg checks the spec only when the tests pass",
-			job:  latestJob, from: "if: always() && steps.pdp.outcome", to: "if: steps.pdp.outcome",
+			job:  latestJob, from: "if: ${{ !cancelled() && steps.pdp.outcome",
+			to:         "if: ${{ steps.pdp.outcome",
 			wantExit:   exitFailed,
 			wantStdout: []string{"job e2e-latest checks the PDP's spec in a step whose if: is not"},
 		},

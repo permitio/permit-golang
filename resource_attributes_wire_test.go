@@ -142,10 +142,11 @@ func resourceAttributeCases() []wireCase {
 			Route:  "GET " + attributesRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return firstAttributes(c.ResourceAttributes.All(ctx, "50|é", nil), 8)
+				return firstOf(c.ResourceAttributes.All(ctx, "50|é",
+					&permit.ListOptions{Page: 2}), 8)
 			},
 			Request: wireRequest{
-				RawPath: resources + "/50%7C%C3%A9/attributes", RawQuery: "page=1&per_page=100",
+				RawPath: resources + "/50%7C%C3%A9/attributes", RawQuery: "page=2&per_page=100",
 			},
 			Reply:      mockpermit.Reply{Body: replyFixture("list_resource_attributes.200.json")},
 			WantResult: listedAttributes(),

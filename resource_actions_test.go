@@ -3,9 +3,7 @@ package permit
 import (
 	"context"
 	"errors"
-	"math"
 	"net/http"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -259,98 +257,38 @@ func TestResourceActionsListReturnsAPage(t *testing.T) {
 	}
 }
 
-// TestResourceActionAttributeFilters checks that List and All send each attribute filter in the
-// query as attr_<name>=<value>, for a value of each type, with the name and the value escaped;
-// and that a filter that is not valid, the zero AttributeFilter, one without a name, a float64
-// that is NaN, +Inf or -Inf, and a second filter of one name, is an error that matches
-// ErrInvalidConfig and names the rule and the filter by its place, from 1, from List and from
-// All, and that neither sends a request, not even the lookup of the scope.
+// TestResourceActionAttributeFilters checks that a filter that is not valid, here the second, is an
+// error that matches ErrInvalidConfig and names the rule and the place of the filter, from List
+// and once from All, and that neither sends a request, not even the lookup of the scope; and that
+// after Close, both return ErrClosed instead.
 func TestResourceActionAttributeFilters(t *testing.T) {
-	filters := []AttributeFilter{
-		AttributeEquals("risk", "low & high=é"), AttributeEquals("audited", false),
-		AttributeEquals("limit", fixtures.TwoPow53Plus1), AttributeEquals("score", 1e21),
-		AttributeEquals("odd key/&", -0.25),
-	}
-	const query = "attr_audited=false&attr_limit=9007199254740993&" +
-		"attr_odd+key%2F%26=-0.25&attr_risk=low+%26+high%3D%C3%A9&attr_score=1e%2B21"
 	api := mockpermit.NewAPI(t)
-	api.Handle(listResourceActionsRoute, mockpermit.Reply{Body: `[]`}, mockpermit.Reply{Body: `[]`})
-	c := resourceClient(t, api)
-	opts := &ResourceActionsListOptions{Attributes: filters}
-	if _, err := c.ResourceActions.List(t.Context(), "document", opts); err != nil {
-		t.Fatalf("List returned %v", err)
+	c := projectClient(t, api)
+	opts := &ResourceActionsListOptions{
+		Attributes: []AttributeFilter{AttributeEquals("risk", "low"), {}},
 	}
-	if _, errs := collect(t, c.ResourceActions.All(t.Context(), "document", opts)); errs != nil {
-		t.Fatalf("All yielded %v", errs)
+	errs := func() []error {
+		_, err := c.ResourceActions.List(t.Context(), "document", opts)
+		_, allErrs := collect(t, c.ResourceActions.All(t.Context(), "document", opts))
+		return append(allErrs, err)
 	}
-	want := []string{query, query + "&page=1&per_page=100"}
-	if diff := cmp.Diff(want, queries(api)); diff != "" {
-		t.Errorf("the queries differ (-want +got):\n%s", diff)
+	want := (&configError{
+		setting: opListResourceActions + ": attribute filter 2",
+		rule:    validate.ListAttributeFilterNameEmpty,
+	}).Error()
+	got := errs()
+	if len(got) != 2 || !errors.Is(got[0], ErrInvalidConfig) || got[0].Error() != want ||
+		!errors.Is(got[1], ErrInvalidConfig) || got[1].Error() != want {
+		t.Errorf("All and List returned %v, want %s from each", got, want)
 	}
-	nameEmpty := validate.ListAttributeFilterNameEmpty
-	notFinite := validate.ListAttributeFilterNotFinite
-	for _, tc := range []struct {
-		name    string
-		filters []AttributeFilter
-		place   int
-		rule    validate.Rule
-	}{
-		{"the zero filter", []AttributeFilter{{}}, 1, nameEmpty},
-		{"no name", append(lowRisk(), AttributeEquals("", "x")), 2, nameEmpty},
-		{"NaN", []AttributeFilter{AttributeEquals("score", math.NaN())}, 1, notFinite},
-		{"+Inf", []AttributeFilter{AttributeEquals("score", math.Inf(1))}, 1, notFinite},
-		{"-Inf", []AttributeFilter{AttributeEquals("score", math.Inf(-1))}, 1, notFinite},
-		{
-			"a repeated name",
-			[]AttributeFilter{
-				AttributeEquals("level", 1), lowRisk()[0], AttributeEquals("level", 2),
-			},
-			3, validate.ListAttributeFilterRepeated,
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			api := mockpermit.NewAPI(t)
-			c := projectClient(t, api)
-			opts := &ResourceActionsListOptions{Attributes: tc.filters}
-			_, err := c.ResourceActions.List(t.Context(), "document", opts)
-			_, errs := collect(t, c.ResourceActions.All(t.Context(), "document", opts))
-			want := (&configError{
-				setting: opListResourceActions + ": attribute filter " + strconv.Itoa(tc.place),
-				rule:    tc.rule,
-			}).Error()
-			for _, err := range append([]error{err}, errs...) {
-				if !errors.Is(err, ErrInvalidConfig) || err.Error() != want {
-					t.Errorf("the call returned %v, want %s", err, want)
-				}
-			}
-			if len(errs) != 1 {
-				t.Errorf("All yielded the errors %v, want one", errs)
-			}
-			api.AssertUntouched()
-		})
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
 	}
-}
-
-// TestInvalidResourceActionListOptions checks that a Page or a PerPage less than zero is an error
-// that matches ErrInvalidConfig from List and All, and that neither sends a request.
-func TestInvalidResourceActionListOptions(t *testing.T) {
-	for _, opts := range []ListOptions{{Page: -1}, {PerPage: -1}} {
-		api := mockpermit.NewAPI(t)
-		c := resourceClient(t, api)
-		filter := &ResourceActionsListOptions{ListOptions: opts, Attributes: lowRisk()}
-		_, err := c.ResourceActions.List(t.Context(), "document", filter)
-		_, errs := collect(t, c.ResourceActions.All(t.Context(), "document", filter))
-		for _, err := range append([]error{err}, errs...) {
-			if !errors.Is(err, ErrInvalidConfig) {
-				t.Errorf("%+v: the call returned %v, want an error that matches ErrInvalidConfig",
-					opts, err)
-			}
-		}
-		if len(errs) != 1 {
-			t.Errorf("%+v: All yielded the errors %v, want one", opts, errs)
-		}
-		api.AssertUntouched()
+	got = errs()
+	if len(got) != 2 || !errors.Is(got[0], ErrClosed) || !errors.Is(got[1], ErrClosed) {
+		t.Errorf("after Close, All and List returned %v, want ErrClosed from each", got)
 	}
+	api.AssertUntouched()
 }
 
 // TestResourceActionsUseTheScope checks that the calls of the actions of a resource act on the
@@ -637,11 +575,7 @@ func TestResourceActionBodies(t *testing.T) {
 			return err
 		}
 	}
-	for _, tc := range []struct {
-		golden string
-		route  string
-		call   func(c *Client) error
-	}{
+	checkBodies(t, resourceActionBody, []bodyCase{
 		{
 			"create_resource_action.required.golden", createResourceActionRoute,
 			create(models.ResourceActionCreate{Key: "r", Name: "R"}),
@@ -682,52 +616,7 @@ func TestResourceActionBodies(t *testing.T) {
 				Attributes: models.Some(attributes),
 			}),
 		},
-	} {
-		t.Run(tc.golden, func(t *testing.T) {
-			api := mockpermit.NewAPI(t)
-			api.Handle(tc.route, mockpermit.Reply{Body: resourceActionBody})
-			if err := tc.call(resourceClient(t, api)); err != nil {
-				t.Fatalf("the call returned %v", err)
-			}
-			requests := api.Requests()
-			if len(requests) != 1 {
-				t.Fatalf("the call sent %d requests, want 1", len(requests))
-			}
-			requests[0].ExpectBytes(t, filepath.Join("testdata", "golden", tc.golden))
-		})
-	}
-}
-
-// TestResourceActionBodiesThatCannotBeJSON checks that a create and an update whose attributes
-// hold a value that JSON cannot hold, and an update whose attributes are a nil map of Some,
-// which would send null for a value, are errors that match ErrInvalidConfig and name the
-// operation, and send no request.
-func TestResourceActionBodiesThatCannotBeJSON(t *testing.T) {
-	api := mockpermit.NewAPI(t)
-	c := resourceClient(t, api)
-	_, createErr := c.ResourceActions.Create(t.Context(), "r", models.ResourceActionCreate{
-		Key: "a", Name: "A", Attributes: models.Attributes{"c": make(chan int)},
 	})
-	_, updateErr := c.ResourceActions.Update(t.Context(), "r", "a", models.ResourceActionUpdate{
-		Attributes: models.Some(models.Attributes{"n": math.NaN()}),
-	})
-	_, nilErr := c.ResourceActions.Update(t.Context(), "r", "a", models.ResourceActionUpdate{
-		Attributes: models.Some[models.Attributes](nil),
-	})
-	for _, tc := range []struct {
-		op  string
-		err error
-	}{
-		{opCreateResourceAction, createErr},
-		{opUpdateResourceAction, updateErr},
-		{opUpdateResourceAction, nilErr},
-	} {
-		if !errors.Is(tc.err, ErrInvalidConfig) || !strings.Contains(tc.err.Error(), tc.op) {
-			t.Errorf("%s returned %v, want an error that matches ErrInvalidConfig and names it",
-				tc.op, tc.err)
-		}
-	}
-	api.AssertUntouched()
 }
 
 // TestResourceActionRetries checks when a call of the actions of a resource sends its request

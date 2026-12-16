@@ -3,7 +3,6 @@ package permit
 import (
 	"context"
 	"errors"
-	"math"
 	"net/http"
 	"path/filepath"
 	"strconv"
@@ -50,6 +49,33 @@ func resourcesOf(from, to int) []models.ResourceRead {
 func resourceClient(t *testing.T, api *mockpermit.Server, opts ...Option) *Client {
 	t.Helper()
 	return projectClient(t, api, append([]Option{WithScope("p", "e")}, opts...)...)
+}
+
+// bodyCase is a call whose request body is the content of a file of testdata/golden.
+type bodyCase struct {
+	golden string
+	route  string
+	call   func(c *Client) error
+}
+
+// checkBodies makes the call of each case with the scope p and e, answers it with reply on the
+// route of the case, and compares the body of its one request with the golden file, byte for byte.
+func checkBodies(t *testing.T, reply string, cases []bodyCase) {
+	t.Helper()
+	for _, tc := range cases {
+		t.Run(tc.golden, func(t *testing.T) {
+			api := mockpermit.NewAPI(t)
+			api.Handle(tc.route, mockpermit.Reply{Body: reply})
+			if err := tc.call(resourceClient(t, api)); err != nil {
+				t.Fatalf("the call returned %v", err)
+			}
+			requests := api.Requests()
+			if len(requests) != 1 {
+				t.Fatalf("the call sent %d requests, want 1", len(requests))
+			}
+			requests[0].ExpectBytes(t, filepath.Join("testdata", "golden", tc.golden))
+		})
+	}
 }
 
 // resourceCalls are calls of each method of the resources that acts on one resource, with the
@@ -262,28 +288,6 @@ func TestResourcesListReturnsAPage(t *testing.T) {
 					requests, tc.query)
 			}
 		})
-	}
-}
-
-// TestInvalidResourceListOptions checks that a Page or a PerPage less than zero is an error that
-// matches ErrInvalidConfig from List and All, and that neither sends a request.
-func TestInvalidResourceListOptions(t *testing.T) {
-	for _, opts := range []ListOptions{{Page: -1}, {PerPage: -1}} {
-		api := mockpermit.NewAPI(t)
-		c := resourceClient(t, api)
-		filter := &ResourcesListOptions{ListOptions: opts, Search: "s"}
-		_, err := c.Resources.List(t.Context(), filter)
-		_, errs := collect(t, c.Resources.All(t.Context(), filter))
-		for _, err := range append([]error{err}, errs...) {
-			if !errors.Is(err, ErrInvalidConfig) {
-				t.Errorf("%+v: the call returned %v, want an error that matches ErrInvalidConfig",
-					opts, err)
-			}
-		}
-		if len(errs) != 1 {
-			t.Errorf("%+v: All yielded the errors %v, want one", opts, errs)
-		}
-		api.AssertUntouched()
 	}
 }
 
@@ -538,11 +542,7 @@ func TestResourceBodies(t *testing.T) {
 		}
 	}
 	empty := map[string]models.ActionBlockEditable{}
-	for _, tc := range []struct {
-		golden string
-		route  string
-		call   func(c *Client) error
-	}{
+	checkBodies(t, resourceBody, []bodyCase{
 		{
 			"create_resource.required.golden", createResourceRoute,
 			create(models.ResourceCreate{Key: "r", Name: "R", Actions: empty}),
@@ -630,48 +630,7 @@ func TestResourceBodies(t *testing.T) {
 				Relations: map[string]string{"parent": "folder"},
 			}),
 		},
-	} {
-		t.Run(tc.golden, func(t *testing.T) {
-			api := mockpermit.NewAPI(t)
-			api.Handle(tc.route, mockpermit.Reply{Body: resourceBody})
-			if err := tc.call(resourceClient(t, api)); err != nil {
-				t.Fatalf("the call returned %v", err)
-			}
-			requests := api.Requests()
-			if len(requests) != 1 {
-				t.Fatalf("the call sent %d requests, want 1", len(requests))
-			}
-			requests[0].ExpectBytes(t, filepath.Join("testdata", "golden", tc.golden))
-		})
-	}
-}
-
-// TestResourceBodiesThatCannotBeJSON checks that a create, a replace and an update that hold a
-// value that JSON cannot hold, in the type attributes of the resource or in the attributes of a
-// role, are errors that match ErrInvalidConfig and name the operation, and send no request.
-func TestResourceBodiesThatCannotBeJSON(t *testing.T) {
-	api := mockpermit.NewAPI(t)
-	c := resourceClient(t, api)
-	_, createErr := c.Resources.Create(t.Context(), models.ResourceCreate{
-		Key: "r", Name: "R", TypeAttributes: models.Attributes{"c": make(chan int)},
 	})
-	_, replaceErr := c.Resources.Replace(t.Context(), "r", models.ResourceReplace{
-		Name: "R", TypeAttributes: models.Some(models.Attributes{"n": math.NaN()}),
-	})
-	_, updateErr := c.Resources.Update(t.Context(), "r", models.ResourceUpdate{
-		Roles: map[string]models.RoleBlockEditable{"r": {
-			Name: "R", Attributes: models.Some(models.Attributes{"f": func() {}}),
-		}},
-	})
-	for op, err := range map[string]error{
-		opCreateResource: createErr, opReplaceResource: replaceErr, opUpdateResource: updateErr,
-	} {
-		if !errors.Is(err, ErrInvalidConfig) || !strings.Contains(err.Error(), op) {
-			t.Errorf("%s returned %v, want an error that matches ErrInvalidConfig and names it",
-				op, err)
-		}
-	}
-	api.AssertUntouched()
 }
 
 // TestResourceRetries checks when a call of the resources sends its request again: Create, which

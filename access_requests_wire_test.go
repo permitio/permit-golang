@@ -2,7 +2,6 @@ package permit_test
 
 import (
 	"context"
-	"iter"
 	"net/http"
 
 	"github.com/permitio/permit-golang/v2"
@@ -102,23 +101,6 @@ func reviewedAccessRequest(status models.RequestStatus, reviewer bool, comment s
 	return r
 }
 
-// firstAccessRequests returns the first n access requests of seq, stopping the loop there, or the
-// first error it yields.
-func firstAccessRequests(seq iter.Seq2[models.AccessRequestList, error], n int,
-) ([]models.AccessRequestList, error) {
-	var got []models.AccessRequestList
-	for request, err := range seq {
-		if err != nil {
-			return nil, err
-		}
-		got = append(got, request)
-		if len(got) == n {
-			break
-		}
-	}
-	return got, nil
-}
-
 // accessRequestCases returns the wire cases of the access requests that a call makes with the API
 // key, as a user of a tenant. Each sends one request to the API, along a route of /v2/facts/ that
 // the runner's scope fills, p and e, as WithScope gives it, and none runs through the PDP
@@ -186,12 +168,14 @@ func accessRequestCases() []wireCase {
 			Route:  "GET " + requestsRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return firstAccessRequests(c.AccessRequests.All(ctx, wireAccessRequestUser, nil),
-					2)
+				return firstOf(c.AccessRequests.All(ctx, wireAccessRequestUser,
+					&permit.AccessRequestsListOptions{
+						ListOptions: permit.ListOptions{Page: 2}, Role: "editor",
+					}), 2)
 			},
 			Request: wireRequest{
 				RawPath:  wireAccessRequestPath,
-				RawQuery: "page=1&per_page=100",
+				RawQuery: "page=2&per_page=100&role=editor",
 			},
 			Reply:      mockpermit.Reply{Body: replyFixture("list_access_requests.200.json")},
 			WantResult: listedAccessRequests(),

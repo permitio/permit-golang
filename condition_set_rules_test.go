@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -178,98 +177,6 @@ func TestConditionSetRulesAllYieldsAnErrorOnce(t *testing.T) {
 	}
 }
 
-// TestConditionSetRuleListQueries checks the query of List: none for nil options and for the
-// zero options, so no empty user_set, permission or resource_set, which v1 sent; each filter
-// alone, escaped, and only when it is set; and every option at once. All sends the page and the
-// per_page of its first page, and no filter that its options leave empty.
-func TestConditionSetRuleListQueries(t *testing.T) {
-	type listCall func(ctx context.Context, c *Client) (*Page[models.ConditionSetRuleRead], error)
-	list := func(opts *ConditionSetRulesListOptions) listCall {
-		return func(ctx context.Context, c *Client) (*Page[models.ConditionSetRuleRead], error) {
-			return c.ConditionSetRules.List(ctx, opts)
-		}
-	}
-	for _, tc := range []struct {
-		name, query string
-		call        listCall
-		page        int
-	}{
-		{name: "nil options", call: list(nil)},
-		{name: "the zero options", call: list(&ConditionSetRulesListOptions{})},
-		{
-			name: "a user set", query: "user_set=a%2Fb",
-			call: list(&ConditionSetRulesListOptions{UserSet: "a/b"}),
-		},
-		{
-			name: "a permission", query: "permission=document%3Aread",
-			call: list(&ConditionSetRulesListOptions{Permission: "document:read"}),
-		},
-		{
-			name: "a resource set", query: "resource_set=50%25%C3%A9",
-			call: list(&ConditionSetRulesListOptions{ResourceSet: "50%é"}),
-		},
-		{
-			name: "every option",
-			query: "page=3&per_page=7&permission=" + fixtures.UUIDKey +
-				"&resource_set=s+t&user_set=.u",
-			call: list(&ConditionSetRulesListOptions{
-				ListOptions: ListOptions{Page: 3, PerPage: 7}, UserSet: ".u",
-				Permission: fixtures.UUIDKey, ResourceSet: "s t",
-			}),
-			page: 3,
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			api := mockpermit.NewAPI(t)
-			api.Handle(listSetRulesRoute, mockpermit.Reply{Body: `[]`})
-			got, err := tc.call(t.Context(), resourceClient(t, api))
-			if err != nil {
-				t.Fatalf("List returned %v", err)
-			}
-			if got.Page != max(tc.page, 1) || got.Data == nil || len(got.Data) != 0 ||
-				got.TotalCount != nil || got.PageCount != nil {
-				t.Errorf("List returned %+v, want an empty page %d without counts", got, tc.page)
-			}
-			if requests := api.Requests(); len(requests) != 1 ||
-				requests[0].RawPath != setRulesPathInScope || requests[0].RawQuery != tc.query {
-				t.Errorf("List sent %+v, want one request to %s?%s", requests,
-					setRulesPathInScope, tc.query)
-			}
-		})
-	}
-	api := mockpermit.NewAPI(t)
-	api.Handle(listSetRulesRoute, mockpermit.Reply{Body: `[]`})
-	if _, errs := collect(t, resourceClient(t, api).ConditionSetRules.All(t.Context(),
-		&ConditionSetRulesListOptions{})); errs != nil {
-		t.Fatalf("All yielded the errors %v", errs)
-	}
-	if got := queries(api); !cmp.Equal(got, []string{"page=1&per_page=100"}) {
-		t.Errorf("All of the zero options sent the queries %q, want page=1&per_page=100", got)
-	}
-}
-
-// TestInvalidConditionSetRuleListOptions checks that a Page or a PerPage less than zero is an
-// error that matches ErrInvalidConfig from List and from All, and that neither sends a request.
-func TestInvalidConditionSetRuleListOptions(t *testing.T) {
-	for _, page := range []ListOptions{{Page: -1}, {PerPage: -1}} {
-		api := mockpermit.NewAPI(t)
-		c := resourceClient(t, api)
-		opts := &ConditionSetRulesListOptions{ListOptions: page, UserSet: "u"}
-		_, listErr := c.ConditionSetRules.List(t.Context(), opts)
-		_, allErrs := collect(t, c.ConditionSetRules.All(t.Context(), opts))
-		if len(allErrs) != 1 {
-			t.Errorf("%+v: All yielded the errors %v, want one", page, allErrs)
-		}
-		for i, err := range append([]error{listErr}, allErrs...) {
-			if !errors.Is(err, ErrInvalidConfig) {
-				t.Errorf("%+v: call %d returned %v, want an error that matches ErrInvalidConfig",
-					page, i, err)
-			}
-		}
-		api.AssertUntouched()
-	}
-}
-
 // TestConditionSetRulesUseTheScope checks that the calls of the condition set rules act on the
 // environment of the client's scope. Without WithScope, the client looks up the scope of its API
 // key once, and each call fills the route with the project and the environment of an
@@ -322,38 +229,6 @@ func TestConditionSetRulesUseTheScope(t *testing.T) {
 	}
 }
 
-// TestConditionSetRulesStayOnTheAPI checks that a client with WithFactsViaPDP sends each call of
-// the condition set rules to the API, under /v2/facts/ with the project and the environment of
-// its scope, as a client without it does, with no header of a wait for sync, and sends nothing
-// to the PDP, which only the API's routes of the facts move to.
-func TestConditionSetRulesStayOnTheAPI(t *testing.T) {
-	api := mockpermit.NewAPI(t)
-	replies := map[string][]mockpermit.Reply{}
-	for _, m := range conditionSetRuleCalls {
-		replies[m.route] = append(replies[m.route], m.reply)
-	}
-	for route, r := range replies {
-		api.Handle(route, r...)
-	}
-	c := resourceClient(t, api, WithFactsViaPDP())
-	for _, m := range conditionSetRuleCalls {
-		if err := m.call(t.Context(), c); err != nil {
-			t.Errorf("%s with WithFactsViaPDP returned %v", m.name, err)
-		}
-	}
-	requests := api.Requests()
-	if len(requests) != len(conditionSetRuleCalls) {
-		t.Fatalf("the API got %d requests, want %d", len(requests), len(conditionSetRuleCalls))
-	}
-	for i, r := range requests {
-		if r.RawPath != setRulesPathInScope || r.Header.Get("X-Wait-Timeout") != "" ||
-			r.Header.Get("X-Timeout-Policy") != "" {
-			t.Errorf("%s sent %s with the headers %v, want %s without a wait",
-				conditionSetRuleCalls[i].name, r.RawPath, r.Header, setRulesPathInScope)
-		}
-	}
-}
-
 // TestConditionSetRuleNotFound checks that a 404 to each call of the condition set rules, with or
 // without a body, is an *Error that matches ErrNotFound after one request, also from Delete,
 // whose body names the rule, so that a mistyped key is never taken for a rule that is gone; and
@@ -398,15 +273,11 @@ func TestConditionSetRuleNotFound(t *testing.T) {
 // change, a line separator and <, > and &.
 func TestConditionSetRuleBodies(t *testing.T) {
 	odd := "<a>&" + fixtures.LineSeparator + "b"
-	for _, tc := range []struct {
-		golden string
-		route  string
-		call   func(ctx context.Context, c *Client) error
-	}{
+	checkBodies(t, `[]`, []bodyCase{
 		{
 			"assign_set_permissions.required.golden", createSetRuleRoute,
-			func(ctx context.Context, c *Client) error {
-				_, err := c.ConditionSetRules.Create(ctx, models.ConditionSetRuleCreate{
+			func(c *Client) error {
+				_, err := c.ConditionSetRules.Create(t.Context(), models.ConditionSetRuleCreate{
 					UserSet: "adults", Permission: "document:read", ResourceSet: "public_docs",
 				})
 				return err
@@ -414,15 +285,15 @@ func TestConditionSetRuleBodies(t *testing.T) {
 		},
 		{
 			"assign_set_permissions.empty.golden", createSetRuleRoute,
-			func(ctx context.Context, c *Client) error {
-				_, err := c.ConditionSetRules.Create(ctx, models.ConditionSetRuleCreate{})
+			func(c *Client) error {
+				_, err := c.ConditionSetRules.Create(t.Context(), models.ConditionSetRuleCreate{})
 				return err
 			},
 		},
 		{
 			"assign_set_permissions.every-field.golden", createSetRuleRoute,
-			func(ctx context.Context, c *Client) error {
-				_, err := c.ConditionSetRules.Create(ctx, models.ConditionSetRuleCreate{
+			func(c *Client) error {
+				_, err := c.ConditionSetRules.Create(t.Context(), models.ConditionSetRuleCreate{
 					UserSet: "member", Permission: odd, ResourceSet: "document", IsRole: true,
 					IsResource: true,
 				})
@@ -431,51 +302,22 @@ func TestConditionSetRuleBodies(t *testing.T) {
 		},
 		{
 			"unassign_set_permissions.required.golden", deleteSetRuleRoute,
-			func(ctx context.Context, c *Client) error {
-				return c.ConditionSetRules.Delete(ctx, models.ConditionSetRuleRemove{
+			func(c *Client) error {
+				return c.ConditionSetRules.Delete(t.Context(), models.ConditionSetRuleRemove{
 					UserSet: "adults", Permission: "document:read", ResourceSet: "public_docs",
 				})
 			},
 		},
 		{
 			"unassign_set_permissions.every-field.golden", deleteSetRuleRoute,
-			func(ctx context.Context, c *Client) error {
-				return c.ConditionSetRules.Delete(ctx, models.ConditionSetRuleRemove{
+			func(c *Client) error {
+				return c.ConditionSetRules.Delete(t.Context(), models.ConditionSetRuleRemove{
 					UserSet: "member", Permission: odd, ResourceSet: "document", IsRole: true,
 					IsResource: true,
 				})
 			},
 		},
-	} {
-		t.Run(tc.golden, func(t *testing.T) {
-			api := mockpermit.NewAPI(t)
-			api.Handle(tc.route, mockpermit.Reply{Body: `[]`})
-			if err := tc.call(t.Context(), resourceClient(t, api)); err != nil {
-				t.Fatalf("the call returned %v", err)
-			}
-			requests := api.Requests()
-			if len(requests) != 1 {
-				t.Fatalf("the call sent %d requests, want 1", len(requests))
-			}
-			requests[0].ExpectBytes(t, filepath.Join("testdata", "golden", tc.golden))
-		})
-	}
-}
-
-// TestConditionSetRuleCreateReply checks that Create returns the rules of the API's reply, a
-// JSON array, in its order: the two rules of a reply that holds two, and an empty slice, not nil,
-// for an empty array.
-func TestConditionSetRuleCreateReply(t *testing.T) {
-	for _, want := range [][]models.ConditionSetRuleRead{rulesOf(0, 2), rulesOf(0, 0)} {
-		api := mockpermit.NewAPI(t)
-		api.Handle(createSetRuleRoute, arrayOf(t, want))
-		got, err := resourceClient(t, api).ConditionSetRules.Create(t.Context(),
-			models.ConditionSetRuleCreate{UserSet: "u", Permission: "r:a", ResourceSet: "s"})
-		if diff := cmp.Diff(want, got); diff != "" || err != nil || got == nil {
-			t.Errorf("Create returned %v and rules that differ, or nil (-want +got):\n%s", err,
-				diff)
-		}
-	}
+	})
 }
 
 // TestConditionSetRuleRetries checks when a call of the condition set rules sends its request

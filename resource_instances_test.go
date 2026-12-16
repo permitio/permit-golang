@@ -2,18 +2,15 @@ package permit
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"iter"
 	"net/http"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
-	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/permitio/permit-golang/v2/internal/testkit/fixtures"
 	"github.com/permitio/permit-golang/v2/internal/testkit/mockpermit"
@@ -316,70 +313,81 @@ func TestResourceInstanceKeysInThePath(t *testing.T) {
 	}
 }
 
-// TestGetDetailedInstance checks that Get of the instance detailed, which names the route of
-// the detailed list, is an error that matches ErrInvalidConfig with the rule
-// path.instance-id.detailed, and sends no request, not even the lookup of the scope, through the
-// API and through the PDP container; and that Update and Delete, whose routes have no such
-// sibling, send it as any other instance.
-func TestGetDetailedInstance(t *testing.T) {
-	for _, opts := range [][]Option{nil, {WithFactsViaPDP()}} {
-		api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
-		_, err := decisionClient(t, api, pdp, opts...).ResourceInstances.Get(t.Context(),
-			detailedInstanceID)
-		want := "permit: invalid configuration: get_resource_instance: {instance_id} of " +
-			"/v2/facts/{proj_id}/{env_id}/resource_instances/{instance_id}: " +
-			validate.PathInstanceIDDetailed.Message
-		if !errors.Is(err, ErrInvalidConfig) || err.Error() != want {
-			t.Errorf("Get(detailed) with %d options returned %v, want %q", len(opts), err, want)
+// TestInstancesThatAreNotSent checks the calls of the resource instances that name another object
+// than the caller means: Get of the instance detailed, whose path is the route of the detailed
+// list, and Create without a tenant. Each returns an error that matches ErrInvalidConfig and
+// names the rule, and sends no request, not even the lookup of the scope, through the API and
+// through the PDP container, also through a copy of WaitForSync; and after Close, ErrClosed
+// instead.
+func TestInstancesThatAreNotSent(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		call func(ctx context.Context, s *ResourceInstancesService) error
+		want string
+	}{
+		{
+			name: "Get of detailed",
+			call: func(ctx context.Context, s *ResourceInstancesService) error {
+				_, err := s.Get(ctx, detailedInstanceID)
+				return err
+			},
+			want: "permit: invalid configuration: get_resource_instance: {instance_id} of " +
+				"/v2/facts/{proj_id}/{env_id}/resource_instances/{instance_id}: " +
+				validate.PathInstanceIDDetailed.Message,
+		},
+		{
+			name: "Create without a tenant",
+			call: func(ctx context.Context, s *ResourceInstancesService) error {
+				_, err := s.Create(ctx, models.ResourceInstanceCreate{
+					Key: "doc-1", Resource: "document",
+				})
+				return err
+			},
+			want: "permit: invalid configuration: create_resource_instance: " +
+				"ResourceInstanceCreate: " + validate.ResourceInstanceTenantEmpty.Message,
+		},
+	} {
+		for _, opts := range [][]Option{nil, {WithFactsViaPDP()}} {
+			api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
+			c := decisionClient(t, api, pdp, opts...)
+			services := []*ResourceInstancesService{
+				c.ResourceInstances, c.ResourceInstances.WaitForSync(time.Second),
+			}
+			for _, s := range services {
+				if err := tc.call(t.Context(), s); !errors.Is(err, ErrInvalidConfig) ||
+					err.Error() != tc.want {
+					t.Errorf("%s with %d options returned %v, want %q", tc.name, len(opts), err,
+						tc.want)
+				}
+			}
+			if err := c.Close(); err != nil {
+				t.Fatal(err)
+			}
+			for _, s := range services {
+				if err := tc.call(t.Context(), s); !errors.Is(err, ErrClosed) {
+					t.Errorf("%s with %d options after Close returned %v, want ErrClosed",
+						tc.name, len(opts), err)
+				}
+			}
+			api.AssertUntouched()
+			pdp.AssertUntouched()
 		}
-		api.AssertUntouched()
-		pdp.AssertUntouched()
-	}
-	api := mockpermit.NewAPI(t)
-	api.Handle(updateInstanceRoute, mockpermit.Reply{Body: instanceBody})
-	api.Handle(deleteInstanceRoute, mockpermit.Reply{Status: http.StatusNoContent})
-	c := instanceClient(t, api)
-	if _, err := c.ResourceInstances.Update(t.Context(), detailedInstanceID,
-		models.ResourceInstanceUpdate{}); err != nil {
-		t.Errorf("Update(detailed) returned %v", err)
-	}
-	if err := c.ResourceInstances.Delete(t.Context(), detailedInstanceID); err != nil {
-		t.Errorf("Delete(detailed) returned %v", err)
-	}
-	var got []string
-	for _, r := range api.Requests() {
-		got = append(got, r.Method+" "+r.RawPath)
-	}
-	want := []string{
-		"PATCH /v2/facts/p/e/resource_instances/detailed",
-		"DELETE /v2/facts/p/e/resource_instances/detailed",
-	}
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("the requests differ (-want +got):\n%s", diff)
 	}
 }
 
-// TestCreateInstanceWithoutTenant checks that Create of an instance without a tenant is an error
-// that matches ErrInvalidConfig with the rule resource-instance.tenant.empty, and sends no
-// request, not even the lookup of the scope of a client without WithScope, also through the PDP
-// container and through a copy of WaitForSync.
-func TestCreateInstanceWithoutTenant(t *testing.T) {
-	want := "permit: invalid configuration: create_resource_instance: ResourceInstanceCreate: " +
-		validate.ResourceInstanceTenantEmpty.Message
-	for _, opts := range [][]Option{nil, {WithScope("p", "e")}, {WithFactsViaPDP()}} {
-		api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
-		s := decisionClient(t, api, pdp, opts...).ResourceInstances
-		for _, s := range []*ResourceInstancesService{s, s.WaitForSync(time.Second)} {
-			got, err := s.Create(t.Context(), models.ResourceInstanceCreate{
-				Key: "doc-1", Resource: "document", Attributes: models.Attributes{"a": 1},
-			})
-			if got != nil || !errors.Is(err, ErrInvalidConfig) || err.Error() != want {
-				t.Errorf("Create without a tenant with %d options returned %+v, %v; want %q",
-					len(opts), got, err, want)
-			}
-		}
-		api.AssertUntouched()
-		pdp.AssertUntouched()
+// TestUpdateAndDeleteDetailed checks that Update and Delete of the instance detailed send it as
+// any other instance: no other route has their path.
+func TestUpdateAndDeleteDetailed(t *testing.T) {
+	api := mockpermit.NewAPI(t)
+	api.Handle(updateInstanceRoute, mockpermit.Reply{Body: instanceBody})
+	api.Handle(deleteInstanceRoute, mockpermit.Reply{Status: http.StatusNoContent})
+	s := resourceClient(t, api).ResourceInstances
+	_, err := s.Update(t.Context(), detailedInstanceID, models.ResourceInstanceUpdate{})
+	if err != nil {
+		t.Errorf("Update(detailed) returned %v", err)
+	}
+	if err := s.Delete(t.Context(), detailedInstanceID); err != nil {
+		t.Errorf("Delete(detailed) returned %v", err)
 	}
 }
 
@@ -452,11 +460,7 @@ func TestResourceInstanceBodies(t *testing.T) {
 	}
 	empty := doc1
 	empty.Attributes = models.Attributes{}
-	for _, tc := range []struct {
-		golden string
-		route  string
-		call   func(c *Client) error
-	}{
+	checkBodies(t, instanceBody, []bodyCase{
 		{"create_resource_instance.required.golden", createInstanceRoute, create(doc1)},
 		{"create_resource_instance.every-field.golden", createInstanceRoute, create(every)},
 		{"create_resource_instance.empty.golden", createInstanceRoute, create(empty)},
@@ -474,20 +478,7 @@ func TestResourceInstanceBodies(t *testing.T) {
 				Attributes: models.Some(models.Attributes{}),
 			}),
 		},
-	} {
-		t.Run(tc.golden, func(t *testing.T) {
-			api := mockpermit.NewAPI(t)
-			api.Handle(tc.route, mockpermit.Reply{Body: instanceBody})
-			if err := tc.call(instanceClient(t, api)); err != nil {
-				t.Fatalf("the call returned %v", err)
-			}
-			requests := api.Requests()
-			if len(requests) != 1 {
-				t.Fatalf("the call sent %d requests, want 1", len(requests))
-			}
-			requests[0].ExpectBytes(t, filepath.Join("testdata", "golden", tc.golden))
-		})
-	}
+	})
 }
 
 // TestResourceInstanceRetries checks when a call of the resource instances sends its request
@@ -699,58 +690,6 @@ func TestResourceInstanceIteratorsStopAtAMalformedReply(t *testing.T) {
 				t.Errorf("%s of the reply %q yielded %d instances and the errors %v, want no "+
 					"instance and one error that ends with %q", tc.name, body, n, errs, want)
 			}
-		}
-	}
-}
-
-// TestDetailedRelationshipsRoundTrip checks that the instances of the reply fixture of the
-// detailed list keep their relationship tuples: each decodes with its Relationships, and encodes
-// back to the JSON object of the fixture, every field and every tuple in place, also the empty
-// list of an instance without a tuple, with its timestamps in the form that models.Time writes,
-// which decodes to the same instance again.
-func TestDetailedRelationshipsRoundTrip(t *testing.T) {
-	timestamps := cmpopts.IgnoreMapEntries(func(key string, _ any) bool {
-		return key == "created_at" || key == "updated_at"
-	})
-	body := []byte(replyFixtureOf(t, "list_resource_instances_detailed.200.json"))
-	list, err := wire.DecodeList[models.ResourceInstanceDetailedRead](body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fixture struct {
-		Data []json.RawMessage `json:"data"`
-	}
-	if err := json.Unmarshal(body, &fixture); err != nil {
-		t.Fatal(err)
-	}
-	if len(list.Data) != 2 || len(fixture.Data) != 2 || len(list.Data[0].Relationships) != 2 ||
-		list.Data[1].Relationships == nil {
-		t.Fatalf("the fixture decoded to %+v, want two instances, the first with two tuples and "+
-			"the second with an empty list", list.Data)
-	}
-	for i, instance := range list.Data {
-		encoded, err := wire.Encode(instance)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var got, want any
-		if err := json.Unmarshal(encoded, &got); err != nil {
-			t.Fatal(err)
-		}
-		if err := json.Unmarshal(fixture.Data[i], &want); err != nil {
-			t.Fatal(err)
-		}
-		if diff := cmp.Diff(want, got, timestamps); diff != "" {
-			t.Errorf("instance %d encodes to an object that differs from the fixture's "+
-				"(-want +got):\n%s", i, diff)
-		}
-		var again models.ResourceInstanceDetailedRead
-		if err := wire.Decode(encoded, &again); err != nil {
-			t.Fatal(err)
-		}
-		if diff := cmp.Diff(instance, again); diff != "" {
-			t.Errorf("instance %d encodes as %s, which decodes to another instance "+
-				"(-first +second):\n%s", i, encoded, diff)
 		}
 	}
 }

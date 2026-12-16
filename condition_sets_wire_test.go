@@ -3,7 +3,6 @@ package permit_test
 import (
 	"context"
 	"encoding/json"
-	"iter"
 	"net/http"
 
 	"github.com/permitio/permit-golang/v2"
@@ -97,23 +96,6 @@ func listedConditionSets() []models.ConditionSetRead {
 	}
 }
 
-// firstConditionSets returns the first n condition sets that seq yields, and ends the loop
-// there, so that it asks for no page past them; or the first error that seq yields.
-func firstConditionSets(seq iter.Seq2[models.ConditionSetRead, error], n int,
-) ([]models.ConditionSetRead, error) {
-	var got []models.ConditionSetRead
-	for set, err := range seq {
-		if err != nil {
-			return nil, err
-		}
-		got = append(got, set)
-		if len(got) == n {
-			break
-		}
-	}
-	return got, nil
-}
-
 // conditionSetCases returns the wire cases of the condition sets of an environment. Each sends one
 // request to the API, along a route that the runner's scope fills, p and e, as WithScope gives it.
 // The keys of the sets hold characters that the path escapes, a space, a | and a letter outside
@@ -189,10 +171,11 @@ func conditionSetCases() []wireCase {
 			Route:  "GET " + setsRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return firstConditionSets(c.ConditionSets.All(ctx,
-					&permit.ConditionSetsListOptions{Type: models.ConditionSetTypeUserSet}), 3)
+				return firstOf(c.ConditionSets.All(ctx, &permit.ConditionSetsListOptions{
+					ListOptions: permit.ListOptions{Page: 2}, Type: models.ConditionSetTypeUserSet,
+				}), 3)
 			},
-			Request: wireRequest{RawPath: sets, RawQuery: "page=1&per_page=100&type=userset"},
+			Request: wireRequest{RawPath: sets, RawQuery: "page=2&per_page=100&type=userset"},
 			Reply:   mockpermit.Reply{Body: replyFixture("list_condition_sets.200.json")},
 			// The reply holds a resource set that the filter would leave out: the SDK reads
 			// the list as the API gives it.
@@ -320,10 +303,11 @@ func conditionSetCases() []wireCase {
 			Route:  "GET " + ancestorsRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return firstConditionSets(c.ConditionSets.AncestorsAll(ctx, "a b", nil), 1)
+				return firstOf(c.ConditionSets.AncestorsAll(ctx, "a b",
+					&permit.ListOptions{Page: 2}), 1)
 			},
 			Request: wireRequest{
-				RawPath: sets + "/a%20b/ancestors", RawQuery: "page=1&per_page=100",
+				RawPath: sets + "/a%20b/ancestors", RawQuery: "page=2&per_page=100",
 			},
 			Reply: mockpermit.Reply{
 				Body: replyFixture("get_condition_set_ancestors.200.json"),
@@ -361,11 +345,11 @@ func conditionSetCases() []wireCase {
 			Route:  "GET " + descendantsRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return firstConditionSets(c.ConditionSets.DescendantsAll(ctx, ".hidden",
-					&permit.ListOptions{PerPage: 50}), 2)
+				return firstOf(c.ConditionSets.DescendantsAll(ctx, ".hidden",
+					&permit.ListOptions{Page: 2}), 2)
 			},
 			Request: wireRequest{
-				RawPath: sets + "/.hidden/descendants", RawQuery: "page=1&per_page=50",
+				RawPath: sets + "/.hidden/descendants", RawQuery: "page=2&per_page=100",
 			},
 			Reply: mockpermit.Reply{
 				Body: replyFixture("get_condition_set_descendants.200.json"),

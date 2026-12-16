@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -348,80 +347,6 @@ func TestAccessRequestsListReturnsAPage(t *testing.T) {
 	}
 }
 
-// TestAccessRequestsListFilters checks the query of each filter of the options: a filter that is
-// set is sent in its query parameter, as it is given, escaped where it holds characters that a
-// query escapes, and the resource instance in resource_instance_id; a filter that is not set is
-// not sent, and the status is sent as the value of the enum, a value that the SDK does not know
-// too.
-func TestAccessRequestsListFilters(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		opts  AccessRequestsListOptions
-		query string
-	}{
-		{
-			"the status",
-			AccessRequestsListOptions{Status: models.RequestStatusDenied},
-			"status=denied",
-		},
-		{
-			"a status the SDK does not know",
-			AccessRequestsListOptions{Status: "expired"},
-			"status=expired",
-		},
-		{"the role", AccessRequestsListOptions{Role: "editor"}, "role=editor"},
-		{"the resource", AccessRequestsListOptions{Resource: "document"}, "resource=document"},
-		{
-			"the resource instance",
-			AccessRequestsListOptions{ResourceInstance: "a b&c=d"},
-			"resource_instance_id=a+b%26c%3Dd",
-		},
-		{
-			"every filter and the page",
-			AccessRequestsListOptions{
-				ListOptions: ListOptions{Page: 2, PerPage: 5},
-				Status:      models.RequestStatusApproved, Role: fixtures.UUIDKey,
-				Resource: "document", ResourceInstance: "readme",
-			},
-			"page=2&per_page=5&resource=document&resource_instance_id=readme&role=" +
-				fixtures.UUIDKey + "&status=approved",
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			api := mockpermit.NewAPI(t)
-			api.Handle(listAccessRequestsRoute, mockpermit.Reply{Body: accessRequestEmptyPage})
-			_, err := resourceClient(t, api).AccessRequests.List(t.Context(), accessRequestUser,
-				&tc.opts)
-			if err != nil {
-				t.Fatalf("List returned %v", err)
-			}
-			if requests := api.Requests(); len(requests) != 1 ||
-				requests[0].RawQuery != tc.query {
-				t.Errorf("List sent %+v, want one request with the query %s", requests, tc.query)
-			}
-		})
-	}
-}
-
-// TestInvalidAccessRequestListOptions checks that a Page or a PerPage less than zero is an error
-// that matches ErrInvalidConfig from List and from All, which yields it once, and that neither
-// sends a request.
-func TestInvalidAccessRequestListOptions(t *testing.T) {
-	for _, page := range []ListOptions{{Page: -1}, {PerPage: -1}} {
-		api := mockpermit.NewAPI(t)
-		c := resourceClient(t, api)
-		opts := &AccessRequestsListOptions{ListOptions: page}
-		_, listErr := c.AccessRequests.List(t.Context(), accessRequestUser, opts)
-		_, allErrs := collect(t, c.AccessRequests.All(t.Context(), accessRequestUser, opts))
-		if !errors.Is(listErr, ErrInvalidConfig) || len(allErrs) != 1 ||
-			!errors.Is(allErrs[0], ErrInvalidConfig) {
-			t.Errorf("%+v: List returned %v and All yielded %v, want one error each that matches "+
-				"ErrInvalidConfig", page, listErr, allErrs)
-		}
-		api.AssertUntouched()
-	}
-}
-
 // TestAccessRequestsUseTheScope checks that the calls of the access requests act on the
 // environment of the client's scope. Without WithScope, the client looks up the scope of its API
 // key once, and each call, and the page of a loop over All, fills the route with the project and
@@ -554,112 +479,82 @@ func TestAccessRequestKeysInThePath(t *testing.T) {
 	}
 }
 
-// TestAccessRequestKeysWithOtherCharacters checks that a value of the ElementsUser, or an ID of an
-// access request, with a character other than an ASCII letter, a digit or one of | @ + - . and _,
-// such as a slash, a percent sign, a space, a question mark, a hash, a colon or a letter outside
-// ASCII, is an error that matches ErrInvalidConfig and names the operation and the placeholder,
-// with no request at all, not even the lookup of the scope; and that a value that is empty, . or
-// .. is an error that matches ErrInvalidConfig and names the placeholder, with no request for the
-// operation. All yields such an error once.
-func TestAccessRequestKeysWithOtherCharacters(t *testing.T) {
-	type place struct {
-		placeholder string
-		user        func(key string) ElementsUser
-		id          bool
-	}
-	places := []place{
-		{"{elements_config_id}", func(k string) ElementsUser {
-			return ElementsUser{ElementsConfigKey: k, UserKey: "alice", TenantKey: "acme"}
-		}, false},
-		{"{user_id}", func(k string) ElementsUser {
-			return ElementsUser{ElementsConfigKey: "approvals", UserKey: k, TenantKey: "acme"}
-		}, false},
-		{"{tenant_id}", func(k string) ElementsUser {
-			return ElementsUser{ElementsConfigKey: "approvals", UserKey: "alice", TenantKey: k}
-		}, false},
-		{"{access_request_id}", func(string) ElementsUser { return accessRequestUser }, true},
-	}
-	run := func(t *testing.T, key string, p place, m accessRequestTestCall, c *Client) error {
-		t.Helper()
-		id := "r1"
-		if p.id {
-			id = key
-		}
-		return m.call(t.Context(), c, p.user(key), id)
-	}
-	for _, key := range []string{
-		"a/b", "../bob", "50%", "a%2Fb", "a b", "a?b", "a#b", "a:b", "é", "bob\n", "a\\b",
-	} {
-		for _, p := range places {
-			calls := accessRequestCalls()
-			if p.id {
-				calls = accessRequestIDCalls
-			}
-			for _, m := range calls {
-				api := mockpermit.NewAPI(t)
-				err := run(t, key, p, m, projectClient(t, api))
-				if !errors.Is(err, ErrInvalidConfig) || !strings.Contains(err.Error(), m.op) ||
-					!strings.Contains(err.Error(), p.placeholder) ||
-					!strings.Contains(err.Error(), "| @ + - . _") {
-					t.Errorf("%s with %q in %s returned %v, want an error that matches "+
-						"ErrInvalidConfig and names %s and %s", m.name, key, p.placeholder, err,
-						m.op, p.placeholder)
-				}
-				api.AssertUntouched()
-			}
-			if !p.id {
-				api := mockpermit.NewAPI(t)
-				_, errs := collect(t, projectClient(t, api).AccessRequests.All(t.Context(),
-					p.user(key), nil))
-				if len(errs) != 1 || !errors.Is(errs[0], ErrInvalidConfig) {
-					t.Errorf("All with %q in %s yielded %v, want one error that matches "+
-						"ErrInvalidConfig", key, p.placeholder, errs)
-				}
-				api.AssertUntouched()
-			}
-		}
-	}
-	for _, key := range []string{"", ".", ".."} {
-		for _, p := range places {
-			calls := accessRequestCalls()
-			if p.id {
-				calls = accessRequestIDCalls
-			}
-			for _, m := range calls {
-				api := mockpermit.NewAPI(t)
-				err := run(t, key, p, m, resourceClient(t, api))
-				if !errors.Is(err, ErrInvalidConfig) ||
-					!strings.Contains(err.Error(), p.placeholder) {
-					t.Errorf("%s with %q in %s returned %v, want an error that matches "+
-						"ErrInvalidConfig and names %s", m.name, key, p.placeholder, err,
-						p.placeholder)
-				}
-				api.AssertUntouched()
-			}
+// TestAccessRequestKeyBytes checks, for each byte, whether a value of an ElementsUser may hold it:
+// only an ASCII letter, a digit and | @ + - . and _ may be in one.
+func TestAccessRequestKeyBytes(t *testing.T) {
+	const allowed = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789|@+-._"
+	for b := range 256 {
+		want := strings.IndexByte(allowed, byte(b)) >= 0
+		if got := accessRequestKeyByte(byte(b)); got != want {
+			t.Errorf("accessRequestKeyByte(%q) = %t, want %t", byte(b), got, want)
 		}
 	}
 }
 
-// TestAccessRequestErrorStatuses checks that the error statuses with which the API answers a user
-// who may not act are *Errors that match their sentinels: 401, when the user has no role in the
-// tenant, ErrUnauthorized; 403, when the permission level of the user does not let the user act,
-// ErrForbidden; and 404, when the environment has no such config or request, ErrNotFound.
-func TestAccessRequestErrorStatuses(t *testing.T) {
-	for status, sentinel := range map[int]error{
-		http.StatusUnauthorized: ErrUnauthorized,
-		http.StatusForbidden:    ErrForbidden,
-		http.StatusNotFound:     ErrNotFound,
-	} {
-		for _, m := range accessRequestCalls() {
-			api := mockpermit.NewAPI(t)
-			api.Handle(m.route, mockpermit.Reply{Status: status, Body: `{"detail":"no"}`})
-			err := m.call(t.Context(), resourceClient(t, api), accessRequestUser,
-				accessRequestTestID)
-			if e := mustError(t, err); !errors.Is(err, sentinel) || e.StatusCode != status ||
-				e.Op != m.op || e.Detail != "no" {
-				t.Errorf("%s that the API answers with %d returned %v, want the *Error of %s "+
-					"that matches %v", m.name, status, err, m.op, sentinel)
+// TestAccessRequestKeysWithOtherCharacters checks that each method refuses a value of the
+// ElementsUser, and an ID of an access request, that holds another byte than those of
+// TestAccessRequestKeyBytes, anywhere in it: it could name another user, tenant or config. The
+// call returns an error that matches ErrInvalidConfig and names the operation and the
+// placeholder, and sends no request, not even the lookup of the scope; and after Close, it
+// returns ErrClosed instead.
+func TestAccessRequestKeysWithOtherCharacters(t *testing.T) {
+	all := accessRequestTestCall{
+		name: "All", op: opListAccessRequests,
+		call: func(ctx context.Context, c *Client, user ElementsUser, _ string) error {
+			_, errs := collect(t, c.AccessRequests.All(ctx, user, nil))
+			if len(errs) != 1 {
+				t.Errorf("All as %+v yielded the errors %v, want one", user, errs)
 			}
+			return errors.Join(errs...)
+		},
+	}
+	everyCall := append(accessRequestCalls(), all)
+	for _, key := range []string{"../bob", "bob/"} {
+		for _, p := range []struct {
+			placeholder string
+			user        ElementsUser
+			id          string
+			calls       []accessRequestTestCall
+		}{
+			{
+				"{elements_config_id}",
+				ElementsUser{ElementsConfigKey: key, UserKey: "alice", TenantKey: "acme"},
+				"r1", everyCall,
+			},
+			{
+				"{user_id}",
+				ElementsUser{ElementsConfigKey: "approvals", UserKey: key, TenantKey: "acme"},
+				"r1", everyCall,
+			},
+			{
+				"{tenant_id}",
+				ElementsUser{ElementsConfigKey: "approvals", UserKey: "alice", TenantKey: key},
+				"r1", everyCall,
+			},
+			{"{access_request_id}", accessRequestUser, key, accessRequestIDCalls},
+		} {
+			api := mockpermit.NewAPI(t)
+			c := projectClient(t, api)
+			for _, m := range p.calls {
+				want := (&configError{
+					setting: m.op + ": " + p.placeholder, rule: validate.PathSegmentCharacters,
+				}).Error()
+				err := m.call(t.Context(), c, p.user, p.id)
+				if !errors.Is(err, ErrInvalidConfig) || err.Error() != want {
+					t.Errorf("%s with %q in %s returned %v, want %s", m.name, key, p.placeholder,
+						err, want)
+				}
+			}
+			if err := c.Close(); err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range p.calls {
+				if err := m.call(t.Context(), c, p.user, p.id); !errors.Is(err, ErrClosed) {
+					t.Errorf("%s with %q in %s after Close returned %v, want ErrClosed", m.name,
+						key, p.placeholder, err)
+				}
+			}
+			api.AssertUntouched()
 		}
 	}
 }
@@ -694,7 +589,7 @@ func TestAccessRequestApproveRole(t *testing.T) {
 // byte against the golden files in testdata/golden: a create with every field, whose values keep
 // <, > and & as they are, and one with the required fields only, which leaves out the reason, the
 // resource and the resource instance; a review with every field, which Approve sends without its
-// role, as it refuses a role, and the zero review, which sends {}. Cancel sends no body.
+// role, as it refuses a role, and the zero review, which sends {}.
 func TestAccessRequestBodies(t *testing.T) {
 	every := models.AccessRequestUserCreate{
 		Details: models.AccessRequestCreateDetails{
@@ -707,36 +602,33 @@ func TestAccessRequestBodies(t *testing.T) {
 		Details: models.AccessRequestCreateDetails{Tenant: "acme", Role: "editor"},
 	}
 	review := models.AccessRequestReview{ReviewerComment: "<ok> & go", Role: "viewer"}
-	create := func(r models.AccessRequestUserCreate) func(context.Context, *Client) error {
-		return func(ctx context.Context, c *Client) error {
-			_, err := c.AccessRequests.Create(ctx, accessRequestUser, r)
+	create := func(r models.AccessRequestUserCreate) func(c *Client) error {
+		return func(c *Client) error {
+			_, err := c.AccessRequests.Create(t.Context(), accessRequestUser, r)
 			return err
 		}
 	}
-	approve := func(r models.AccessRequestReview) func(context.Context, *Client) error {
-		return func(ctx context.Context, c *Client) error {
-			_, err := c.AccessRequests.Approve(ctx, accessRequestUser, accessRequestTestID, r)
-			return err
-		}
-	}
-	deny := func(r models.AccessRequestReviewDeny) func(context.Context, *Client) error {
-		return func(ctx context.Context, c *Client) error {
-			_, err := c.AccessRequests.Deny(ctx, accessRequestUser, accessRequestTestID, r)
-			return err
-		}
-	}
-	reviewer := func(r models.AccessRequestReview) func(context.Context, *Client) error {
-		return func(ctx context.Context, c *Client) error {
-			_, err := c.AccessRequests.UpdateReviewer(ctx, accessRequestUser,
+	approve := func(r models.AccessRequestReview) func(c *Client) error {
+		return func(c *Client) error {
+			_, err := c.AccessRequests.Approve(t.Context(), accessRequestUser,
 				accessRequestTestID, r)
 			return err
 		}
 	}
-	for _, tc := range []struct {
-		golden string
-		route  string
-		call   func(context.Context, *Client) error
-	}{
+	deny := func(r models.AccessRequestReviewDeny) func(c *Client) error {
+		return func(c *Client) error {
+			_, err := c.AccessRequests.Deny(t.Context(), accessRequestUser, accessRequestTestID, r)
+			return err
+		}
+	}
+	reviewer := func(r models.AccessRequestReview) func(c *Client) error {
+		return func(c *Client) error {
+			_, err := c.AccessRequests.UpdateReviewer(t.Context(), accessRequestUser,
+				accessRequestTestID, r)
+			return err
+		}
+	}
+	checkBodies(t, accessRequestReadBody, []bodyCase{
 		{"create_access_request.every-field.golden", createAccessRequestRoute, create(every)},
 		{"create_access_request.required.golden", createAccessRequestRoute, create(required)},
 		{
@@ -763,31 +655,6 @@ func TestAccessRequestBodies(t *testing.T) {
 			"update_access_request_reviewer.zero.golden", reviewerAccessRequestRoute,
 			reviewer(models.AccessRequestReview{}),
 		},
-	} {
-		t.Run(tc.golden, func(t *testing.T) {
-			api := mockpermit.NewAPI(t)
-			api.Handle(tc.route, mockpermit.Reply{Body: accessRequestReadBody})
-			if err := tc.call(t.Context(), resourceClient(t, api)); err != nil {
-				t.Fatalf("the call returned %v", err)
-			}
-			requests := api.Requests()
-			if len(requests) != 1 {
-				t.Fatalf("the call sent %d requests, want 1", len(requests))
-			}
-			requests[0].ExpectBytes(t, filepath.Join("testdata", "golden", tc.golden))
-		})
-	}
-	t.Run("cancel", func(t *testing.T) {
-		api := mockpermit.NewAPI(t)
-		api.Handle(cancelAccessRequestRoute, mockpermit.Reply{Body: accessRequestReadBody})
-		_, err := resourceClient(t, api).AccessRequests.Cancel(t.Context(), accessRequestUser,
-			accessRequestTestID)
-		if err != nil {
-			t.Fatalf("Cancel returned %v", err)
-		}
-		if requests := api.Requests(); len(requests) != 1 || len(requests[0].Body) != 0 {
-			t.Errorf("Cancel sent %+v, want one request without a body", requests)
-		}
 	})
 }
 

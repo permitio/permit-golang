@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"iter"
 	"net/http"
 
 	"github.com/permitio/permit-golang/v2"
@@ -97,23 +96,6 @@ func listedResources() []models.ResourceRead {
 	return []models.ResourceRead{document, folder}
 }
 
-// firstResources returns the first n resources that seq yields, and ends the loop there, so that
-// it asks for no page past them; or the first error that seq yields.
-func firstResources(seq iter.Seq2[models.ResourceRead, error], n int,
-) ([]models.ResourceRead, error) {
-	var got []models.ResourceRead
-	for resource, err := range seq {
-		if err != nil {
-			return nil, err
-		}
-		got = append(got, resource)
-		if len(got) == n {
-			break
-		}
-	}
-	return got, nil
-}
-
 // resourceCases returns the wire cases of the resources of an environment. Each sends one request
 // to the API, along a route that the runner's scope fills, p and e, as WithScope gives it. The keys
 // of the resources hold characters that the path escapes, a space, a | and a letter outside ASCII,
@@ -175,11 +157,12 @@ func resourceCases() []wireCase {
 			Route:  "GET " + resourcesRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return firstResources(c.Resources.All(ctx,
-					&permit.ResourcesListOptions{Search: "doc"}), 2)
+				return firstOf(c.Resources.All(ctx, &permit.ResourcesListOptions{
+					ListOptions: permit.ListOptions{Page: 2}, Search: "doc",
+				}), 2)
 			},
 			Request: wireRequest{
-				RawPath: resourcesPath, RawQuery: "page=1&per_page=100&search=doc",
+				RawPath: resourcesPath, RawQuery: "page=2&per_page=100&search=doc",
 			},
 			Reply:      mockpermit.Reply{Body: replyFixture("list_resources.200.json")},
 			WantResult: listedResources(),

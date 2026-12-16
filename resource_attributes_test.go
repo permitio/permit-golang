@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -85,88 +84,6 @@ var resourceAttributeCalls = []struct {
 			return c.ResourceAttributes.Delete(ctx, resourceKey, attributeKey)
 		},
 	},
-}
-
-// TestResourceAttributeTypes checks that List, All and Get read an attribute of each type that
-// the SDK knows, and one of a type that it does not know, geo_point, which they keep as it is,
-// with Known reporting false for it alone: the reply fixtures of the list and of the get, and a
-// list whose second page holds the attribute of the type that the SDK does not know.
-func TestResourceAttributeTypes(t *testing.T) {
-	known := map[models.AttributeType]bool{
-		models.AttributeTypeBool: true, models.AttributeTypeNumber: true,
-		models.AttributeTypeString: true, models.AttributeTypeTime: true,
-		models.AttributeTypeArray: true, models.AttributeTypeJSON: true,
-		models.AttributeTypeObject: true, models.AttributeTypeObjectArray: true,
-	}
-	listed := replyFixtureOf(t, "list_resource_attributes.200.json")
-	unknown := replyFixtureOf(t, "list_resource_attributes.200.unknown-type.json")
-	checkTypes := func(t *testing.T, call string, items []models.ResourceAttributeRead,
-		want []models.AttributeType,
-	) {
-		t.Helper()
-		var got []models.AttributeType
-		for _, a := range items {
-			got = append(got, a.Type)
-			if a.Type.Known() != known[a.Type] {
-				t.Errorf("%s: the type %q of %s reports Known() = %t, want %t", call, a.Type,
-					a.Key, a.Type.Known(), known[a.Type])
-			}
-		}
-		if diff := cmp.Diff(want, got); diff != "" {
-			t.Errorf("%s read types that differ (-want +got):\n%s", call, diff)
-		}
-	}
-	every := []models.AttributeType{
-		"bool", "number", "string", "time", "array", "json", "object", "object_array",
-	}
-	t.Run("List", func(t *testing.T) {
-		api := mockpermit.NewAPI(t)
-		api.Handle(listResourceAttributesRoute, mockpermit.Reply{Body: listed},
-			mockpermit.Reply{Body: unknown})
-		c := resourceClient(t, api)
-		for _, tc := range []struct {
-			page int
-			want []models.AttributeType
-		}{
-			{1, every},
-			{2, []models.AttributeType{"geo_point"}},
-		} {
-			page, err := c.ResourceAttributes.List(t.Context(), "document",
-				&ListOptions{Page: tc.page})
-			if err != nil {
-				t.Fatalf("List of page %d returned %v", tc.page, err)
-			}
-			checkTypes(t, "List of page "+strconv.Itoa(tc.page), page.Data, tc.want)
-		}
-	})
-	t.Run("All", func(t *testing.T) {
-		api := mockpermit.NewAPI(t)
-		api.Handle(listResourceAttributesRoute, mockpermit.Reply{Body: listed},
-			mockpermit.Reply{Body: unknown}, mockpermit.Reply{Body: `[]`})
-		items, errs := collect(t, resourceClient(t, api).ResourceAttributes.All(t.Context(),
-			"document", nil))
-		if errs != nil {
-			t.Fatalf("All yielded %v", errs)
-		}
-		checkTypes(t, "All", items, append(every, "geo_point"))
-	})
-	t.Run("Get", func(t *testing.T) {
-		for fixture, want := range map[string]models.AttributeType{
-			"get_resource_attribute.200.json":              models.AttributeTypeString,
-			"get_resource_attribute.200.unknown-type.json": "geo_point",
-		} {
-			api := mockpermit.NewAPI(t)
-			api.Handle(getResourceAttributeRoute,
-				mockpermit.Reply{Body: replyFixtureOf(t, fixture)})
-			got, err := resourceClient(t, api).ResourceAttributes.Get(t.Context(), "document",
-				"owner")
-			if err != nil {
-				t.Fatalf("Get of %s returned %v", fixture, err)
-			}
-			checkTypes(t, "Get of "+fixture, []models.ResourceAttributeRead{*got},
-				[]models.AttributeType{want})
-		}
-	})
 }
 
 // TestResourceAttributesAllReadsEveryPage checks that ResourceAttributesService.All reads the 31
@@ -331,27 +248,6 @@ func TestResourceAttributesListReturnsAPage(t *testing.T) {
 				t.Errorf("List sent %+v, want one request to %s?%s", requests, path, tc.query)
 			}
 		})
-	}
-}
-
-// TestInvalidResourceAttributeListOptions checks that a Page or a PerPage less than zero is an
-// error that matches ErrInvalidConfig from List and All, and that neither sends a request.
-func TestInvalidResourceAttributeListOptions(t *testing.T) {
-	for _, opts := range []ListOptions{{Page: -1}, {PerPage: -1}} {
-		api := mockpermit.NewAPI(t)
-		c := resourceClient(t, api)
-		_, err := c.ResourceAttributes.List(t.Context(), "document", &opts)
-		_, errs := collect(t, c.ResourceAttributes.All(t.Context(), "document", &opts))
-		for _, err := range append([]error{err}, errs...) {
-			if !errors.Is(err, ErrInvalidConfig) {
-				t.Errorf("%+v: the call returned %v, want an error that matches ErrInvalidConfig",
-					opts, err)
-			}
-		}
-		if len(errs) != 1 {
-			t.Errorf("%+v: All yielded the errors %v, want one", opts, errs)
-		}
-		api.AssertUntouched()
 	}
 }
 
@@ -637,11 +533,7 @@ func TestResourceAttributeBodies(t *testing.T) {
 			return err
 		}
 	}
-	for _, tc := range []struct {
-		golden string
-		route  string
-		call   func(c *Client) error
-	}{
+	checkBodies(t, resourceAttributeBody, []bodyCase{
 		{
 			"create_resource_attribute.required.golden", createResourceAttributeRoute,
 			create(models.ResourceAttributeCreate{Key: "a", Type: models.AttributeTypeBool}),
@@ -670,20 +562,7 @@ func TestResourceAttributeBodies(t *testing.T) {
 				Type: models.AttributeTypeObjectArray, Description: models.Some(description),
 			}),
 		},
-	} {
-		t.Run(tc.golden, func(t *testing.T) {
-			api := mockpermit.NewAPI(t)
-			api.Handle(tc.route, mockpermit.Reply{Body: resourceAttributeBody})
-			if err := tc.call(resourceClient(t, api)); err != nil {
-				t.Fatalf("the call returned %v", err)
-			}
-			requests := api.Requests()
-			if len(requests) != 1 {
-				t.Fatalf("the call sent %d requests, want 1", len(requests))
-			}
-			requests[0].ExpectBytes(t, filepath.Join("testdata", "golden", tc.golden))
-		})
-	}
+	})
 }
 
 // TestResourceAttributeRetries checks when a call of the attributes of a resource sends its

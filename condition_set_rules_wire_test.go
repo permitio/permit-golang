@@ -2,7 +2,6 @@ package permit_test
 
 import (
 	"context"
-	"iter"
 	"net/http"
 
 	"github.com/permitio/permit-golang/v2"
@@ -53,23 +52,6 @@ func listedConditionSetRules() []models.ConditionSetRuleRead {
 		"document:write", "2026-10-15T09:05:00Z")
 	seniors.UpdatedAt = at("2026-10-15T09:05:00.25Z")
 	return []models.ConditionSetRuleRead{adultsReadRule(), seniors}
-}
-
-// firstConditionSetRules returns the first n condition set rules that seq yields, and ends the
-// loop there, so that it asks for no page past them; or the first error that seq yields.
-func firstConditionSetRules(seq iter.Seq2[models.ConditionSetRuleRead, error], n int,
-) ([]models.ConditionSetRuleRead, error) {
-	var got []models.ConditionSetRuleRead
-	for rule, err := range seq {
-		if err != nil {
-			return nil, err
-		}
-		got = append(got, rule)
-		if len(got) == n {
-			break
-		}
-	}
-	return got, nil
 }
 
 // conditionSetRuleCases returns the wire cases of the condition set rules of an environment.
@@ -128,10 +110,12 @@ func conditionSetRuleCases() []wireCase {
 			Route:  "GET " + rulesRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return firstConditionSetRules(c.ConditionSetRules.All(ctx,
-					&permit.ConditionSetRulesListOptions{UserSet: ".hidden"}), 2)
+				return firstOf(c.ConditionSetRules.All(ctx,
+					&permit.ConditionSetRulesListOptions{
+						ListOptions: permit.ListOptions{Page: 2}, UserSet: ".hidden",
+					}), 2)
 			},
-			Request: wireRequest{RawPath: rules, RawQuery: "page=1&per_page=100&user_set=.hidden"},
+			Request: wireRequest{RawPath: rules, RawQuery: "page=2&per_page=100&user_set=.hidden"},
 			Reply:   mockpermit.Reply{Body: replyFixture("list_set_permissions.200.json")},
 			// The reply holds rules of other user sets, which the filter would leave out: the
 			// SDK reads the list as the API gives it.

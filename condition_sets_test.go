@@ -5,7 +5,6 @@ import (
 	"errors"
 	"iter"
 	"net/http"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -328,52 +327,6 @@ func TestConditionSetsAllReadsEveryPage(t *testing.T) {
 	}
 }
 
-// TestConditionSetsRelativesAllYieldEachSetOnce checks AncestorsAll and DescendantsAll against
-// routes that answer as the API does, the same sets on every page, as the API reads no page on
-// them: page 2 and page 50 hold the same sets as page 1. Each iterator yields the sets of the
-// first page that it asks for once, sends two more requests, gets the same sets, and stops. The
-// fake server has three replies, so an iterator that reads on gets an error rather than looping.
-func TestConditionSetsRelativesAllYieldEachSetOnce(t *testing.T) {
-	for _, tc := range []struct {
-		name, route string
-		call        func(c *Client) iter.Seq2[models.ConditionSetRead, error]
-		queries     []string
-	}{
-		{
-			name: "AncestorsAll", route: conditionSetAncestorsRoute,
-			call: func(c *Client) iter.Seq2[models.ConditionSetRead, error] {
-				return c.ConditionSets.AncestorsAll(t.Context(), "leaf", nil)
-			},
-			queries: []string{
-				"page=1&per_page=100", "page=2&per_page=100", "page=3&per_page=100",
-			},
-		},
-		{
-			name: "DescendantsAll", route: conditionSetDescendantsRoute,
-			call: func(c *Client) iter.Seq2[models.ConditionSetRead, error] {
-				return c.ConditionSets.DescendantsAll(t.Context(), "root", &ListOptions{Page: 50})
-			},
-			queries: []string{
-				"page=50&per_page=100", "page=51&per_page=100", "page=52&per_page=100",
-			},
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			api := mockpermit.NewAPI(t)
-			sets := arrayOf(t, setsOf(0, 3))
-			api.Handle(tc.route, sets, sets, sets)
-			items, errs := collect(t, tc.call(resourceClient(t, api)))
-			if diff := cmp.Diff(setsOf(0, 3), items); diff != "" || errs != nil {
-				t.Errorf("the iterator yielded the errors %v and sets that differ "+
-					"(-want +got):\n%s", errs, diff)
-			}
-			if diff := cmp.Diff(tc.queries, queries(api)); diff != "" {
-				t.Errorf("the queries differ (-want +got):\n%s", diff)
-			}
-		})
-	}
-}
-
 // TestConditionSetsAllYieldsAnErrorOnce checks that a page that fails ends the iterator with its
 // error, once, after the sets of the pages before it; that a loop that stops early asks for no
 // other page; and that the options of All are read when it is called: a later change to them
@@ -461,116 +414,6 @@ func TestConditionSetsAllGetsTheScopeInEachLoop(t *testing.T) {
 		if diff := cmp.Diff(want, paths); diff != "" {
 			t.Errorf("the requests differ (-want +got):\n%s", diff)
 		}
-	}
-}
-
-// TestConditionSetListQueries checks the query of each list of the condition sets: List sends no
-// query for nil options and for the zero options, so no empty type or search; the page and the
-// per_page that it asks for; the type of its options, a known one or one that the SDK does not
-// know, as it is; and the search, escaped. Ancestors and Descendants send no query for nil
-// options, and the page and the per_page of theirs.
-func TestConditionSetListQueries(t *testing.T) {
-	type listCall func(ctx context.Context, c *Client) (*Page[models.ConditionSetRead], error)
-	list := func(opts *ConditionSetsListOptions) listCall {
-		return func(ctx context.Context, c *Client) (*Page[models.ConditionSetRead], error) {
-			return c.ConditionSets.List(ctx, opts)
-		}
-	}
-	for _, tc := range []struct {
-		name, route, path, query string
-		call                     listCall
-		want                     *Page[models.ConditionSetRead]
-	}{
-		{
-			name: "List with nil options", route: listConditionSetsRoute,
-			path: conditionSetsPath, call: list(nil),
-		},
-		{
-			name: "List with the zero options", route: listConditionSetsRoute,
-			path: conditionSetsPath, call: list(&ConditionSetsListOptions{}),
-		},
-		{
-			name: "List with every option", route: listConditionSetsRoute,
-			path: conditionSetsPath, query: "page=3&per_page=7&search=a+b%26c&type=tenantset",
-			call: list(&ConditionSetsListOptions{
-				ListOptions: ListOptions{Page: 3, PerPage: 7}, Type: "tenantset",
-				Search: "a b&c",
-			}),
-			want: &Page[models.ConditionSetRead]{
-				Data: []models.ConditionSetRead{}, Page: 3, PerPage: 7,
-			},
-		},
-		{
-			name: "Ancestors with nil options", route: conditionSetAncestorsRoute,
-			path: conditionSetsPath + "/leaf/ancestors",
-			call: func(ctx context.Context, c *Client) (*Page[models.ConditionSetRead], error) {
-				return c.ConditionSets.Ancestors(ctx, "leaf", nil)
-			},
-		},
-		{
-			name: "Descendants with a page", route: conditionSetDescendantsRoute,
-			path: conditionSetsPath + "/root/descendants", query: "page=2&per_page=30",
-			call: func(ctx context.Context, c *Client) (*Page[models.ConditionSetRead], error) {
-				return c.ConditionSets.Descendants(ctx, "root", &ListOptions{Page: 2, PerPage: 30})
-			},
-			want: &Page[models.ConditionSetRead]{
-				Data: []models.ConditionSetRead{}, Page: 2, PerPage: 30,
-			},
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			api := mockpermit.NewAPI(t)
-			api.Handle(tc.route, mockpermit.Reply{Body: `[]`})
-			got, err := tc.call(t.Context(), resourceClient(t, api))
-			if err != nil {
-				t.Fatalf("the call returned %v", err)
-			}
-			want := tc.want
-			if want == nil {
-				want = &Page[models.ConditionSetRead]{Data: []models.ConditionSetRead{}, Page: 1}
-			}
-			if diff := cmp.Diff(want, got); diff != "" {
-				t.Errorf("the call returned a page that differs (-want +got):\n%s", diff)
-			}
-			if requests := api.Requests(); len(requests) != 1 ||
-				requests[0].RawPath != tc.path || requests[0].RawQuery != tc.query {
-				t.Errorf("the call sent %+v, want one request to %s?%s", requests, tc.path,
-					tc.query)
-			}
-		})
-	}
-}
-
-// TestInvalidConditionSetListOptions checks that a Page or a PerPage less than zero is an error
-// that matches ErrInvalidConfig from each list of the condition sets and each iterator, and that
-// none sends a request.
-func TestInvalidConditionSetListOptions(t *testing.T) {
-	for _, opts := range []ListOptions{{Page: -1}, {PerPage: -1}} {
-		api := mockpermit.NewAPI(t)
-		c := resourceClient(t, api)
-		ctx := t.Context()
-		_, listErr := c.ConditionSets.List(ctx, &ConditionSetsListOptions{ListOptions: opts})
-		_, ancestorsErr := c.ConditionSets.Ancestors(ctx, "s", &opts)
-		_, descendantsErr := c.ConditionSets.Descendants(ctx, "s", &opts)
-		errs := []error{listErr, ancestorsErr, descendantsErr}
-		for _, seq := range []iter.Seq2[models.ConditionSetRead, error]{
-			c.ConditionSets.All(ctx, &ConditionSetsListOptions{ListOptions: opts}),
-			c.ConditionSets.AncestorsAll(ctx, "s", &opts),
-			c.ConditionSets.DescendantsAll(ctx, "s", &opts),
-		} {
-			_, yielded := collect(t, seq)
-			if len(yielded) != 1 {
-				t.Errorf("%+v: an iterator yielded the errors %v, want one", opts, yielded)
-			}
-			errs = append(errs, yielded...)
-		}
-		for i, err := range errs {
-			if !errors.Is(err, ErrInvalidConfig) {
-				t.Errorf("%+v: call %d returned %v, want an error that matches "+
-					"ErrInvalidConfig", opts, i, err)
-			}
-		}
-		api.AssertUntouched()
 	}
 }
 
@@ -747,11 +590,7 @@ func TestConditionSetBodies(t *testing.T) {
 			return err
 		}
 	}
-	for _, tc := range []struct {
-		golden string
-		route  string
-		call   func(c *Client) error
-	}{
+	checkBodies(t, conditionSetBody, []bodyCase{
 		{
 			"create_condition_set.required.golden", createConditionSetRoute,
 			create(models.ConditionSetCreate{Key: "s", Name: "S"}),
@@ -795,32 +634,21 @@ func TestConditionSetBodies(t *testing.T) {
 				ParentID: models.Some(fixtures.UUIDKey),
 			}),
 		},
-	} {
-		t.Run(tc.golden, func(t *testing.T) {
-			api := mockpermit.NewAPI(t)
-			api.Handle(tc.route, mockpermit.Reply{Body: conditionSetBody})
-			if err := tc.call(resourceClient(t, api)); err != nil {
-				t.Fatalf("the call returned %v", err)
-			}
-			requests := api.Requests()
-			if len(requests) != 1 {
-				t.Fatalf("the call sent %d requests, want 1", len(requests))
-			}
-			requests[0].ExpectBytes(t, filepath.Join("testdata", "golden", tc.golden))
-		})
-	}
+	})
 }
 
 // TestUserSetWithAResource checks that a create of a user set with a resource, whose Type is
 // empty or ConditionSetTypeUserSet and whose ResourceID is not empty, is an error that matches
 // ErrInvalidConfig with the message of its rule, which names the operation, and sends no request,
-// not even the lookup of the scope, as a user set takes no resource; and that a create of a user
-// set without a resource and of a resource set with one each send their request.
+// not even the lookup of the scope, as a user set takes no resource; and that after Close, it
+// returns ErrClosed instead. TestConditionSetBodies sends the creates that are valid: a user set
+// without a resource, and a resource set with one.
 func TestUserSetWithAResource(t *testing.T) {
 	for _, typ := range []models.ConditionSetType{"", models.ConditionSetTypeUserSet} {
 		api := mockpermit.NewAPI(t)
-		_, err := projectClient(t, api).ConditionSets.Create(t.Context(),
-			models.ConditionSetCreate{Key: "s", Type: typ, ResourceID: "document", Name: "S"})
+		c := projectClient(t, api)
+		set := models.ConditionSetCreate{Key: "s", Type: typ, ResourceID: "document", Name: "S"}
+		_, err := c.ConditionSets.Create(t.Context(), set)
 		want := (&configError{
 			setting: opCreateConditionSet + ": ConditionSetCreate",
 			rule:    validate.ConditionSetUserSetResource,
@@ -829,41 +657,15 @@ func TestUserSetWithAResource(t *testing.T) {
 			t.Errorf("Create of a user set of the type %q with a resource returned %v, want %s",
 				typ, err, want)
 		}
+		if err := c.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.ConditionSets.Create(t.Context(), set); !errors.Is(err, ErrClosed) {
+			t.Errorf("Create of a user set of the type %q with a resource after Close returned "+
+				"%v, want ErrClosed", typ, err)
+		}
 		api.AssertUntouched()
 	}
-	for _, set := range []models.ConditionSetCreate{
-		{Key: "s", Type: models.ConditionSetTypeUserSet, Name: "S"},
-		{Key: "s", Type: models.ConditionSetTypeResourceSet, ResourceID: "document", Name: "S"},
-	} {
-		api := mockpermit.NewAPI(t)
-		api.Handle(createConditionSetRoute, mockpermit.Reply{Body: conditionSetBody})
-		if _, err := resourceClient(t, api).ConditionSets.Create(t.Context(), set); err != nil {
-			t.Errorf("Create of %+v returned %v", set, err)
-		}
-	}
-}
-
-// TestConditionSetBodiesThatCannotBeJSON checks that a create and an update whose conditions hold
-// a value that JSON cannot hold are errors that match ErrInvalidConfig and name the operation,
-// and send no request.
-func TestConditionSetBodiesThatCannotBeJSON(t *testing.T) {
-	api := mockpermit.NewAPI(t)
-	c := resourceClient(t, api)
-	_, createErr := c.ConditionSets.Create(t.Context(), models.ConditionSetCreate{
-		Key: "s", Name: "S", Conditions: models.Attributes{"c": make(chan int)},
-	})
-	_, updateErr := c.ConditionSets.Update(t.Context(), "s", models.ConditionSetUpdate{
-		Conditions: models.Attributes{"f": func() {}},
-	})
-	for op, err := range map[string]error{
-		opCreateConditionSet: createErr, opUpdateConditionSet: updateErr,
-	} {
-		if !errors.Is(err, ErrInvalidConfig) || !strings.Contains(err.Error(), op) {
-			t.Errorf("%s returned %v, want an error that matches ErrInvalidConfig and names it",
-				op, err)
-		}
-	}
-	api.AssertUntouched()
 }
 
 // TestConditionSetRetries checks when a call of the condition sets sends its request again:

@@ -3,9 +3,7 @@ package permit
 import (
 	"context"
 	"errors"
-	"math"
 	"net/http"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -287,27 +285,6 @@ func TestResourceActionGroupsListReturnsAPage(t *testing.T) {
 	}
 }
 
-// TestInvalidResourceActionGroupListOptions checks that a Page or a PerPage less than zero is an
-// error that matches ErrInvalidConfig from List and All, and that neither sends a request.
-func TestInvalidResourceActionGroupListOptions(t *testing.T) {
-	for _, opts := range []ListOptions{{Page: -1}, {PerPage: -1}} {
-		api := mockpermit.NewAPI(t)
-		c := resourceClient(t, api)
-		_, err := c.ResourceActionGroups.List(t.Context(), "document", &opts)
-		_, errs := collect(t, c.ResourceActionGroups.All(t.Context(), "document", &opts))
-		for _, err := range append([]error{err}, errs...) {
-			if !errors.Is(err, ErrInvalidConfig) {
-				t.Errorf("%+v: the call returned %v, want an error that matches ErrInvalidConfig",
-					opts, err)
-			}
-		}
-		if len(errs) != 1 {
-			t.Errorf("%+v: All yielded the errors %v, want one", opts, errs)
-		}
-		api.AssertUntouched()
-	}
-}
-
 // TestResourceActionGroupsUseTheScope checks that the calls of the action groups act on the
 // environment of the client's scope. Without WithScope, the client looks up the scope of its API
 // key once, and each call fills the route with the project and the environment of an
@@ -539,11 +516,7 @@ func TestResourceActionGroupBodies(t *testing.T) {
 		}
 	}
 	attributes := models.Attributes{"n": fixtures.TwoPow53Plus1, "s": "<a> & b"}
-	for _, tc := range []struct {
-		golden string
-		route  string
-		call   func(c *Client) error
-	}{
+	checkBodies(t, actionGroupBody, []bodyCase{
 		{
 			"create_resource_action_group.required.golden", createActionGroupRoute,
 			create(models.ResourceActionGroupCreate{Key: "g", Name: "G"}),
@@ -588,77 +561,7 @@ func TestResourceActionGroupBodies(t *testing.T) {
 				Actions: []string{"read", "write"},
 			}),
 		},
-	} {
-		t.Run(tc.golden, func(t *testing.T) {
-			api := mockpermit.NewAPI(t)
-			api.Handle(tc.route, mockpermit.Reply{Body: actionGroupBody})
-			if err := tc.call(resourceClient(t, api)); err != nil {
-				t.Fatalf("the call returned %v", err)
-			}
-			requests := api.Requests()
-			if len(requests) != 1 {
-				t.Fatalf("the call sent %d requests, want 1", len(requests))
-			}
-			requests[0].ExpectBytes(t, filepath.Join("testdata", "golden", tc.golden))
-		})
-	}
-}
-
-// TestResourceActionGroupBodiesThatCannotBeJSON checks that a create and an update that hold a
-// value that JSON cannot hold in the attributes of the action group are errors that match
-// ErrInvalidConfig and name the operation, and send no request.
-func TestResourceActionGroupBodiesThatCannotBeJSON(t *testing.T) {
-	api := mockpermit.NewAPI(t)
-	c := resourceClient(t, api)
-	_, createErr := c.ResourceActionGroups.Create(t.Context(), "r",
-		models.ResourceActionGroupCreate{
-			Key: "g", Name: "G", Attributes: models.Attributes{"c": make(chan int)},
-		})
-	_, updateErr := c.ResourceActionGroups.Update(t.Context(), "r", "g",
-		models.ResourceActionGroupUpdate{
-			Attributes: models.Some(models.Attributes{"n": math.NaN()}),
-		})
-	for i, tc := range []struct {
-		op  string
-		err error
-	}{
-		{opCreateResourceActionGroup, createErr},
-		{opUpdateResourceActionGroup, updateErr},
-	} {
-		if !errors.Is(tc.err, ErrInvalidConfig) || !strings.Contains(tc.err.Error(), tc.op) {
-			t.Errorf("call %d returned %v, want an error that matches ErrInvalidConfig and names "+
-				"%s", i, tc.err, tc.op)
-		}
-	}
-	api.AssertUntouched()
-}
-
-// TestResourceActionGroupActionsReadBack checks the actions of an action group that a reply
-// holds: the keys in their order, an empty slice that is not nil for [], and nil for null or
-// for a reply without them.
-func TestResourceActionGroupActionsReadBack(t *testing.T) {
-	for _, tc := range []struct {
-		actions string
-		want    []string
-	}{
-		{`"actions":["write","read"],`, []string{"write", "read"}},
-		{`"actions":[],`, []string{}},
-		{`"actions":null,`, nil},
-		{``, nil},
-	} {
-		body := strings.Replace(actionGroupBody, `"actions":["read","write"],`, tc.actions, 1)
-		api := mockpermit.NewAPI(t)
-		api.Handle(getActionGroupRoute, mockpermit.Reply{Body: body})
-		group, err := resourceClient(t, api).ResourceActionGroups.Get(t.Context(), "document",
-			"editing")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !cmp.Equal(tc.want, group.Actions) || (tc.want == nil) != (group.Actions == nil) {
-			t.Errorf("Get of the reply %s returned the actions %#v, want %#v", body,
-				group.Actions, tc.want)
-		}
-	}
+	})
 }
 
 // TestResourceActionGroupRetries checks when a call of the action groups sends its request

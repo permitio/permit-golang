@@ -221,6 +221,9 @@ func TestDeleteStillFound(t *testing.T) {
 // TestDeleteFails checks that a reply that is neither what the delete needs nor one to try again
 // after ends it, and that the log shows the reply, with the key hidden.
 func TestDeleteFails(t *testing.T) {
+	// The log shows the start of a reply; a key after untilCut begins before the cut and ends
+	// after it.
+	untilCut := strings.Repeat("x", excerptLimit-len(fakeKey)/2)
 	for _, tc := range []struct {
 		name, route string
 		answer      answer
@@ -230,6 +233,11 @@ func TestDeleteFails(t *testing.T) {
 			name: "a delete that answers 409 and shows the key", route: "DELETE " + byID,
 			answer: answer{status: http.StatusConflict, body: "Bearer " + fakeKey},
 			why:    "DELETE " + byID + " answered 409", log: ": Bearer [key]\n",
+		},
+		{
+			name: "a delete that answers 403 and shows the key at the cut", route: "DELETE " + byID,
+			answer: answer{status: http.StatusForbidden, body: untilCut + fakeKey},
+			why:    "DELETE " + byID + " answered 403", log: ": " + untilCut + "[key]\n",
 		},
 		{
 			name: "a get that answers 403", route: "GET " + byKey,

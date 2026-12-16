@@ -25,8 +25,6 @@ const (
 	apiCompatible   = apiV1 + "\n// G does nothing.\nfunc G() {}\n"
 	apiIncompatible = "// Package sdk is a fixture.\npackage sdk\n\n// F does nothing.\n" +
 		"func F(a string) {}\n"
-	// noPending is a pending.txt that lists nothing.
-	noPending = "# Nothing is pending.\n"
 )
 
 // releaseFixture is a repository with tags and a file module proxy that serves the published
@@ -35,16 +33,12 @@ type releaseFixture struct {
 	dir, proxy string
 }
 
-// newReleaseFixture creates a repository whose tags each mark a commit of apiV1 and noPending;
-// the proxy serves the published tags. The working tree then holds head as doc.go and pending as
-// tools/migration/pending.txt, which an empty pending removes.
-func newReleaseFixture(t *testing.T, tags, published []string, head, pending string,
-) releaseFixture {
+// newReleaseFixture creates a repository whose tags each mark a commit of apiV1; the proxy
+// serves the published tags. The working tree then holds head as doc.go.
+func newReleaseFixture(t *testing.T, tags, published []string, head string) releaseFixture {
 	t.Helper()
 	f := releaseFixture{
-		dir: newRepo(t, map[string]string{
-			"go.mod": releaseGoMod, "doc.go": apiV1, pendingFile: noPending,
-		}),
+		dir:   newRepo(t, map[string]string{"go.mod": releaseGoMod, "doc.go": apiV1}),
 		proxy: t.TempDir(),
 	}
 	for _, tag := range tags {
@@ -53,7 +47,7 @@ func newReleaseFixture(t *testing.T, tags, published []string, head, pending str
 	for _, version := range published {
 		f.publish(t, version)
 	}
-	writeFiles(t, f.dir, map[string]string{"doc.go": head, pendingFile: pending})
+	writeFiles(t, f.dir, map[string]string{"doc.go": head})
 	commitAll(t, f.dir, "head")
 	return f
 }
@@ -103,10 +97,8 @@ func TestRelease(t *testing.T) {
 	for name, tc := range map[string]struct {
 		tags, published []string
 		head, version   string
-		// pending is the working tree's pending.txt; empty means noPending.
-		pending string
-		code    int
-		want    []string
+		code            int
+		want            []string
 	}{
 		"the first release": {
 			tags: []string{"v1.2.8", "v1.3.0"},
@@ -178,29 +170,6 @@ func TestRelease(t *testing.T) {
 			code: exitPassed,
 			want: []string{"gorelease -base=v2.0.0 -version=v2.1.0\n", "PASS: "},
 		},
-		"pending lines": {
-			head: apiCompatible, version: "v2.0.0",
-			pending: noPending + "\napi.Users users\napi.Roles.* roles\n",
-			code:    exitFailed,
-			want: []string{
-				"gorelease -base=none -version=v2.0.0\n",
-				"- tools/migration/pending.txt still has 2 lines: the release needs every v1 " +
-					"item to have its entry in MIGRATION.md; write the entries and remove the " +
-					"lines\n",
-				"FAIL: 1 problem\n",
-			},
-		},
-		"pending lines and a version gorelease rejects": {
-			tags: []string{"v2.0.0"}, published: []string{"v2.0.0"},
-			head: apiCompatible, version: "v2.0.1",
-			pending: "api.Users users\n",
-			code:    exitFailed,
-			want: []string{
-				"- gorelease rejects v2.0.1 against v2.0.0\n",
-				"- tools/migration/pending.txt still has 1 line: ",
-				"FAIL: 2 problems\n",
-			},
-		},
 		"a base the proxy does not have": {
 			tags: []string{"v2.0.0"},
 			head: apiCompatible, version: "v2.1.0",
@@ -227,11 +196,7 @@ func TestRelease(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			pending := tc.pending
-			if pending == "" {
-				pending = noPending
-			}
-			f := newReleaseFixture(t, tc.tags, tc.published, tc.head, pending)
+			f := newReleaseFixture(t, tc.tags, tc.published, tc.head)
 			code, out := runTool(t, f.sys(t), "-mode", "release", "-root", f.dir, "-version",
 				tc.version, "-gorelease", gorelease)
 			wantRun(t, code, out, tc.code, tc.want...)
@@ -288,7 +253,7 @@ func TestReleaseWithoutAVerdict(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f := newReleaseFixture(t, tc.tags, nil, apiCompatible, noPending)
+			f := newReleaseFixture(t, tc.tags, nil, apiCompatible)
 			gorelease := filepath.Join(t.TempDir(), "none")
 			if !tc.missing {
 				gorelease = fakeGorelease(t, tc.out, tc.exit)
@@ -298,15 +263,6 @@ func TestReleaseWithoutAVerdict(t *testing.T) {
 			wantRun(t, code, out, exitDidNotRun, tc.want)
 		})
 	}
-	t.Run("no pending.txt", func(t *testing.T) {
-		t.Parallel()
-		f := newReleaseFixture(t, nil, nil, apiCompatible, "")
-		const accepted = "# summary\nv2.1.0 is a valid semantic version for this release.\n"
-		valid := fakeGorelease(t, accepted, 0)
-		code, out := runTool(t, system{}, "-mode", "release", "-root", f.dir, "-version", "v2.1.0",
-			"-gorelease", valid)
-		wantRun(t, code, out, exitDidNotRun, "DID NOT RUN: open ", "pending.txt: no such file")
-	})
 	t.Run("not a repository", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()

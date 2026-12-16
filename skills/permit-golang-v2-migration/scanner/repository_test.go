@@ -1,8 +1,6 @@
 package main
 
 import (
-	"bufio"
-	"bytes"
 	"encoding/json"
 	"go/ast"
 	"go/parser"
@@ -132,8 +130,8 @@ func TestRepositoryUpgrade(t *testing.T) {
 	}
 }
 
-// TestRepositorySkill checks the entries that SKILL.md links: tools/migration/ids.txt lists
-// each, and its SyncUser step links each entry that the guide maps the SyncUser methods to.
+// TestRepositorySkill checks the entries that SKILL.md links: MIGRATION.md has each, and its
+// SyncUser step links each entry that the guide maps the SyncUser methods to.
 func TestRepositorySkill(t *testing.T) {
 	t.Parallel()
 	skill, err := os.ReadFile(filepath.Join("..", "SKILL.md"))
@@ -148,15 +146,15 @@ func TestRepositorySkill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, listed := guideIDs(t)
+	anchors := guideIDs(t)
 	fragment := regexp.MustCompile(`#(M-[A-Za-z0-9-]+)`)
 	links := fragment.FindAllStringSubmatch(string(skill), -1)
 	if len(links) == 0 {
 		t.Fatal("SKILL.md links no entry")
 	}
 	for _, link := range links {
-		if !listed[link[1]] {
-			t.Errorf("SKILL.md links %s, which tools/migration/ids.txt does not list", link[1])
+		if !anchors[link[1]] {
+			t.Errorf("SKILL.md links %s, which MIGRATION.md does not have", link[1])
 		}
 	}
 	var step string
@@ -178,44 +176,31 @@ func TestRepositorySkill(t *testing.T) {
 	}
 }
 
-// guideIDs returns the IDs of the entries of MIGRATION.md, from their anchors, and those that
-// tools/migration/ids.txt lists.
-func guideIDs(t *testing.T) (anchors, listed map[string]bool) {
+// guideIDs returns the IDs of the entries of MIGRATION.md, from their anchors.
+func guideIDs(t *testing.T) map[string]bool {
 	t.Helper()
 	guide, err := os.ReadFile(filepath.Join(repositoryRoot, "MIGRATION.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	anchors = map[string]bool{}
+	anchors := map[string]bool{}
 	for _, m := range regexp.MustCompile(`(?m)^<a id="(M-[^"]+)"></a>$`).FindAllSubmatch(guide,
 		-1) {
 		anchors[string(m[1])] = true
 	}
-	ids, err := os.ReadFile(filepath.Join(repositoryRoot, "tools", "migration", "ids.txt"))
-	if err != nil {
-		t.Fatal(err)
+	if len(anchors) == 0 {
+		t.Fatal("MIGRATION.md has no entry")
 	}
-	listed = map[string]bool{}
-	lines := bufio.NewScanner(bytes.NewReader(ids))
-	for lines.Scan() {
-		if line := strings.TrimSpace(lines.Text()); line != "" && !strings.HasPrefix(line, "#") {
-			listed[line] = true
-		}
-	}
-	if len(anchors) == 0 || len(listed) == 0 {
-		t.Fatalf("MIGRATION.md has %d anchors and ids.txt %d IDs", len(anchors), len(listed))
-	}
-	return anchors, listed
+	return anchors
 }
 
 // TestRepositoryGuide runs the scanner with the repository's MIGRATION.md on each fixture: it
 // must find the uses of v1 that the fixture annotates, map each of them, but the one of
-// testdata/unmapped that no entry names, and print only IDs that MIGRATION.md has as anchors and
-// tools/migration/ids.txt lists, which never change.
+// testdata/unmapped that no entry names, and print only IDs that MIGRATION.md has as anchors.
 func TestRepositoryGuide(t *testing.T) {
 	t.Parallel()
 	guide := filepath.Join(repositoryRoot, "MIGRATION.md")
-	anchors, listed := guideIDs(t)
+	anchors := guideIDs(t)
 	for _, dir := range fixtureDirs {
 		t.Run(dir, func(t *testing.T) {
 			t.Parallel()
@@ -235,10 +220,9 @@ func TestRepositoryGuide(t *testing.T) {
 					unmapped = append(unmapped, h.V1)
 				}
 				for _, id := range h.IDs {
-					if !anchors[id] || !listed[id] {
-						t.Errorf("%s:%d: %s maps to %s, which MIGRATION.md has as an anchor: "+
-							"%v, and tools/migration/ids.txt lists: %v", h.File, h.Line, h.V1, id,
-							anchors[id], listed[id])
+					if !anchors[id] {
+						t.Errorf("%s:%d: %s maps to %s, which is no anchor of MIGRATION.md",
+							h.File, h.Line, h.V1, id)
 					}
 				}
 			}

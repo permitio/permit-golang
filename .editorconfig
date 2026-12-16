@@ -35,6 +35,6 @@ max_line_length = off
 [{.github/allowed-skips.txt,tools/e2e/allowed-skips.txt}]
 max_line_length = off
 
-# The v1 surface that apisurface writes has routes that cannot be wrapped.
+# The v1 surface has routes that cannot be wrapped.
 [tools/migration/v1-surface.txt]
 max_line_length = off

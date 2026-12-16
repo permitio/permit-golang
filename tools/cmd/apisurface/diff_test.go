@@ -20,8 +20,8 @@ func fixtureSDK() map[string]string {
 			"// User is a user.\ntype User struct{ Key string }\n",
 		"internal/x/x.go": "// Package x is a fixture.\npackage x\n\n// I does nothing.\n" +
 			"func I() {}\n",
-		rulesFile: "# The rules.\nconfig.api-key.missing give an API key\n",
-		idsFile:   "# IDs.\nM-module-1\n",
+		rulesFile:     "# The rules.\nconfig.api-key.missing give an API key\n",
+		migrationFile: "# Migrating\n\n<a id=\"M-module-1\"></a>\n### M-module-1: The path\n",
 	}
 }
 
@@ -215,16 +215,11 @@ func TestDiff(t *testing.T) {
 			},
 		},
 		"an entry ID dropped by the working tree": {
-			diffCase: diffCase{head: map[string]string{idsFile: "# IDs.\n"}},
+			diffCase: diffCase{head: map[string]string{migrationFile: "# Migrating\n"}},
 			code:     exitFailed,
 			want: []string{
-				"- the working tree removes M-module-1 from tools/migration/ids.txt",
+				"- the working tree removes the entry M-module-1 from MIGRATION.md",
 			},
-		},
-		"a malformed line in ids.txt": {
-			diffCase: diffCase{head: map[string]string{idsFile: "# IDs.\nM-module-1\nbad\n"}},
-			code:     exitFailed,
-			want:     []string{"- tools/migration/ids.txt:3: \"bad\" is not an entry ID"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -300,8 +295,8 @@ func TestDiffDidNotRun(t *testing.T) {
 			},
 			want: ":tools/drift/model-map.yaml: yaml:",
 		},
-		"no ids.txt": {
-			diffCase: diffCase{head: map[string]string{idsFile: ""}},
+		"no MIGRATION.md": {
+			diffCase: diffCase{head: map[string]string{migrationFile: ""}},
 			want:     "DID NOT RUN: open ",
 		},
 	} {

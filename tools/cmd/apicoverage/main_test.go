@@ -205,18 +205,6 @@ func TestRunFails(t *testing.T) {
 				"must leave out test routes",
 		},
 		{
-			name: "a route that differs from its v1 seed",
-			change: func(f *fixture) []string {
-				f.edit("v1-routes.json", `"path": "/v2/facts/{proj_id}/{env_id}/users/{user_id}"`,
-					`"path": "/v2/users/{user_id}"`)
-				return []string{f.wire}
-			},
-			want: "wire.jsonl:2: the request for get_user went to the route GET " +
-				"/v2/facts/{proj_id}/{env_id}/users/{user_id}, but v1 sent GET " +
-				"/v2/users/{user_id} (SPECS/v1-routes.json), and SPECS/v1-route-fixes.yaml lists " +
-				"no such change; use v1's route, or add the change with its reason",
-		},
-		{
 			name: "a template that does not fit its path",
 			change: func(f *fixture) []string {
 				return []string{f.record("r.jsonl", wireLine("api", "GET",
@@ -519,8 +507,6 @@ func TestRunFails(t *testing.T) {
 // which names the first line that holds it.
 func TestRunReportsARequestOnce(t *testing.T) {
 	f := newFixture(t)
-	f.edit("v1-routes.json", `"path": "/v2/facts/{proj_id}/{env_id}/users/{user_id}"`,
-		`"path": "/v2/users/{user_id}"`)
 	unknown := wireLine("api", "GET", "", "/v2/unknown")
 	testRoute := wireLine("api", "GET", "", "/__test/x")
 	misfit := wireLine("api", "GET", "/v2/facts/{proj_id}/{env_id}/users",
@@ -531,11 +517,10 @@ func TestRunReportsARequestOnce(t *testing.T) {
 		t.Fatalf("apicoverage exited %d, want 1:\n%s", code, out)
 	}
 	for _, want := range []string{
-		"problem: " + filepath.Join(f.dir, "r.jsonl") + ":2: the request for get_user",
 		"problem: " + filepath.Join(f.dir, "r.jsonl") + ":4: an SDK-only request",
 		"problem: " + filepath.Join(f.dir, "r.jsonl") + ":6: a request to the test-only route",
 		"problem: " + filepath.Join(f.dir, "r.jsonl") + ":8: the template",
-		"FAIL: 4 problems with coverage.yaml, the specs and the records\n",
+		"FAIL: 3 problems with coverage.yaml, the specs and the records\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("apicoverage printed\n%s\nwant %q", out, want)
@@ -650,23 +635,8 @@ func TestRunListsUndecidedOperationsThatAreNotGA(t *testing.T) {
 	}
 }
 
-// TestRunAcceptsTheRoutesOfV1RouteFixes checks that a route that v1-route-fixes.yaml lists as
-// the one v2 sends instead of v1's passes, whatever the names of the parameters in either file.
-func TestRunAcceptsTheRoutesOfV1RouteFixes(t *testing.T) {
-	f := newFixture(t)
-	f.edit("v1-routes.json", `"path": "/v2/facts/{proj_id}/{env_id}/users/{user_id}"`,
-		`"path": "/v2/users/{user_id}"`)
-	f.edit("v1-route-fixes.yaml", "        v1: GET /v2/facts/{proj_id}/{env_id}/users/{user_id}\n",
-		"        v1: GET /v2/users/{id}\n")
-	code, out := f.run(f.record("r.jsonl", checkAllowed, getUser,
-		wireLine("api", "GET", "", "/v2/facts/p/e/users/v")))
-	if code != exitPassed {
-		t.Errorf("apicoverage exited %d, want 0:\n%s", code, out)
-	}
-}
-
 // TestRunIgnoresTheNamesInATemplate checks that a template whose parameters have other names
-// than the spec's, or that a test wrote with literal segments, passes the v1 route rule.
+// than the spec's, or that a test wrote with literal segments, passes.
 func TestRunIgnoresTheNamesInATemplate(t *testing.T) {
 	f := newFixture(t)
 	code, out := f.run(f.record("r.jsonl", checkAllowed,
@@ -678,9 +648,8 @@ func TestRunIgnoresTheNamesInATemplate(t *testing.T) {
 }
 
 // TestRunReportsTheActionGroupTemplateOnAnActionPath records a request for the route that
-// deletes an action group on the path of an action, against the committed specs and
-// v1-route-fixes.yaml, whose action-group-delete fix lists the action group's route, and a
-// request for each covered row, so that the record holds as many requests as a run needs.
+// deletes an action group on the path of an action, against the committed specs, and a request
+// for each covered row, so that the record holds as many requests as a run needs.
 func TestRunReportsTheActionGroupTemplateOnAnActionPath(t *testing.T) {
 	f := newFixture(t)
 	f.write(f.opMap, `{"methods": {}}`)
@@ -1056,50 +1025,6 @@ func TestRunDidNotRun(t *testing.T) {
 			f.edit("pdp-container.extra.json", `"same_as": "/facts"`, `"same_as": "facts"`)
 			return []string{f.wire}
 		}, `is the same as "facts"`},
-		{"v1 routes that are not JSON", func(f *fixture) []string {
-			f.write(filepath.Join(f.specs, "v1-routes.json"), "{")
-			return []string{f.wire}
-		}, "parsing v1-routes.json"},
-		{"missing v1 routes", func(f *fixture) []string {
-			if err := os.Remove(filepath.Join(f.specs, "v1-routes.json")); err != nil {
-				f.t.Fatal(err)
-			}
-			return []string{f.wire}
-		}, "v1-routes.json: no such file"},
-		{"no v1 routes", func(f *fixture) []string {
-			f.write(filepath.Join(f.specs, "v1-routes.json"), `{"routes": []}`)
-			return []string{f.wire}
-		}, "v1-routes.json lists no route"},
-		{"a v1 route without its operation", func(f *fixture) []string {
-			f.edit("v1-routes.json", `"operation_id": "get_user",`, "")
-			return []string{f.wire}
-		}, "v1-routes.json: a route lacks its operation_id, method or path"},
-		{"a v1 route of a PDP operation", func(f *fixture) []string {
-			f.edit("v1-routes.json", `"operation_id": "get_user",`,
-				`"operation_id": "is_allowed_allowed_post",`)
-			return []string{f.wire}
-		}, "SPECS/v1-routes.json: is_allowed_allowed_post is not the op of a control-plane row " +
-			"of coverage.yaml; the file lists only operations of the control plane"},
-		{"a v1 route of an operation without a row", func(f *fixture) []string {
-			f.edit("v1-routes.json", `"operation_id": "list_roles",`,
-				`"operation_id": "list_widgets",`)
-			return []string{f.wire}
-		}, "SPECS/v1-routes.json: list_widgets is not the op of a control-plane row"},
-		{"v1 route fixes that are not YAML", func(f *fixture) []string {
-			f.write(filepath.Join(f.specs, "v1-route-fixes.yaml"), "fixes: [")
-			return []string{f.wire}
-		}, "parsing v1-route-fixes.yaml"},
-		{"missing v1 route fixes", func(f *fixture) []string {
-			if err := os.Remove(filepath.Join(f.specs, "v1-route-fixes.yaml")); err != nil {
-				f.t.Fatal(err)
-			}
-			return []string{f.wire}
-		}, "v1-route-fixes.yaml: no such file"},
-		{"a fix without v2", func(f *fixture) []string {
-			f.edit("v1-route-fixes.yaml", "        v2: GET /v2/schema/{proj_id}/{env_id}/roles\n",
-				"")
-			return []string{f.wire}
-		}, "v1-route-fixes.yaml: a change of the fix role-list lacks v1 or v2"},
 		{"a missing operation map", func(f *fixture) []string {
 			return []string{"-map", filepath.Join(f.dir, "none.json"), f.wire}
 		}, "none.json: no such file"},

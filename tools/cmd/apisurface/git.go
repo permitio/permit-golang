@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"golang.org/x/mod/modfile"
@@ -28,7 +29,7 @@ func (s system) environ() []string {
 func (s system) runIn(ctx context.Context, dir string, env []string, name string,
 	args ...string,
 ) ([]byte, []byte, error) {
-	//nolint:gosec // G204: apisurface runs go, git and the tools named on its command line.
+	//nolint:gosec // G204: apisurface runs git and the tools named on its command line.
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
 	cmd.Env = env
@@ -97,28 +98,24 @@ func nonEmpty(s, otherwise string) string {
 	return s
 }
 
-// idsAt returns the entry IDs that ids.txt lists in the commit rev, none when the commit has no
-// ids.txt.
-func (s system) idsAt(ctx context.Context, root, rev string) ([]string, error) {
-	content, ok, err := s.fileAt(ctx, root, rev, idsFile)
+// entryIDsAt returns the entry IDs of MIGRATION.md in the commit rev, none when the commit has no
+// MIGRATION.md.
+func (s system) entryIDsAt(ctx context.Context, root, rev string) ([]string, error) {
+	content, ok, err := s.fileAt(ctx, root, rev, migrationFile)
 	if err != nil || !ok {
 		return nil, err
 	}
-	ids, problems, err := parseIDs(bytes.NewReader(content), rev+":"+idsFile)
+	return entryIDs(content), nil
+}
+
+// checkIDsKept returns a problem for each entry ID that a commit after base, up to HEAD, drops
+// from the MIGRATION.md of its first parent, and for each that the working tree's MIGRATION.md
+// drops from HEAD's: an entry ID may only be added.
+func (s system) checkIDsKept(ctx context.Context, root, base string) ([]string, error) {
+	content, err := os.ReadFile(filepath.Join(root, migrationFile))
 	if err != nil {
 		return nil, err
 	}
-	if len(problems) > 0 {
-		return nil, fmt.Errorf("%s", strings.Join(problems, "; "))
-	}
-	return ids, nil
-}
-
-// checkIDsGrow returns a problem for each entry ID that a commit after base, up to HEAD, drops
-// from the ids.txt of its first parent, and for each that the working tree's IDs, current, drop
-// from HEAD's: ids.txt may only grow.
-func (s system) checkIDsGrow(ctx context.Context, root, base string, current []string,
-) ([]string, error) {
 	out, err := s.git(ctx, root, "rev-list", "--reverse", base+"..HEAD")
 	if err != nil {
 		return nil, err
@@ -131,15 +128,15 @@ func (s system) checkIDsGrow(ctx context.Context, root, base string, current []s
 		}
 		problems = append(problems, dropped...)
 	}
-	head, err := s.idsAt(ctx, root, "HEAD")
+	head, err := s.entryIDsAt(ctx, root, "HEAD")
 	if err != nil {
 		return nil, err
 	}
-	return append(problems, droppedIDs(head, current, "the working tree")...), nil
+	return append(problems, droppedIDs(head, entryIDs(content), "the working tree")...), nil
 }
 
-// droppedByCommit returns a problem for each entry ID that the commit drops from the ids.txt of
-// its first parent. A commit without a parent has none to drop.
+// droppedByCommit returns a problem for each entry ID that the commit drops from the
+// MIGRATION.md of its first parent. A commit without a parent has none to drop.
 func (s system) droppedByCommit(ctx context.Context, root, commit string) ([]string, error) {
 	parents, err := s.git(ctx, root, "rev-list", "--parents", "-n", "1", commit)
 	if err != nil {
@@ -147,29 +144,25 @@ func (s system) droppedByCommit(ctx context.Context, root, commit string) ([]str
 	}
 	var before []string
 	if fields := strings.Fields(string(parents)); len(fields) > 1 {
-		if before, err = s.idsAt(ctx, root, fields[1]); err != nil {
+		if before, err = s.entryIDsAt(ctx, root, fields[1]); err != nil {
 			return nil, err
 		}
 	}
-	after, err := s.idsAt(ctx, root, commit)
+	after, err := s.entryIDsAt(ctx, root, commit)
 	if err != nil {
 		return nil, err
 	}
 	return droppedIDs(before, after, "commit "+commit[:12]), nil
 }
 
-// droppedIDs returns a problem for each ID of before that after does not list.
+// droppedIDs returns a problem for each ID of before that after does not have.
 func droppedIDs(before, after []string, where string) []string {
-	kept := map[string]bool{}
-	for _, id := range after {
-		kept[id] = true
-	}
 	var problems []string
 	for _, id := range before {
-		if !kept[id] {
-			problems = append(problems, fmt.Sprintf("%s removes %s from %s; an entry ID is "+
-				"never removed or renumbered: restore it, and give a new entry a new ID", where,
-				id, idsFile))
+		if !slices.Contains(after, id) {
+			problems = append(problems, fmt.Sprintf("%s removes the entry %s from %s; an entry "+
+				"ID is never removed or renumbered: restore it, and give a new entry a new ID",
+				where, id, migrationFile))
 		}
 	}
 	return problems

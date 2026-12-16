@@ -9,10 +9,9 @@ import (
 
 // inputs is what apicoverage checks.
 type inputs struct {
-	inv  *inventory
-	cov  *coverage
-	seed v1Seed
-	ops  opMap
+	inv *inventory
+	cov *coverage
+	ops opMap
 	// advisory holds the methods whose end-to-end scenario is advisory, and localOnly those that
 	// a run against a full local stack proves instead of the cloud lane; either may be nil.
 	advisory, localOnly map[string]bool
@@ -344,13 +343,6 @@ func (c *checker) checkRequest(r request) {
 	c.state[matched].requests[r.mode]++
 	if r.template != "" {
 		c.checkTemplate(r, matched)
-	}
-	route := r.method + " " + matched.path
-	if v1, ok := c.in.seed.allows(matched.Op, route); !ok {
-		c.once("v1 "+matched.Op+" "+route, "%s: the request for %s went to the route %s, but "+
-			"v1 sent %s (%s), and %s lists no such change; use v1's route, or add the change "+
-			"with its reason", r.where(), matched.Op, route, v1, c.in.seed.routesFile,
-			c.in.seed.fixesFile)
 	}
 }
 

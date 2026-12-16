@@ -18,8 +18,6 @@ const fixtureAppendix = "<!-- apisurface:models:begin -->\n" +
 	"| `models.NullableUser` | replaced by `permit.UsersService` ([M-models-1](#M-models-1)) |\n" +
 	"| `models.User` | `models.User` |\n" +
 	"\n" +
-	"Not mapped yet: 1 of the 3 types of v1's pkg/models.\n" +
-	"\n" +
 	"<!-- apisurface:models:end -->"
 
 // fixtureGuide is a MIGRATION.md that passes with the other fixture files.
@@ -86,22 +84,16 @@ Fixes.
 `
 
 // fixtureMigration returns the files of a repository that migration mode passes: the v1
-// surface, MIGRATION.md, CHANGELOG.md, README.md, pending.txt, ids.txt and the v2 packages.
+// surface, MIGRATION.md, CHANGELOG.md, README.md and the v2 packages.
 func fixtureMigration() map[string]string {
 	return map[string]string{
-		surfaceFile: "# The surface.\n" +
-			"a api.Users type\na api.Users.Create method\na api.Users.Delete method\n" +
-			"a config.Old const\n" +
-			"b openapi.AuthApiService.Login POST /v2/auth/login not-in-spec\n" +
+		surfaceFile: "# The surface.\na api.Users.Create method\n" +
 			"b openapi.MembersApiService.ListMembers GET /v2/members in-spec\n" +
-			"c models.NullableUser type\nc models.Role type\nc models.User type\n",
+			"c models.NullableUser type\nc models.User type\n",
 		migrationFile: fixtureGuide,
 		changelogFile: fixtureChangelog,
 		readmeFile: "# SDK\n\nSee [M-users-1](MIGRATION.md#M-users-1) and [Status](#status).\n\n" +
 			"## Status\n\nv2.\n",
-		pendingFile: "# Pending.\n\napi.Users users\napi.Users.Delete users\nconfig.* client\n" +
-			"openapi.AuthApiService.Login auth\nmodels.Role models\n",
-		idsFile:  "# IDs.\nM-module-1\nM-users-1\nM-members-1\nM-models-1\n",
 		"go.mod": "module example.com/sdk/v2\n\ngo 1.26.0\n",
 		v2SurfaceFile: "# The surface.\nmodels: type User struct\n" +
 			"models: type User struct, Key string\npermit: const Version = \"2.0.0\"\n" +
@@ -134,10 +126,10 @@ func replaced(t *testing.T, s, old, with string) string {
 func TestMigrationPasses(t *testing.T) {
 	dir := migrationRepo(t, nil)
 	code, out := runTool(t, system{}, "-mode", "migration", "-root", dir)
-	wantRun(t, code, out, exitPassed, "v1 surface: 4 identifiers (a), 2 operations (b), 3 "+
-		"models types (c); 3 in entries, 5 pending, 1 by a v2 models type of the same name; 4 "+
-		"entries, 5 pending lines\n", "PASS: each of the 9 v1 items is covered once, every "+
-		"entry is well formed, and every link to an anchor resolves\n")
+	wantRun(t, code, out, exitPassed, "v1 surface: 1 identifiers (a), 1 operations (b), 2 "+
+		"models types (c); 3 in entries, 1 by a v2 models type of the same name; 4 entries\n",
+		"PASS: each of the 4 v1 items is covered once, every entry is well formed, and every "+
+			"link to an anchor resolves\n")
 	if got := lastLine(out); !strings.HasPrefix(got, "PASS: ") {
 		t.Errorf("the last line is %q, want the verdict", got)
 	}
@@ -145,44 +137,26 @@ func TestMigrationPasses(t *testing.T) {
 
 func TestMigrationFails(t *testing.T) {
 	guide := fixtureGuide
-	pendingLines := fixtureMigration()[pendingFile]
-	ids := fixtureMigration()[idsFile]
+	surface := fixtureMigration()[surfaceFile]
 	for name, tc := range map[string]struct {
 		changes map[string]string
 		want    []string
 	}{
-		"an identifier removed from pending without an entry": {
-			changes: map[string]string{
-				pendingFile: replaced(t, pendingLines, "api.Users.Delete users\n", ""),
-			},
+		"an identifier without an entry": {
+			changes: map[string]string{surfaceFile: replaced(t, surface, "b openapi.",
+				"a api.Users.Delete method\nb openapi.")},
 			want: []string{
-				"- api.Users.Delete (method) is in no entry of MIGRATION.md and in no line of " +
-					"tools/migration/pending.txt; write its entry, or add a pending line",
-				"; 3 in entries, 4 pending, 1 by a v2 models type of the same name, 1 covered " +
-					"by nothing; 4 entries, 4 pending lines\n",
+				"- api.Users.Delete (method) is in no entry of MIGRATION.md; write its entry\n",
+				"; 3 in entries, 1 by a v2 models type of the same name, 1 covered by nothing; " +
+					"4 entries\n",
 			},
-		},
-		"an identifier in an entry and a pending line": {
-			changes: map[string]string{pendingFile: pendingLines + "api.Users.Create users\n"},
-			want: []string{"- api.Users.Create is listed 2 times: MIGRATION.md:19 (M-users-1), " +
-				"tools/migration/pending.txt:8; keep it in one entry or one pending line"},
-		},
-		"an identifier in two pending lines": {
-			changes: map[string]string{pendingFile: pendingLines + "config.Old client\n"},
-			want: []string{"- config.Old is listed 2 times: tools/migration/pending.txt:5, " +
-				"tools/migration/pending.txt:8"},
 		},
 		"an identifier in two entries": {
 			changes: map[string]string{migrationFile: replaced(t, guide,
 				"- v1: `models.Nullable*`\n",
 				"- v1: `models.Nullable*`\n- v1: `models.NullableUser`\n")},
 			want: []string{"- models.NullableUser is listed 2 times: MIGRATION.md:32 " +
-				"(M-models-1), MIGRATION.md:32 (M-models-1)"},
-		},
-		"a pending line that matches nothing": {
-			changes: map[string]string{pendingFile: pendingLines + "api.Gone users\n"},
-			want: []string{"- tools/migration/pending.txt:8: api.Gone matches nothing in " +
-				"tools/migration/v1-surface.txt; remove the line"},
+				"(M-models-1), MIGRATION.md:32 (M-models-1); keep it in one entry"},
 		},
 		"a v1: reference that matches nothing": {
 			changes: map[string]string{migrationFile: replaced(t, guide, "`api.Users.Create`",
@@ -270,18 +244,6 @@ func TestMigrationFails(t *testing.T) {
 				"- v2: the module path `example.com/sdk/v2`", "- v2: `permit.Client`")},
 			want: []string{"- MIGRATION.md:13 (M-module-1): the v2: line names `permit.Client`"},
 		},
-		"an entry ID missing from ids.txt": {
-			changes: map[string]string{idsFile: replaced(t, ids, "M-members-1\n", "")},
-			want: []string{"- MIGRATION.md:26 (M-members-1): M-members-1 is not in " +
-				"tools/migration/ids.txt; add it at the end"},
-		},
-		"an entry renumbered in MIGRATION.md": {
-			changes: map[string]string{migrationFile: strings.ReplaceAll(guide, "M-members-1",
-				"M-members-2")},
-			want: []string{"- tools/migration/ids.txt lists M-members-1, which no entry of " +
-				"MIGRATION.md has; an entry ID is never removed or renumbered, so restore the " +
-				"entry", "- MIGRATION.md:26 (M-members-2): M-members-2 is not in"},
-		},
 		"a malformed entry ID": {
 			changes: map[string]string{migrationFile: strings.ReplaceAll(guide, "M-members-1",
 				"M-Members-1")},
@@ -295,11 +257,8 @@ func TestMigrationFails(t *testing.T) {
 		},
 		"an entry ID numbered from zero": {
 			changes: map[string]string{migrationFile: strings.ReplaceAll(guide, "M-members-1",
-				"M-members-0"), idsFile: replaced(t, ids, "M-members-1", "M-members-0")},
-			want: []string{
-				"the entry ID \"M-members-0\" is not M-<area>-<n>",
-				"tools/migration/ids.txt:4: \"M-members-0\" is not an entry ID",
-			},
+				"M-members-0")},
+			want: []string{"the entry ID \"M-members-0\" is not M-<area>-<n>"},
 		},
 		"an entry outside the bucket sections": {
 			changes: map[string]string{migrationFile: replaced(t, guide, "Pin v1.\n",
@@ -318,7 +277,6 @@ func TestMigrationFails(t *testing.T) {
 					"in v2\" has no anchor before it; start the entry with <a id=\"<ID>\"></a>",
 				"- MIGRATION.md:28: \"- v1: `openapi.MembersApiService.*`\" is outside an entry; " +
 					"put it under an entry's heading",
-				"tools/migration/ids.txt lists M-members-1, which no entry",
 			},
 		},
 		"an anchor whose heading names another ID": {
@@ -397,16 +355,6 @@ func TestMigrationFails(t *testing.T) {
 			want: []string{"line 25, \"- Bug fix: could never work before\", is not the bug fix " +
 				"mark"},
 		},
-		"a pending models type that v2 exports": {
-			changes: map[string]string{pendingFile: pendingLines + "models.User models\n"},
-			want: []string{"- tools/migration/pending.txt:8: v2 exports models.User, a models " +
-				"type of the same name, which needs no pending line; remove the line"},
-		},
-		"a pending pattern that matches only models types that v2 exports": {
-			changes: map[string]string{pendingFile: pendingLines + "models.U* models\n"},
-			want: []string{"- tools/migration/pending.txt:8: models.U* matches only models types " +
-				"that v2 exports under the same name, which need no pending line; remove the line"},
-		},
 		"a field line under a section that is not a bucket, after an entry": {
 			changes: map[string]string{migrationFile: replaced(t, guide,
 				"- v2: replaced by `permit.UsersService`\n",
@@ -436,8 +384,8 @@ func TestMigrationFails(t *testing.T) {
 			},
 		},
 		"an edited appendix": {
-			changes: map[string]string{migrationFile: replaced(t, guide, "Not mapped yet: 1",
-				"Not mapped yet: 2")},
+			changes: map[string]string{migrationFile: replaced(t, guide,
+				"| `models.User` | `models.User` |", "| `models.User` | `models.Users` |")},
 			want: []string{"- the models appendix of MIGRATION.md is not up to date"},
 		},
 		"no appendix": {
@@ -453,17 +401,17 @@ func TestMigrationFails(t *testing.T) {
 		"two appendixes": {
 			changes: map[string]string{migrationFile: guide + fixtureAppendix + "\n"},
 			want: []string{
-				"- MIGRATION.md:59: a second <!-- apisurface:models:begin -->; keep one models " +
+				"- MIGRATION.md:57: a second <!-- apisurface:models:begin -->; keep one models " +
 					"appendix",
-				"- MIGRATION.md:69: a second <!-- apisurface:models:end -->; keep one models " +
+				"- MIGRATION.md:65: a second <!-- apisurface:models:end -->; keep one models " +
 					"appendix",
 			},
 		},
 		"two appendixes, the first on the first line": {
 			changes: map[string]string{migrationFile: fixtureAppendix + "\n" + guide},
 			want: []string{
-				"- MIGRATION.md:59: a second <!-- apisurface:models:begin -->",
-				"- MIGRATION.md:69: a second <!-- apisurface:models:end -->",
+				"- MIGRATION.md:57: a second <!-- apisurface:models:begin -->",
+				"- MIGRATION.md:65: a second <!-- apisurface:models:end -->",
 			},
 		},
 		"a stale appendix on the first line": {
@@ -475,24 +423,6 @@ func TestMigrationFails(t *testing.T) {
 			changes: map[string]string{migrationFile: replaced(t, guide, "## Appendix\n",
 				"## Appendix\n"+appendixEnd+"\n")},
 			want: []string{appendixEnd + " before " + appendixBegin},
-		},
-		"a pending line without an area": {
-			changes: map[string]string{pendingFile: pendingLines + "api.Users\n"},
-			want: []string{"- tools/migration/pending.txt:8: \"api.Users\" is not <id or " +
-				"pattern> <area>"},
-		},
-		"a pending line with an area in upper case": {
-			changes: map[string]string{pendingFile: replaced(t, pendingLines, "config.* client",
-				"config.* Client")},
-			want: []string{
-				"- tools/migration/pending.txt:5: the area \"Client\" is not " +
-					"lower-case words joined by hyphens, such as users or api-keys",
-				"- config.Old (const) is in no entry",
-			},
-		},
-		"a malformed pending pattern": {
-			changes: map[string]string{pendingFile: pendingLines + "api.[ users\n"},
-			want:    []string{"- tools/migration/pending.txt:8: \"api.[\" is not a valid pattern"},
 		},
 		"an unclosed backquote on a v1: line": {
 			changes: map[string]string{migrationFile: replaced(t, guide, "`api.Users.Create`,",
@@ -512,15 +442,6 @@ func TestMigrationFails(t *testing.T) {
 			changes: map[string]string{migrationFile: replaced(t, guide, "`models.Nullable*`",
 				"`models.[`")},
 			want: []string{"the v1: line `models.[` is not a valid pattern"},
-		},
-		"a malformed ID in ids.txt": {
-			changes: map[string]string{idsFile: ids + "users-1\n"},
-			want: []string{"- tools/migration/ids.txt:6: \"users-1\" is not an entry ID, " +
-				"M-<area>-<n>"},
-		},
-		"an ID listed twice in ids.txt": {
-			changes: map[string]string{idsFile: ids + "M-users-1\n"},
-			want:    []string{"- tools/migration/ids.txt:6: M-users-1 is listed twice"},
 		},
 		"a link to an entry ID that the guide does not have": {
 			changes: map[string]string{migrationFile: replaced(t, guide, "(#M-users-1)",
@@ -580,35 +501,24 @@ func TestMigrationFails(t *testing.T) {
 }
 
 func TestMigrationAccepts(t *testing.T) {
-	pendingLines := fixtureMigration()[pendingFile]
-	for name, tc := range map[string]struct {
-		changes map[string]string
-		want    string
-	}{
+	for name, changes := range map[string]map[string]string{
 		"blank lines between an anchor and its heading": {
-			changes: map[string]string{migrationFile: replaced(t, fixtureGuide,
-				"<a id=\"M-members-1\"></a>\n", "<a id=\"M-members-1\"></a>\n\n \n")},
+			migrationFile: replaced(t, fixtureGuide, "<a id=\"M-members-1\"></a>\n",
+				"<a id=\"M-members-1\"></a>\n\n \n"),
 		},
 		"the appendix on the first line": {
-			changes: map[string]string{migrationFile: fixtureAppendix + "\n" +
-				replaced(t, fixtureGuide, fixtureAppendix, "")},
-		},
-		"a pending pattern that matches a models type that v2 exports too": {
-			changes: map[string]string{pendingFile: replaced(t, pendingLines, "models.Role models",
-				"models.[^N]* models")},
-			want: "; 3 in entries, 5 pending, 1 by a v2 models type of the same name; 4 entries, " +
-				"5 pending lines\n",
+			migrationFile: fixtureAppendix + "\n" +
+				replaced(t, fixtureGuide, fixtureAppendix, ""),
 		},
 		"a forbidden word outside the entries": {
-			changes: map[string]string{migrationFile: replaced(t, fixtureGuide, "No entries yet.",
-				"No entries yet; no secrets.")},
+			migrationFile: replaced(t, fixtureGuide, "No entries yet.",
+				"No entries yet; no secrets."),
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			dir := migrationRepo(t, tc.changes)
+			dir := migrationRepo(t, changes)
 			code, out := runTool(t, system{}, "-mode", "migration", "-root", dir)
-			wantRun(t, code, out, exitPassed, tc.want,
-				"PASS: each of the 9 v1 items is covered once")
+			wantRun(t, code, out, exitPassed, "PASS: each of the 4 v1 items is covered once")
 		})
 	}
 }
@@ -618,10 +528,8 @@ func TestMigrationDidNotRun(t *testing.T) {
 		changes map[string]string
 		want    string
 	}{
-		"no v1 surface":  {map[string]string{surfaceFile: ""}, "v1-surface.txt: no such file"},
-		"no guide":       {map[string]string{migrationFile: ""}, "MIGRATION.md: no such file"},
-		"no pending.txt": {map[string]string{pendingFile: ""}, "pending.txt: no such file"},
-		"no ids.txt":     {map[string]string{idsFile: ""}, "ids.txt: no such file"},
+		"no v1 surface": {map[string]string{surfaceFile: ""}, "v1-surface.txt: no such file"},
+		"no guide":      {map[string]string{migrationFile: ""}, "MIGRATION.md: no such file"},
 		"no CHANGELOG.md": {
 			map[string]string{changelogFile: ""}, "CHANGELOG.md: no such file",
 		},
@@ -693,10 +601,10 @@ func TestMigrationWrite(t *testing.T) {
 
 	// -write fixes the appendix even when another problem fails the check.
 	dir = migrationRepo(t, map[string]string{
-		migrationFile: stale, pendingFile: fixtureMigration()[pendingFile] + "api.Gone x\n",
+		migrationFile: replaced(t, stale, "`api.Users.Create`", "`api.Gone`"),
 	})
 	code, out = runTool(t, system{}, "-mode", "migration", "-root", dir, "-write")
-	wantRun(t, code, out, exitFailed, "wrote the models appendix", "api.Gone matches nothing")
+	wantRun(t, code, out, exitFailed, "wrote the models appendix", "`api.Gone` matches nothing")
 	if strings.Contains(out, "not up to date") {
 		t.Errorf("-write reported the appendix it wrote as stale:\n%s", out)
 	}
@@ -708,11 +616,12 @@ func TestAppendix(t *testing.T) {
 		{block: blockModels, id: "models.A", details: "type"},
 		{block: blockModels, id: "models.B", details: "type"},
 		{block: blockModels, id: "models.C", details: "type"},
+		{block: blockModels, id: "models.D", details: "type"},
 	}
-	cov := coverage{entries: map[string][]entry{
+	cov := coverage{
 		"models.A": {{id: "M-models-2", v2: []string{"`models.X` | or `models.Y`"}}},
 		"models.C": {{id: "M-models-3", v2: []string{notExposed}}},
-	}}
+	}
 	v2 := v2Surface{models: map[string]bool{"models.A": true, "models.B": true}}
 	want := []string{
 		appendixBegin,
@@ -728,18 +637,6 @@ func TestAppendix(t *testing.T) {
 	}
 	if got := appendix(items, cov, v2); !slices.Equal(got, want) {
 		t.Errorf("appendix =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
-	}
-	want = []string{
-		appendixBegin,
-		"<!-- apisurface -mode migration -write writes this table; do not edit it. -->",
-		"",
-		"Not mapped yet: 3 of the 3 types of v1's pkg/models.",
-		"",
-		appendixEnd,
-	}
-	if got := appendix(items, coverage{}, v2Surface{}); !slices.Equal(got, want) {
-		t.Errorf("appendix without mappings =\n%s\nwant\n%s", strings.Join(got, "\n"),
-			strings.Join(want, "\n"))
 	}
 }
 
@@ -783,62 +680,40 @@ func TestIsExclusionReason(t *testing.T) {
 	}
 }
 
-func TestIDsGrow(t *testing.T) {
+func TestIDsKept(t *testing.T) {
 	t.Parallel()
 	dir := newRepo(t, fixtureMigration())
 	base := gitIn(t, dir, "rev-parse", "HEAD")
-	addEntry := func(id string) {
-		t.Helper()
-		files := map[string]string{}
-		content, err := os.ReadFile(filepath.Join(dir, migrationFile))
-		if err != nil {
-			t.Fatal(err)
-		}
-		files[migrationFile] = replaced(t, string(content), "## Wire behaviour\n",
+	withEntry := func(id string) map[string]string {
+		return map[string]string{migrationFile: replaced(t, fixtureGuide, "## Wire behaviour\n",
 			"## Wire behaviour\n\n<a id=\""+id+"\"></a>\n### "+id+": A change\n\n- v1: retries\n"+
-				"- v2: retries\n\n")
-		ids, err := os.ReadFile(filepath.Join(dir, idsFile))
-		if err != nil {
-			t.Fatal(err)
-		}
-		files[idsFile] = string(ids) + id + "\n"
-		writeFiles(t, dir, files)
+				"- v2: retries\n\n")}
 	}
-	addEntry("M-retry-1")
+	writeFiles(t, dir, withEntry("M-retry-1"))
 	commitAll(t, dir, "add M-retry-1")
 	code, out := runTool(t, system{}, "-mode", "migration", "-root", dir, "-ids-base", base)
 	wantRun(t, code, out, exitPassed)
 
 	// A commit that renumbers an entry drops its old ID.
-	for _, name := range []string{migrationFile, idsFile} {
-		content, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		writeFiles(t, dir, map[string]string{
-			name: strings.ReplaceAll(string(content), "M-retry-1", "M-retry-2"),
-		})
-	}
+	writeFiles(t, dir, withEntry("M-retry-2"))
 	renumbered := commitAll(t, dir, "renumber M-retry-1")
 	code, out = runTool(t, system{}, "-mode", "migration", "-root", dir, "-ids-base", base)
-	wantRun(t, code, out, exitFailed, "- commit "+renumbered[:12]+" removes M-retry-1 from "+
-		"tools/migration/ids.txt; an entry ID is never removed or renumbered: restore it, and "+
-		"give a new entry a new ID")
+	wantRun(t, code, out, exitFailed, "- commit "+renumbered[:12]+" removes the entry M-retry-1 "+
+		"from MIGRATION.md; an entry ID is never removed or renumbered: restore it, and give a "+
+		"new entry a new ID\n", "FAIL: 1 problem\n")
 	code, out = runTool(t, system{}, "-mode", "migration", "-root", dir)
 	wantRun(t, code, out, exitPassed)
 
 	// The working tree drops an ID of HEAD.
 	gitIn(t, dir, "reset", "--quiet", "--hard", base)
-	addEntry("M-retry-1")
+	writeFiles(t, dir, withEntry("M-retry-1"))
 	commitAll(t, dir, "add M-retry-1")
-	writeFiles(t, dir, map[string]string{
-		idsFile: fixtureMigration()[idsFile], migrationFile: fixtureGuide,
-	})
+	writeFiles(t, dir, map[string]string{migrationFile: fixtureGuide})
 	code, out = runTool(t, system{}, "-mode", "migration", "-root", dir, "-ids-base", "HEAD")
-	wantRun(t, code, out, exitFailed, "- the working tree removes M-retry-1 from "+
-		"tools/migration/ids.txt")
+	wantRun(t, code, out, exitFailed, "- the working tree removes the entry M-retry-1 from "+
+		"MIGRATION.md")
 
-	// A history that starts without ids.txt, as the pull request that adds it does.
+	// A history that starts without MIGRATION.md, as the pull request that adds it does.
 	empty := newRepo(t, map[string]string{"README.md": "v1\n"})
 	first := gitIn(t, empty, "rev-parse", "HEAD")
 	writeFiles(t, empty, fixtureMigration())
@@ -846,8 +721,8 @@ func TestIDsGrow(t *testing.T) {
 	code, out = runTool(t, system{}, "-mode", "migration", "-root", empty, "-ids-base", first)
 	wantRun(t, code, out, exitPassed)
 
-	// A range that holds a root commit, which has no ids.txt before it: the base is on a history
-	// of its own.
+	// A range that holds a root commit, which has no MIGRATION.md before it: the base is on a
+	// history of its own.
 	gitIn(t, empty, "checkout", "--quiet", "--orphan", "other")
 	gitIn(t, empty, "rm", "--quiet", "-r", "--cached", ".")
 	commitAll(t, empty, "an unrelated history")
@@ -858,13 +733,13 @@ func TestIDsGrow(t *testing.T) {
 
 	code, out = runTool(t, system{}, "-mode", "migration", "-root", dir, "-ids-base", "nope")
 	wantRun(t, code, out, exitDidNotRun, "DID NOT RUN: git rev-list --reverse nope..HEAD")
+}
 
-	// A commit of the range whose ids.txt cannot be read.
-	writeFiles(t, dir, map[string]string{idsFile: "bad id\n"})
-	bad := commitAll(t, dir, "break ids.txt")
-	writeFiles(t, dir, map[string]string{idsFile: fixtureMigration()[idsFile] + "M-retry-1\n"})
-	commitAll(t, dir, "fix ids.txt")
-	code, out = runTool(t, system{}, "-mode", "migration", "-root", dir, "-ids-base", base)
-	wantRun(t, code, out, exitDidNotRun, "DID NOT RUN: "+bad+":tools/migration/ids.txt:1: "+
-		"\"bad id\" is not an entry ID")
+func TestEntryIDs(t *testing.T) {
+	const content = "<a id=\"M-users-1\"></a>\n### M-users-1: A\n<a id=\"top\"></a>\n" +
+		"See <a id=\"M-users-2\"></a>\n<a id=\"M-users-0\"></a>\n<a id=\"M-api-keys-12\"></a>"
+	want := []string{"M-users-1", "M-api-keys-12"}
+	if got := entryIDs([]byte(content)); !slices.Equal(got, want) {
+		t.Errorf("entryIDs = %q, want %q", got, want)
+	}
 }

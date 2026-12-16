@@ -152,9 +152,8 @@ An Example has no `testing.T`, and pkg.go.dev shows all of its code. A package w
 the servers in its `TestMain` with `mockpermit.StartExample()`, registers the routes its Examples
 use, and puts the servers' URLs in package variables, such as `exampleAPIURL` and
 `examplePDPURL`, that the Examples pass to the client. `os.Exit(servers.Run(m))` then runs the
-tests and exits 1 when a server found a problem. `internal/testkit/mockpermit/exampletest` shows
-how. A package whose `TestMain` also writes the request record, as the root package's does,
-runs its tests through both:
+tests and exits 1 when a server found a problem. A package whose `TestMain` also writes the
+request record runs its tests through both, as the root package's `main_test.go` does:
 `os.Exit(mockpermit.RunRecorded(func() int { return servers.Run(m) }))`; see
 [API coverage](#api-coverage).
 
@@ -408,13 +407,7 @@ users to pin:
   only the generated client sends, and 30 whose route the spec does not have;
 - c: the 384 types of `pkg/models`, such as `models.UserRead`.
 
-apisurface writes the file from the module zip that the Go module proxy serves, after the
-checksum database verified it; do not edit it by hand. `TestRepositoryV1Surface` checks its
-counts. To write it again, which needs the network:
-
-```sh
-bin/apisurface -module github.com/permitio/permit-golang@v1.3.0
-```
+v1.3.0 does not change, so the list is final. `TestRepositoryV1Surface` checks its counts.
 
 ### Migration entries
 
@@ -434,9 +427,8 @@ What changed, and what to do.
 ```
 
 - The ID is `M-<area>-<n>`: the area in lower case, such as `users`, and the next number in that
-  area. Add it at the end of `tools/migration/ids.txt`, which lists every entry ID. An ID is never
-  removed, renumbered or reused, so that a link to an entry keeps working: the check fails when a
-  commit removes an ID from `ids.txt`.
+  area. An ID is never removed, renumbered or reused, so that a link to an entry keeps working:
+  the check fails when a commit removes the ID of an entry.
 - A `v1:` line names what changes in v1. When it starts with a backquote, its first term in
   backquotes is an id of `v1-surface.txt` or a `path.Match` pattern of ids, such as
   `api.Users.*`, and it must match at least one. Otherwise it is prose, such as the module path.
@@ -470,22 +462,12 @@ What changed, and what to do.
   start with `#` are read, so link an anchor inline. Links in fenced code blocks, to other files
   and to URLs are not checked.
 
-### Pending lines
-
-Until the entry for a part of the v1 API exists, a line of `tools/migration/pending.txt` assigns
-it to the area of v2 that will write the entry: an id or a pattern, then the area, such as
-`api.Users.* users`. Each line of `v1-surface.txt` must be in exactly one entry or one pending
-line. When you write an entry, remove what it covers from `pending.txt` in the same commit, and
-split a pattern when the entry covers only part of it. A pending line that matches nothing fails.
-A models type of v1 needs no entry once v2's `models` package exports a type of the same name:
-remove a pending line that names it, while a pattern such as `models.*` may keep matching it
-along with types that are still pending. A pending line that matches only such types fails.
-Release mode fails while `pending.txt` has a line that is not blank or a comment, since the
-release needs every v1 item to have its entry.
+Each line of `v1-surface.txt` must be in exactly one entry. A models type of v1 needs no entry
+when v2's `models` package exports a type of the same name.
 
 The appendix at the end of `MIGRATION.md` maps each models type of v1 to the v2 type or the entry
 that replaces it. apisurface writes it, and the check fails when it is out of date: after you
-change entries, pending lines or v2's models, run `bin/apisurface -mode migration -write`.
+change entries or v2's models, run `bin/apisurface -mode migration -write`.
 
 ### Breaking changes
 
@@ -507,13 +489,12 @@ Diff mode compares a pull request with its base, once both are v2, and counts as
 A breaking change fails `api-surface` unless the pull request has the `breaking` label. When the
 change is intended, add the label, describe the change in `CHANGELOG.md`, and run the job again:
 it reads the labels when it runs. Diff mode also fails when a commit of the pull request removes
-an entry ID from `ids.txt`.
+the ID of an entry from `MIGRATION.md`.
 
 Release mode checks the version of a release with gorelease, which `tools/go.mod` also pins,
 against the newest earlier tag of the same major version: with `-base=none` for the first one,
 allowing incompatible changes after a prerelease, and otherwise failing on an incompatible change
-or a version that does not follow from the changes. It also fails while `pending.txt` is not
-empty, as [Pending lines](#pending-lines) says. The [release workflow](#releases) runs it:
+or a version that does not follow from the changes. The [release workflow](#releases) runs it:
 
 ```sh
 go -C tools build -o ../bin/gorelease golang.org/x/exp/cmd/gorelease
@@ -550,7 +531,9 @@ It exits 0 when every test passed; 1 when a test failed or skipped, or an entry 
 ran in one of the files, a test that `.github/required-tests.txt` lists did not run, or the input
 is not `go test -json` output. A test may skip only with an entry in `.github/allowed-skips.txt`
 that names its ticket, the last day the skip is allowed and what must happen before the test can
-run again.
+run again. Add a test to `.github/required-tests.txt` when a check depends on it running: a package
+that `-run` filters out or a build constraint leaves out is caught only when one of its tests is
+listed there.
 
 ## Consumer checks and the module zip
 
@@ -1301,8 +1284,6 @@ specs never reach the module that applications download.
 | `lock.json` | Where each of the three came from (the URL, or the image and its digest), the day it was fetched, the sha256 of the spec as fetched and of the snapshot, and its number of operations. |
 | `pdp-container.extra.json` | What the container PDP serves without listing it in its `/openapi.json`: the AuthZEN, health and Trino routes, the facts catch-all and the compatibility mount of the facts routes, each with the file and line of the [PDP repository](https://github.com/permitio/PDP) at the image's tag that declares it. |
 | `elements-login.json` | The side schema of the login of Permit Elements, `POST /v2/auth/elements_login_as`, which the SDK sends and the control plane's published spec does not list: the operation, its request and reply models and its validation error, in the form of a snapshot, written by hand. The [drift tests](#model-drift) read it as the spec `elements-login`. |
-| `v1-routes.json` | The 91 routes of the control plane that v1.2.8 sent and the spec has, each with its operation ID, the line of v1.2.8 that holds the route, and the methods that send it. |
-| `v1-route-fixes.yaml` | The routes that v2 changes on purpose, each with the v1 method, the route v1 sent and v2's route, and the reason. |
 | `coverage.yaml` | The SDK's decision for every operation of the specs; see [API coverage](#api-coverage). |
 
 [tools/cmd/specsnap](tools/cmd/specsnap) writes and checks the three snapshots. A snapshot is the
@@ -1319,10 +1300,9 @@ A patch that finds its defect in other places fails with "the defect changed": u
 
 The tests check the snapshots: `TestCommittedSnapshots` runs `specsnap -verify`, which fails when
 a snapshot's sha256 or number of operations is not the one in `lock.json`, or a snapshot is not
-in canonical form, and `TestV1Routes`, `TestV1RouteFixes` and `TestContainerExtras` check the
-other files against the snapshots. specsnap exits 0 when the check passes, 1 when it fails, and 2
-when it did not run, such as on a spec with fewer operations than a complete one has. Build it and
-run it from the repository root:
+in canonical form, and `TestContainerExtras` checks `pdp-container.extra.json` against them.
+specsnap exits 0 when the check passes, 1 when it fails, and 2 when it did not run, such as on a
+spec with fewer operations than a complete one has. Build it and run it from the repository root:
 
 ```sh
 go -C tools build -o ../bin/specsnap ./cmd/specsnap
@@ -1354,8 +1334,7 @@ bin/specsnap -check-pdp http://127.0.0.1:7766 -image permitio/pdp-v2:<tag>@sha25
 ```
 
 When the image changes, check `pdp-container.extra.json` against the PDP repository at the new
-tag. When a refresh drops a route that `v1-routes.json` or `v1-route-fixes.yaml` names, their
-tests fail.
+tag.
 
 The `spec-drift` job of `ci.yml` runs every Monday (`WEEKLY_CRON`) and in the mode `weekly`. It
 runs `specsnap -check-live`, which fetches the control plane's and the cloud PDP's specs, makes
@@ -1659,12 +1638,11 @@ full-stack suite (see [Test tiers](#test-tiers)), in the same JSONL format, with
 the mode `local`. A dry-run request is no end-to-end evidence, and a report of records without a
 live request says so. apicoverage exits 0 when every rule holds; 1 on an undecided GA operation, a
 stale or untested row, a stage change, an SDK-only request that no row explains, an unused
-`sdk_only` entry, a row whose route the specs no longer list, a route of another shape than the one
-v1 sent (the names of parameters do not count) without an entry in `v1-route-fixes.yaml`, a template
-that does not fit its path or is the route of another row, a request to a test-only route, or a
-reason outside the vocabulary; and 2 when it could not check, such as on a record without its
-trailer, from tests that failed, with a path that holds a query, or with fewer requests than covered
-rows. `go -C tools doc ./cmd/apicoverage` describes every rule.
+`sdk_only` entry, a row whose route the specs no longer list, a template that does not fit its
+path or is the route of another row, a request to a test-only route, or a reason outside the
+vocabulary; and 2 when it could not check, such as on a record without its trailer, from tests that
+failed, with a path that holds a query, or with fewer requests than covered rows.
+`go -C tools doc ./cmd/apicoverage` describes every rule.
 
 The `api-coverage` job of `ci.yml` runs these steps offline on every pull request and push to
 `master`, adds the record of `TestCloud`'s [dry run](#end-to-end-tests) and
@@ -2510,8 +2488,7 @@ on the environment of the client's scope, and a list whose options filter it: `r
    one that would change what the cloud lane runs in; see [End-to-end tests](#end-to-end-tests).
    Name the subtest of a new scenario in `.github/required-tests.txt`, and in
    `tools/e2e/required.txt` when a run against the PDP container selects it.
-8. Add its entries to `CHANGELOG.md` and `MIGRATION.md`, and remove what the `MIGRATION.md` entries
-   cover from `tools/migration/pending.txt`; see
+8. Add its entries to `CHANGELOG.md` and `MIGRATION.md`; see
    [Public surface and migration](#public-surface-and-migration).
 
 A call sends its request again as `internal/transport/retry.go` decides from the operation's
@@ -2537,9 +2514,9 @@ does before `v2.0.0`. Before a release, in a pull request:
 - The version's heading in `CHANGELOG.md` no longer says `(unreleased)`; a release candidate may
   keep it. A release that raises the `go` line of `go.mod` is a minor release, and its entry says
   so in a compatibility note.
-- `tools/migration/pending.txt` and `tools/e2e/pending.txt` have no line other than blank lines
-  and comments, and `apisurface -mode release` passes: gorelease checks that the version follows
-  from the changes since the newest earlier tag of v2; see [Breaking changes](#breaking-changes).
+- `tools/e2e/pending.txt` has no line other than blank lines and comments, and
+  `apisurface -mode release` passes: gorelease checks that the version follows from the changes
+  since the newest earlier tag of v2; see [Breaking changes](#breaking-changes).
 
 ### Publishing a release
 
@@ -2662,8 +2639,6 @@ request, on its head. It never tags, creates a release or reads a secret, and ne
   the `env` of the commit's `ci.yml`, which `validate` requires, and each phase of
   `tools/e2e/local-only.txt`;
 - `apisurface -mode migration`;
-- `migration-pending`: `tools/migration/pending.txt` has no line other than blank lines and
-  comments, as `apisurface -mode release` requires;
 - `zipcheck -version v<Version>-dryrun -out`, which builds the module zip of `HEAD` for a version
   that is never published;
 - `release-verify.sh` against a module proxy in a directory that serves that zip,

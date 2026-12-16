@@ -13,19 +13,11 @@ func TestBadArgs(t *testing.T) {
 		want string
 	}{
 		"no mode": {
-			want: "DID NOT RUN: -mode \"\" is not migration, diff, pr or release; or give -module",
+			want: "DID NOT RUN: -mode \"\" is not migration, diff, pr or release",
 		},
 		"an unknown mode": {
 			args: []string{"-mode", "check"},
 			want: "-mode \"check\" is not migration, diff, pr or release",
-		},
-		"the module mode by name": {
-			args: []string{"-mode", "module"},
-			want: "-mode \"module\" is not migration, diff, pr or release",
-		},
-		"both -module and -mode": {
-			args: []string{"-module", "example.com/sdk@v1.0.0", "-mode", "migration"},
-			want: "DID NOT RUN: give -module or -mode, not both",
 		},
 		"an argument": {
 			args: []string{"-mode", "migration", "extra"},
@@ -39,10 +31,6 @@ func TestBadArgs(t *testing.T) {
 			args: []string{"-mode", "migration", "-base", "HEAD", "-apidiff", "x"},
 			want: "DID NOT RUN: -mode migration does not take -apidiff, -base",
 		},
-		"a mode flag with -module": {
-			args: []string{"-module", "example.com/sdk@v1.0.0", "-root", "."},
-			want: "DID NOT RUN: -module does not take -root",
-		},
 		"-write in diff mode": {
 			args: []string{"-mode", "diff", "-base", "HEAD", "-apidiff", "x", "-write"},
 			want: "DID NOT RUN: -mode diff does not take -write",
@@ -54,14 +42,6 @@ func TestBadArgs(t *testing.T) {
 		"-version in migration mode": {
 			args: []string{"-mode", "migration", "-version", "v2.0.0"},
 			want: "DID NOT RUN: -mode migration does not take -version",
-		},
-		"an empty -spec": {
-			args: []string{"-module", "example.com/sdk@v1.0.0", "-spec", ""},
-			want: "DID NOT RUN: -spec and -out must name files",
-		},
-		"an empty -out": {
-			args: []string{"-module", "example.com/sdk@v1.0.0", "-out", ""},
-			want: "DID NOT RUN: -spec and -out must name files",
 		},
 		"an empty -root": {
 			args: []string{"-mode", "migration", "-root", ""},
@@ -140,13 +120,14 @@ func TestPullRequestMode(t *testing.T) {
 		commitAll(t, dir, "v2")
 		code, out := runTool(t, system{}, "-mode", "pr", "-root", dir, "-base", base)
 		wantRun(t, code, out, exitPassed, "the base is example.com/sdk and the working tree "+
-			"example.com/sdk/v2: migration mode\n", "PASS: each of the 9 v1 items is covered once")
+			"example.com/sdk/v2: migration mode\n", "PASS: each of the 4 v1 items is covered once")
 
-		// Migration mode checks that ids.txt only grew since the base.
-		writeFiles(t, dir, map[string]string{idsFile: "M-module-1\nM-users-1\nM-models-1\n"})
+		// Migration mode checks that no entry ID is dropped since the base.
+		writeFiles(t, dir, map[string]string{migrationFile: strings.ReplaceAll(fixtureGuide,
+			"M-members-1", "M-members-2")})
 		code, out = runTool(t, system{}, "-mode", "pr", "-root", dir, "-base", base)
-		wantRun(t, code, out, exitFailed, "- the working tree removes M-members-1 from "+
-			"tools/migration/ids.txt", "M-members-1 is not in tools/migration/ids.txt")
+		wantRun(t, code, out, exitFailed, "- the working tree removes the entry M-members-1 "+
+			"from MIGRATION.md")
 	})
 	t.Run("a base of the same module", func(t *testing.T) {
 		t.Parallel()
@@ -197,11 +178,4 @@ func TestPullRequestMode(t *testing.T) {
 		wantRun(t, code, out, exitDidNotRun, "DID NOT RUN: git ls-tree --name-only nope -- "+
 			"go.mod: ")
 	})
-}
-
-func TestModuleMode(t *testing.T) {
-	// A wrong module argument stops before anything is downloaded.
-	code, out := runTool(t, system{}, "-module", "example.com/sdk")
-	wantRun(t, code, out, exitDidNotRun, "DID NOT RUN: -module \"example.com/sdk\" is not "+
-		"<module path>@<version>\n")
 }

@@ -3,49 +3,30 @@
 //
 // Usage:
 //
-//	apisurface -module <module path>@<version> [-spec file] [-out file]
 //	apisurface -mode migration [-root dir] [-ids-base rev] [-write]
 //	apisurface -mode diff -base rev -apidiff file [-breaking-label] [-root dir]
 //	apisurface -mode pr -base rev [-apidiff file] [-breaking-label] [-root dir]
 //	apisurface -mode release -version vX.Y.Z -gorelease file [-root dir]
 //
 // -root names the repository root, the current directory by default; the paths below are
-// relative to it. apisurface runs git and the go command, and in the modes that need them the
-// apidiff and gorelease that tools/go.mod pins, built with go -C tools build.
+// relative to it. apisurface runs git, and in the modes that need them the apidiff and gorelease
+// that tools/go.mod pins, built with go -C tools build.
 //
 // # The v1 surface
 //
-// -module writes tools/migration/v1-surface.txt (-out), the parts of the v1 API that the
-// migration check counts, from one module version, github.com/permitio/permit-golang@v1.3.0. It
-// downloads the version's zip with go mod download, which verifies it against the checksum
-// database (GOSUMDB), into an empty module cache of its own; it refuses to run with GOSUMDB=off,
-// and runs the go command with GOENV=off and without GONOSUMDB, GOPRIVATE, GONOPROXY, GOINSECURE
-// and GOFLAGS. It reads three blocks from the zip's Go files, tests left out:
-//
-//   - a: every exported type, function, constant, variable and method of pkg/api, pkg/config,
-//     pkg/enforcement, pkg/errors and pkg/permit, as <package>.<name> or
-//     <package>.<type>.<method>.
-//   - b: the operations of the generated client in pkg/openapi that only it sends: those that the
-//     packages of block a never call through a service of its APIClient, and every operation
-//     whose route the API spec (-spec, tools/specs/control-plane.json) does not have, each as
-//     openapi.<service>.<operation> with its route.
-//   - c: every exported type of pkg/models, as models.<name>.
-//
-// A missing package, a file with a build constraint, an operation whose route cannot be read
-// and an empty block stop it.
+// tools/migration/v1-surface.txt lists the parts of the v1 API that the migration check counts,
+// those of v1.3.0, in three blocks: a, the exported identifiers of v1's hand-written packages; b,
+// operations that only its generated client sends; and c, the types of pkg/models. Its header
+// describes a line of each.
 //
 // # Migration mode
 //
-// Every v1 item, a line of v1-surface.txt, must be covered exactly once: by an entry of
-// MIGRATION.md whose v1: line names it, or by a line of tools/migration/pending.txt, which
-// assigns it to the area of v2 that will write its entry. A models type (block c) is also
-// covered when v2's models package exports a type of the same name. Migration mode fails when:
+// Every v1 item, a line of v1-surface.txt, must be covered exactly once, by an entry of
+// MIGRATION.md whose v1: line names it. A models type (block c) is also covered when v2's models
+// package exports a type of the same name. Migration mode fails when:
 //
-//   - an item is covered by nothing, or more than once: by two entries, two pending lines, or an
-//     entry and a pending line;
-//   - a pending line matches only models types that v2 exports under the same name, which need
-//     no pending line; a pattern may match such a type as long as it matches another item;
-//   - a v1: line's reference or a pending line's pattern matches no item;
+//   - an item is covered by nothing, or more than once;
+//   - a v1: line's reference matches no item;
 //   - an entry is malformed. An entry starts with its anchor, <a id="M-<area>-<n>"></a>, alone on
 //     a line, then its heading, ### M-<area>-<n>: <title>, under one of the bucket sections
 //     ## Compatibility, ## API and ## Wire behaviour. Its fields are list items: one or more
@@ -64,9 +45,8 @@
 //     upstream or EAP;
 //   - a line of an entry, from its heading to the next anchor or heading, contains secret,
 //     exposes or vulnerab, in any case;
-//   - tools/migration/ids.txt does not list exactly the IDs of the entries, each once; with
-//     -ids-base, a commit after rev up to HEAD, or the working tree, drops an ID from the
-//     ids.txt before it: an ID may only be added;
+//   - with -ids-base, a commit after rev up to HEAD, or the working tree, drops the ID of an
+//     entry from the MIGRATION.md before it: an ID may only be added;
 //   - a link of MIGRATION.md, CHANGELOG.md or README.md to an anchor of one of them, #<anchor>
 //     in the same file or <file>#<anchor>, names no anchor of that file: the id of an
 //     <a id="..."> tag, or the anchor that GitHub gives a heading, its text in lower case,
@@ -82,8 +62,7 @@
 //     them, and none may have the mark;
 //   - the models appendix of MIGRATION.md, between <!-- apisurface:models:begin --> and
 //     <!-- apisurface:models:end -->, differs from the one apisurface writes: a table of each
-//     models type of v1 that an entry or a v2 type of the same name covers, and the number of
-//     types still pending. -write rewrites it.
+//     models type of v1 that an entry or a v2 type of the same name covers. -write rewrites it.
 //
 // # Diff mode
 //
@@ -97,7 +76,7 @@
 // at models.<type>.fields.<field>.required of the map, which may be missing from both commits.
 // With -breaking-label, which says that the pull request has the breaking label, breaking
 // changes are listed and pass. Diff mode also fails when a commit after -base, or the working
-// tree, drops an ID from ids.txt.
+// tree, drops the ID of an entry from MIGRATION.md.
 //
 // # Pull request mode
 //
@@ -111,20 +90,17 @@
 // git tag of the same major version before it: with -base=none -version=<version> when there is
 // none; with -base=<tag> when that tag is a prerelease, which lists incompatible changes and
 // allows them; and with -base=<tag> -version=<version> otherwise, which fails on an incompatible
-// change and on a version that does not follow from the changes. It also fails while
-// tools/migration/pending.txt has a line that is not blank or a comment: the release needs every
-// v1 item to have its entry in MIGRATION.md.
+// change and on a version that does not follow from the changes.
 //
 // The last line apisurface prints is its verdict: PASS, FAIL or DID NOT RUN, then a colon and
 // what it found. The exit codes:
 //
-//	0  the v1 surface was written, or the check passed
+//	0  the check passed
 //	1  the check failed: migration mode found a problem, diff mode found a breaking change
-//	   without -breaking-label or a dropped entry ID, or gorelease rejected the version or
-//	   pending.txt is not empty
-//	2  apisurface did not run: the command line is wrong; a file, a commit or the module cannot
-//	   be read; the download or its verification failed; v1-surface.txt or the v2 surface cannot
-//	   be parsed; or apidiff or gorelease did not complete
+//	   without -breaking-label or a dropped entry ID, or gorelease rejected the version
+//	2  apisurface did not run: the command line is wrong; a file or a commit cannot be read;
+//	   v1-surface.txt or the v2 surface cannot be parsed; or apidiff or gorelease did not
+//	   complete
 //
 // Build it before use, because go run reports every non-zero exit as 1:
 //
@@ -156,15 +132,13 @@ func main() {
 
 // options is the command line.
 type options struct {
-	module, spec, out                  string
 	mode, root, idsBase, base, apidiff string
 	gorelease, version                 string
 	write, breakingLabel               bool
 }
 
-// modeFlags lists the flags each mode takes, -module's included.
+// modeFlags lists the flags each mode takes.
 var modeFlags = map[string][]string{
-	"module":    {"module", "spec", "out"},
 	"migration": {"mode", "root", "ids-base", "write"},
 	"diff":      {"mode", "root", "base", "apidiff", "breaking-label"},
 	"pr":        {"mode", "root", "base", "apidiff", "breaking-label"},
@@ -177,13 +151,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, sys syste
 	if err != nil {
 		printVerdict(stdout, "DID NOT RUN", err.Error())
 		return exitDidNotRun
-	}
-	if opts.module != "" {
-		if err := generate(ctx, opts, stdout, sys); err != nil {
-			printVerdict(stdout, "DID NOT RUN", err.Error())
-			return exitDidNotRun
-		}
-		return exitPassed
 	}
 	r := &report{out: stdout}
 	switch opts.mode {
@@ -203,15 +170,10 @@ func parseArgs(args []string, stderr io.Writer) (options, error) {
 	var opts options
 	flags := flag.NewFlagSet("apisurface", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	flags.StringVar(&opts.module, "module", "",
-		"write the v1 surface of this `module path@version`")
-	flags.StringVar(&opts.spec, "spec", "tools/specs/control-plane.json",
-		"the API spec `file` that block b's routes are looked up in")
-	flags.StringVar(&opts.out, "out", surfaceFile, "the v1 surface `file` to write")
 	flags.StringVar(&opts.mode, "mode", "", "the check: migration, diff, pr or release")
 	flags.StringVar(&opts.root, "root", ".", "the repository root `directory`")
 	flags.StringVar(&opts.idsBase, "ids-base", "",
-		"check that ids.txt only grew in the commits after this `rev`")
+		"check that no commit after this `rev` drops an entry ID from MIGRATION.md")
 	flags.BoolVar(&opts.write, "write", false, "rewrite the models appendix of MIGRATION.md")
 	flags.StringVar(&opts.base, "base", "", "the base `rev` of the pull request")
 	flags.StringVar(&opts.apidiff, "apidiff", "", "the apidiff `binary`")
@@ -225,49 +187,32 @@ func parseArgs(args []string, stderr io.Writer) (options, error) {
 	if flags.NArg() > 0 {
 		return options{}, fmt.Errorf("unexpected arguments %q", flags.Args())
 	}
-	mode := opts.mode
-	switch {
-	case opts.module != "" && mode != "":
-		return options{}, errors.New("give -module or -mode, not both")
-	case opts.module != "":
-		mode = "module"
-	case modeFlags[mode] == nil || mode == "module":
-		return options{}, fmt.Errorf("-mode %q is not migration, diff, pr or release; or give "+
-			"-module", mode)
+	if modeFlags[opts.mode] == nil {
+		return options{}, fmt.Errorf("-mode %q is not migration, diff, pr or release", opts.mode)
 	}
 	var extra []string
 	flags.Visit(func(f *flag.Flag) {
-		if !slices.Contains(modeFlags[mode], f.Name) {
+		if !slices.Contains(modeFlags[opts.mode], f.Name) {
 			extra = append(extra, "-"+f.Name)
 		}
 	})
 	if len(extra) > 0 {
-		return options{}, fmt.Errorf("%s does not take %s", modeName(mode),
+		return options{}, fmt.Errorf("-mode %s does not take %s", opts.mode,
 			strings.Join(extra, ", "))
 	}
-	return opts, checkModeArgs(mode, opts)
-}
-
-// modeName names a mode for a message.
-func modeName(mode string) string {
-	if mode == "module" {
-		return "-module"
-	}
-	return "-mode " + mode
+	return opts, checkModeArgs(opts)
 }
 
 // checkModeArgs checks the flags a mode needs.
-func checkModeArgs(mode string, opts options) error {
+func checkModeArgs(opts options) error {
 	switch {
-	case mode == "module" && (opts.spec == "" || opts.out == ""):
-		return errors.New("-spec and -out must name files")
 	case opts.root == "":
 		return errors.New("-root is empty")
-	case (mode == "diff" || mode == "pr") && opts.base == "":
-		return fmt.Errorf("-mode %s needs -base, the pull request's base commit", mode)
-	case mode == "diff" && opts.apidiff == "":
+	case (opts.mode == "diff" || opts.mode == "pr") && opts.base == "":
+		return fmt.Errorf("-mode %s needs -base, the pull request's base commit", opts.mode)
+	case opts.mode == "diff" && opts.apidiff == "":
 		return errors.New("-mode diff needs -apidiff, the apidiff binary")
-	case mode == "release" && (opts.version == "" || opts.gorelease == ""):
+	case opts.mode == "release" && (opts.version == "" || opts.gorelease == ""):
 		return errors.New("-mode release needs -version and -gorelease, the gorelease binary")
 	}
 	return nil
@@ -327,7 +272,7 @@ func migrationMode(ctx context.Context, opts options, sys system, r *report) {
 	problems, cov := checkMigration(in)
 	r.problems = problems
 	if opts.idsBase != "" {
-		dropped, err := sys.checkIDsGrow(ctx, opts.root, opts.idsBase, in.ids)
+		dropped, err := sys.checkIDsKept(ctx, opts.root, opts.idsBase)
 		if err != nil {
 			r.notRun = err
 			return
@@ -352,15 +297,13 @@ func migrationMode(ctx context.Context, opts options, sys system, r *report) {
 		}
 	}
 	counts := blockCounts(in.items)
-	byEntry, byPending, bySameName, uncovered := 0, 0, 0, 0
+	byEntry, bySameName, uncovered := 0, 0, 0
 	for _, it := range in.items {
 		switch {
-		case len(cov.entries[it.id]) > 0:
+		case len(cov[it.id]) > 0:
 			byEntry++
 		case sameNameInV2(it, in.v2):
 			bySameName++
-		case len(cov.pending[it.id]) > 0:
-			byPending++
 		default:
 			uncovered++
 		}
@@ -370,9 +313,9 @@ func migrationMode(ctx context.Context, opts options, sys system, r *report) {
 		byNothing = fmt.Sprintf(", %d covered by nothing", uncovered)
 	}
 	fmt.Fprintf(r.out, "v1 surface: %d identifiers (a), %d operations (b), %d models types (c); "+
-		"%d in entries, %d pending, %d by a v2 models type of the same name%s; %d entries, %d "+
-		"pending lines\n", counts[blockIdentifiers], counts[blockOperations], counts[blockModels],
-		byEntry, byPending, bySameName, byNothing, len(in.guide.entries), len(in.pending))
+		"%d in entries, %d by a v2 models type of the same name%s; %d entries\n",
+		counts[blockIdentifiers], counts[blockOperations], counts[blockModels], byEntry,
+		bySameName, byNothing, len(in.guide.entries))
 	r.passed = fmt.Sprintf("each of the %d v1 items is covered once, every entry is well "+
 		"formed, and every link to an anchor resolves", len(in.items))
 }
@@ -394,13 +337,7 @@ func runDiff(ctx context.Context, opts options, sys system, r *report, modulePat
 		r.notRun = err
 		return
 	}
-	current, problems, err := readIDsFile(opts.root)
-	if err != nil {
-		r.notRun = err
-		return
-	}
-	r.problems = append(r.problems, problems...)
-	dropped, err := sys.checkIDsGrow(ctx, opts.root, opts.base, current)
+	dropped, err := sys.checkIDsKept(ctx, opts.root, opts.base)
 	if err != nil {
 		r.notRun = err
 		return
@@ -433,16 +370,6 @@ func counted(n int, noun string) string {
 		return "1 " + noun
 	}
 	return fmt.Sprintf("%d %ss", n, noun)
-}
-
-// readIDsFile reads the working tree's ids.txt.
-func readIDsFile(root string) ([]string, []string, error) {
-	f, err := os.Open(filepath.Join(root, idsFile))
-	if err != nil {
-		return nil, nil, err
-	}
-	defer f.Close()
-	return parseIDs(f, idsFile)
 }
 
 // prMode runs migration mode when -base is of another module path, and diff mode otherwise.
@@ -498,15 +425,5 @@ func releaseMode(ctx context.Context, opts options, sys system, r *report) {
 			opts.version, counted(len(res.incompatible), "incompatible change"), res.base)
 	default:
 		r.passed = fmt.Sprintf("gorelease accepts %s against %s", opts.version, res.base)
-	}
-	pending, err := countPending(opts.root)
-	if err != nil {
-		r.notRun = err
-		return
-	}
-	if pending > 0 {
-		r.failf("%s still has %s: the release needs every v1 item to have its entry in %s; "+
-			"write the entries and remove the lines", pendingFile, counted(pending, "line"),
-			migrationFile)
 	}
 }

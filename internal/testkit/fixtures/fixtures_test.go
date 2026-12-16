@@ -119,9 +119,8 @@ func TestLoneSurrogate(t *testing.T) {
 	if err := json.Unmarshal([]byte(LoneSurrogateJSON), &decoded); err != nil {
 		t.Fatal(err)
 	}
-	if decoded != LoneSurrogateDecoded || LoneSurrogateDecoded != "\ufffd" {
-		t.Errorf("decoding %s = %q, LoneSurrogateDecoded = %q, want U+FFFD for both",
-			LoneSurrogateJSON, decoded, LoneSurrogateDecoded)
+	if decoded != "\ufffd" {
+		t.Errorf("decoding %s = %q, want U+FFFD", LoneSurrogateJSON, decoded)
 	}
 }
 

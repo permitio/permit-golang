@@ -15,9 +15,6 @@
 #              each phase of tools/e2e/local-only.txt passed. So the tree decides: the version,
 #              the changelog, tools/e2e/pending.txt and the lists that validate reads.
 #   migration  bin/apisurface -mode migration: MIGRATION.md covers the v1 API.
-#   migration-pending
-#              tools/migration/pending.txt has no line other than blank lines and comments,
-#              lines whose first field starts with #, as apisurface -mode release requires.
 #   zipcheck   bin/zipcheck -version v<Version>-dryrun -out <zip>: builds the module zip of HEAD
 #              for a version that is never published, checks it, and prints its h1: hash.
 #   verify     .github/scripts/release-verify.sh <module>@v<Version>-dryrun <h1>, as the verify
@@ -108,18 +105,6 @@ echo "release-dryrun: migration"
 code=0
 "$bin/apisurface" -mode migration -root "$root" || code=$?
 record migration "$code"
-
-echo "release-dryrun: migration-pending"
-code=0
-pending=$(awk 'NF && $1 !~ /^#/ { n++ } END { print n + 0 }' \
-  "$root/tools/migration/pending.txt") || code=2
-if [[ $code -eq 0 && $pending -gt 0 ]]; then
-  echo "release-dryrun: tools/migration/pending.txt still lists v1 items (lines that are not" \
-    "blank or a comment: $pending): a release needs every v1 item to have its entry in" \
-    "MIGRATION.md, as apisurface -mode release checks; write the entries and remove the lines"
-  code=1
-fi
-record migration-pending "$code"
 
 echo "release-dryrun: zipcheck $zipversion"
 code=0

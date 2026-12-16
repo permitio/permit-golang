@@ -258,48 +258,6 @@ func TestRowMatchesMethod(t *testing.T) {
 	}
 }
 
-func TestShape(t *testing.T) {
-	for route, want := range map[string]string{
-		"GET /v2/users/{user_id}":            "GET /v2/users/{}",
-		"GET /v2/{proj_id}/x/{id}/":          "GET /v2/{}/x/{}/",
-		"ANY /facts/{full_path}":             "ANY /facts/{}",
-		"GET /v2/users":                      "GET /v2/users",
-		"DELETE /v2/{a}/{b}/roles/{role_id}": "DELETE /v2/{}/{}/roles/{}",
-	} {
-		if got := shape(route); got != want {
-			t.Errorf("shape(%q) = %q, want %q", route, got, want)
-		}
-	}
-}
-
-func TestV1SeedAllows(t *testing.T) {
-	seed := v1Seed{
-		routes: map[string]string{"get_user": "GET /v2/users/{user_id}"},
-		fixes:  map[string][]string{"GET /v2/users/{}": {"GET /v2/members/{}"}},
-	}
-	for _, tc := range []struct {
-		id, route string
-		want      bool
-	}{
-		{"get_user", "GET /v2/users/{user_id}", true},
-		{"get_user", "GET /v2/users/{id}", true},
-		{"get_user", "GET /v2/members/{member_key}", true},
-		{"get_user", "GET /v2/users/{user_id}/x", false},
-		{"get_user", "GET /v2/users/u", false},
-		{"get_user", "POST /v2/users/{user_id}", false},
-		{"get_user", "POST /v2/members/{member_key}", false},
-		{"list_users", "GET /v2/anything", true},
-	} {
-		v1, got := seed.allows(tc.id, tc.route)
-		if got != tc.want {
-			t.Errorf("allows(%q, %q) = %v, want %v", tc.id, tc.route, got, tc.want)
-		}
-		if tc.id == "get_user" && v1 != "GET /v2/users/{user_id}" {
-			t.Errorf("allows(%q, %q) returned v1's route %q", tc.id, tc.route, v1)
-		}
-	}
-}
-
 func TestStageOf(t *testing.T) {
 	for _, tc := range []struct {
 		op   openAPIOperation
@@ -346,6 +304,7 @@ func coveredRequests(t *testing.T, specs string) []string {
 		t.Fatal(err)
 	}
 	var lines []string
+	names := strings.NewReplacer("{", "", "}", "")
 	for _, r := range append(slices.Clone(cov.ControlPlane), cov.PDP...) {
 		if r.Status != statusCovered {
 			continue
@@ -360,10 +319,7 @@ func coveredRequests(t *testing.T, specs string) []string {
 		if i < 0 {
 			t.Fatalf("%s takes none of the methods %v", r.name(), routeMethods)
 		}
-		path := paramSegment.ReplaceAllStringFunc(r.path, func(p string) string {
-			return strings.Trim(p, "{}")
-		})
-		lines = append(lines, wireLine(target, routeMethods[i], r.path, path))
+		lines = append(lines, wireLine(target, routeMethods[i], r.path, names.Replace(r.path)))
 	}
 	return lines
 }

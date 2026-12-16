@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -17,8 +18,6 @@ import (
 // The files of the migration check, relative to the repository root.
 const (
 	surfaceFile   = "tools/migration/v1-surface.txt"
-	pendingFile   = "tools/migration/pending.txt"
-	idsFile       = "tools/migration/ids.txt"
 	migrationFile = "MIGRATION.md"
 )
 
@@ -81,8 +80,6 @@ var (
 	entryID = regexp.MustCompile(`^M-[a-z][a-z0-9]*(?:-[a-z][a-z0-9]*)*-[1-9][0-9]*$`)
 	// anchorLine matches the anchor that starts an entry.
 	anchorLine = regexp.MustCompile(`^<a id="([^"]*)"></a>$`)
-	// areaName matches the area of a pending line.
-	areaName = regexp.MustCompile(`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`)
 )
 
 // entry is an entry of MIGRATION.md.
@@ -317,39 +314,16 @@ func reference(value string) string {
 const unclosedProblem = "starts with a backquote that does not enclose a reference; name an " +
 	"id in backquotes, or write prose that does not start with a backquote"
 
-// pending is a line of pending.txt: a v1 id or pattern and the v2 area that will write its
-// entry.
-type pending struct {
-	pattern, area string
-	line          int
-}
-
-// where names the pending line for a message.
-func (p pending) where() string {
-	return fmt.Sprintf("%s:%d", pendingFile, p.line)
-}
-
-// parsePending parses pending.txt and returns its lines and the problems with them.
-func parsePending(r io.Reader) ([]pending, []string, error) {
-	var lines []pending
-	var problems []string
-	err := eachLine(r, func(n int, line string) {
-		fields := strings.Fields(line)
-		switch {
-		case len(fields) != 2:
-			problems = append(problems, fmt.Sprintf("%s:%d: %q is not <id or pattern> <area>",
-				pendingFile, n, line))
-		case !validPattern(fields[0]):
-			problems = append(problems, fmt.Sprintf("%s:%d: %q is not a valid pattern",
-				pendingFile, n, fields[0]))
-		case !areaName.MatchString(fields[1]):
-			problems = append(problems, fmt.Sprintf("%s:%d: the area %q is not lower-case words "+
-				"joined by hyphens, such as users or api-keys", pendingFile, n, fields[1]))
-		default:
-			lines = append(lines, pending{pattern: fields[0], area: fields[1], line: n})
+// entryIDs returns the entry IDs that the anchors of MIGRATION.md's content name, in order.
+func entryIDs(content []byte) []string {
+	var ids []string
+	for line := range strings.Lines(string(content)) {
+		m := anchorLine.FindStringSubmatch(strings.TrimSuffix(line, "\n"))
+		if m != nil && entryID.MatchString(m[1]) {
+			ids = append(ids, m[1])
 		}
-	})
-	return lines, problems, err
+	}
+	return ids
 }
 
 // eachLine calls fn with each line of r, numbered from 1, but blank lines and lines that start
@@ -372,35 +346,13 @@ func validPattern(s string) bool {
 	return err == nil
 }
 
-// parseIDs parses ids.txt: one entry ID per line. It returns the IDs in order and the problems:
-// a malformed or repeated ID.
-func parseIDs(r io.Reader, name string) ([]string, []string, error) {
-	var ids, problems []string
-	seen := map[string]bool{}
-	err := eachLine(r, func(n int, line string) {
-		switch {
-		case !entryID.MatchString(line):
-			problems = append(problems, fmt.Sprintf("%s:%d: %q is not an entry ID, M-<area>-<n>",
-				name, n, line))
-		case seen[line]:
-			problems = append(problems, fmt.Sprintf("%s:%d: %s is listed twice", name, n, line))
-		default:
-			seen[line] = true
-			ids = append(ids, line)
-		}
-	})
-	return ids, problems, err
-}
-
 // migrationInput is what the migration check reads.
 type migrationInput struct {
 	items []item
 	guide guide
 	// docs maps MIGRATION.md, CHANGELOG.md and README.md to their headings, anchors and links.
-	docs    map[string]markdown
-	pending []pending
-	ids     []string
-	v2      v2Surface
+	docs map[string]markdown
+	v2   v2Surface
 	// problems are those that parsing found.
 	problems []string
 }
@@ -420,9 +372,7 @@ func readMigration(root string) (migrationInput, error) {
 	if err != nil {
 		return in, err
 	}
-	var problems []string
-	in.guide, problems = parseGuide(content)
-	in.problems = append(in.problems, problems...)
+	in.guide, in.problems = parseGuide(content)
 	in.docs = map[string]markdown{migrationFile: parseMarkdown(migrationFile, content)}
 	for _, name := range []string{changelogFile, readmeFile} {
 		if content, err = os.ReadFile(filepath.Join(root, name)); err != nil {
@@ -430,39 +380,18 @@ func readMigration(root string) (migrationInput, error) {
 		}
 		in.docs[name] = parseMarkdown(name, content)
 	}
-	content, err = os.ReadFile(filepath.Join(root, pendingFile))
-	if err != nil {
-		return in, err
-	}
-	if in.pending, problems, err = parsePending(bytes.NewReader(content)); err != nil {
-		return in, err
-	}
-	in.problems = append(in.problems, problems...)
-	content, err = os.ReadFile(filepath.Join(root, idsFile))
-	if err != nil {
-		return in, err
-	}
-	if in.ids, problems, err = parseIDs(bytes.NewReader(content), idsFile); err != nil {
-		return in, err
-	}
-	in.problems = append(in.problems, problems...)
 	in.v2, err = readV2Surface(root)
 	return in, err
 }
 
-// coverage is how each v1 item is covered.
-type coverage struct {
-	// entries maps an item's id to the entries whose v1: lines match it.
-	entries map[string][]entry
-	// pending maps an item's id to the pending lines that match it.
-	pending map[string][]pending
-}
+// coverage maps the id of a v1 item to the entries whose v1: lines match it.
+type coverage map[string][]entry
 
 // checkMigration returns the problems of the migration check: every rule that the package
 // documentation lists for migration mode.
 func checkMigration(in migrationInput) ([]string, coverage) {
 	problems := slices.Clone(in.problems)
-	cov := coverage{entries: map[string][]entry{}, pending: map[string][]pending{}}
+	cov := coverage{}
 	for _, e := range in.guide.entries {
 		covers := false
 		for _, v1 := range e.v1 {
@@ -482,42 +411,14 @@ func checkMigration(in migrationInput) ([]string, coverage) {
 					ref, problem))
 			}
 			for _, id := range ids {
-				cov.entries[id] = append(cov.entries[id], e)
+				cov[id] = append(cov[id], e)
 			}
 		}
 		problems = append(problems, checkV2(e, covers, in.v2)...)
 	}
-	byID := map[string]item{}
-	for _, it := range in.items {
-		byID[it.id] = it
-	}
-	for _, p := range in.pending {
-		ids, problem := match(in.items, p.pattern)
-		if problem != "" {
-			problems = append(problems, fmt.Sprintf("%s: %s %s; remove the line", p.where(),
-				p.pattern, problem))
-		}
-		needed := false
-		for _, id := range ids {
-			cov.pending[id] = append(cov.pending[id], p)
-			needed = needed || !sameNameInV2(byID[id], in.v2)
-		}
-		if needed || len(ids) == 0 {
-			continue
-		}
-		if len(ids) == 1 && ids[0] == p.pattern {
-			problems = append(problems, fmt.Sprintf("%s: v2 exports %s, a models type of the same "+
-				"name, which needs no pending line; remove the line", p.where(), p.pattern))
-			continue
-		}
-		problems = append(problems, fmt.Sprintf("%s: %s matches only models types that v2 "+
-			"exports under the same name, which need no pending line; remove the line", p.where(),
-			p.pattern))
-	}
 	for _, it := range in.items {
 		problems = append(problems, checkCovered(it, cov, in.v2)...)
 	}
-	problems = append(problems, checkIDs(in.guide.entries, in.ids)...)
 	problems = append(problems, checkLinks(in.docs)...)
 	problems = append(problems, checkFixedList(in.guide, in.docs[migrationFile],
 		listedWithoutMark)...)
@@ -656,91 +557,45 @@ func sameNameInV2(it item, v2 v2Surface) bool {
 	return it.block == blockModels && v2.models[it.id]
 }
 
-// checkCovered returns the problem with how an item is covered: by nothing, or by more than one
-// entry or pending line. A pending line may match a models type that v2 exports under the same
-// name, as long as it matches another item too; checkMigration reports one that does not.
+// checkCovered returns the problem with how an item is covered: by nothing, or more than once.
 func checkCovered(it item, cov coverage, v2 v2Surface) []string {
-	entries, pendingLines := cov.entries[it.id], cov.pending[it.id]
 	var places []string
-	for _, e := range entries {
+	for _, e := range cov[it.id] {
 		places = append(places, e.where())
-	}
-	for _, p := range pendingLines {
-		places = append(places, p.where())
 	}
 	switch {
 	case len(places) > 1:
-		return []string{fmt.Sprintf("%s is listed %d times: %s; keep it in one entry or one "+
-			"pending line", it.id, len(places), strings.Join(places, ", "))}
+		return []string{fmt.Sprintf("%s is listed %d times: %s; keep it in one entry", it.id,
+			len(places), strings.Join(places, ", "))}
 	case len(places) == 0 && !sameNameInV2(it, v2):
-		return []string{fmt.Sprintf("%s (%s) is in no entry of %s and in no line of %s; write "+
-			"its entry, or add a pending line with the area that will", it.id, it.details,
-			migrationFile, pendingFile)}
+		return []string{fmt.Sprintf("%s (%s) is in no entry of %s; write its entry", it.id,
+			it.details, migrationFile)}
 	}
 	return nil
 }
 
-// checkIDs returns the problems with ids.txt: an entry ID that it does not list, and an ID it
-// lists that no entry has.
-func checkIDs(entries []entry, ids []string) []string {
-	var problems []string
-	listed := map[string]bool{}
-	for _, id := range ids {
-		listed[id] = true
-	}
-	inGuide := map[string]bool{}
-	for _, e := range entries {
-		inGuide[e.id] = true
-		if !listed[e.id] {
-			problems = append(problems, fmt.Sprintf("%s: %s is not in %s; add it at the end",
-				e.where(), e.id, idsFile))
-		}
-	}
-	for _, id := range ids {
-		if !inGuide[id] {
-			problems = append(problems, fmt.Sprintf("%s lists %s, which no entry of %s has; an "+
-				"entry ID is never removed or renumbered, so restore the entry", idsFile, id,
-				migrationFile))
-		}
-	}
-	return problems
-}
-
 // appendix returns the lines of the models appendix: a table of each models type of v1 that an
-// entry or a v2 type of the same name covers, and the number of types that are not mapped yet.
+// entry or a v2 type of the same name covers.
 func appendix(items []item, cov coverage, v2 v2Surface) []string {
 	lines := []string{
 		appendixBegin,
 		"<!-- apisurface -mode migration -write writes this table; do not edit it. -->", "",
+		"| v1 | v2 |", "| --- | --- |",
 	}
-	var rows []string
-	total, unmapped := 0, 0
 	for _, it := range items {
 		if it.block != blockModels {
 			continue
 		}
-		total++
-		switch entries := cov.entries[it.id]; {
+		switch entries := cov[it.id]; {
 		case len(entries) > 0:
 			e := entries[0]
-			rows = append(rows, fmt.Sprintf("| `%s` | %s ([%s](#%s)) |", it.id,
+			lines = append(lines, fmt.Sprintf("| `%s` | %s ([%s](#%s)) |", it.id,
 				strings.ReplaceAll(e.v2[0], "|", `\|`), e.id, e.id))
 		case sameNameInV2(it, v2):
-			rows = append(rows, fmt.Sprintf("| `%s` | `%s` |", it.id, it.id))
-		default:
-			unmapped++
+			lines = append(lines, fmt.Sprintf("| `%s` | `%s` |", it.id, it.id))
 		}
 	}
-	if len(rows) > 0 {
-		lines = append(lines, "| v1 | v2 |", "| --- | --- |")
-		lines = append(lines, rows...)
-		lines = append(lines, "")
-	}
-	if unmapped > 0 {
-		lines = append(lines, fmt.Sprintf("Not mapped yet: %d of the %d types of v1's "+
-			"pkg/models.", unmapped, total), "")
-	}
-	return append(lines, appendixEnd)
+	return append(lines, "", appendixEnd)
 }
 
 // withAppendix returns MIGRATION.md with its models appendix replaced by lines, and true, or
@@ -753,4 +608,18 @@ func (g *guide) withAppendix(lines []string) ([]byte, bool) {
 	}
 	out := slices.Concat(g.lines[:g.beginLine-1], lines, g.lines[g.endLine:])
 	return []byte(strings.Join(out, "\n")), true
+}
+
+// writeFileAtomic writes content to name through a temporary file beside it, so that a failed
+// write leaves the old file in place.
+func writeFileAtomic(name string, content []byte) error {
+	tmp := name + ".tmp"
+	//nolint:gosec // G306: the files apisurface writes are committed, and anyone may read them.
+	if err := os.WriteFile(tmp, content, 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, name); err != nil {
+		return errors.Join(err, os.Remove(tmp))
+	}
+	return nil
 }

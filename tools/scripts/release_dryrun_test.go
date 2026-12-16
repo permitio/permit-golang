@@ -109,7 +109,6 @@ func runDryrun(t *testing.T, tc dryrunCase, bin string, genuine []byte, hash str
 		"tools/e2e/local-only.txt": "# Local-only methods.\n\n  # A.B org-key api.old\n" +
 			"ProjectsService.List org-key api.projects\nAPIKeysService.Get org-key api.api_keys\n" +
 			"ProjectsService.Create org-key api.projects\n",
-		"tools/migration/pending.txt": "# Pending v1 items.\n\n  # api.Old.* old\n",
 	}
 	maps.Copy(files, tc.files)
 	for name, content := range files {
@@ -204,7 +203,7 @@ func TestReleaseDryrun(t *testing.T) {
 			want: []string{
 				"release-dryrun: validate v2.1.0-rc.1 at {head}\n",
 				"release-dryrun: validate passed\n", "release-dryrun: migration passed\n",
-				"release-dryrun: migration-pending passed\n", "release-dryrun: zipcheck passed\n",
+				"release-dryrun: zipcheck passed\n",
 				"release-verify: the module proxy serves example.com/m/v2@v2.1.0-dryrun with " +
 					"the hash " + hash + " of the zip built from the tagged commit\n",
 				"release-dryrun: verify passed\n", "release-dryrun: PASS\n",
@@ -229,31 +228,6 @@ func TestReleaseDryrun(t *testing.T) {
 			wantExit: 2, ran: []string{lanes, validate, migration, build, check},
 			want: []string{
 				"release-dryrun: did not run: migration (exit 2)\n",
-				"release-dryrun: DID NOT RUN\n",
-			},
-		},
-		{
-			name: "a v1 item still pending", wantExit: 1,
-			files: map[string]string{
-				"tools/migration/pending.txt": "# Pending v1 items.\napi.Users.* users\n\n" +
-					"  models.Old models\n",
-			},
-			ran: []string{lanes, validate, migration, build, check},
-			want: []string{
-				"release-dryrun: tools/migration/pending.txt still lists v1 items (lines that " +
-					"are not blank or a comment: 2): a release needs every v1 item to have its " +
-					"entry in MIGRATION.md, as apisurface -mode release checks; write the " +
-					"entries and remove the lines\n",
-				"release-dryrun: verify passed\n", "release-dryrun: FAIL: migration-pending\n",
-				"release-dryrun: FAIL\n",
-			},
-		},
-		{
-			name: "no list of pending v1 items", wantExit: 2,
-			files: map[string]string{"tools/migration/pending.txt": ""},
-			ran:   []string{lanes, validate, migration, build, check},
-			want: []string{
-				"release-dryrun: did not run: migration-pending (exit 2)\n",
 				"release-dryrun: DID NOT RUN\n",
 			},
 		},

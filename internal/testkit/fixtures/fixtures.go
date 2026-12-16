@@ -40,14 +40,11 @@ const (
 	HTMLSpecial = "<>&"
 
 	// LoneSurrogateJSON is a JSON string literal that holds an escaped lone surrogate: valid
-	// JSON, but not valid UTF-16. encoding/json decodes it to [LoneSurrogateDecoded], and so does
-	// the ExpectJSON of mockpermit, which then cannot tell it from another lone surrogate or from
-	// U+FFFD; a test that checks the SDK sends it unchanged compares the bytes with ExpectBytes.
+	// JSON, but not valid UTF-16. encoding/json decodes it to U+FFFD, the replacement character,
+	// and so does the ExpectJSON of mockpermit, which then cannot tell it from another lone
+	// surrogate or from U+FFFD; a test that checks the SDK sends it unchanged compares the bytes
+	// with ExpectBytes.
 	LoneSurrogateJSON = `"\ud800"`
-
-	// LoneSurrogateDecoded is what encoding/json decodes [LoneSurrogateJSON] to: U+FFFD, the
-	// replacement character.
-	LoneSurrogateDecoded = "\ufffd"
 )
 
 // Keys and identifiers that a client must not mistake for something else.

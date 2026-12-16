@@ -1,11 +1,8 @@
-# The v1 API that v2 replaces or drops. apisurface's migration mode checks that MIGRATION.md
-# or tools/migration/pending.txt covers every line. apisurface wrote this file from the module
-# zip that the Go module proxy served for the version below, verified by the checksum database:
+# The v1 API that v2 replaces or drops: the parts of v1.3.0, the release that MIGRATION.md tells
+# v1 users to pin. apisurface's migration mode checks that MIGRATION.md covers every line. The
+# list was read from the module zip with the hash below and is final: v1.3.0 does not change.
 #
-#   go -C tools build -o ../bin/apisurface ./cmd/apisurface
-#   bin/apisurface -module <module path>@<version>
-#
-# Do not edit it by hand. Each line is <block> <id> <details>, sorted by block, then id:
+# Each line is <block> <id> <details>, sorted by block, then id:
 #
 #   a  an exported identifier of pkg/api, pkg/config, pkg/enforcement, pkg/errors or pkg/permit:
 #      <package>.<name> for a type, function, constant or variable, <package>.<type>.<name> for

@@ -250,8 +250,6 @@ github.com/permitio/permit-golang/v2/internal/testkit/mockpermit TestExpectBytes
 github.com/permitio/permit-golang/v2/internal/testkit/mockpermit TestExpectBytesFinalNewline
 github.com/permitio/permit-golang/v2/internal/testkit/mockpermit TestExpectBytesReportsAMissingFile
 
-github.com/permitio/permit-golang/v2/internal/testkit/mockpermit/exampletest Example
-
 github.com/permitio/permit-golang/v2/tools/cmd/secreport TestStandardReport
 github.com/permitio/permit-golang/v2/tools/cmd/secreport TestStandardMerge
 github.com/permitio/permit-golang/v2/tools/cmd/secreport TestStandardFilesThatAreNotValid
@@ -408,8 +406,6 @@ github.com/permitio/permit-golang/v2/tools/cmd/specsnap TestCheckLiveDidNotRun
 github.com/permitio/permit-golang/v2/tools/cmd/specsnap TestFetchLimit
 github.com/permitio/permit-golang/v2/tools/cmd/specsnap TestFetchFails
 github.com/permitio/permit-golang/v2/tools/cmd/specsnap TestCommittedSnapshots
-github.com/permitio/permit-golang/v2/tools/cmd/specsnap TestV1Routes
-github.com/permitio/permit-golang/v2/tools/cmd/specsnap TestV1RouteFixes
 github.com/permitio/permit-golang/v2/tools/cmd/specsnap TestContainerExtras
 github.com/permitio/permit-golang/v2/tools/cmd/specsnap TestCheckPDP
 github.com/permitio/permit-golang/v2/tools/cmd/specsnap TestCheckPDPURL
@@ -452,7 +448,6 @@ github.com/permitio/permit-golang/v2/tools/cmd/apicoverage TestRunLinksTheRoutes
 github.com/permitio/permit-golang/v2/tools/cmd/apicoverage TestRunLeavesOutEmptyLines
 github.com/permitio/permit-golang/v2/tools/cmd/apicoverage TestRunCountsAStageOverride
 github.com/permitio/permit-golang/v2/tools/cmd/apicoverage TestRunListsUndecidedOperationsThatAreNotGA
-github.com/permitio/permit-golang/v2/tools/cmd/apicoverage TestRunAcceptsTheRoutesOfV1RouteFixes
 github.com/permitio/permit-golang/v2/tools/cmd/apicoverage TestRunIgnoresTheNamesInATemplate
 github.com/permitio/permit-golang/v2/tools/cmd/apicoverage TestRunReportsTheActionGroupTemplateOnAnActionPath
 github.com/permitio/permit-golang/v2/tools/cmd/apicoverage TestDryRunIsNoLiveEvidence
@@ -475,8 +470,6 @@ github.com/permitio/permit-golang/v2/tools/cmd/apicoverage TestMoreLiteral
 github.com/permitio/permit-golang/v2/tools/cmd/apicoverage TestMountResolve
 github.com/permitio/permit-golang/v2/tools/cmd/apicoverage TestMatch
 github.com/permitio/permit-golang/v2/tools/cmd/apicoverage TestRowMatchesMethod
-github.com/permitio/permit-golang/v2/tools/cmd/apicoverage TestShape
-github.com/permitio/permit-golang/v2/tools/cmd/apicoverage TestV1SeedAllows
 github.com/permitio/permit-golang/v2/tools/cmd/apicoverage TestStageOf
 github.com/permitio/permit-golang/v2/tools/cmd/apicoverage TestCount
 github.com/permitio/permit-golang/v2/tools/cmd/apicoverage TestCoveredRequests
@@ -491,7 +484,6 @@ github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestBadArgs
 github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestPrintVerdict
 github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestCounted
 github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestPullRequestMode
-github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestModuleMode
 github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestMigrationPasses
 github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestMigrationFails
 github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestMigrationAccepts
@@ -500,7 +492,8 @@ github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestMigrationWrite
 github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestAppendix
 github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestReference
 github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestIsExclusionReason
-github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestIDsGrow
+github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestIDsKept
+github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestEntryIDs
 github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestFenceAfter
 github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestSluggerAnchor
 github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestParseMarkdown
@@ -513,28 +506,13 @@ github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestRuleIDs
 github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestRelease
 github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestReleaseWithoutAVerdict
 github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestParseGorelease
-github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestExtractSurface
-github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestExtractSurfaceErrors
-github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestEmptyBlocks
-github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestParseSpec
-github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestNormalizeRoute
-github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestReceiverName
-github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestSurfaceFileRoundTrip
+github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestReadSurface
 github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestReadSurfaceErrors
 github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestDeclName
 github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestReadV2Surface
 github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestRepositoryMigration
 github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestRepositoryListedWithoutMark
 github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestRepositoryV1Surface
-github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestRepositoryOperationsAreNotV1Routes
-github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestGenerate
-github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestGenerateFailsOnATamperedZip
-github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestGenerateRefusesGOSUMDBOff
-github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestGenerateDidNotRun
-github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestGenerateRejectsABadSpec
-github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestSplitModule
-github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestReadModuleZip
-github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestWithoutVars
 
 github.com/permitio/permit-golang/v2 TestDocLinks
 github.com/permitio/permit-golang/v2 TestDocComments

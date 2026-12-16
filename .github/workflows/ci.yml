@@ -578,12 +578,12 @@ jobs:
 
   # On a pull request only: tools/cmd/apisurface in pull request mode. While the base names
   # another module path than the pull request, as on the pull request that moves the SDK to v2,
-  # it runs migration mode: an entry of MIGRATION.md or a line of tools/migration/pending.txt
-  # covers each part of the v1 API in tools/migration/v1-surface.txt, and no commit of the pull
-  # request removes an entry ID from tools/migration/ids.txt. Otherwise it runs diff mode:
-  # apidiff, which tools/go.mod pins, compares the module with the base, a new rule in
-  # testdata/validation-rules.txt and a field turned required in tools/drift/model-map.yaml count
-  # as breaking too, and a breaking change fails unless the pull request has the breaking label.
+  # it runs migration mode: an entry of MIGRATION.md covers each part of the v1 API in
+  # tools/migration/v1-surface.txt, and no commit of the pull request removes an entry's ID.
+  # Otherwise it runs diff mode: apidiff, which tools/go.mod pins, compares the module with the
+  # base, a new rule in testdata/validation-rules.txt and a field turned required in
+  # tools/drift/model-map.yaml count as breaking too, and a breaking change fails unless the pull
+  # request has the breaking label; so does a commit that removes the ID of a MIGRATION.md entry.
   # A step of its own reads the labels with the API, which needs pull-requests: read, so that a
   # re-run after the label is added sees it, before anything of the pull request is checked out;
   # it passes on only whether the breaking label is there, and the step that builds and runs code

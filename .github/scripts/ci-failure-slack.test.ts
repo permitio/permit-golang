@@ -12,6 +12,7 @@ const CONTEXT_BLOCK = {
   elements: [
     {
       type: "mrkdwn",
+      verbatim: true,
       text:
         `Branch \`master\` · Commit <${CONTEXT.commitUrl}|0123456> · ` +
         `<${CONTEXT.runUrl}|View the run>`,
@@ -56,6 +57,7 @@ describe("buildCiFailureMessage", () => {
           type: "section",
           text: {
             type: "mrkdwn",
+            verbatim: true,
             text:
               ":x: *CI failed on a push to master.* A job that CI needs did not pass; the CI " +
               "job of the run names each one.",

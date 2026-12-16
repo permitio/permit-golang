@@ -44,6 +44,25 @@ describe("every Slack message", () => {
     assert.deepEqual(files, previews.map(previewFile).sort(), REWRITE);
   });
 
+  it("sets verbatim on each mrkdwn text of a script's message", () => {
+    // verbatim keeps Slack from linking a URL or a channel name, or parsing a mention, in plain
+    // text. The bash of a fallback posts no text object with it.
+    for (const preview of previews.filter((entry) => entry.case !== "fallback")) {
+      const texts = (preview.payload?.blocks ?? []).flatMap((block) => {
+        if (block.type === "header") {
+          return [];
+        }
+        if (block.type === "context") {
+          return block.elements;
+        }
+        return "text" in block ? [block.text] : block.fields;
+      });
+      for (const text of texts) {
+        assert.equal(text.verbatim, true, `${previewFile(preview)}: ${text.text}`);
+      }
+    }
+  });
+
   it("words each job or step result rather than quoting GitHub's", () => {
     // "the audit job failed", not "the audit job ended failure" or "(job result: failure)".
     const raw = /\b(?:ended|result:|job|step) (?:success|failure|cancelled|skipped)\b/;

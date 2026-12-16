@@ -18,14 +18,16 @@
         "type": "section",
         "text": {
           "type": "mrkdwn",
-          "text": ":x: *The tag watchdog found 1 tag that the release rules did not publish*: `v2.1.0`. The run's log says why for each one."
+          "text": ":x: *The tag watchdog found 1 tag that the release rules did not publish*: `v2.1.0`. The run's log says why for each one.",
+          "verbatim": true
         }
       },
       {
         "type": "section",
         "text": {
           "type": "mrkdwn",
-          "text": "What to do: <https://github.com/permitio/permit-golang/blob/master/CONTRIBUTING.md#tags-created-by-hand|Tags created by hand>."
+          "text": "What to do: <https://github.com/permitio/permit-golang/blob/master/CONTRIBUTING.md#tags-created-by-hand|Tags created by hand>.",
+          "verbatim": true
         }
       },
       {
@@ -33,7 +35,8 @@
         "elements": [
           {
             "type": "mrkdwn",
-            "text": "Tag `v2.1.0` · Commit <https://github.com/permitio/permit-golang/commit/0123456789abcdef0123456789abcdef01234567|0123456> · <https://github.com/permitio/permit-golang/actions/runs/42|View the run>"
+            "text": "Tag `v2.1.0` · Commit <https://github.com/permitio/permit-golang/commit/0123456789abcdef0123456789abcdef01234567|0123456> · <https://github.com/permitio/permit-golang/actions/runs/42|View the run>",
+            "verbatim": true
           }
         ]
       }

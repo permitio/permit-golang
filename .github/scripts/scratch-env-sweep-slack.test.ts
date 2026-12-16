@@ -26,12 +26,16 @@ const CONTEXT = runContext(RUNNER_ENV);
 const GUIDE =
   "<https://github.com/permitio/permit-golang/blob/master/CONTRIBUTING.md" +
   "#leftover-scratch-environments|Leftover scratch environments>";
-const WHAT_TO_DO = { type: "section", text: { type: "mrkdwn", text: `What to do: ${GUIDE}.` } };
+const WHAT_TO_DO = {
+  type: "section",
+  text: { type: "mrkdwn", verbatim: true, text: `What to do: ${GUIDE}.` },
+};
 const CONTEXT_BLOCK = {
   type: "context",
   elements: [
     {
       type: "mrkdwn",
+      verbatim: true,
       text:
         `Branch \`master\` · Commit <${CONTEXT.commitUrl}|0123456> · ` +
         `<${CONTEXT.runUrl}|View the run>`,
@@ -92,6 +96,7 @@ describe("buildSweepMessage", () => {
           type: "section",
           text: {
             type: "mrkdwn",
+            verbatim: true,
             text:
               ":white_check_mark: *No leftover scratch environments in permitio/permit-golang*. " +
               "The CI project holds no gosdk-ci environment older than 6 hours.",
@@ -99,7 +104,7 @@ describe("buildSweepMessage", () => {
         },
         {
           type: "section",
-          text: { type: "mrkdwn", text: `How the sweep works: ${GUIDE}.` },
+          text: { type: "mrkdwn", verbatim: true, text: `How the sweep works: ${GUIDE}.` },
         },
         CONTEXT_BLOCK,
       ],
@@ -126,6 +131,7 @@ describe("buildSweepMessage", () => {
           type: "section",
           text: {
             type: "mrkdwn",
+            verbatim: true,
             text:
               ":information_source: *15 leftover scratch environments found in " +
               "permitio/permit-golang, none deleted*. This run only lists them, in its job " +
@@ -157,6 +163,7 @@ describe("buildSweepMessage", () => {
           type: "section",
           text: {
             type: "mrkdwn",
+            verbatim: true,
             text:
               ":wastebasket: *4 leftover scratch environments deleted in " +
               "permitio/permit-golang*. CI runs left them in the CI project. The job summary " +
@@ -198,6 +205,7 @@ describe("buildSweepMessage", () => {
           type: "section",
           text: {
             type: "mrkdwn",
+            verbatim: true,
             text:
               ":x: *3 found, 2 deleted, 1 still there.* The job summary says what the API " +
               "answered for each one still there.",
@@ -239,6 +247,7 @@ describe("buildSweepMessage", () => {
           type: "section",
           text: {
             type: "mrkdwn",
+            verbatim: true,
             text:
               `:x: *The sweep did not run to the end*: ${why}. There is no result, which is ` +
               "not a clean one. Read the log and run the workflow again.",

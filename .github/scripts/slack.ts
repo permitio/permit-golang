@@ -45,7 +45,9 @@ const SLACK_ERROR_CODE = /^[a-z_]{1,64}$/;
 // - .../reference/block-kit/blocks/section-block: a text object of 1 to 3000
 //   characters, or 1 to 10 fields of at most 2000 each, or both.
 // - .../reference/block-kit/blocks/context-block: 1 to 10 elements.
-// - .../reference/block-kit/composition-objects/text-object: 1 to 3000 characters.
+// - .../reference/block-kit/composition-objects/text-object: 1 to 3000 characters. A mrkdwn
+//   text object without `verbatim: true` turns a URL into a link and a channel name into a
+//   link, and parses certain mentions, in its plain text.
 // - .../reference/methods/chat.postMessage: the top-level text is what notifications and
 //   screen readers show; Slack advises at most 4000 characters.
 // - .../messaging/sending-messages-using-incoming-webhooks: a webhook cannot set the
@@ -54,7 +56,9 @@ const SLACK_ERROR_CODE = /^[a-z_]{1,64}$/;
 //   characters, escaped as `&amp;`, `&lt;` and `&gt;`; `<https://url|label>` is a link,
 //   and `<!here>` or `@here` can ping a channel.
 // validatePayload takes only what this poster sends: header, section and context blocks
-// of mrkdwn text, a plain_text header, and https links.
+// of mrkdwn text, a plain_text header, and https links. The scripts build each mrkdwn text
+// with mrkdwn(), which sets `verbatim: true`; the bash of the last step of a job that posts
+// sends its text objects without it.
 const MAX_BLOCKS = 50;
 const MAX_HEADER_CHARS = 150;
 const MAX_TEXT_OBJECT_CHARS = 3000;
@@ -72,6 +76,8 @@ export type JobResult = (typeof JOB_RESULTS)[number];
 export interface MrkdwnText {
   readonly type: "mrkdwn";
   readonly text: string;
+  /** Slack links, pings and formats only what the mrkdwn says; see {@link mrkdwn}. */
+  readonly verbatim?: true;
 }
 
 export type Block =
@@ -129,7 +135,8 @@ function oneLine(value: string, maxChars: number): string {
 }
 
 /**
- * Untrusted text, cut at `maxChars` and kept on one line, that can neither ping nor link:
+ * Untrusted text, cut at `maxChars` and kept on one line, that can neither ping nor link in a
+ * text object of {@link mrkdwn}:
  * - line breaks and tabs become one space, so the text cannot start a line of its own;
  * - other control and format characters (bidi overrides, zero-width) are dropped;
  * - the text is cut at `maxChars` before escaping;
@@ -176,8 +183,17 @@ export function header(text: string): Block {
   };
 }
 
+/**
+ * A mrkdwn text object with `verbatim: true`, so that Slack changes none of its plain text: a
+ * URL or a channel name stays text, and a mention is not parsed. Formatting and the links
+ * written as `<https://url|label>` still render.
+ */
+export function mrkdwn(text: string): MrkdwnText {
+  return { type: "mrkdwn", text, verbatim: true };
+}
+
 export function section(text: string): Block {
-  return { type: "section", text: { type: "mrkdwn", text } };
+  return { type: "section", text: mrkdwn(text) };
 }
 
 export function plural(count: number, one: string, many: string): string {
@@ -317,13 +333,19 @@ function checkMrkdwn(text: string, path: string): void {
 }
 
 function mrkdwnAt(value: unknown, path: string, max: number): MrkdwnText {
-  const object = objectAt(value, path, ["type", "text"]);
+  const object = objectAt(value, path, ["type", "text", "verbatim"]);
   if (object["type"] !== "mrkdwn") {
     invalid(`${path}.type`, 'is not "mrkdwn"');
   }
   const text = stringAt(object["text"], `${path}.text`);
   checkMrkdwn(text, `${path}.text`);
-  return { type: "mrkdwn", text: truncate(text, max) };
+  if (!("verbatim" in object)) {
+    return { type: "mrkdwn", text: truncate(text, max) };
+  }
+  if (object["verbatim"] !== true) {
+    invalid(`${path}.verbatim`, "is not true");
+  }
+  return { type: "mrkdwn", text: truncate(text, max), verbatim: true };
 }
 
 function headerAt(block: JsonObject, path: string): Block {
@@ -443,13 +465,11 @@ export function contextBlock(context: RunContext, label: "Branch" | "Tag" = "Bra
   return {
     type: "context",
     elements: [
-      {
-        type: "mrkdwn",
-        text:
-          `${label} ${codeSpan(context.branch)} · ` +
+      mrkdwn(
+        `${label} ${codeSpan(context.branch)} · ` +
           `Commit <${context.commitUrl}|${context.sha.slice(0, 7)}> · ` +
           `<${context.runUrl}|View the run>`,
-      },
+      ),
     ],
   };
 }

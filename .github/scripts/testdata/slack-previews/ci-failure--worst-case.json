@@ -18,7 +18,8 @@
         "type": "section",
         "text": {
           "type": "mrkdwn",
-          "text": ":x: *CI failed on a push to feature/a-very-long-branch-name-a-very-long-branch-name-a-very-long-branch-name-a-very-long-branch-n….* A job that CI needs did not pass; the CI job of the run names each one."
+          "text": ":x: *CI failed on a push to feature/a-very-long-branch-name-a-very-long-branch-name-a-very-long-branch-name-a-very-long-branch-n….* A job that CI needs did not pass; the CI job of the run names each one.",
+          "verbatim": true
         }
       },
       {
@@ -26,7 +27,8 @@
         "elements": [
           {
             "type": "mrkdwn",
-            "text": "Branch `feature/a-very-long-branch-name-a-very-long-branch-name-a-very-long-branch-name-a-very-long-branch-n…` · Commit <https://github.com/permitio/permit-golang/commit/0123456789abcdef0123456789abcdef01234567|0123456> · <https://github.com/permitio/permit-golang/actions/runs/42|View the run>"
+            "text": "Branch `feature/a-very-long-branch-name-a-very-long-branch-name-a-very-long-branch-name-a-very-long-branch-n…` · Commit <https://github.com/permitio/permit-golang/commit/0123456789abcdef0123456789abcdef01234567|0123456> · <https://github.com/permitio/permit-golang/actions/runs/42|View the run>",
+            "verbatim": true
           }
         ]
       }

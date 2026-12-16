@@ -10,7 +10,8 @@
         "type": "section",
         "text": {
           "type": "mrkdwn",
-          "text": ":information_source: *Security notice: security scan of permitio/permit-golang (master)*: 2 newer releases to adopt; 1 pin not checked for newer releases."
+          "text": ":information_source: *Security notice: security scan of permitio/permit-golang (master)*: 2 newer releases to adopt; 1 pin not checked for newer releases.",
+          "verbatim": true
         }
       },
       {
@@ -18,27 +19,33 @@
         "fields": [
           {
             "type": "mrkdwn",
-            "text": "*govulncheck*\n:white_check_mark: No finding."
+            "text": "*govulncheck*\n:white_check_mark: No finding.",
+            "verbatim": true
           },
           {
             "type": "mrkdwn",
-            "text": "*Trivy*\n:white_check_mark: No finding."
+            "text": "*Trivy*\n:white_check_mark: No finding.",
+            "verbatim": true
           },
           {
             "type": "mrkdwn",
-            "text": "*gitleaks (whole history)*\n:white_check_mark: No finding in the history."
+            "text": "*gitleaks (whole history)*\n:white_check_mark: No finding in the history.",
+            "verbatim": true
           },
           {
             "type": "mrkdwn",
-            "text": "*Dependabot queue*\n:white_check_mark: No open pull request."
+            "text": "*Dependabot queue*\n:white_check_mark: No open pull request.",
+            "verbatim": true
           },
           {
             "type": "mrkdwn",
-            "text": "*Tag watchdog*\n:white_check_mark: Every tag was published by the release rules."
+            "text": "*Tag watchdog*\n:white_check_mark: Every tag was published by the release rules.",
+            "verbatim": true
           },
           {
             "type": "mrkdwn",
-            "text": "*Newer releases*\n:arrow_up: At least 7 days old, to adopt:\n• the toolchain line of go.mod: go1.27.2 → go1.27.3, released 2026-12-09\n• gitleaks in tools/binaries.lock: 8.30.1 → 8.31.0, released 2026-12-02\n:warning: Not checked: .nvmrc. The run's log says why."
+            "text": "*Newer releases*\n:arrow_up: At least 7 days old, to adopt:\n• the toolchain line of go.mod: go1.27.2 → go1.27.3, released 2026-12-09\n• gitleaks in tools/binaries.lock: 8.30.1 → 8.31.0, released 2026-12-02\n:warning: Not checked: .nvmrc. The run's log says why.",
+            "verbatim": true
           }
         ]
       },
@@ -47,7 +54,8 @@
         "elements": [
           {
             "type": "mrkdwn",
-            "text": "Branch `master` · Commit <https://github.com/permitio/permit-golang/commit/0123456789abcdef0123456789abcdef01234567|0123456> · <https://github.com/permitio/permit-golang/actions/runs/42|View the run>"
+            "text": "Branch `master` · Commit <https://github.com/permitio/permit-golang/commit/0123456789abcdef0123456789abcdef01234567|0123456> · <https://github.com/permitio/permit-golang/actions/runs/42|View the run>",
+            "verbatim": true
           }
         ]
       }

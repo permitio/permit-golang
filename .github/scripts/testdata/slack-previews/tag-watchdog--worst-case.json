@@ -18,14 +18,16 @@
         "type": "section",
         "text": {
           "type": "mrkdwn",
-          "text": ":x: *The tag watchdog found 13 tags that the release rules did not publish*: `&lt;!channel&gt;@​here&amp;*bold*_it_~s~’code’|pipe|&lt;https://evil.examp…`, `v0.0.0`, `v0.0.1`, `v0.0.2`, `v0.0.3`, `v0.0.4`, `v0.0.5`, `v0.0.6`, `v0.0.7`, `v0.0.8` and 3 more. The run's log says why for each one."
+          "text": ":x: *The tag watchdog found 13 tags that the release rules did not publish*: `&lt;!channel&gt;@​here&amp;*bold*_it_~s~’code’|pipe|&lt;https://evil.examp…`, `v0.0.0`, `v0.0.1`, `v0.0.2`, `v0.0.3`, `v0.0.4`, `v0.0.5`, `v0.0.6`, `v0.0.7`, `v0.0.8` and 3 more. The run's log says why for each one.",
+          "verbatim": true
         }
       },
       {
         "type": "section",
         "text": {
           "type": "mrkdwn",
-          "text": "What to do: <https://github.com/permitio/permit-golang/blob/master/CONTRIBUTING.md#tags-created-by-hand|Tags created by hand>."
+          "text": "What to do: <https://github.com/permitio/permit-golang/blob/master/CONTRIBUTING.md#tags-created-by-hand|Tags created by hand>.",
+          "verbatim": true
         }
       },
       {
@@ -33,7 +35,8 @@
         "elements": [
           {
             "type": "mrkdwn",
-            "text": "Tag `feature/a-very-long-branch-name-a-very-long-branch-name-a-very-long-branch-name-a-very-long-branch-n…` · Commit <https://github.com/permitio/permit-golang/commit/0123456789abcdef0123456789abcdef01234567|0123456> · <https://github.com/permitio/permit-golang/actions/runs/42|View the run>"
+            "text": "Tag `feature/a-very-long-branch-name-a-very-long-branch-name-a-very-long-branch-name-a-very-long-branch-n…` · Commit <https://github.com/permitio/permit-golang/commit/0123456789abcdef0123456789abcdef01234567|0123456> · <https://github.com/permitio/permit-golang/actions/runs/42|View the run>",
+            "verbatim": true
           }
         ]
       }

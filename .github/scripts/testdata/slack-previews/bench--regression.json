@@ -18,21 +18,24 @@
         "type": "section",
         "text": {
           "type": "mrkdwn",
-          "text": ":x: *The benchmarks regressed*: 2 medians are more than 20% above the previous result on `master`:"
+          "text": ":x: *The benchmarks regressed*: 2 medians are more than 20% above the previous result on `master`:",
+          "verbatim": true
         }
       },
       {
         "type": "section",
         "text": {
           "type": "mrkdwn",
-          "text": "• `BenchmarkCheck-4` ns/op +27.4% (41250 → 52553)\n• `BenchmarkBulkCheck/checks=100-4` allocs/op +23.1% (2861 → 3522)"
+          "text": "• `BenchmarkCheck-4` ns/op +27.4% (41250 → 52553)\n• `BenchmarkBulkCheck/checks=100-4` allocs/op +23.1% (2861 → 3522)",
+          "verbatim": true
         }
       },
       {
         "type": "section",
         "text": {
           "type": "mrkdwn",
-          "text": "A regression in ns/op alone can be noise from the runner: run the bench job again before you look for a cause. The job summary has the report."
+          "text": "A regression in ns/op alone can be noise from the runner: run the bench job again before you look for a cause. The job summary has the report.",
+          "verbatim": true
         }
       },
       {
@@ -40,7 +43,8 @@
         "elements": [
           {
             "type": "mrkdwn",
-            "text": "Branch `master` · Commit <https://github.com/permitio/permit-golang/commit/0123456789abcdef0123456789abcdef01234567|0123456> · <https://github.com/permitio/permit-golang/actions/runs/42|View the run>"
+            "text": "Branch `master` · Commit <https://github.com/permitio/permit-golang/commit/0123456789abcdef0123456789abcdef01234567|0123456> · <https://github.com/permitio/permit-golang/actions/runs/42|View the run>",
+            "verbatim": true
           }
         ]
       }

@@ -49,6 +49,7 @@ import {
   type JobResult,
   jobResult,
   type Message,
+  mrkdwn,
   type MrkdwnText,
   optionalCount,
   processIo,
@@ -152,8 +153,8 @@ export function buildReleasePayload(run: ReleaseRun): SlackPayload {
       {
         type: "section",
         fields: [
-          { type: "mrkdwn", text: `*Release*\n<${releaseUrl(context, tag)}|${tag}>` },
-          { type: "mrkdwn", text: `*Go module*\n<${pkgUrl}|${MODULE}@${tag}>` },
+          mrkdwn(`*Release*\n<${releaseUrl(context, tag)}|${tag}>`),
+          mrkdwn(`*Go module*\n<${pkgUrl}|${MODULE}@${tag}>`),
         ],
       },
       contextBlock(context),
@@ -240,9 +241,9 @@ export function buildFailurePayload(run: ReleaseRun): SlackPayload {
         verifyWords(run.verification)
       : `*The release of ${version} failed*: ${reason}. The run's log says why.${draft}`;
   const jobs = `*Jobs*\n${run.jobs.map(jobLine).join("\n")}`;
-  const fields: MrkdwnText[] = [{ type: "mrkdwn", text: jobs }];
+  const fields: MrkdwnText[] = [mrkdwn(jobs)];
   if (published && TAG.test(tag)) {
-    fields.unshift({ type: "mrkdwn", text: `*Release*\n<${releaseUrl(context, tag)}|${tag}>` });
+    fields.unshift(mrkdwn(`*Release*\n<${releaseUrl(context, tag)}|${tag}>`));
   }
   return {
     text: `:x: Release failed: ${repo} ${version}: ${reason}.`,

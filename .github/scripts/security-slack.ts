@@ -74,6 +74,7 @@ import {
   type JobResult,
   jobResult,
   type Message,
+  mrkdwn,
   optionalCount,
   plural,
   processIo,
@@ -1105,7 +1106,7 @@ export function buildScanMessage(
   const { report } = run.scan;
   const blocks: Block[] = [
     ...opening,
-    { type: "section", fields: fields.map((field) => ({ type: "mrkdwn", text: field })) },
+    { type: "section", fields: fields.map((field) => mrkdwn(field)) },
     ...(report.state === "read" ? summarySections(report.summary) : []),
     contextBlock(run.context),
   ];

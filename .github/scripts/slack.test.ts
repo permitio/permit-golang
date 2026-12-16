@@ -15,6 +15,7 @@ import {
   header,
   InputError,
   JOB_RESULTS,
+  mrkdwn,
   parseWebhookUrl,
   postToSlack,
   readReport,
@@ -190,6 +191,27 @@ describe("validatePayload", () => {
       unfurl_media: false,
     };
     assert.deepEqual(validatePayload(payload), payload);
+  });
+
+  it("keeps verbatim on a mrkdwn text, which leaves its plain text as it is", () => {
+    const text = { type: "mrkdwn", text: "see https://example.com in #general", verbatim: true };
+    const payload = {
+      ...PAYLOAD,
+      blocks: [
+        { type: "section", text },
+        { type: "section", fields: [text] },
+        { type: "context", elements: [text] },
+      ],
+    };
+    assert.deepEqual(validatePayload(payload), payload);
+  });
+
+  it("refuses a verbatim that is not true", () => {
+    const text = { type: "mrkdwn", text: "x", verbatim: false };
+    assert.throws(
+      () => validatePayload(withBlock({ type: "section", text })),
+      /blocks\[0\]\.text\.verbatim is not true/,
+    );
   });
 
   it("takes 50 blocks", () => {
@@ -506,6 +528,16 @@ describe("runContext", () => {
   }
 });
 
+describe("section", () => {
+  it("sets verbatim, so that Slack links, pings and formats only what the mrkdwn says", () => {
+    assert.deepEqual(section("x"), {
+      type: "section",
+      text: { type: "mrkdwn", text: "x", verbatim: true },
+    });
+    assert.deepEqual(mrkdwn("y"), { type: "mrkdwn", text: "y", verbatim: true });
+  });
+});
+
 describe("contextBlock", () => {
   it("closes with the branch, or the tag, the commit and the run", () => {
     const context = runContext(RUNNER_ENV);
@@ -514,11 +546,11 @@ describe("contextBlock", () => {
       `<${context.runUrl}|View the run>`;
     assert.deepEqual(contextBlock(context), {
       type: "context",
-      elements: [{ type: "mrkdwn", text: line("Branch") }],
+      elements: [{ type: "mrkdwn", text: line("Branch"), verbatim: true }],
     });
     assert.deepEqual(contextBlock(context, "Tag"), {
       type: "context",
-      elements: [{ type: "mrkdwn", text: line("Tag") }],
+      elements: [{ type: "mrkdwn", text: line("Tag"), verbatim: true }],
     });
   });
 });

@@ -20,6 +20,7 @@ const CONTEXT_BLOCK = {
   elements: [
     {
       type: "mrkdwn",
+      verbatim: true,
       text:
         `Tag \`v2.1.0\` · Commit <${CONTEXT.commitUrl}|0123456> · ` +
         `<${CONTEXT.runUrl}|View the run>`,
@@ -72,12 +73,16 @@ describe("buildWatchdogMessage", () => {
           type: "section",
           text: {
             type: "mrkdwn",
+            verbatim: true,
             text:
               ":x: *The tag watchdog found 2 tags that the release rules did not publish*: " +
               "`v2.1.0`, `v9.0.0`. The run's log says why for each one.",
           },
         },
-        { type: "section", text: { type: "mrkdwn", text: `What to do: ${GUIDE}.` } },
+        {
+          type: "section",
+          text: { type: "mrkdwn", verbatim: true, text: `What to do: ${GUIDE}.` },
+        },
         CONTEXT_BLOCK,
       ],
       unfurl_links: false,

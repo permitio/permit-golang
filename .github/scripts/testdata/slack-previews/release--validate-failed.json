@@ -18,7 +18,8 @@
         "type": "section",
         "text": {
           "type": "mrkdwn",
-          "text": "*The release of v2.1.0 failed*: validate failed. The run's log says why."
+          "text": "*The release of v2.1.0 failed*: validate failed. The run's log says why.",
+          "verbatim": true
         }
       },
       {
@@ -26,7 +27,8 @@
         "fields": [
           {
             "type": "mrkdwn",
-            "text": "*Jobs*\n:x: validate failed\n:warning: gates did not run (advisory)\n:x: coverage did not run\n:x: draft did not run\n:x: publish did not run\n:x: verify did not run"
+            "text": "*Jobs*\n:x: validate failed\n:warning: gates did not run (advisory)\n:x: coverage did not run\n:x: draft did not run\n:x: publish did not run\n:x: verify did not run",
+            "verbatim": true
           }
         ]
       },
@@ -35,7 +37,8 @@
         "elements": [
           {
             "type": "mrkdwn",
-            "text": "Branch `master` · Commit <https://github.com/permitio/permit-golang/commit/0123456789abcdef0123456789abcdef01234567|0123456> · <https://github.com/permitio/permit-golang/actions/runs/42|View the run>"
+            "text": "Branch `master` · Commit <https://github.com/permitio/permit-golang/commit/0123456789abcdef0123456789abcdef01234567|0123456> · <https://github.com/permitio/permit-golang/actions/runs/42|View the run>",
+            "verbatim": true
           }
         ]
       }

@@ -1,17 +1,18 @@
-// Shows how every Slack message looks: `node .github/scripts/slack-previews.ts` runs each
-// Slack script over each of its cases, the way a workflow step runs it, and writes what
-// it posts to testdata/slack-previews/<message>--<case>.json as
-// {message, case, channel, when, payload}. `payload` is null when the script posts
-// nothing. It deletes the files of cases that no longer exist, and prints a Slack Block
-// Kit Builder link for each message, to see it rendered.
+// Every Slack message in every case it is posted: each Slack script run over each of its
+// cases, the way a workflow step runs it. slack-format.test.ts renders them in memory and
+// checks each one. To look at them, run `node .github/scripts/slack-previews.ts`, which
+// writes what each case posts to .github/scripts/slack-previews/<message>--<case>.json as
+// {message, case, channel, when, payload}, and prints a Slack Block Kit Builder link for
+// each message, to see it rendered. `payload` is null when the script posts nothing. Git
+// ignores that folder, and cicheck fails when a file in it is committed.
 //
-// slack-format.test.ts checks that each file is what this script writes today, so a
-// change to a message shows as a diff of these files. A new Slack script needs one entry
-// in MESSAGES: its main(), the channel it posts to, and its cases. A `fallback` case
-// shows what the last step of the job that posts, in bash, posts in place of its script's
-// message; run-failed-step.ts runs that step from the workflow.
+// A new Slack script needs one entry in MESSAGES: its main(), the job that posts it, the
+// channel it posts to, and its cases. A `worst-case` case gives it text that tries to ping,
+// link and format, and values longer than it shows. A `fallback` case shows what the last
+// step of the job, in bash, posts in place of its script's message; run-failed-step.ts runs
+// that step from the workflow.
 
-import { mkdtemp, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -24,7 +25,7 @@ import {
   SECRET_NAME as RELEASE_SECRET,
 } from "./release-slack.ts";
 import { main as specDriftMain, SECRET_NAME as SPEC_DRIFT_SECRET } from "./spec-drift-slack.ts";
-import { runFailedStep } from "./run-failed-step.ts";
+import { type PostingJob, runFailedStep } from "./run-failed-step.ts";
 import { main as sweepMain, SECRET_NAME as SWEEP_SECRET } from "./scratch-env-sweep-slack.ts";
 import {
   main as securityMain,
@@ -36,7 +37,7 @@ import { posted, recordingIo, RUNNER_ENV, WEBHOOK } from "./slack-testing.ts";
 import { main as watchdogMain, SECRET_NAME as WATCHDOG_SECRET } from "./tag-watchdog-slack.ts";
 
 const TESTDATA = join(import.meta.dirname, "testdata");
-export const PREVIEWS_DIR = join(TESTDATA, "slack-previews");
+const PREVIEWS_DIR = join(import.meta.dirname, "slack-previews");
 const BLOCK_KIT_BUILDER = "https://app.slack.com/block-kit-builder#";
 
 /**
@@ -57,8 +58,8 @@ export interface PreviewCase {
   readonly files?: Readonly<Record<string, string>>;
   /** What Slack answers the post; it takes it when this is not set. */
   readonly slackAnswer?: SlackAnswer;
-  /** What posts it, when that is not the message's script. */
-  readonly main?: (io: Io) => Promise<number>;
+  /** The last step of the message's job posts it, in bash, not the message's script. */
+  readonly lastStep?: true;
 }
 
 export interface SlackAnswer {
@@ -68,6 +69,7 @@ export interface SlackAnswer {
 
 export interface PreviewMessage {
   readonly message: string;
+  readonly job: PostingJob;
   readonly channel: Channel;
   /** The secret that holds the channel's webhook. */
   readonly secretName: string;
@@ -96,7 +98,7 @@ export interface Preview {
 const SPECIAL =
   "<!channel> @here & *bold* _it_ ~s~ `code` |pipe| <https://evil.example|click> " +
   "\u202Ertl\u200B\nnext line \u{1F680}";
-const LONG_BRANCH = `feature/${"a-very-long-branch-name-".repeat(9)}${SPECIAL}`;
+const LONG_BRANCH = `${SPECIAL}/${"a-very-long-branch-name-".repeat(9)}`;
 // A path no case writes: a report that the job did not leave.
 const NO_FILE = join(TESTDATA, "no-such-report.txt");
 
@@ -261,6 +263,13 @@ const NEWER_RELEASES_WORST = JSON.stringify({
   unchecked: Array.from({ length: 12 }, (_, index) => `${SPECIAL} ${index}`.repeat(3)),
 });
 
+// More locations of secrets than the message lists, each in a file whose name is special.
+const LOCATIONS_WORST = Array.from({ length: 30 }, (_, index) => {
+  const kind = index % 2 === 0 ? "verified secret PermitIO" : "new history finding permit-api-key";
+  const name = `${index}/${SPECIAL.replaceAll("\n", " ")}`.repeat(5);
+  return `${kind}: ${name}:12, commit 0123456789ab\n`;
+}).join("");
+
 // The step's environment for a scan in which every part ran and found nothing.
 const SCAN_ENV: CaseEnv = {
   GITHUB_EVENT_NAME: "schedule",
@@ -311,6 +320,7 @@ function releaseStopped(variable: string, result: string): CaseEnv {
 export const MESSAGES: readonly PreviewMessage[] = [
   {
     message: "ci-failure",
+    job: { file: "ci.yml", job: "notify-gate-failure" },
     channel: "rnd",
     secretName: CI_FAILURE_SECRET,
     main: ciFailureMain,
@@ -354,12 +364,13 @@ export const MESSAGES: readonly PreviewMessage[] = [
         when:
           "The CI alert did not succeed, here because Node could not be set up, so the job's " +
           "last step posts this with bash, jq and curl.",
-        main: runFailedStep({ file: "ci.yml", job: "notify-gate-failure" }),
+        lastStep: true,
       },
     ],
   },
   {
     message: "mutation",
+    job: { file: "ci.yml", job: "mutation-weekly-notify" },
     channel: "rnd",
     secretName: MUTATION_SECRET,
     main: mutationMain,
@@ -411,12 +422,13 @@ export const MESSAGES: readonly PreviewMessage[] = [
           "The weekly mutation post did not succeed, here because Node could not be set up, so " +
           "the job's last step posts this with bash, jq and curl.",
         env: { MUTATION_RESULT: "failure" },
-        main: runFailedStep({ file: "ci.yml", job: "mutation-weekly-notify" }),
+        lastStep: true,
       },
     ],
   },
   {
     message: "spec-drift",
+    job: { file: "ci.yml", job: "spec-drift-notify" },
     channel: "rnd",
     secretName: SPEC_DRIFT_SECRET,
     main: (io) => specDriftMain(io, SPEC_DRIFT_NOW),
@@ -520,12 +532,13 @@ export const MESSAGES: readonly PreviewMessage[] = [
           "The spec drift post did not succeed, here because Node could not be set up, so the " +
           "job's last step posts this with bash, jq and curl.",
         env: { SPEC_DRIFT_RESULT: "failure" },
-        main: runFailedStep({ file: "ci.yml", job: "spec-drift-notify" }),
+        lastStep: true,
       },
     ],
   },
   {
     message: "bench",
+    job: { file: "ci.yml", job: "bench-notify" },
     channel: "rnd",
     secretName: BENCH_SECRET,
     main: benchMain,
@@ -616,12 +629,13 @@ export const MESSAGES: readonly PreviewMessage[] = [
           "The benchmark alert did not succeed, here because Node could not be set up, so the " +
           "job's last step posts this with bash, jq and curl.",
         env: { BENCH_RESULT: "failure" },
-        main: runFailedStep({ file: "ci.yml", job: "bench-notify" }),
+        lastStep: true,
       },
     ],
   },
   {
     message: "security",
+    job: { file: "ci.yml", job: "security-notify" },
     channel: "security",
     secretName: SECURITY_SECRET,
     main: securityMain,
@@ -741,12 +755,13 @@ export const MESSAGES: readonly PreviewMessage[] = [
         when:
           "The security message did not succeed, here because Node could not be set up, so " +
           "the job's last step posts this with bash, jq and curl.",
-        main: runFailedStep({ file: "ci.yml", job: "security-notify" }),
+        lastStep: true,
       },
     ],
   },
   {
     message: "security-where-secrets",
+    job: { file: "ci.yml", job: "security-scan" },
     channel: "security",
     secretName: SECURITY_SECRET,
     main: securityMain,
@@ -768,10 +783,19 @@ export const MESSAGES: readonly PreviewMessage[] = [
         when: "The security-scan job failed with no secret to locate, so nothing is posted.",
         files: { LOCATIONS_FILE: "" },
       },
+      {
+        case: "worst-case",
+        when:
+          "A test of the limits, not a real run: more secrets than the message lists, in files " +
+          "with long names and special characters, on a long branch.",
+        env: { GITHUB_REF_NAME: LONG_BRANCH },
+        files: { LOCATIONS_FILE: LOCATIONS_WORST },
+      },
     ],
   },
   {
     message: "security-gitleaks-history",
+    job: { file: "gitleaks-history.yml", job: "notify" },
     channel: "security",
     secretName: SECURITY_SECRET,
     main: securityMain,
@@ -797,17 +821,23 @@ export const MESSAGES: readonly PreviewMessage[] = [
         env: { HISTORY_RESULT: "success" },
       },
       {
+        case: "worst-case",
+        when: "A test of the limits, not a real run: a long branch name with special characters.",
+        env: { HISTORY_RESULT: "failure", GITHUB_REF_NAME: LONG_BRANCH },
+      },
+      {
         case: "fallback",
         when:
           "The history scan alert did not succeed, here because Node could not be set up, so " +
           "the job's last step posts this with bash, jq and curl.",
         env: { HISTORY_RESULT: "failure" },
-        main: runFailedStep({ file: "gitleaks-history.yml", job: "notify" }),
+        lastStep: true,
       },
     ],
   },
   {
     message: "release",
+    job: { file: "release.yml", job: "notify" },
     channel: "rnd",
     secretName: RELEASE_SECRET,
     main: releaseMain,
@@ -896,12 +926,13 @@ export const MESSAGES: readonly PreviewMessage[] = [
         when:
           "The release post did not succeed, here because Node could not be set up, so the " +
           "job's last step posts this with bash, jq and curl.",
-        main: runFailedStep({ file: "release.yml", job: "notify" }),
+        lastStep: true,
       },
     ],
   },
   {
     message: "tag-watchdog",
+    job: { file: "tag-watchdog.yml", job: "notify" },
     channel: "security",
     secretName: WATCHDOG_SECRET,
     main: watchdogMain,
@@ -957,12 +988,13 @@ export const MESSAGES: readonly PreviewMessage[] = [
         when:
           "The tag watchdog alert did not succeed, here because Node could not be set up, so " +
           "the job's last step posts this with bash, jq and curl.",
-        main: runFailedStep({ file: "tag-watchdog.yml", job: "notify" }),
+        lastStep: true,
       },
     ],
   },
   {
     message: "scratch-env-sweep",
+    job: { file: "scratch-env-sweep.yml", job: "notify" },
     channel: "rnd",
     secretName: SWEEP_SECRET,
     main: sweepMain,
@@ -1053,7 +1085,7 @@ export const MESSAGES: readonly PreviewMessage[] = [
           "The sweep post did not succeed, here because Node could not be set up, so the job's " +
           "last step posts this with bash, jq and curl.",
         env: { SWEEP_RESULT: "failure" },
-        main: runFailedStep({ file: "scratch-env-sweep.yml", job: "notify" }),
+        lastStep: true,
       },
     ],
   },
@@ -1097,7 +1129,8 @@ async function runCase(message: PreviewMessage, entry: PreviewCase): Promise<Pre
       env,
       answer === undefined ? undefined : [new Response(answer.body, { status: answer.status })],
     );
-    const status = await (entry.main ?? message.main)(io);
+    const main = entry.lastStep === true ? runFailedStep(message.job) : message.main;
+    const status = await main(io);
     const expected = answer === undefined || (answer.status >= 200 && answer.status < 300) ? 0 : 1;
     // A post Slack answers with a 5xx is tried again, with the same payload.
     const payloads = new Set(posted(recorded).map((payload) => JSON.stringify(payload)));
@@ -1132,12 +1165,9 @@ export async function buildPreviews(): Promise<Preview[]> {
   return previews;
 }
 
-export function previewFile(preview: Preview): string {
-  return `${preview.message}--${preview.case}.json`;
-}
-
-export function previewJson(preview: Preview): string {
-  return `${JSON.stringify(preview, null, 2)}\n`;
+/** The name of the preview, and of its file without `.json`. */
+export function previewName(preview: Preview): string {
+  return `${preview.message}--${preview.case}`;
 }
 
 /** The Block Kit Builder page that renders the payload's blocks. */
@@ -1147,19 +1177,17 @@ export function blockKitBuilderUrl(payload: SlackPayload): string {
 
 async function writePreviews(): Promise<void> {
   const previews = await buildPreviews();
-  const files = new Set(previews.map(previewFile));
-  for (const file of await readdir(PREVIEWS_DIR)) {
-    if (file.endsWith(".json") && !files.has(file)) {
-      await unlink(join(PREVIEWS_DIR, file));
-      console.log(`Deleted ${file}: no case writes it.`);
-    }
-  }
+  await rm(PREVIEWS_DIR, { recursive: true, force: true });
+  await mkdir(PREVIEWS_DIR);
   for (const preview of previews) {
-    await writeFile(join(PREVIEWS_DIR, previewFile(preview)), previewJson(preview));
+    const name = previewName(preview);
+    const json = `${JSON.stringify(preview, null, 2)}\n`;
+    await writeFile(join(PREVIEWS_DIR, `${name}.json`), json);
     const shown =
       preview.payload === null ? "nothing is posted" : blockKitBuilderUrl(preview.payload);
-    console.log(`${previewFile(preview)}: ${shown}`);
+    console.log(`${name}: ${shown}`);
   }
+  console.log(`Wrote ${previews.length} previews to ${PREVIEWS_DIR}.`);
 }
 
 if (import.meta.main) {

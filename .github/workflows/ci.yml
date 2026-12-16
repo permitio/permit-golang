@@ -430,13 +430,12 @@ jobs:
 
   # The type check, the format check, the linter and the tests of the Slack scripts,
   # .github/scripts/*.ts, which word and post the Slack messages of the workflows, and
-  # slack-format.test.ts, which checks each message against its preview in
-  # .github/scripts/testdata/slack-previews. The workflows run the scripts with Node alone;
-  # TypeScript, the types of Node, oxfmt and oxlint come from .github/scripts/pnpm-lock.yaml,
-  # installed with a frozen lockfile and no install scripts
-  # (.github/scripts/pnpm-workspace.yaml), and corepack runs the pnpm that package.json pins,
-  # checked against its hash. run-failed-step.test.ts runs the last step of each job that posts
-  # with the bash, jq and yq of the runner, and a stand-in curl.
+  # slack-format.test.ts, which renders each message in every case and checks that Slack takes it
+  # as it is. The workflows run the scripts with Node alone; TypeScript, the types of Node, oxfmt
+  # and oxlint come from .github/scripts/pnpm-lock.yaml, installed with a frozen lockfile and no
+  # install scripts (.github/scripts/pnpm-workspace.yaml), and corepack runs the pnpm that
+  # package.json pins, checked against its hash. run-failed-step.test.ts runs the last step of
+  # each job that posts with the bash, jq and yq of the runner, and a stand-in curl.
   slack-scripts:
     name: Slack Script Tests
     if: >-

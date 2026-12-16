@@ -49,13 +49,13 @@ func TestCheckIgnore(t *testing.T) {
 	}{
 		{
 			name: "the repository's .gitignore", gitignore: string(gitignore), wantExit: 0,
-			wantStderr: []string{"check-ignore: checked 16 ignored and 3 committable paths"},
+			wantStderr: []string{"check-ignore: checked 17 ignored and 3 committable paths"},
 		},
 		{
 			name:      "a credential file that git tracks",
 			gitignore: string(gitignore), files: map[string]string{".env": "x\n"},
 			forceAdd: []string{".env"}, wantExit: 0,
-			wantStderr: []string{"check-ignore: checked 16 ignored and 3 committable paths"},
+			wantStderr: []string{"check-ignore: checked 17 ignored and 3 committable paths"},
 		},
 		{
 			name: "a pattern removed", gitignore: without(t, "*.pem"), wantExit: 1,
@@ -110,7 +110,7 @@ func TestCheckIgnore(t *testing.T) {
 			stubGit:   "#!/bin/sh\ncat >/dev/null\nprintf '.gitignore:1:.env\\t.env\\n'\n",
 			wantExit:  2,
 			wantStderr: []string{
-				"check-ignore: git check-ignore answered for 1 of 19 paths",
+				"check-ignore: git check-ignore answered for 1 of 20 paths",
 			},
 		},
 		{

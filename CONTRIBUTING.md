@@ -679,7 +679,7 @@ requires: it fails unless every job it needs succeeded, or was not selected for 
 | `api-coverage` | Runs the root package's tests offline with the request record on, and checks the record and `tools/specs/coverage.yaml` with apicoverage, which writes its report to the job summary; see [API coverage](#api-coverage). |
 | `vuln` | Scans the SDK and `tools/` for known vulnerabilities through `.github/scripts/vuln.sh`; see [Vulnerability scan](#vulnerability-scan). |
 | `secrets` | Scans the commits that are new in the run for secrets with gitleaks, through `.github/scripts/gitleaks-range.sh`; see [Secret scan and dependency review](#secret-scan-and-dependency-review). |
-| `slack-scripts` | Named Slack Script Tests: checks the types and the format of the Slack scripts in `.github/scripts`, lints them, and runs their tests, which check each message against its preview and run the last step of each job that posts; see [Slack messages](#slack-messages). |
+| `slack-scripts` | Named Slack Script Tests: checks the types and the format of the Slack scripts in `.github/scripts`, lints them, and runs their tests, which render and check each message in every case and run the last step of each job that posts; see [Slack messages](#slack-messages). |
 | `mutation` | Pull requests only: mutation tests of the Go lines the pull request changed, in both modules, in `tools/upgrade` and in `skills/permit-golang-v2-migration`, as [Mutation tests](#mutation-tests) describes. Fails when the tests detect fewer than 90% of the mutants that ran. |
 | `dependency-review` | Pull requests only: fails when the pull request adds a dependency with a known vulnerability of high or critical severity; see [Secret scan and dependency review](#secret-scan-and-dependency-review). |
 | `api-surface` | Pull requests only: checks that `MIGRATION.md` covers the v1 API while the base is v1, and otherwise fails on a breaking change to the API without the `breaking` label; see [Public surface and migration](#public-surface-and-migration). |
@@ -1302,11 +1302,12 @@ node --test ./*.test.ts
 
 `pnpm exec oxfmt ./*.ts` formats the scripts, at the line width of `.editorconfig`.
 
-`slack-format.test.ts` checks each message against its preview, one JSON file per message and
-case in `.github/scripts/testdata/slack-previews`. After you change a message, run
-`node slack-previews.ts`, which writes the previews again and prints a link to each in Slack's
-Block Kit Builder, and commit the previews with the change. `run-failed-step.test.ts` runs the
-last step of each job that posts, and needs bash, jq and yq (mikefarah v4).
+`slack-format.test.ts` renders each message in every case that `slack-previews.ts` lists, and
+checks it. To look at the messages after you change one, run `node slack-previews.ts`: it writes
+the previews to `.github/scripts/slack-previews`, which git ignores, and prints a link to each in
+Slack's Block Kit Builder. Never commit the previews: cicheck fails on them.
+`run-failed-step.test.ts` runs the last step of each job that posts, and needs bash, jq and yq
+(mikefarah v4).
 
 ## Spec snapshots
 

@@ -502,6 +502,13 @@ describe("buildScanMessage", () => {
     assert.match(accepted.text, /:white_check_mark: 2 findings, all accepted\./);
   });
 
+  it("names the first 10 tags that the release rules did not publish, and counts the rest", () => {
+    const tags = Array.from({ length: 13 }, (_, n) => `v0.0.${n}`);
+    const run: ScanRun = { ...cleanRun(), tagWatchdog: { result: "failure", exit: 1, tags } };
+
+    includes(message(run).text, "`v0.0.9` and 3 more. The run's log says why.");
+  });
+
   it("alerts on tags that the release rules did not publish, and names them", () => {
     const run: ScanRun = {
       ...cleanRun(),

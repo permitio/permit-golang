@@ -1,30 +1,37 @@
-// Checks every Slack message the scripts post, in every case slack-previews.ts lists: that
-// slack.ts's validatePayload takes it with no text cut to fit, and that it matches its
-// file in testdata/slack-previews. After a deliberate change to a message, rewrite the
-// files and review the diff:
-//   node .github/scripts/slack-previews.ts
+// Checks every Slack message in every case that slack-previews.ts lists, as it renders them
+// here: that Slack takes it uncut, that untrusted text in it is inert, and that each job that
+// posts has its message and its fallback. What a message says is checked by its script's own
+// test. To look at the messages, run `node .github/scripts/slack-previews.ts`.
 import assert from "node:assert/strict";
-import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { describe, it } from "node:test";
 
+import { jobsWithStep, type PostingJob, RUN_FAILED_STEP } from "./run-failed-step.ts";
 import { TRUNCATED, validatePayload } from "./slack.ts";
-import {
-  buildPreviews,
-  MESSAGES,
-  PREVIEWS_DIR,
-  previewFile,
-  previewJson,
-} from "./slack-previews.ts";
-
-const REWRITE = "run node .github/scripts/slack-previews.ts and review the diff";
+import { buildPreviews, MESSAGES, type Preview, previewName } from "./slack-previews.ts";
 
 const previews = await buildPreviews();
 
+/** The mrkdwn texts of the message's blocks; none when nothing is posted. */
+function mrkdwnTexts(preview: Preview) {
+  return (preview.payload?.blocks ?? []).flatMap((block) => {
+    if (block.type === "header") {
+      return [];
+    }
+    if (block.type === "context") {
+      return block.elements;
+    }
+    return "text" in block ? [block.text] : block.fields;
+  });
+}
+
+/** The jobs as `<workflow file> <job>`, sorted. */
+function jobNames(jobs: readonly PostingJob[]): string[] {
+  return jobs.map(({ file, job }) => `${file} ${job}`).sort();
+}
+
 describe("every Slack message", () => {
   for (const preview of previews) {
-    const file = previewFile(preview);
-    it(`${file}: valid Block Kit, within Slack's limits, as written`, async () => {
+    it(`${previewName(preview)}: valid Block Kit, within Slack's limits, as written`, () => {
       if (preview.payload !== null) {
         assert.deepEqual(validatePayload(preview.payload), preview.payload);
         assert.ok(
@@ -32,33 +39,54 @@ describe("every Slack message", () => {
           "a text had to be cut to fit Slack's limits: make the message fit them itself",
         );
       }
-      const written = await readFile(join(PREVIEWS_DIR, file), "utf8").catch(() => {
-        assert.fail(`No ${file}: ${REWRITE}.`);
-      });
-      assert.equal(previewJson(preview), written, `${file} changed: ${REWRITE}.`);
     });
   }
 
-  it("has a file only for a case that exists", async () => {
-    const files = (await readdir(PREVIEWS_DIR)).sort();
-    assert.deepEqual(files, previews.map(previewFile).sort(), REWRITE);
+  it("has an entry in MESSAGES for each job that runs a Slack script", async () => {
+    const jobs = await jobsWithStep((step) => /\/[\w-]+-slack\.ts\b/.test(step.run ?? ""));
+    assert.ok(jobs.length > 0, "no job runs a Slack script");
+    assert.deepEqual(jobNames(MESSAGES.map((message) => message.job)), jobNames(jobs));
+  });
+
+  it(`has a fallback case for each job with the step "${RUN_FAILED_STEP}"`, async () => {
+    const jobs = await jobsWithStep((step) => step.name === RUN_FAILED_STEP);
+    assert.ok(jobs.length > 0, "no job has the step");
+    const withFallback = MESSAGES.filter((message) =>
+      message.cases.some((entry) => entry.case === "fallback" && entry.lastStep === true),
+    );
+    assert.deepEqual(jobNames(withFallback.map((message) => message.job)), jobNames(jobs));
+    for (const preview of previews.filter((each) => each.case === "fallback")) {
+      assert.ok(preview.payload !== null, `${previewName(preview)} posts nothing`);
+    }
+  });
+
+  it("has a worst case that shows untrusted text, none of which pings, links or formats", () => {
+    const worstCases = previews.filter((preview) => preview.case === "worst-case");
+    assert.deepEqual(
+      worstCases.map((preview) => preview.message),
+      MESSAGES.map((message) => message.message),
+    );
+    for (const preview of worstCases) {
+      const texts = mrkdwnTexts(preview).map((text) => text.text);
+      const all = [preview.payload?.text ?? "", ...texts].join("\n");
+      assert.ok(all.includes("&lt;!channel&gt;"), `${previewName(preview)} has no untrusted text`);
+      for (const raw of ["<!channel>", "@here", "<https://evil.example", "`code`", "‮"]) {
+        assert.ok(!all.includes(raw), `${previewName(preview)} has ${raw} as it was given`);
+      }
+      // Slack formats none of the text of a code span.
+      const formatted = all.replaceAll(/`[^`\n]*`/g, "");
+      for (const raw of ["*bold*", "_it_", "~s~"]) {
+        assert.ok(!formatted.includes(raw), `${previewName(preview)} has ${raw} as it was given`);
+      }
+    }
   });
 
   it("sets verbatim on each mrkdwn text of a message", () => {
     // verbatim keeps Slack from linking a URL or a channel name, or parsing a mention, in plain
     // text.
     for (const preview of previews) {
-      const texts = (preview.payload?.blocks ?? []).flatMap((block) => {
-        if (block.type === "header") {
-          return [];
-        }
-        if (block.type === "context") {
-          return block.elements;
-        }
-        return "text" in block ? [block.text] : block.fields;
-      });
-      for (const text of texts) {
-        assert.equal(text.verbatim, true, `${previewFile(preview)}: ${text.text}`);
+      for (const text of mrkdwnTexts(preview)) {
+        assert.equal(text.verbatim, true, `${previewName(preview)}: ${text.text}`);
       }
     }
   });
@@ -67,7 +95,7 @@ describe("every Slack message", () => {
     // "the audit job failed", not "the audit job ended failure" or "(job result: failure)".
     const raw = /\b(?:ended|result:|job|step) (?:success|failure|cancelled|skipped)\b/;
     for (const preview of previews) {
-      assert.doesNotMatch(JSON.stringify(preview.payload), raw, previewFile(preview));
+      assert.doesNotMatch(JSON.stringify(preview.payload), raw, previewName(preview));
     }
   });
 

@@ -137,6 +137,7 @@ describe("buildWatchdogMessage", () => {
           `complete: ${why}.`,
       );
       assert.ok(sectionText(payload).startsWith(`:x: *The tags were not checked*: ${why}. `));
+      assert.match(sectionText(payload), /run CI by hand in the mode `security`/);
       assert.equal(sectionText(payload, 2), `How the watchdog works: ${GUIDE}.`);
       assert.deepEqual(payload.blocks.at(-1), CONTEXT_BLOCK);
     });

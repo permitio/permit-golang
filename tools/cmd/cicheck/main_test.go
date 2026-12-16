@@ -1282,6 +1282,31 @@ func TestCheck(t *testing.T) {
 			wantExit: exitPassed,
 		},
 		{
+			name: "committed previews of the Slack messages",
+			changes: []change{
+				{file: ".github/scripts/slack-previews/bench--passed.json", to: "{}\n"},
+				{file: ".github/scripts/testdata/slack-previews/a/b.json", to: "{}\n"},
+			},
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: .github/scripts/slack-previews/bench--passed.json: the previews of the " +
+					"Slack messages are not committed: slack-format.test.ts checks the messages " +
+					"as it renders them; remove it with git rm --cached\n",
+				"cicheck: .github/scripts/testdata/slack-previews/a/b.json: the previews of",
+				"cicheck: rules that do not hold: 2\n",
+			},
+		},
+		{
+			name: "previews of the Slack messages that git ignores, and files named like them",
+			changes: []change{
+				{file: ".gitignore", to: "slack-previews/\n"},
+				{file: ".github/scripts/slack-previews/bench--passed.json", to: "{}\n"},
+				{file: ".github/scripts/slack-previews.ts", to: "export {};\n"},
+				{file: "docs/my-slack-previews/a.json", to: "{}\n"},
+			},
+			wantExit: exitPassed,
+		},
+		{
 			name: "a workflow with no jobs",
 			changes: []change{
 				{file: ciYML, remove: true},

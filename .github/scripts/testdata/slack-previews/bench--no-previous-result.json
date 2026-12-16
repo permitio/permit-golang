@@ -1,7 +1,0 @@
-{
-  "message": "bench",
-  "case": "no-previous-result",
-  "channel": "rnd",
-  "when": "There is no previous result to compare with, such as on a new Go version, so nothing is posted.",
-  "payload": null
-}

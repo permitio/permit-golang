@@ -172,6 +172,9 @@
 //     .trivyignore.yaml anywhere in the repository: .github/scripts/trivy.sh gives Trivy every
 //     setting on its command line, and such a file could weaken a scan that reads it. Files git
 //     does not track, such as those of another worktree, are not checked.
+//   - No committed file is in a directory named slack-previews: slack-format.test.ts checks
+//     the Slack messages as it renders them, and a person writes the previews there to look
+//     at them.
 //   - Every Go module, a directory with a go.mod that git tracks outside testdata directories
 //     and zipMarkerDirs, has a gomod entry in .github/dependabot.yml whose directory, or one of
 //     whose directories, is / followed by the module's directory, such as /tools, and that has
@@ -543,7 +546,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return abort(stdout, err)
 	}
 	return check(stdout, workflows, scripts, files, repository{
-		trivyFiles: findTrivyFiles(committed), modules: modules, cloudPDP: cloudPDP,
+		trivyFiles: findTrivyFiles(committed), slackPreviews: findSlackPreviews(committed),
+		modules: modules, cloudPDP: cloudPDP,
 	})
 }
 
@@ -786,6 +790,21 @@ func findTrivyFiles(committed []string) []string {
 	return found
 }
 
+// slackPreviewsDir is the name of the directory that slack-previews.ts writes the previews to,
+// which .gitignore ignores.
+const slackPreviewsDir = "slack-previews"
+
+// findSlackPreviews returns the committed files in a directory named slackPreviewsDir.
+func findSlackPreviews(committed []string) []string {
+	var found []string
+	for _, name := range committed {
+		if slices.Contains(strings.Split(path.Dir(name), "/"), slackPreviewsDir) {
+			found = append(found, name)
+		}
+	}
+	return found
+}
+
 // resolve follows an alias to the node it names.
 func resolve(n *yaml.Node) *yaml.Node {
 	for n != nil && n.Kind == yaml.AliasNode {
@@ -912,6 +931,8 @@ func (c *checker) add(path string, line int, format string, args ...any) {
 type repository struct {
 	// trivyFiles are the committed files named like Trivy's settings or ignore files.
 	trivyFiles []string
+	// slackPreviews are the committed files that slack-previews.ts writes.
+	slackPreviews []string
 	// modules are the Go modules and the configurations that update and tidy them.
 	modules moduleSetup
 	// cloudPDP is the URL of the cloud PDP, the origin of the url of the pdp-cloud entry of
@@ -957,6 +978,11 @@ func check(output io.Writer, workflows []workflow, scripts, files map[string]str
 		c.add(path, 0, "Trivy reads its settings or ignored findings from a file of this name; "+
 			".github/scripts/trivy.sh gives Trivy every setting on its command line, and this "+
 			"file could weaken a scan that reads it; remove it")
+	}
+	for _, path := range repo.slackPreviews {
+		c.add(path, 0, "the previews of the Slack messages are not committed: "+
+			"slack-format.test.ts checks the messages as it renders them; remove it with "+
+			"git rm --cached")
 	}
 	entries := c.checkModules(repo.modules)
 

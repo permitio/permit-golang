@@ -1,7 +1,0 @@
-{
-  "message": "security-gitleaks-history",
-  "case": "passed",
-  "channel": "security",
-  "when": "The scan of the history passed, which the job's if: never runs the script for, so nothing is posted if it does.",
-  "payload": null
-}

@@ -109,16 +109,18 @@ type Op struct {
 	// name other than the credential names of redact.Set.AddFields, such as webhook_secret, or an
 	// object of credentials under one of them, such as the secret of a proxy config, a set of
 	// headers; their values are replaced in the bodies of its error replies, and their values,
-	// every string inside them, in a reply in 200-299 join the client's redact.Set. The registry
-	// keeps its own copy; callers must not change it.
+	// every string inside them, in a reply in 200-299 join the client's redact.Set unless the
+	// operation is ReplyOutsideSet. The registry keeps its own copy; callers must not change it.
 	SensitiveBodyFields []string
 
-	// NoReplyCredentials says that a reply of the operation in 200-299 holds no credential that
-	// the server issued, so that its values do not join the client's redact.Set: a decision of
-	// the PDP, whose reply can echo the check, would otherwise add each value of the application
-	// under a credential name, such as a context key token, to the Set for the life of the
-	// client.
-	NoReplyCredentials bool
+	// ReplyOutsideSet says that the values of a reply of the operation in 200-299 do not join the
+	// client's redact.Set, which keeps the client's own credentials for the life of the client.
+	// Otherwise a decision of the PDP, whose reply can echo the check, would add each value of the
+	// application under a credential name, such as a context key token, and each login of Permit
+	// Elements would add the credentials of the user that it logs in, so that the Set would grow
+	// with each call. The values of the operation's SensitiveBodyFields are still replaced in the
+	// bodies of its error replies.
+	ReplyOutsideSet bool
 
 	// MaxPerPage is the largest per_page that a list operation accepts, or 0 for an operation
 	// that is not a list.

@@ -1048,13 +1048,13 @@ var defaultOps = []Op{
 	{
 		ID: "list_audit_logs", Method: http.MethodGet,
 		Route: "/v2/pdps/{proj_id}/{env_id}/audit_logs", Idempotent: true,
-		KeyLevel: EnvironmentLevel, NoReplyCredentials: true, MaxPerPage: 100,
+		KeyLevel: EnvironmentLevel, ReplyOutsideSet: true, MaxPerPage: 100,
 		ResponseModel: "AuditLogModel",
 	},
 	{
 		ID: "get_detailed_audit_log", Method: http.MethodGet,
 		Route: "/v2/pdps/{proj_id}/{env_id}/audit_logs/{log_id}", Idempotent: true,
-		KeyLevel: EnvironmentLevel, NoReplyCredentials: true,
+		KeyLevel: EnvironmentLevel, ReplyOutsideSet: true,
 		ResponseModel: "DetailedAuditLogModel",
 	},
 
@@ -1111,12 +1111,16 @@ var defaultOps = []Op{
 	// before it. A key of a wider level, or an environment-level key with read access only, gets a
 	// 200 whose error is Forbidden access, 403. A login is not Idempotent, so it is sent again only
 	// after a 429, as a create is. The reply holds the token under its credential name, token, and
-	// two credentials under other names, which are listed: the bearer token, and the URL that
-	// completes the login, which can hold the token.
+	// two credentials under other names, which are listed, so that an error reply of the route has
+	// all three replaced: the bearer token, and the URL that completes the login, which can hold
+	// the token. They are the credentials of the user, not of the client, so the login is
+	// ReplyOutsideSet: the client keeps no login's credentials, and its redaction set does not
+	// grow with logins.
 	{
 		ID: "elements_login_as", Method: http.MethodPost, Route: "/v2/auth/elements_login_as",
 		KeyLevel: EnvironmentLevel, RequestModel: "UserLoginRequestInput",
 		ResponseModel:       "EmbeddedLoginRequestOutput",
+		ReplyOutsideSet:     true,
 		SensitiveBodyFields: []string{"element_bearer_token", "redirect_url"},
 	},
 
@@ -1127,12 +1131,12 @@ var defaultOps = []Op{
 	// reply can echo the check, whose values are the application's, not credentials.
 	{
 		ID: "is_allowed_allowed_post", Method: http.MethodPost, Route: "/allowed",
-		Idempotent: true, KeyLevel: EnvironmentLevel, NoReplyCredentials: true,
+		Idempotent: true, KeyLevel: EnvironmentLevel, ReplyOutsideSet: true,
 		RequestModel: "CheckRequest",
 	},
 	{
 		ID: "is_allowed_bulk_allowed_bulk_post", Method: http.MethodPost, Route: "/allowed/bulk",
-		Idempotent: true, KeyLevel: EnvironmentLevel, NoReplyCredentials: true,
+		Idempotent: true, KeyLevel: EnvironmentLevel, ReplyOutsideSet: true,
 		RequestModel: "[]CheckRequest",
 	},
 
@@ -1146,16 +1150,16 @@ var defaultOps = []Op{
 	{
 		ID: "Get_User_Permissions_user_permissions_post", Method: http.MethodPost,
 		Route: "/user-permissions", Idempotent: true, KeyLevel: EnvironmentLevel,
-		NoReplyCredentials: true, RequestModel: "UserPermissionsRequest",
+		ReplyOutsideSet: true, RequestModel: "UserPermissionsRequest",
 	},
 	{
 		ID: "authorized_users_authorized_users_post", Method: http.MethodPost,
 		Route: "/authorized_users", Idempotent: true, KeyLevel: EnvironmentLevel,
-		NoReplyCredentials: true, RequestModel: "AuthorizedUsersRequest",
+		ReplyOutsideSet: true, RequestModel: "AuthorizedUsersRequest",
 	},
 	{
 		ID: "Get_User_Tenants_user_tenants_post", Method: http.MethodPost, Route: "/user-tenants",
-		Idempotent: true, KeyLevel: EnvironmentLevel, NoReplyCredentials: true,
+		Idempotent: true, KeyLevel: EnvironmentLevel, ReplyOutsideSet: true,
 		RequestModel: "UserTenantsRequest",
 	},
 
@@ -1167,12 +1171,12 @@ var defaultOps = []Op{
 	{
 		ID: "is_allowed_all_tenants_allowed_all_tenants_post", Method: http.MethodPost,
 		Route: "/allowed/all-tenants", Idempotent: true, ContainerOnly: true,
-		KeyLevel: EnvironmentLevel, NoReplyCredentials: true, RequestModel: "CheckRequest",
+		KeyLevel: EnvironmentLevel, ReplyOutsideSet: true, RequestModel: "CheckRequest",
 	},
 	{
 		ID: "is_allowed_url_allowed_url_post", Method: http.MethodPost, Route: "/allowed_url",
 		Idempotent: true, ContainerOnly: true, KeyLevel: EnvironmentLevel,
-		NoReplyCredentials: true, RequestModel: "CheckURLRequest",
+		ReplyOutsideSet: true, RequestModel: "CheckURLRequest",
 	},
 
 	// The role assignments that the PDP container holds, a list that only the container serves:
@@ -1185,6 +1189,6 @@ var defaultOps = []Op{
 	{
 		ID: "list_role_assignments_local_role_assignments_get", Method: http.MethodGet,
 		Route: "/local/role_assignments", Idempotent: true, ContainerOnly: true,
-		KeyLevel: EnvironmentLevel, NoReplyCredentials: true, MaxPerPage: 100,
+		KeyLevel: EnvironmentLevel, ReplyOutsideSet: true, MaxPerPage: 100,
 	},
 }

@@ -67,7 +67,7 @@ func TestCheckAcceptsValidOps(t *testing.T) {
 		"a retry after a conflict": func(op *Op) { op.Idempotent, op.RetryConflict = true, true },
 		"container only":           func(op *Op) { op.ContainerOnly = true },
 		"sensitive fields":         func(op *Op) { op.SensitiveBodyFields = []string{"secret"} },
-		"no reply credentials":     func(op *Op) { op.NoReplyCredentials = true },
+		"a reply outside the set":  func(op *Op) { op.ReplyOutsideSet = true },
 		"models":                   func(op *Op) { op.RequestModel, op.ResponseModel = "A", "B" },
 		"a waiting fact": func(op *Op) {
 			*op = sdkOp("create_user")

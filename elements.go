@@ -43,11 +43,11 @@ type ElementsService struct {
 // role in the tenant, it sets the Error, such as User not found, the ErrorCode, such as 404, and
 // a RedirectURL to an error page, and no token.
 //
-// The client keeps each of the three out of its later errors and log lines, as it does its API
-// key: each login's token, bearer token and redirect URL stay in the client's set of credentials
-// for the life of the client. A server that logs many users in through one client keeps the
-// credentials of each login in that set, and scrubs each later error and log line of the client
-// of all of them.
+// The client keeps no login's credentials: they are the user's, not the client's, so the set of
+// credentials that the client keeps out of its errors and log lines, such as its API key, does not
+// grow with logins. An error reply of LoginAs has the three replaced in its body. A credential's
+// Value that the application passes to another call as plain data, such as the value of an
+// attribute, is not replaced in that call's errors and log lines.
 //
 // LoginAs returns an error, and no reply:
 //

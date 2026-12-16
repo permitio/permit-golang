@@ -110,23 +110,20 @@ func TestElementsLoginAsBodies(t *testing.T) {
 // TestElementsLoginCredentials checks the credentials of the reply to a login, its token, its
 // bearer token and its redirect URL. The login that LoginAs returns holds each, which its Value
 // method gives, and prints the marker in place of each with fmt's verbs, slog's text and JSON
-// handlers and encoding/json. Each joins the client's Set: a later error of the client whose body
-// echoes them outside a credential field, as a message can, holds the marker in place of each, in
-// its body, its Detail and its text, and so do the client's Debug lines. A client that called
-// nothing does not hold them.
+// handlers and encoding/json. None joins the client's Set, which keeps only the client's own
+// credentials. An error reply of the route that holds them under their field names holds the
+// marker in place of each in its body, and none of them in its text, its Detail or the client's
+// Debug lines, as the client replaces those fields in every error reply of the route.
 func TestElementsLoginCredentials(t *testing.T) {
 	values := []string{loginTokenValue, loginBearerValue, loginRedirectValue}
-	echo := `{"detail":"the login ` + strings.Join(values, ", ") + ` has expired"}`
+	const detail = "the login has expired"
+	errorBody := `{"detail":"` + detail + `","token":"` + loginTokenValue + `","redirect_url":"` +
+		loginRedirectValue + `","element_bearer_token":"` + loginBearerValue + `"}`
 	logger, logged := debugLog()
 	api := mockpermit.NewAPI(t)
 	api.Handle(elementsLoginRoute, mockpermit.Reply{Body: loginReplyBody},
-		mockpermit.Reply{Status: http.StatusBadRequest, Body: echo})
+		mockpermit.Reply{Status: http.StatusBadRequest, Body: errorBody})
 	c := projectClient(t, api, WithLogger(logger))
-	for _, value := range values {
-		if c.secrets.Contains(value) {
-			t.Fatalf("the Set of a new client holds %s", value)
-		}
-	}
 	ctx := t.Context()
 	login, err := c.Elements.LoginAs(ctx, someLogin)
 	if err != nil {
@@ -139,8 +136,8 @@ func TestElementsLoginCredentials(t *testing.T) {
 		t.Fatalf("the login holds credentials that differ (-want +got):\n%s", diff)
 	}
 	for _, value := range values {
-		if !c.secrets.Contains(value) {
-			t.Errorf("the credential %s of the login did not join the client's Set", value)
+		if c.secrets.Contains(value) {
+			t.Errorf("the credential %s of the login joined the client's Set", value)
 		}
 	}
 
@@ -166,17 +163,60 @@ func TestElementsLoginCredentials(t *testing.T) {
 
 	_, err = c.Elements.LoginAs(ctx, someLogin)
 	e := mustError(t, err)
-	if e.StatusCode != http.StatusBadRequest || strings.Count(e.Detail, redact.Marker) != 3 ||
-		!bytes.Contains(e.Body, []byte(redact.Marker)) {
-		t.Errorf("the 400 returned %#v, want its detail and body with the marker in place of "+
-			"each credential", e)
+	if e.StatusCode != http.StatusBadRequest || e.Detail != detail ||
+		bytes.Count(e.Body, []byte(redact.Marker)) != len(values) {
+		t.Errorf("the 400 returned %#v, want its detail and its body with the marker in place "+
+			"of each credential", e)
+	}
+	if !bytes.Contains(logged(), []byte(`"status":400`)) {
+		t.Errorf("the client wrote no Debug line for the 400:\n%s", logged())
 	}
 	scanner = canary.NewScanner(values...)
-	_, _ = fmt.Fprintf(scanner, "%+v %#v %s %s", err, e, e.Body, e.Detail)
+	_, _ = fmt.Fprintf(scanner, "%v %+v %#v %s %s", err, err, e, e.Body, e.Detail)
 	_, _ = scanner.Write(logged())
 	scanner.Check(t)
-	if !bytes.Contains(logged(), []byte(redact.Marker)) {
-		t.Errorf("the Debug line of the 400 does not show the marker:\n%s", logged())
+}
+
+// TestElementsLoginsAddNothingToTheSet checks that 100 logins through one client, each with its
+// own token, bearer token and redirect URL, add none of their 300 credentials to the client's Set,
+// so that the Set of a server that logs its users in does not grow with each login.
+func TestElementsLoginsAddNothingToTheSet(t *testing.T) {
+	const logins = 100
+	values := make([]string, 0, 3*logins)
+	replies := make([]mockpermit.Reply, 0, logins)
+	for i := range logins {
+		token := fmt.Sprintf("opaque-login-token-%03d", i)
+		bearer := fmt.Sprintf("opaque-bearer-token-%03d", i)
+		redirect := fmt.Sprintf("https://api.example.com/v2/auth/login_elements?code=opaque-%03d",
+			i)
+		values = append(values, token, bearer, redirect)
+		replies = append(replies, mockpermit.Reply{Body: `{"token":"` + token +
+			`","redirect_url":"` + redirect + `","element_bearer_token":"` + bearer + `"}`})
+	}
+	api := mockpermit.NewAPI(t)
+	api.Handle(elementsLoginRoute, replies...)
+	c := projectClient(t, api)
+	for i := range logins {
+		login, err := c.Elements.LoginAs(t.Context(), someLogin)
+		if err != nil {
+			t.Fatalf("login %d returned %v", i, err)
+		}
+		got := []string{
+			login.Token.Value(), login.ElementBearerToken.Value(), login.RedirectURL.Value(),
+		}
+		if diff := cmp.Diff(values[3*i:3*i+3], got); diff != "" {
+			t.Fatalf("login %d holds credentials that differ (-want +got):\n%s", i, diff)
+		}
+	}
+	var joined []string
+	for _, value := range values {
+		if c.secrets.Contains(value) {
+			joined = append(joined, value)
+		}
+	}
+	if len(joined) > 0 {
+		t.Errorf("%d of the %d credentials of the logins joined the client's Set, such as %s",
+			len(joined), len(values), joined[0])
 	}
 }
 

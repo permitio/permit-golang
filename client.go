@@ -143,7 +143,8 @@ type Client struct {
 	timeout time.Duration
 
 	// secrets holds the API key when it has at least 16 bytes, and each credential of at least 8
-	// bytes that the client's calls return, or send in the secret of a proxy config, which the
+	// bytes that the client's calls return, unless their operation is rest.Op.ReplyOutsideSet,
+	// such as a login to Permit Elements, or send in the secret of a proxy config, which the
 	// client's errors never hold.
 	secrets *redact.Set
 

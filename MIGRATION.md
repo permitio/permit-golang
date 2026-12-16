@@ -4065,11 +4065,12 @@ The reply is a `*models.EmbeddedLoginRequestOutput`. Its `Token`, `RedirectURL` 
 URL to send the user's browser to. `ElementBearerToken` is new, as v1's model did not have it and
 dropped it from the reply; `RedirectURL` takes the place of `RedirectUrl`. `Error` and `Extra` are
 plain strings, and `ErrorCode` an `int`, each empty or 0 when the reply has none, in place of
-pointers. The client keeps the token, the bearer token and the redirect URL out of its later
-errors and log lines, as it does its own API key: each login's token, bearer token and redirect
-URL stay in the client's set of credentials for the life of the client, so a server that logs
-many users in through one client keeps the credentials of each login in that set, and scrubs
-each later error and log line of all of them.
+pointers. The client keeps no login's token, bearer token or redirect URL: they are the user's
+credentials, not the client's, so the set of credentials that the client keeps out of its errors
+and log lines, such as its own API key, does not grow with logins. An error reply of `LoginAs`
+has the three replaced in its body. A credential's `Value` that the application passes to another
+call as plain data, such as the value of an attribute, is not replaced in that call's errors and
+log lines.
 
 <a id="M-elements-2"></a>
 ### M-elements-2: The Elements configs of the generated client are not in v2

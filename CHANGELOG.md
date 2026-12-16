@@ -1004,10 +1004,11 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   `Error` and `ErrorCode` say that the login failed is returned with no error: the API answers a
   key of a wider level than the environment, and an environment-level key with read access only,
   with such a 200, whose `ErrorCode` is 403.
-- The client keeps the three credentials of each login out of its later errors and log lines:
-  each login's token, bearer token and redirect URL stay in the client's set of credentials for
-  the life of the client, so a server that logs many users in through one client keeps the
-  credentials of each login in that set, and scrubs each later error and log line of all of them.
+- The client keeps no login's credentials: they are the user's, not the client's, so the set of
+  credentials that the client keeps out of its errors and log lines, such as its API key, does not
+  grow with logins. An error reply of `LoginAs` has the three replaced in its body. A credential's
+  `Value` that the application passes to another call as plain data, such as the value of an
+  attribute, is not replaced in that call's errors and log lines.
 
 ### Errors
 
@@ -1023,10 +1024,10 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
 - The cause of a request that got no reply stays wrapped, so `errors.Is(err,
   context.DeadlineExceeded)` reports a deadline.
 - An error has its credentials replaced with a marker when the SDK creates it: the client's API
-  key and the credentials its calls return, which each client keeps to itself, Permit API keys,
-  Authorization header values, and the values of JSON fields that name a credential, such as
-  `token` or `password`. A reply in 200-299 that the SDK cannot decode gives an error that names
-  the model and keeps nothing of the body.
+  key and the credentials its calls return other than those of an Elements login, which each
+  client keeps to itself, Permit API keys, Authorization header values, and the values of JSON
+  fields that name a credential, such as `token` or `password`. A reply in 200-299 that the SDK
+  cannot decode gives an error that names the model and keeps nothing of the body.
 - A client replaces its API key in its errors, its log lines and the URLs that `Client.String`
   shows only when the key has at least 16 bytes, as v1.3.0 did, and a credential that its calls
   send or return only when it has at least 8 bytes, so that a short value, such as a header value

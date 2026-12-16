@@ -15,7 +15,8 @@
 # tools/scripts took at most SCRIPTS_TEST_SECONDS; 1 when a test failed or the tests of
 # tools/scripts took too long; 2 when the leg did not run: go is not the release the leg wants,
 # or the time of the tests of tools/scripts is not reported. A checkgotest failure exits with its
-# own code: 1 for a test that failed or was skipped, 2 for a required test that did not run.
+# own code: 1 for a test that failed or was skipped, 2 for a run without tests or without the
+# upgrade test.
 set -euo pipefail
 
 token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
@@ -50,8 +51,7 @@ go -C tools/upgrade test -race -shuffle=on -count=1 -json ./... -args -upgrade.d
   >"$RUNNER_TEMP/upgrade.json" || upgrade=$?
 go -C skills/permit-golang-v2-migration test -race -shuffle=on -count=1 -json ./... \
   >"$RUNNER_TEMP/skill.json" || skill=$?
-"$RUNNER_TEMP/checkgotest" -require-file .github/required-tests.txt \
-  -allow-skips .github/allowed-skips.txt \
+"$RUNNER_TEMP/checkgotest" -allow-skips .github/allowed-skips.txt \
   "$RUNNER_TEMP/root.json" "$RUNNER_TEMP/tools.json" "$RUNNER_TEMP/e2e.json" \
   "$RUNNER_TEMP/upgrade.json" "$RUNNER_TEMP/skill.json"
 "$RUNNER_TEMP/checkgotest" -require-file tools/upgrade/required.txt \

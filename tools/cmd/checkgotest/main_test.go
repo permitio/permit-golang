@@ -604,12 +604,15 @@ func TestRunExpiryIsUTC(t *testing.T) {
 // TestRepositoryLists checks that the list files CI passes to checkgotest parse.
 func TestRepositoryLists(t *testing.T) {
 	root := filepath.Join("..", "..", "..")
-	required, err := readRequired(filepath.Join(root, ".github", "required-tests.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(required) == 0 {
-		t.Error(".github/required-tests.txt names no tests")
+	for _, file := range []string{
+		"tools/e2e/required.txt", "tools/e2e/required-cloudpdp.txt", "tools/upgrade/required.txt",
+	} {
+		required, err := readRequired(filepath.Join(root, filepath.FromSlash(file)))
+		if err != nil {
+			t.Error(err)
+		} else if len(required) == 0 {
+			t.Errorf("%s names no tests", file)
+		}
 	}
 	if _, err := readAllowedSkips(filepath.Join(root, ".github", "allowed-skips.txt")); err != nil {
 		t.Fatal(err)

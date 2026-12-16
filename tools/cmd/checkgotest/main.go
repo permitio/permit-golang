@@ -4,8 +4,7 @@
 //
 // checkgotest fails a run in which no test passed or no test ran in one of the input files. A
 // package that -run filters out or a build constraint leaves out, in an input in which other
-// tests ran, is caught only when one of its tests is required, such as by a line in
-// .github/required-tests.txt.
+// tests ran, is caught only when one of its tests is required.
 //
 // Usage:
 //
@@ -46,8 +45,7 @@
 //	go -C tools build -o ../bin/checkgotest ./cmd/checkgotest
 //	go test -race -count=1 -shuffle=on -json ./... >bin/root.json
 //	go -C tools test -race -count=1 -shuffle=on -json ./... >bin/tools.json
-//	bin/checkgotest -require-file .github/required-tests.txt \
-//		-allow-skips .github/allowed-skips.txt bin/root.json bin/tools.json
+//	bin/checkgotest -allow-skips .github/allowed-skips.txt bin/root.json bin/tools.json
 package main
 
 import (
@@ -223,7 +221,7 @@ func parseTestName(value string) (string, error) {
 	return fields[0] + " " + fields[1], nil
 }
 
-// readRequired reads a required-tests file.
+// readRequired reads a list of required tests.
 func readRequired(path string) ([]string, error) {
 	var tests []string
 	err := readList(path, func(line string) error {

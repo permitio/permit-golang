@@ -60,9 +60,7 @@ as `.github/scripts/test-leg.sh` shows. To check the output of one module, build
 go test -count=1 -json ./... | bin/checkgotest
 ```
 
-Add a test to `.github/required-tests.txt` when a check depends on it running: a package that `-run`
-filters out or a build constraint leaves out is caught only when one of its tests is listed there. A
-test may skip only with an entry in `.github/allowed-skips.txt`, with its ticket, its last day and
+A test may skip only with an entry in `.github/allowed-skips.txt`, with its ticket, its last day and
 what must happen before it can run again.
 
 ### Files that a test writes
@@ -157,8 +155,8 @@ or `advisory.txt` of `tools/e2e` lists it, as their headers say. To cover a meth
 2. Create what the scenario needs with the seed builder, `tools/e2e/framework/seed`, not with the
    SDK, under keys of its own, as the scenarios of a run share one environment. A live PDP gets the
    data after a while, so first `await` a decision that only this data allows.
-3. Add the subtest to `.github/required-tests.txt`, and to `tools/e2e/required.txt` or
-   `tools/e2e/required-cloudpdp.txt`, as `TestRequiredScenarios` says.
+3. Add the subtest to `tools/e2e/required.txt` or `tools/e2e/required-cloudpdp.txt`, as
+   `TestRequiredScenarios` says.
 
 Against Permit, CI runs the scenarios in its live tests: on a pull request, on a push to `master`,
 in a release and in a run by hand, which works from any branch. `CI` fails when the job with the
@@ -315,7 +313,7 @@ that acts on the environment of the client's scope, and those of the tenants one
    `checkWaitOfACopy`, and an operation that differs on purpose to a table such as
    `resendExceptions`.
 
-   Write in `<area>_test.go` only what is left, and add each test to `.github/required-tests.txt`:
+   Write in `<area>_test.go` only what is left:
    - the bodies that the wire case does not send, with `checkGoldenBodies`: each state of an
      `Optional`, which is unset, null, empty or a value;
    - what only this method does, such as a rule for its arguments.

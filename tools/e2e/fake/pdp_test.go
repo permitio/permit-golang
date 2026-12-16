@@ -3,882 +3,454 @@ package fake
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
-	"reflect"
 	"slices"
-	"strings"
 	"testing"
 )
 
-// pdpHarness is a harness whose fake has an environment, dev, with a seed, and a fake PDP of each
-// kind.
-type pdpHarness struct {
-	*harness
-
-	// envKey is dev's API key.
-	envKey string
-
-	// container and cloud are the base URLs of the fake PDPs.
-	container, cloud string
-}
-
-// newPDPHarness starts a pdpHarness. dev holds the resource document with the actions read and
-// write, the role editor, which grants both, the resource role viewer of document, which grants
-// read, the tenants t1 and t2, the users u1 to u3, the instance document:d1 in t1, and three role
-// assignments: editor to u1 in t1, viewer to u2 on document:d1 in t1, and editor to u3 in t2.
-func newPDPHarness(t *testing.T) *pdpHarness {
+// newPDPHarness starts a fake with a PDP container, $container, and a cloud PDP, $cloud, whose
+// requests carry the API key of dev. In dev, the role editor lets u1 read and write the documents
+// of t1, and u3 those of t2, and the role viewer of document lets u2 read document:d1 in t1.
+func newPDPHarness(t *testing.T) *harness {
 	t.Helper()
-	h := &pdpHarness{harness: newHarness(t)}
-	_, h.envKey = h.createEnv("dev")
-	for _, seed := range []struct{ path, body string }{
-		{"/v2/schema/proj/dev/resources", `{"key": "document", "actions": {"read": {}, ` +
-			`"write": {}}}`},
-		{"/v2/schema/proj/dev/roles", `{"key": "editor", "permissions": ["document:read", ` +
-			`"document:write"]}`},
-		{"/v2/schema/proj/dev/resources/document/roles", `{"key": "viewer", "permissions": ` +
-			`["read"]}`},
-		{"/v2/facts/proj/dev/tenants", `{"key": "t1"}`},
-		{"/v2/facts/proj/dev/tenants", `{"key": "t2"}`},
-		{"/v2/facts/proj/dev/users", `{"key": "u1"}`},
-		{"/v2/facts/proj/dev/users", `{"key": "u2"}`},
-		{"/v2/facts/proj/dev/users", `{"key": "u3"}`},
-		{"/v2/facts/proj/dev/resource_instances", `{"resource": "document", "key": "d1", ` +
-			`"tenant": "t1"}`},
-		{"/v2/facts/proj/dev/role_assignments", `{"user": "u1", "role": "editor", "tenant": "t1"}`},
-		{"/v2/facts/proj/dev/role_assignments", `{"user": "u2", "role": "viewer", ` +
-			`"tenant": "t1", "resource_instance": "document:d1"}`},
-		{"/v2/facts/proj/dev/role_assignments", `{"user": "u3", "role": "editor", "tenant": "t2"}`},
-	} {
-		h.expect(http.StatusOK, http.MethodPost, seed.path, seed.body, projectKey)
-	}
-	h.container = h.fake.StartPDP(ContainerPDP)
-	h.cloud = h.fake.StartPDP(CloudPDP)
+	h := newEnvironment(t)
+	h.key = "dev"
+	h.names["container"] = h.fake.StartPDP(ContainerPDP)
+	h.names["cloud"] = h.fake.StartPDP(CloudPDP)
+	h.run(steps{
+		{"POST $schema/resources", `{"key": "document"}`, "200"},
+		{
+			"POST $schema/roles",
+			`{"key": "editor", "permissions": ["document:read", "document:write"]}`, "200",
+		},
+		{
+			"POST $schema/resources/document/roles",
+			`{"key": "viewer", "permissions": ["read"]}`, "200",
+		},
+		{"POST $facts/tenants", `{"key": "t1"}`, "200"},
+		{"POST $facts/tenants", `{"key": "t2"}`, "200"},
+		{"POST $facts/users", `{"key": "u1"}`, "200"},
+		{"POST $facts/users", `{"key": "u2"}`, "200"},
+		{"POST $facts/users", `{"key": "u3"}`, "200"},
+		{
+			"POST $facts/resource_instances",
+			`{"resource": "document", "key": "d1", "tenant": "t1"}`, "200",
+		},
+		{"POST $facts/role_assignments", assigns("u1", "editor", "t1", ""), "200"},
+		{"POST $facts/role_assignments", assigns("u2", "viewer", "t1", "document:d1"), "200"},
+		{"POST $facts/role_assignments", assigns("u3", "editor", "t2", ""), "200"},
+	})
 	return h
 }
 
-// send sends method to path of the PDP at base with body, unless it is empty, and key, and
-// returns the status and the body of the reply.
-func (h *pdpHarness) send(base, method, path, body, key string) (int, []byte) {
-	h.t.Helper()
-	var reader io.Reader
-	if body != "" {
-		reader = strings.NewReader(body)
+// assigns is the role assignment, as a body and as a reply of the PDP hold it, of role to user in
+// tenant, on instance unless that is empty.
+func assigns(user, role, tenant, instance string) string {
+	body := object{"user": user, "role": role, "tenant": tenant}
+	if instance != "" {
+		body["resource_instance"] = instance
 	}
-	req, err := http.NewRequestWithContext(h.t.Context(), method, base+path, reader)
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	return jsonOf(body)
+}
+
+// checks is the body of a check of whether user may do action on the document key, or on the
+// type document when key is empty, in tenant.
+func checks(user, action, key, tenant string) string {
+	resource := object{"type": "document"}
 	if key != "" {
-		req.Header.Set("Authorization", "Bearer "+key)
+		resource["key"] = key
 	}
-	resp, err := http.DefaultTransport.RoundTrip(req)
-	if err != nil {
-		h.t.Fatal(err)
+	if tenant != "" {
+		resource["tenant"] = tenant
 	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	return resp.StatusCode, data
+	return jsonOf(object{"user": object{"key": user}, "action": action, "resource": resource})
 }
 
-// ask sends method to path of the container PDP with body and dev's key, fails the test unless
-// the reply is 200, and returns its body decoded.
-func (h *pdpHarness) ask(method, path, body string) any {
-	h.t.Helper()
-	status, data := h.send(h.container, method, path, body, h.envKey)
-	var reply any
-	if err := json.Unmarshal(data, &reply); status != http.StatusOK || err != nil {
-		h.t.Fatalf("%s %s %s answered %d %s, want 200 with JSON", method, path, body, status, data)
-	}
-	return reply
+// allows is the want of a check that the PDP allows, or denies.
+func allows(allow bool) string {
+	return fmt.Sprintf(`200 = {"allow": %t}`, allow)
 }
 
-// checkBody returns the body of a check of user, action and the resource document, with key,
-// in tenant.
-func checkBody(user, action, key, tenant string) string {
-	resource := `{"type": "document", "tenant": "` + tenant + `"`
-	if key != "" {
-		resource += `, "key": "` + key + `"`
-	}
-	return `{"user": {"key": "` + user + `"}, "action": "` + action + `", "resource": ` +
-		resource + `}}`
-}
-
-// decoded returns the JSON value of text, for a comparison with a reply.
-func decoded(t *testing.T, text string) any {
-	t.Helper()
-	var v any
-	if err := json.Unmarshal([]byte(text), &v); err != nil {
-		t.Fatal(err)
-	}
-	return v
-}
-
-// TestPDPDecisions checks the decisions of the fake PDP: a role in a tenant allows its
-// permissions on the resources of the tenant only, the type and every instance, and a resource
-// role on an instance allows its actions on the instance only; a role assignment allows nothing
-// when its user, tenant, role or instance does not exist, or was made after it; each check of a
-// bulk is decided in order.
+// TestPDPDecisions checks the decisions of the fake PDP: it allows an action only when a role of
+// the user in the tenant, or on the instance, grants it, and a role assignment grants nothing
+// when the user, the tenant, the role or the instance that it names was not there before it. It
+// checks that the PDPs decide a check without a tenant each in its own way, the container with a
+// denial and the cloud PDP in the tenant default.
 func TestPDPDecisions(t *testing.T) {
 	h := newPDPHarness(t)
-	const assignments = "/v2/facts/proj/dev/role_assignments"
-	for _, seed := range []struct{ path, body string }{
-		{"/v2/facts/proj/dev/users", `{"key": "u5"}`},
-		{"/v2/facts/proj/dev/users", `{"key": "u6"}`},
-		{"/v2/facts/proj/dev/users", `{"key": "u8"}`},
-		{"/v2/facts/proj/dev/users", `{"key": "u9"}`},
-		{assignments, `{"user": "u5", "role": "viewer", "tenant": "t1", ` +
-			`"resource_instance": "document:d3"}`},
-		{assignments, `{"user": "u6", "role": "editor", "tenant": "t9"}`},
-		{assignments, `{"user": "u7", "role": "editor", "tenant": "t1"}`},
-		{assignments, `{"user": "u9", "role": "owner", "tenant": "t1"}`},
-		{assignments, `{"user": "u8", "role": "viewer", "tenant": "t1", ` +
-			`"resource_instance": "document:d4"}`},
-		{"/v2/facts/proj/dev/resource_instances", `{"resource": "document", "key": "d4", ` +
-			`"tenant": "t1"}`},
-		{assignments, `{"user": "u9", "role": "author", "tenant": "t2"}`},
-		{"/v2/schema/proj/dev/roles", `{"key": "author", "permissions": ["document:read"]}`},
-	} {
-		h.expect(http.StatusOK, http.MethodPost, seed.path, seed.body, projectKey)
+	for _, user := range []string{"u5", "u6", "u8", "u9", "u10"} {
+		h.run(steps{{"POST $facts/users", `{"key": "` + user + `"}`, "200"}})
 	}
+	for _, body := range []string{
+		assigns("u5", "viewer", "t1", "document:d3"), assigns("u6", "editor", "t9", ""),
+		assigns("u7", "editor", "t1", ""), assigns("u9", "owner", "t1", ""),
+		assigns("u8", "viewer", "t1", "document:d4"), assigns("u9", "author", "t2", ""),
+		assigns("u10", "editor", "default", ""),
+	} {
+		h.run(steps{{"POST $facts/role_assignments", body, "200"}})
+	}
+	h.run(steps{
+		{"POST $facts/resource_instances", `{"resource": "document", "key": "d4"}`, "200"},
+		{"POST $schema/roles", `{"key": "author", "permissions": ["document:read"]}`, "200"},
+	})
 	for _, tc := range []struct {
 		user, action, key, tenant string
-		want                      bool
+		container, cloud          bool
 	}{
-		{"u1", "read", "", "t1", true},
-		{"u1", "write", "d9", "t1", true},
-		{"u1", "read", "", "t2", false},
-		{"u1", "delete", "", "t1", false},
-		{"u2", "read", "d1", "t1", true},
-		{"u2", "read", "d2", "t1", false},
-		{"u2", "read", "", "t1", false},
-		{"u2", "write", "d1", "t1", false},
-		{"u2", "read", "d1", "t2", false},
-		{"u3", "write", "", "t2", true},
-		{"u4", "read", "", "t1", false},
-		{"u5", "read", "d3", "t1", false},
-		{"u6", "read", "", "t9", false},
-		{"u7", "read", "", "t1", false},
-		{"u9", "read", "", "t1", false},
-		{"u8", "read", "d4", "t1", false},
-		{"u9", "read", "", "t2", false},
+		{"u1", "read", "", "t1", true, true},
+		{"u1", "write", "d9", "t1", true, true},
+		{"u1", "read", "", "t2", false, false},
+		{"u1", "delete", "", "t1", false, false},
+		{"u2", "read", "d1", "t1", true, true},
+		{"u2", "read", "d2", "t1", false, false},
+		{"u2", "read", "", "t1", false, false},
+		{"u2", "write", "d1", "t1", false, false},
+		{"u2", "read", "d1", "t2", false, false},
+		{"u3", "write", "", "t2", true, true},
+		{"u4", "read", "", "t1", false, false},
+		{"u5", "read", "d3", "t1", false, false},
+		{"u6", "read", "", "t9", false, false},
+		{"u7", "read", "", "t1", false, false},
+		{"u8", "read", "d4", "t1", false, false},
+		{"u9", "read", "", "t1", false, false},
+		{"u9", "read", "", "t2", false, false},
+		{"u10", "read", "", "default", true, true},
+		{"u10", "read", "", "", false, true},
+		{"u1", "read", "", "", false, false},
 	} {
-		body := checkBody(tc.user, tc.action, tc.key, tc.tenant)
-		if got := h.ask(http.MethodPost, "/allowed", body); !reflect.DeepEqual(got,
-			map[string]any{"allow": tc.want}) {
-			t.Errorf("POST /allowed %s answered %v, want allow %t", body, got, tc.want)
-		}
+		body := checks(tc.user, tc.action, tc.key, tc.tenant)
+		h.run(steps{
+			{"POST $container/allowed", body, allows(tc.container)},
+			{"POST $cloud/allowed", body, allows(tc.cloud)},
+		})
 	}
-	bulk := "[" + checkBody("u1", "read", "", "t2") + ", " +
-		checkBody("u2", "read", "d1", "t1") + ", " +
-		checkBody("u1", "read", "", "t1") + "]"
-	want := decoded(t, `{"allow": [{"allow": false}, {"allow": true}, {"allow": true}]}`)
-	if got := h.ask(http.MethodPost, "/allowed/bulk", bulk); !reflect.DeepEqual(got, want) {
-		t.Errorf("POST /allowed/bulk answered %v, want %v", got, want)
-	}
-	if got := h.ask(http.MethodPost, "/allowed/bulk", "[]"); !reflect.DeepEqual(got,
-		decoded(t, `{"allow": []}`)) {
-		t.Errorf("POST /allowed/bulk of no checks answered %v", got)
-	}
+	bulk := "[" + checks("u10", "read", "", "") + ", " + checks("u2", "read", "d1", "t1") + ", " +
+		checks("u1", "read", "", "t2") + "]"
+	const decisions = `200 = {"allow": [{"allow": %t}, {"allow": true}, {"allow": false}]}`
+	h.run(steps{
+		{"POST $container/allowed/bulk", bulk, fmt.Sprintf(decisions, false)},
+		{"POST $cloud/allowed/bulk", bulk, fmt.Sprintf(decisions, true)},
+		{"POST $container/allowed/bulk", "[]", `200 = {"allow": []}`},
+	})
 }
 
-// TestPDPAuditLogs checks that a check of the PDP container or of the cloud PDP adds the audit
-// log of its decision to the environment of its API key, as the Permit API ingests the decisions
-// of a PDP, with an ID, the user, the action, the resource type, the tenant and the decision,
-// which the list of the audit logs filtered by the user's key answers; and that the first get of
-// an audit log that the list holds answers 404, as the get can lag behind the list at the Permit
-// API, and a get after it answers the audit log.
+// TestPDPAuditLogs checks that each POST /allowed of a fake PDP adds an audit log of its decision,
+// which the list answers at once and whose first get answers 404, as the API's can lag behind.
 func TestPDPAuditLogs(t *testing.T) {
 	h := newPDPHarness(t)
-	h.ask(http.MethodPost, "/allowed", checkBody("u1", "read", "d1", "t1"))
-	if status, data := h.send(h.cloud, http.MethodPost, "/allowed",
-		checkBody("u2", "write", "", "t1"), h.envKey); status != http.StatusOK {
-		t.Fatalf("the cloud PDP answered the check %d %s, want 200", status, data)
-	}
+	h.names["logs"] = "/v2/pdps/proj/dev/audit_logs"
+	h.run(steps{
+		{"POST $container/allowed", checks("u1", "read", "d1", "t1"), allows(true)},
+		{"POST $cloud/allowed", checks("u2", "write", "", "t1"), allows(false)},
+	})
 	for user, want := range map[string]string{
-		"u1": "read document t1 true", "u2": "write document t1 false",
+		"u1": `"action": "read", "decision": true`, "u2": `"action": "write", "decision": false`,
 	} {
-		logs := h.list("/v2/pdps/proj/dev/audit_logs?users="+user, projectKey)
-		got := make([]string, 0, len(logs))
-		for _, item := range logs {
-			o, _ := item.(map[string]any)
-			if text(o, "id") == "" || o["user_key"] != user {
-				t.Errorf("the audit log %v has no ID or another user than %s", o, user)
-			}
-			got = append(got, fmt.Sprint(o["action"], " ", o["resource_type"], " ", o["tenant"],
-				" ", o["decision"]))
-		}
-		if !slices.Equal(got, []string{want}) {
-			t.Errorf("the audit logs of %s are %q, want %q", user, got, want)
-		}
-		listed, _ := logs[0].(map[string]any)
-		log := "/v2/pdps/proj/dev/audit_logs/" + text(listed, "id")
-		missing := h.expect(http.StatusNotFound, http.MethodGet, log, "", projectKey)
-		if missing["error_code"] != "NOT_FOUND" {
-			t.Errorf("the first get of the audit log of %s answered %v, want NOT_FOUND", user,
-				missing)
-		}
-		read := h.expect(http.StatusOK, http.MethodGet, log, "", projectKey)
-		if read["id"] != listed["id"] || read["user_key"] != user {
-			t.Errorf("the get of the audit log of %s answered %v, want %v", user, read, listed)
-		}
+		log := `{"user_key": "` + user + `", "resource_type": "document", "tenant": "t1", ` + want
+		_, listed := h.do("GET", "/v2/pdps/proj/dev/audit_logs?users="+user, "", projectKey)
+		logs, _ := listed.([]any)
+		first, _ := logs[0].(object)
+		h.names["log"] = text(first, "id")
+		h.run(steps{
+			{"GET $logs?users=" + user, "", `200 [` + log + `}]`},
+			{"GET $logs/$log", "", "404 no audit log $log yet"},
+			{"GET $logs/$log", "", `200 ` + log + `, "id": "$log"}`},
+		})
 	}
 }
 
-// TestPDPTenants checks the tenants of the fake PDP: those of the environment in which a check is
-// allowed, in the order in which they were created, and those in which a user has a role, each
-// once.
+// TestPDPTenants checks the tenants in which a check is allowed, in the order in which the tenants
+// were created, whatever the tenant of the check; and those in which a user has a role, each once.
 func TestPDPTenants(t *testing.T) {
 	h := newPDPHarness(t)
-	for _, body := range []string{
-		`{"user": "u1", "role": "editor", "tenant": "t2"}`,
-		`{"user": "u1", "role": "viewer", "tenant": "t1", "resource_instance": "document:d1"}`,
-	} {
-		h.expect(http.StatusOK, http.MethodPost, "/v2/facts/proj/dev/role_assignments", body,
-			projectKey)
-	}
-	t1 := `{"key": "t1", "attributes": {}}`
-	t2 := `{"key": "t2", "attributes": {}}`
-	for _, tc := range []struct{ body, want string }{
+	const (
+		t1, t2 = `{"key": "t1", "attributes": {}}`, `{"key": "t2", "attributes": {}}`
+		in     = `{"allow": true, "tenant": `
+		all    = "POST $container/allowed/all-tenants"
+	)
+	h.run(steps{
+		{"POST $facts/role_assignments", assigns("u1", "editor", "t2", ""), "200"},
+		{"POST $facts/role_assignments", assigns("u1", "viewer", "t1", "document:d1"), "200"},
 		{
-			checkBody("u1", "read", "", "default"),
-			`{"allowed_tenants": [{"allow": true, "tenant": ` + t1 + `}, {"allow": true, ` +
-				`"tenant": ` + t2 + `}]}`,
+			all, checks("u1", "read", "", "default"),
+			`200 = {"allowed_tenants": [` + in + t1 + `}, ` + in + t2 + `}]}`,
 		},
+		{all, checks("u2", "read", "d1", ""), `200 = {"allowed_tenants": [` + in + t1 + `}]}`},
+		{all, checks("u2", "write", "d1", ""), `200 = {"allowed_tenants": []}`},
 		{
-			checkBody("u2", "read", "d1", ""),
-			`{"allowed_tenants": [{"allow": true, "tenant": ` + t1 + `}]}`,
+			"POST $container/user-tenants", `{"user": {"key": "u1"}}`,
+			"200 = [" + t1 + ", " + t2 + "]",
 		},
-		{checkBody("u2", "write", "d1", ""), `{"allowed_tenants": []}`},
-	} {
-		if got := h.ask(http.MethodPost, "/allowed/all-tenants", tc.body); !reflect.DeepEqual(got,
-			decoded(t, tc.want)) {
-			t.Errorf("POST /allowed/all-tenants %s answered %v, want %s", tc.body, got, tc.want)
-		}
-	}
-	for user, want := range map[string]string{
-		"u1": "[" + t1 + ", " + t2 + "]", "u2": "[" + t1 + "]", "u4": "[]",
-	} {
-		body := `{"user": {"key": "` + user + `"}}`
-		if got := h.ask(http.MethodPost, "/user-tenants", body); !reflect.DeepEqual(got,
-			decoded(t, want)) {
-			t.Errorf("POST /user-tenants %s answered %v, want %s", body, got, want)
-		}
-	}
+		{"POST $cloud/user-tenants", `{"user": {"key": "u2"}}`, "200 = [" + t1 + "]"},
+		{"POST $container/user-tenants", `{"user": {"key": "u4"}}`, "200 = []"},
+	})
 }
 
-// TestPDPUserPermissions checks the permissions of a user that the fake PDP lists: an entry for
-// each tenant in which the user has a role and for each instance on which the user has a
-// resource role, with each of its roles and permissions once, which the filters of tenants and of
-// resource types narrow.
+// TestPDPUserPermissions checks the permissions of a user in each tenant and on each instance,
+// each role and permission once, and the filters of the request, of which the fake does not
+// implement resources.
 func TestPDPUserPermissions(t *testing.T) {
 	h := newPDPHarness(t)
-	const assignments = "/v2/facts/proj/dev/role_assignments"
-	for _, seed := range []struct{ path, body string }{
-		{"/v2/schema/proj/dev/roles", `{"key": "reader", "permissions": ["document:read"]}`},
-		{assignments, `{"user": "u2", "role": "editor", "tenant": "t2"}`},
-		{assignments, `{"user": "u2", "role": "reader", "tenant": "t2"}`},
-		{assignments, `{"user": "u2", "role": "editor", "tenant": "t2"}`},
-	} {
-		h.expect(http.StatusOK, http.MethodPost, seed.path, seed.body, projectKey)
-	}
-	tenantEntry := `{"tenant": {"key": "t2", "attributes": {}}, "permissions": ` +
-		`["document:read", "document:write"], "roles": ["editor", "reader"]}`
-	instanceEntry := `{"tenant": {"key": "t1", "attributes": {}}, "resource": {"type": ` +
-		`"document", "key": "d1", "attributes": {}}, "permissions": ["document:read"], ` +
-		`"roles": ["viewer"]}`
-	for _, tc := range []struct{ filters, want string }{
-		{"", `{"document:d1": ` + instanceEntry + `, "__tenant:t2": ` + tenantEntry + `}`},
-		{`, "tenants": ["t1"]`, `{"document:d1": ` + instanceEntry + `}`},
-		{`, "resource_types": ["__tenant"]`, `{"__tenant:t2": ` + tenantEntry + `}`},
-		{`, "tenants": ["t1"], "resource_types": ["__tenant"]`, `{}`},
-		{`, "context": {"n": 1}`, `{"document:d1": ` + instanceEntry + `, "__tenant:t2": ` +
-			tenantEntry + `}`},
-	} {
-		body := `{"user": {"key": "u2"}` + tc.filters + `}`
-		if got := h.ask(http.MethodPost, "/user-permissions", body); !reflect.DeepEqual(got,
-			decoded(t, tc.want)) {
-			t.Errorf("POST /user-permissions %s answered %v, want %s", body, got, tc.want)
-		}
-	}
-	if got := h.ask(http.MethodPost, "/user-permissions", `{"user": {"key": "u4"}}`); !reflect.
-		DeepEqual(got, map[string]any{}) {
-		t.Errorf("the permissions of a user without roles are %v, want none", got)
-	}
-	status, _ := h.send(h.container, http.MethodPost, "/user-permissions",
-		`{"user": {"key": "u2"}, "resources": ["document:d1"]}`, h.envKey)
-	if errs := h.tb.take(); status != http.StatusNotImplemented || len(errs) != 1 ||
-		!strings.Contains(errs[0], "does not implement the filter resources") {
-		t.Errorf("the filter resources answered %d and reported %q", status, errs)
-	}
+	const (
+		call     = "POST $container/user-permissions"
+		inTenant = `"__tenant:t2": {"tenant": {"key": "t2", "attributes": {}}, "permissions": ` +
+			`["document:read", "document:write"], "roles": ["editor", "reader"]}`
+		onDocument = `"document:d1": {"tenant": {"key": "t1", "attributes": {}}, "resource": ` +
+			`{"type": "document", "key": "d1", "attributes": {}}, "permissions": ` +
+			`["document:read"], "roles": ["viewer"]}`
+		both = "200 = {" + inTenant + ", " + onDocument + "}"
+	)
+	h.run(steps{
+		{"POST $schema/roles", `{"key": "reader", "permissions": ["document:read"]}`, "200"},
+		{"POST $facts/role_assignments", assigns("u2", "editor", "t2", ""), "200"},
+		{"POST $facts/role_assignments", assigns("u2", "reader", "t2", ""), "200"},
+		{"POST $facts/role_assignments", assigns("u2", "editor", "t2", ""), "200"},
+
+		{call, `{"user": {"key": "u2"}, "context": {"n": 1}}`, both},
+		{call, `{"user": {"key": "u2"}, "tenants": ["t1"]}`, "200 = {" + onDocument + "}"},
+		{
+			call, `{"user": {"key": "u2"}, "resource_types": ["__tenant"]}`,
+			"200 = {" + inTenant + "}",
+		},
+		{
+			call, `{"user": {"key": "u2"}, "tenants": ["t1"], "resource_types": ["__tenant"]}`,
+			"200 = {}",
+		},
+		{call, `{"user": {"key": "u4"}}`, "200 = {}"},
+	})
+	h.reports("does not implement the filter resources", steps{
+		{call, `{"user": {"key": "u2"}, "resources": ["document:d1"]}`, "501 not implemented"},
+	})
 }
 
-// TestPDPAuthorizedUsers checks the users that the fake PDP allows to do an action on a resource,
-// each with the role assignments that allow it, and the role of each as the PDP names it: a
-// resource role <type>#<role> on each PDP, and a role in a tenant its key on the PDP container
-// and __tenant#<role> on the cloud PDP.
+// TestPDPAuthorizedUsers checks the users who may do an action, each with the role assignments
+// that let them, whose roles in a tenant each PDP names in its own way.
 func TestPDPAuthorizedUsers(t *testing.T) {
 	h := newPDPHarness(t)
-	for _, pdp := range []struct{ name, url, tenantRole string }{
-		{"PDP container", h.container, "editor"},
-		{"cloud PDP", h.cloud, "__tenant#editor"},
-	} {
-		u1 := `"u1": [{"user": "u1", "tenant": "t1", "resource": "__tenant:t1", "role": "` +
-			pdp.tenantRole + `"}]`
-		for _, tc := range []struct{ body, want string }{
+	for pdp, role := range map[string]string{"$container": "editor", "$cloud": "__tenant#editor"} {
+		call := "POST " + pdp + "/authorized_users"
+		u1 := `"u1": [{"user": "u1", "tenant": "t1", "resource": "__tenant:t1", "role": "` + role +
+			`"}]`
+		h.run(steps{
 			{
-				`{"action": "read", "resource": {"type": "document", "key": "d1", ` +
-					`"tenant": "t1"}}`,
-				`{"resource": "document:d1", "tenant": "t1", "users": {` + u1 + `, "u2": ` +
-					`[{"user": "u2", "tenant": "t1", "resource": "document:d1", ` +
-					`"role": "document#viewer"}]}}`,
+				call, checks("", "read", "d1", "t1"), `200 = {"resource": "document:d1", ` +
+					`"tenant": "t1", "users": {` + u1 + `, "u2": [{"user": "u2", "tenant": "t1", ` +
+					`"resource": "document:d1", "role": "document#viewer"}]}}`,
 			},
 			{
-				`{"action": "read", "resource": {"type": "document", "tenant": "t1"}}`,
-				`{"resource": "document:*", "tenant": "t1", "users": {` + u1 + `}}`,
+				call, checks("", "read", "", "t1"),
+				`200 = {"resource": "document:*", "tenant": "t1", "users": {` + u1 + `}}`,
 			},
-			{
-				`{"action": "delete", "resource": {"type": "document", "tenant": "t1"}}`,
-				`{"resource": "document:*", "tenant": "t1", "users": {}}`,
-			},
-		} {
-			status, data := h.send(pdp.url, http.MethodPost, "/authorized_users", tc.body,
-				h.envKey)
-			var got any
-			if err := json.Unmarshal(data, &got); status != http.StatusOK || err != nil ||
-				!reflect.DeepEqual(got, decoded(t, tc.want)) {
-				t.Errorf("the %s answered POST /authorized_users %s with %d %s, want %s",
-					pdp.name, tc.body, status, data, tc.want)
-			}
-		}
+			{call, checks("", "delete", "", "t1"), `200 {"users": {"u1": "-", "u2": "-"}}`},
+		})
 	}
 }
 
-// TestPDPLocalRoleAssignments checks the role assignments that the fake PDP lists: the filter
-// user keeps those of the user, the page and the number on it pick a part of the list, the first
-// page of 30 when they hold no number from 1, and another filter fails the test.
+// TestPDPLocalRoleAssignments checks the role assignments that the PDP container holds, those of
+// a user and those of a page, and that the fake implements no other filter.
 func TestPDPLocalRoleAssignments(t *testing.T) {
 	h := newPDPHarness(t)
-	u1 := `{"user": "u1", "role": "editor", "tenant": "t1"}`
-	u2 := `{"user": "u2", "role": "viewer", "tenant": "t1", "resource_instance": "document:d1"}`
-	u3 := `{"user": "u3", "role": "editor", "tenant": "t2"}`
+	u1, u3 := assigns("u1", "editor", "t1", ""), assigns("u3", "editor", "t2", "")
+	u2 := assigns("u2", "viewer", "t1", "document:d1")
 	for query, want := range map[string]string{
 		"":                    "[" + u1 + ", " + u2 + ", " + u3 + "]",
 		"?user=u2":            "[" + u2 + "]",
 		"?user=u4":            "[]",
 		"?per_page=1":         "[" + u1 + "]",
-		"?page=2&per_page=1":  "[" + u2 + "]",
 		"?page=2&per_page=2":  "[" + u3 + "]",
 		"?page=3&per_page=2":  "[]",
 		"?page=0&per_page=x":  "[" + u1 + ", " + u2 + ", " + u3 + "]",
 		"?user=u3&per_page=0": "[" + u3 + "]",
 	} {
-		if got := h.ask(http.MethodGet, "/local/role_assignments"+query, ""); !reflect.DeepEqual(
-			got, decoded(t, want)) {
-			t.Errorf("GET /local/role_assignments%s answered %v, want %s", query, got, want)
-		}
+		h.run(steps{{"GET $container/local/role_assignments" + query, "", "200 = " + want}})
 	}
-	status, _ := h.send(h.container, http.MethodGet, "/local/role_assignments?role=editor", "",
-		h.envKey)
-	if errs := h.tb.take(); status != http.StatusNotImplemented || len(errs) != 1 ||
-		!strings.Contains(errs[0], "does not implement the filter role of") {
-		t.Errorf("the filter role answered %d and reported %q", status, errs)
-	}
-	if slices.Contains(h.checked, "list_role_assignments_local_role_assignments_get") {
-		t.Error("a request without a body went to the check, which has no schema for it")
-	}
+	h.reports("does not implement the filter role of", steps{
+		{"GET $container/local/role_assignments?role=editor", "", "501 not implemented"},
+	})
 }
 
-// TestPDPFactsRoleAssignments checks the role assignments under /facts of the fake PDP container:
-// an assignment makes the role assignment in the environment of its API key, which the next check
-// allows and the Permit API lists; an unassignment removes it, so that the next check denies, and
-// a second unassignment gets 404; and the check of each body is that of the API's operation, as
-// the container's spec does not describe the bodies.
-func TestPDPFactsRoleAssignments(t *testing.T) {
+// TestPDPFacts checks that the PDP container sends each request under /facts on to the Permit
+// API, for the environment of its API key: it checks the body as the API's route does, answers as
+// that route does, and reports what it creates as made by the PDP; and that a decision sees a
+// change at once.
+func TestPDPFacts(t *testing.T) {
 	h := newPDPHarness(t)
-	const body = `{"user": "u3", "role": "editor", "tenant": "t1"}`
-	check := checkBody("u3", "read", "", "t1")
-	allows := func(want bool) {
-		t.Helper()
-		if got := h.ask(http.MethodPost, "/allowed", check); !reflect.DeepEqual(got,
-			map[string]any{"allow": want}) {
-			t.Errorf("the check of u3 in t1 answered %v, want an allow: %t", got, want)
-		}
-	}
-	allows(false)
-	before := len(h.checked)
-	assigned, ok := h.ask(http.MethodPost, "/facts/role_assignments", body).(map[string]any)
-	if !ok || assigned["user"] != "u3" || assigned["tenant"] != "t1" || assigned["id"] == nil {
-		t.Errorf("the assignment answered %v, want the role assignment", assigned)
-	}
-	allows(true)
-	if n := len(h.list("/v2/facts/proj/dev/role_assignments?user=u3&tenant=t1",
-		projectKey)); n != 1 {
-		t.Errorf("the API lists %d role assignments of u3 in t1, want the new one", n)
-	}
-	const made = "role_assignments user=u3 role=editor tenant=t1, created by POST " +
-		"/facts/role_assignments of the PDP"
-	if left := h.fake.Leftovers(""); !slices.Contains(left, made) {
-		t.Errorf("Leftovers reported %q, want %q among them", left, made)
-	}
-	for _, want := range []int{http.StatusNoContent, http.StatusNotFound} {
-		if status, data := h.send(h.container, http.MethodDelete, "/facts/role_assignments", body,
-			h.envKey); status != want {
-			t.Errorf("the unassignment answered %d %s, want %d", status, data, want)
-		}
-	}
-	allows(false)
-	var facts []string
-	for _, op := range h.checked[before:] {
-		if op != "is_allowed_allowed_post" {
-			facts = append(facts, op)
-		}
-	}
-	if want := []string{"assign_role", "unassign_role", "unassign_role"}; !slices.Equal(facts,
-		want) {
-		t.Errorf("the bodies of the routes under /facts went to the checks of %q, want %q", facts,
-			want)
-	}
-}
+	h.environment("qa")
+	const (
+		facts = "$container/facts"
+		check = "POST $container/allowed"
+	)
+	u3InT1 := assigns("u3", "editor", "t1", "")
+	h.run(steps{
+		{check, checks("u3", "read", "", "t1"), allows(false)},
+		{"POST " + facts + "/role_assignments", u3InT1, `200 {"id": "*", "user": "u3"}`},
+		{check, checks("u3", "read", "", "t1"), allows(true)},
+		{
+			"GET $facts/role_assignments?user=u3&tenant=t1", "",
+			list("user=u3 role=editor tenant=t1"),
+		},
+		{"DELETE " + facts + "/role_assignments", u3InT1, "204"},
+		{"DELETE " + facts + "/role_assignments", u3InT1, "404"},
+		{check, checks("u3", "read", "", "t1"), allows(false)},
 
-// TestPDPFactsGoToTheAPI checks that the fake PDP container sends each request under /facts on
-// to the fake's Permit API, under /v2/facts/{proj_id}/{env_id} of the environment of its API key,
-// with its method, its escaped path, its query and its body: a create of a tenant, of users, one
-// of them with a / in its key, of a resource instance and of a relationship tuple, a PUT of a
-// user, the assignment and the unassignment of a role of a user, whose change the next check
-// sees, a list of the role assignments that its filter user narrows to one of the seed's, a list
-// with a query parameter that the API refuses, a get of a user and a delete of one, each answered
-// as the API answers it, the body of each checked as that of the API's operation; that the API
-// then holds what they made, created by the request to the PDP; and that a request with the key
-// of another environment creates its object in that environment, not in the first.
-func TestPDPFactsGoToTheAPI(t *testing.T) {
-	h := newPDPHarness(t)
-	ask := func(want int, method, path, body string) map[string]any {
-		t.Helper()
-		status, data := h.send(h.container, method, path, body, h.envKey)
-		var reply map[string]any
-		if len(data) > 0 {
-			if err := json.Unmarshal(data, &reply); err != nil {
-				t.Fatalf("%s %s answered %q, which is not a JSON object", method, path, data)
-			}
-		}
-		if status != want {
-			t.Fatalf("%s %s %s answered %d %s, want %d", method, path, body, status, data, want)
-		}
-		return reply
-	}
-	before := len(h.checked)
-	tenant := ask(200, http.MethodPost, "/facts/tenants", `{"key": "t3", "name": "T3"}`)
-	if tenant["key"] != "t3" || tenant["environment_id"] == nil {
-		t.Errorf("the create of a tenant answered %v, want the tenant t3", tenant)
-	}
-	ask(200, http.MethodPost, "/facts/users", `{"key": "u4"}`)
-	ask(200, http.MethodPost, "/facts/users", `{"key": "a/b"}`)
-	if got := ask(200, http.MethodGet, "/facts/users/a%2Fb", ""); got["key"] != "a/b" {
-		t.Errorf("the get of the user a/b answered %v", got)
-	}
-	ask(201, http.MethodPut, "/facts/users/u5", `{"key": "u5", "first_name": "Ada"}`)
-	tenantsOf := func() string {
-		t.Helper()
-		user := ask(200, http.MethodGet, "/facts/users/u4", "")
-		data, err := json.Marshal(user["associated_tenants"])
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(data)
-	}
-	role := `{"role": "editor", "tenant": "t3"}`
-	assigned := ask(200, http.MethodPost, "/facts/users/u4/roles", role)
-	if assigned["user"] != "u4" || assigned["role"] != "editor" || assigned["tenant"] != "t3" {
-		t.Errorf("the assignment of a role of u4 answered %v", assigned)
-	}
-	if got := tenantsOf(); got != `[{"roles":["editor"],"status":"active","tenant":"t3"}]` {
-		t.Errorf("the user u4 has the associated_tenants %s after the assignment", got)
-	}
-	status, data := h.send(h.container, http.MethodGet, "/facts/role_assignments?user=u1", "",
-		h.envKey)
-	var listed []map[string]any
-	if err := json.Unmarshal(data, &listed); status != http.StatusOK || err != nil ||
-		len(listed) != 1 || listed[0]["user"] != "u1" || listed[0]["role"] != "editor" ||
-		listed[0]["tenant"] != "t1" {
-		t.Errorf("GET /facts/role_assignments?user=u1 answered %d %s, want the one role "+
-			"assignment of u1 of the seed's three", status, data)
-	}
-	status, data = h.send(h.container, http.MethodGet, "/facts/users?x=1", "", h.envKey)
-	const refused = "the fake does not know the query parameter x"
-	if errs := h.tb.take(); status != http.StatusBadRequest ||
-		!strings.Contains(string(data), refused) || len(errs) != 1 ||
-		!strings.Contains(errs[0], "(list_users): "+refused) {
-		t.Errorf("GET /facts/users?x=1 answered %d %s and reported %q, want 400 and %q", status,
-			data, errs, refused)
-	}
-	ask(204, http.MethodDelete, "/facts/users/u4/roles", role)
-	if got := tenantsOf(); got != `[{"roles":[],"status":"active","tenant":"t3"}]` {
-		t.Errorf("the user u4 has the associated_tenants %s after the unassignment", got)
-	}
-	ask(200, http.MethodPost, "/facts/resource_instances",
-		`{"resource": "document", "key": "d2", "tenant": "t3"}`)
-	tuple := ask(200, http.MethodPost, "/facts/relationship_tuples",
-		`{"subject": "document:d1", "relation": "parent", "object": "document:d2"}`)
-	if tuple["subject"] != "document:d1" || tuple["object"] != "document:d2" {
-		t.Errorf("the create of a relationship tuple answered %v", tuple)
-	}
-	ask(204, http.MethodDelete, "/facts/users/a%2Fb", "")
-	if got := ask(200, http.MethodGet, "/facts/users/u5", ""); got["first_name"] != "Ada" {
-		t.Errorf("the get of the user u5 answered %v, want the user that the PUT made", got)
-	}
-	want := []string{
-		"create_tenant", "create_user", "create_user", opReplaceUser, "assign_role_to_user",
-		"unassign_role_from_user", "create_resource_instance", "create_relationship_tuple",
-	}
-	if got := h.checked[before:]; !slices.Equal(got, want) {
-		t.Errorf("the bodies of the requests under /facts went to the checks of %q, want %q",
-			got, want)
-	}
-	if !slices.ContainsFunc(h.list("/v2/facts/proj/dev/tenants", projectKey), func(o any) bool {
-		tenant, _ := o.(map[string]any)
-		return tenant["key"] == "t3"
-	}) {
-		t.Error("the API does not list the tenant t3 that the PDP container created")
-	}
-	h.expect(404, http.MethodGet, "/v2/facts/proj/dev/users/a%2Fb", "", projectKey)
+		{"POST " + facts + "/role_assignments", u3InT1, "200"},
+		{"POST " + facts + "/users", `{"key": "a/b"}`, `200 {"environment_id": "$dev"}`},
+		{"GET " + facts + "/users/a%2Fb", "", `200 "a/b"`},
+		{"DELETE " + facts + "/users/a%2Fb", "", "204"},
+		{"GET $facts/users/a%2Fb", "", "404"},
+		{"PUT " + facts + "/users/u5", `{"key": "u5", "first_name": "Ada"}`, "201"},
+		{"GET $facts/users/u5", "", `200 {"first_name": "Ada"}`},
+		{"POST " + facts + "/users by qa", `{"key": "u6"}`, "200"},
+		{"GET /v2/facts/proj/qa/users/u6 by qa", "", "200"},
+		{"GET $facts/users/u6", "", "404"},
+
+		{"POST " + facts + "/users by nobody", `{"key": "u9"}`, `401 {"detail": "*"}`},
+		{"POST " + facts + "/users by unknown", `{"key": "u9"}`, `401 {"detail": "*"}`},
+		{"POST " + facts + "/users by project", `{"key": "bad"}`, `401 {"detail": "*"}`},
+	})
+	h.reports("(create_user): the body does not fit its schema", steps{
+		{"POST " + facts + "/users", `{"key": "bad"}`, "422"},
+	})
+	h.reports("(list_users): the fake does not know the query parameter x", steps{
+		{"GET " + facts + "/users?x=1", "", "400 the fake does not know the query parameter x"},
+	})
+	h.reports("fake: no route of the Permit API that the fake serves matches GET /facts/nothing, "+
+		"which the PDP container sends on as GET /v2/facts/"+h.names["project"]+"/"+
+		h.names["dev"]+"/nothing", steps{{"GET " + facts + "/nothing", "", `404 {"detail": "*"}`}})
 	left := h.fake.Leftovers("")
 	for _, made := range []string{
-		"tenants t3, created by POST /facts/tenants of the PDP",
+		"role_assignments user=u3 role=editor tenant=t1, created by POST " +
+			"/facts/role_assignments of the PDP",
 		"users u5, created by PUT /facts/users/u5 of the PDP",
-		"resource_instances document:d2, created by POST /facts/resource_instances of the PDP",
 	} {
 		if !slices.Contains(left, made) {
 			t.Errorf("Leftovers reported %q, want %q among them", left, made)
 		}
 	}
-	_, qaKey := h.createEnv("qa")
-	if status, data := h.send(h.container, http.MethodPost, "/facts/users", `{"key": "u6"}`,
-		qaKey); status != http.StatusOK {
-		t.Fatalf("POST /facts/users with the key of qa answered %d %s, want 200", status, data)
-	}
-	h.expect(200, http.MethodGet, "/v2/facts/proj/qa/users/u6", "", projectKey)
-	h.expect(404, http.MethodGet, "/v2/facts/proj/dev/users/u6", "", projectKey)
 }
 
-// TestPDPFactsRepeatedQuery checks a query parameter that a request under /facts repeats:
-// ContainerPDP sends every value on to the Permit API, as the PDP container does from 0.9.17 on,
-// so the role assignments of u1 and u3 are those of both; LastValueContainerPDP sends on only the
-// last value, as an older release does, so they are those of the last user alone, and of the last
-// tenant with a second repeated parameter; a parameter of one value goes on as it is through
-// either. LastValueContainerPDP serves the routes that only the PDP container serves.
+// TestPDPFactsRepeatedQuery checks that the PDP container sends every value of a repeated query
+// parameter on, and an older one the last value of each alone.
 func TestPDPFactsRepeatedQuery(t *testing.T) {
 	h := newPDPHarness(t)
-	older := h.fake.StartPDP(LastValueContainerPDP)
-	users := func(base, query string) []string {
-		t.Helper()
-		path := "/facts/role_assignments" + query
-		status, data := h.send(base, http.MethodGet, path, "", h.envKey)
-		var listed []map[string]any
-		if err := json.Unmarshal(data, &listed); status != http.StatusOK || err != nil {
-			t.Fatalf("GET %s answered %d %s, want 200 and a list", path, status, data)
-		}
-		got := []string{}
-		for _, a := range listed {
-			got = append(got, fmt.Sprint(a["user"]))
-		}
-		return got
-	}
-	for _, tc := range []struct {
-		name, base, query string
-		want              []string
-	}{
-		{"the container", h.container, "?user=u1&user=u3", []string{"u1", "u3"}},
-		{"the container", h.container, "?user=u1", []string{"u1"}},
-		{"the older container", older, "?user=u1&user=u3", []string{"u3"}},
-		{"the older container", older, "?user=u3&user=u1", []string{"u1"}},
-		{"the older container", older, "?user=u1&user=u3&tenant=t2&tenant=t1", []string{}},
-		{"the older container", older, "?user=u1", []string{"u1"}},
-	} {
-		if got := users(tc.base, tc.query); !slices.Equal(got, tc.want) {
-			t.Errorf("%s listed the role assignments of %q for %s, want those of %q", tc.name,
-				got, tc.query, tc.want)
-		}
-	}
-	if status, data := h.send(older, http.MethodGet, "/local/role_assignments?user=u1", "",
-		h.envKey); status != http.StatusOK {
-		t.Errorf("the older container answered GET /local/role_assignments with %d %s, want 200",
-			status, data)
-	}
+	h.names["older"] = h.fake.StartPDP(LastValueContainerPDP)
+	const (
+		u1, u3 = "user=u1 role=editor tenant=t1", "user=u3 role=editor tenant=t2"
+		path   = "/facts/role_assignments?"
+	)
+	h.run(steps{
+		{"GET $container" + path + "user=u1&user=u3", "", list(u1, u3)},
+		{"GET $older" + path + "user=u1&user=u3", "", list(u3)},
+		{"GET $older" + path + "user=u3&user=u1", "", list(u1)},
+		{"GET $older" + path + "user=u1&user=u3&tenant=t2&tenant=t1", "", list()},
+		{"GET $older" + path + "user=u1", "", list(u1)},
+		{"GET $older/local/role_assignments?user=u1", "", "200"},
+	})
 }
 
-// TestPDPFactsAccess checks the requests under /facts that the fake PDP container refuses: one
-// without the API key of an environment that its fake issued gets 401 and reaches no check of a
-// body, and one whose route under /v2/facts/{proj_id}/{env_id} the fake's API does not serve gets
-// 404 and fails the test, naming the route that it would have sent the request on to.
-func TestPDPFactsAccess(t *testing.T) {
-	h := newPDPHarness(t)
-	before := len(h.checked)
-	for _, key := range []string{"", "permit_key_FAKEunknown", projectKey} {
-		status, data := h.send(h.container, http.MethodPost, "/facts/users", `{"key": "u9"}`, key)
-		if status != http.StatusUnauthorized || !strings.Contains(string(data), "detail") {
-			t.Errorf("POST /facts/users with the key %q answered %d %s, want 401", key, status,
-				data)
-		}
-	}
-	if len(h.checked) != before {
-		t.Errorf("a request without the key of an environment went to the checks of %q",
-			h.checked[before:])
-	}
-	status, data := h.send(h.container, http.MethodGet, "/facts/nothing/here", "", h.envKey)
-	errs := h.tb.take()
-	if status != http.StatusNotFound || !strings.Contains(string(data), "detail") ||
-		len(errs) != 1 || !strings.Contains(errs[0], "fake: no route of the Permit API that "+
-		"the fake serves matches GET /facts/nothing/here, which the PDP container sends on "+
-		"as GET /v2/facts/") || !strings.HasSuffix(errs[0], "/nothing/here") {
-		t.Errorf("GET /facts/nothing/here answered %d %s and reported %q, want 404 and the "+
-			"route that it would have gone to", status, data, errs)
-	}
-}
-
-// TestPDPURLChecks checks the URL checks of the fake PDP: the first mapping rule of the proxy
-// configs of the environment whose HTTP method, in any case, and URL match the request decides it,
-// as a check of its action on its resource in the request's tenant; a rule of the URL type regex
-// matches the whole URL with its regular expression, and one that does not compile matches
-// nothing; a URL that no rule maps, a method that no rule names and a rule without an action are
-// denied.
+// TestPDPURLChecks checks the checks of a URL, which the first mapping rule of the proxy configs
+// that matches the method and the whole URL decides, with its action on its resource. One that no
+// rule maps, or whose rule has no action or a pattern that does not compile, is denied.
 func TestPDPURLChecks(t *testing.T) {
 	h := newPDPHarness(t)
-	for _, config := range []string{
-		`{"key": "docs", "name": "Docs", "secret": "t", "mapping_rules": [` +
-			`{"url": "https://app.example.com/documents", "http_method": "get", ` +
-			`"resource": "document", "action": "read"}, ` +
-			`{"url": "https://app.example.com/documents/[0-9]+", "url_type": "regex", ` +
-			`"http_method": "put", "resource": "document", "action": "write"}, ` +
-			`{"url": "https://app.example.com/drafts", "http_method": "get", ` +
-			`"resource": "document"}, ` +
-			`{"url": "(", "url_type": "regex", "http_method": "delete", ` +
-			`"resource": "document", "action": "write"}]}`,
-		`{"key": "late", "name": "Late", "secret": "t", "mapping_rules": [` +
-			`{"url": "https://app.example.com/documents", "http_method": "get", ` +
-			`"resource": "document", "action": "approve"}]}`,
-	} {
-		h.expect(http.StatusOK, http.MethodPost, "/v2/facts/proj/dev/proxy_configs", config,
-			projectKey)
-	}
-	urlCheck := func(user, method, target, tenant string) string {
-		return `{"user": {"key": "` + user + `"}, "http_method": "` + method + `", "url": "` +
-			target + `", "tenant": "` + tenant + `"}`
-	}
+	const app = "https://app.example.com/"
+	h.run(steps{
+		{
+			"POST $facts/proxy_configs", `{"key": "docs", "mapping_rules": [{"url": "` + app +
+				`documents", "http_method": "get", "resource": "document", "action": "read"}, ` +
+				`{"url": "` + app + `documents/[0-9]+", "url_type": "regex", "http_method": ` +
+				`"put", "resource": "document", "action": "write"}, {"url": "` + app +
+				`drafts", "http_method": "get", "resource": "document"}, {"url": "(", ` +
+				`"url_type": "regex", "http_method": "delete", "resource": "document", ` +
+				`"action": "write"}]}`, "200",
+		},
+		{
+			"POST $facts/proxy_configs", `{"key": "late", "mapping_rules": [{"url": "` + app +
+				`documents", "http_method": "get", "resource": "document", ` +
+				`"action": "approve"}]}`, "200",
+		},
+	})
 	for _, tc := range []struct {
-		user, method, target, tenant string
-		allow                        bool
+		user, method, url, tenant string
+		allow                     bool
 	}{
-		{"u1", "GET", "https://app.example.com/documents", "t1", true},
-		{"u1", "get", "https://app.example.com/documents", "t1", true},
-		{"u1", "GET", "https://app.example.com/documents", "t2", false},
-		{"u2", "GET", "https://app.example.com/documents", "t1", false},
-		{"u3", "GET", "https://app.example.com/documents", "t2", true},
-		{"u1", "PUT", "https://app.example.com/documents/12", "t1", true},
-		{"u1", "PUT", "https://app.example.com/documents/12/x", "t1", false},
-		{"u1", "PUT", "https://x.example.com/?https://app.example.com/documents/12", "t1", false},
-		{"u1", "PUT", "https://app.example.com/documents", "t1", false},
-		{"u1", "POST", "https://app.example.com/documents", "t1", false},
-		{"u1", "GET", "https://app.example.com/drafts", "t1", false},
+		{"u1", "GET", app + "documents", "t1", true},
+		{"u1", "get", app + "documents", "t1", true},
+		{"u1", "GET", app + "documents", "t2", false},
+		{"u2", "GET", app + "documents", "t1", false},
+		{"u3", "GET", app + "documents", "t2", true},
+		{"u1", "PUT", app + "documents/12", "t1", true},
+		{"u1", "PUT", app + "documents/12/x", "t1", false},
+		{"u1", "PUT", "https://x.example.com/?" + app + "documents/12", "t1", false},
+		{"u1", "PUT", app + "documents", "t1", false},
+		{"u1", "POST", app + "documents", "t1", false},
+		{"u1", "GET", app + "drafts", "t1", false},
 		{"u1", "DELETE", "(", "t1", false},
-		{"u1", "GET", "https://app.example.com/other", "t1", false},
+		{"u1", "GET", app + "other", "t1", false},
 	} {
-		body := urlCheck(tc.user, tc.method, tc.target, tc.tenant)
-		got := h.ask(http.MethodPost, "/allowed_url", body)
-		if want := map[string]any{"allow": tc.allow}; !reflect.DeepEqual(got, want) {
-			t.Errorf("POST /allowed_url %s answered %v, want %v", body, got, want)
-		}
-	}
-	if status, _ := h.send(h.container, http.MethodPost, "/allowed_url", `{"user": "u1"}`,
-		h.envKey); status != http.StatusUnprocessableEntity {
-		t.Errorf("POST /allowed_url of a body that does not decode answered %d, want 422", status)
-	}
-	if errs := h.tb.take(); len(errs) != 1 || !strings.Contains(errs[0], "decoding the body") {
-		t.Errorf("the fake reported %q, want the error of the body that does not decode", errs)
-	}
-	if last := h.checked[len(h.checked)-1]; last != "is_allowed_url_allowed_url_post" {
-		t.Errorf("the last body went to the check of %s", last)
+		h.run(steps{{
+			"POST $container/allowed_url", `{"user": {"key": "` + tc.user + `"}, "http_method": "` +
+				tc.method + `", "url": "` + tc.url + `", "tenant": "` + tc.tenant + `"}`,
+			allows(tc.allow),
+		}})
 	}
 }
 
-// TestPDPAccess checks the requests that the fake PDP refuses: without the API key of an
-// environment that its fake issued, to a route that it does not serve, and with a body that the
-// check rejects or cannot check. An environment's key reads that environment only.
+// TestPDPAccess checks that the fake PDP decides for no request without the API key of an
+// environment, and for another environment from that environment's policy; and that a route that
+// it does not serve, and a body that the check of its route rejects or cannot check, or that the
+// PDP cannot decode, get an error and fail the test.
 func TestPDPAccess(t *testing.T) {
 	h := newPDPHarness(t)
-	body := checkBody("u1", "read", "", "t1")
-	for _, key := range []string{"", "permit_key_FAKEunknown", projectKey} {
-		if status, data := h.send(h.container, http.MethodPost, "/allowed", body,
-			key); status != http.StatusUnauthorized || !strings.Contains(string(data), "detail") {
-			t.Errorf("POST /allowed with the key %q answered %d %s, want 401", key, status, data)
+	h.environment("prod")
+	body := checks("u1", "read", "", "t1")
+	h.run(steps{
+		{"POST $container/allowed by nobody", body, `401 {"detail": "*"}`},
+		{"POST $container/allowed by unknown", body, `401 {"detail": "*"}`},
+		{"POST $container/allowed by project", body, `401 {"detail": "*"}`},
+		{"POST $container/allowed by prod", body, allows(false)},
+	})
+	h.reports("no route that the fake PDP serves matches GET /allowed", steps{
+		{"GET $container/allowed", "", "404 Not Found"},
+	})
+	h.reports("no route that the fake PDP serves matches POST /kong", steps{
+		{"POST $container/kong", "{}", "404 Not Found"},
+	})
+	for _, rt := range pdpRoutes {
+		if rt.method != http.MethodPost {
+			continue
 		}
-	}
-	_, prodKey := h.createEnv("prod")
-	if status, data := h.send(h.container, http.MethodPost, "/allowed", body, prodKey); status !=
-		http.StatusOK || string(data) != `{"allow":false}` {
-		t.Errorf("POST /allowed with another environment's key answered %d %s, want a denial",
-			status, data)
-	}
-	for _, tc := range []struct {
-		method, path, body string
-		status             int
-		want               string
-	}{
-		{"GET", "/allowed", "", 404, "no route that the fake PDP serves matches GET /allowed"},
-		{"POST", "/kong", "{}", 404, "no route that the fake PDP serves matches POST /kong"},
-		{
-			"POST", "/allowed", `{"user": {"key": "bad"}}`, 422,
-			"fake: POST /allowed (is_allowed_allowed_post): the body does not fit its schema: " +
-				"#/key is bad",
-		},
-		{
-			"POST", "/allowed", `{"user": {"key": "unknown"}}`, 422,
-			"fake: POST /allowed: the body could not be checked: no schema for " +
-				"is_allowed_allowed_post",
-		},
-		{
-			"POST", "/allowed", `{"user": "u1"}`, 422,
-			"fake: decoding the body of a request to the fake PDP: ",
-		},
-	} {
-		status, _ := h.send(h.container, tc.method, tc.path, tc.body, h.envKey)
-		if errs := h.tb.take(); status != tc.status || len(errs) != 1 ||
-			!strings.Contains(errs[0], tc.want) {
-			t.Errorf("%s %s %s answered %d and reported %q, want %d and %q", tc.method, tc.path,
-				tc.body, status, errs, tc.status, tc.want)
-		}
-	}
-	if last := h.checked[len(h.checked)-1]; last != "is_allowed_allowed_post" {
-		t.Errorf("the last body went to the check of %s", last)
+		call := "POST $container" + rt.path
+		h.reports(
+			"fake: POST "+rt.path+" ("+rt.op+"): the body does not fit its schema: #/key is bad",
+			steps{{call, `"bad"`, "422 the body does not fit its schema"}},
+		)
+		h.reports("the body could not be checked: no schema for "+rt.op, steps{
+			{call, `"unknown"`, "422 the body does not fit its schema"},
+		})
+		h.reports("fake: decoding the body of a request to the fake PDP: ", steps{
+			{call, `"text"`, "422 the fake PDP cannot decode the body"},
+		})
 	}
 }
 
-// TestCloudPDP checks that the fake cloud PDP answers each route that only the PDP container
-// serves, and every path under /facts, with 404 and an empty body, whatever the API key, and the
-// others, such as /user-tenants, as the PDP container does.
+// TestCloudPDP checks that the cloud PDP answers each route that only the PDP container serves,
+// and every path under /facts, with 404 and no body, whatever the API key.
 func TestCloudPDP(t *testing.T) {
 	h := newPDPHarness(t)
-	routes := []struct{ method, path string }{
-		{http.MethodPost, "/facts/role_assignments"},
-		{http.MethodDelete, "/facts/role_assignments"},
-		{http.MethodPost, "/facts/users"},
-		{http.MethodGet, "/facts/users/u1"},
-		{http.MethodGet, "/facts/nothing"},
+	calls := []string{
+		"POST $cloud/facts/role_assignments", "GET $cloud/facts/users/u1",
+		"GET $cloud/facts/nothing",
 	}
 	for _, rt := range pdpRoutes {
 		if rt.containerOnly {
-			routes = append(routes, struct{ method, path string }{rt.method, rt.path})
+			calls = append(calls, rt.method+" $cloud"+rt.path)
 		}
 	}
-	for _, rt := range routes {
-		for _, key := range []string{h.envKey, ""} {
-			status, data := h.send(h.cloud, rt.method, rt.path, "{}", key)
-			if status != http.StatusNotFound || len(data) != 0 {
-				t.Errorf("the cloud PDP answered %s %s with %d %q, want 404 and no body",
-					rt.method, rt.path, status, data)
-			}
-		}
+	for _, call := range calls {
+		h.run(steps{{call, "{}", "404 = null"}, {call + " by nobody", "{}", "404 = null"}})
 	}
-	body := checkBody("u1", "read", "", "t1")
-	if status, data := h.send(h.cloud, http.MethodPost, "/allowed", body, h.envKey); status !=
-		http.StatusOK || string(data) != `{"allow":true}` {
-		t.Errorf("the cloud PDP answered POST /allowed with %d %s, want an allow", status, data)
-	}
-	for name, pdp := range map[string]string{"PDP container": h.container, "cloud PDP": h.cloud} {
-		const want = `[{"attributes":{},"key":"t1"}]`
-		if status, data := h.send(pdp, http.MethodPost, "/user-tenants",
-			`{"user": {"key": "u1"}}`, h.envKey); status != http.StatusOK || string(data) != want {
-			t.Errorf("the %s answered POST /user-tenants with %d %s, want %s", name, status, data,
-				want)
-		}
-	}
-}
-
-// TestPDPWithoutATenant checks the decisions of a resource without a tenant, as the PDPs differ
-// on them with the policy that Permit generates: the PDP container gives the user no role of a
-// tenant, and denies the check, and the cloud PDP decides it in the tenant default, which each
-// environment has without a create, as a check with that tenant is decided. A bulk decides each
-// check in the same way.
-func TestPDPWithoutATenant(t *testing.T) {
-	h := newPDPHarness(t)
-	for _, seed := range []struct{ path, body string }{
-		{"/v2/facts/proj/dev/users", `{"key": "u10"}`},
-		{"/v2/facts/proj/dev/role_assignments", `{"user": "u10", "role": "editor", ` +
-			`"tenant": "default"}`},
-	} {
-		h.expect(http.StatusOK, http.MethodPost, seed.path, seed.body, projectKey)
-	}
-	noTenant := func(user string) string {
-		return `{"user": {"key": "` + user + `"}, "action": "read", "resource": ` +
-			`{"type": "document"}}`
-	}
-	for _, tc := range []struct {
-		name, path, body string
-
-		// container and cloud are the replies of the PDP container and of the cloud PDP.
-		container, cloud string
-	}{
-		{
-			"a role in default, no tenant", "/allowed", noTenant("u10"),
-			`{"allow":false}`, `{"allow":true}`,
-		},
-		{
-			"a role in default, the tenant default", "/allowed",
-			checkBody("u10", "read", "", "default"), `{"allow":true}`, `{"allow":true}`,
-		},
-		{
-			"a role in t1, no tenant", "/allowed", noTenant("u1"),
-			`{"allow":false}`, `{"allow":false}`,
-		},
-		{
-			"a bulk without tenants", "/allowed/bulk",
-			"[" + noTenant("u10") + ", " + noTenant("u1") + "]",
-			`{"allow":[{"allow":false},{"allow":false}]}`,
-			`{"allow":[{"allow":true},{"allow":false}]}`,
-		},
-	} {
-		for pdp, want := range map[string]string{h.container: tc.container, h.cloud: tc.cloud} {
-			status, data := h.send(pdp, http.MethodPost, tc.path, tc.body, h.envKey)
-			if status != http.StatusOK || string(data) != want {
-				t.Errorf("%s: the PDP at %s answered POST %s %s with %d %s, want %s", tc.name,
-					pdp, tc.path, tc.body, status, data, want)
-			}
-		}
-	}
-}
-
-// specOperations returns the operationId of each operation of the spec snapshot name of
-// tools/specs, such as pdp-container, by its method, upper case, and its path, such as
-// "POST /allowed". It reads the snapshot itself rather than through tools/drift, which needs the
-// SDK's module, which the copy of this module that the mutation tests run in does not hold.
-func specOperations(t *testing.T, name string) map[string]string {
-	t.Helper()
-	data, err := os.ReadFile("../../specs/" + name + ".json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var spec struct {
-		Paths map[string]map[string]struct {
-			OperationID string `json:"operationId"` //nolint:tagliatelle // OpenAPI's name.
-		} `json:"paths"`
-	}
-	if err := json.Unmarshal(data, &spec); err != nil {
-		t.Fatalf("parsing the spec %s: %v", name, err)
-	}
-	ops := map[string]string{}
-	for path, methods := range spec.Paths {
-		for method, op := range methods {
-			ops[strings.ToUpper(method)+" "+path] = op.OperationID
-		}
-	}
-	if len(ops) == 0 {
-		t.Fatalf("the spec %s has no operations", name)
-	}
-	return ops
 }
 
 // extraRoutes returns each route, such as "POST /access/v1/evaluation", of the listing of the
@@ -913,8 +485,14 @@ func extraRoutes(t *testing.T) map[string]bool {
 // not list, but the listing of its other routes does, with its operationId in the cloud PDP's
 // spec; and only the PDP container serves it exactly when the cloud PDP's spec does not list it.
 func TestPDPRoutes(t *testing.T) {
-	container := specOperations(t, "pdp-container")
-	cloud := specOperations(t, "pdp-cloud")
+	container, err := specOperations("pdp-container")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cloud, err := specOperations("pdp-cloud")
+	if err != nil {
+		t.Fatal(err)
+	}
 	extra := extraRoutes(t)
 	for _, rt := range pdpRoutes {
 		route := rt.method + " " + rt.path

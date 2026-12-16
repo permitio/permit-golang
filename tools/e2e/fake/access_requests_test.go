@@ -1,367 +1,429 @@
 package fake
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
 
-// requestFacts is the path of the facts of the environment dev of an accessRequestWorld.
-const requestFacts = "/v2/facts/proj/dev"
-
-// accessRequestWorld is a harness whose environment dev holds what the access requests act on,
-// with the IDs of its roles and its users by their keys.
-type accessRequestWorld struct {
-	*harness
-	roles map[string]string
-	users map[string]object
-}
-
-// newAccessRequestWorld returns a harness whose environment dev holds the roles reviewers,
-// managers, auditor, billing, support and guest; the tenants acme and globex; the users alice and
-// bob, with the role reviewers in acme, dave with managers, erin with billing, gina with guest,
-// hank with support, and carol with no role, bob with reviewers in globex too; and the config
-// approvals of Permit Elements, which gives reviewers LEVEL_1, managers LEVEL_2, auditor and
-// billing LEVEL_3, support LEVEL_4, and guest no level. So in acme alice and bob are at level 1,
-// dave at 2, erin at 3, hank at 4, and gina at none.
-func newAccessRequestWorld(t *testing.T) accessRequestWorld {
+// newAccessRequests starts a fake with a config of Permit Elements, approvals, whose levels hold
+// the roles reviewers at 1, managers at 2, auditor and billing at 3 and support at 4, and guest at
+// none. In the tenant acme, alice and bob are reviewers, dave a manager, erin in billing, gina a
+// guest and hank in support, and bob is a reviewer of the tenant globex too, where alice has no
+// role; carol has no role. "by <user>" is the login of each in acme, and "by bobInGlobex" that of
+// bob in globex.
+func newAccessRequests(t *testing.T) *harness {
 	t.Helper()
-	h := newHarness(t)
-	h.createEnv("dev")
-	w := accessRequestWorld{harness: h, roles: map[string]string{}, users: map[string]object{}}
-	for _, key := range []string{
+	h := newEnvironment(t)
+	h.names["requests"] = "/v2/elements/proj/dev/config/approvals/access_requests"
+	for _, role := range []string{
 		"reviewers", "managers", "auditor", "billing", "support", "guest",
 	} {
-		role := h.expect(200, "POST", "/v2/schema/proj/dev/roles", `{"key":"`+key+`","name":"`+
-			key+`"}`, projectKey)
-		w.roles[key] = text(role, "id")
+		h.run(steps{{"POST $schema/roles as " + role, `{"key": "` + role + `"}`, "200"}})
 	}
-	for _, key := range []string{"acme", "globex"} {
-		h.expect(200, "POST", requestFacts+"/tenants", `{"key":"`+key+`","name":"`+key+`"}`,
-			projectKey)
-	}
-	w.users["alice"] = h.expect(200, "POST", requestFacts+"/users", `{"key":"alice",`+
-		`"email":"alice@example.com","first_name":"Alice"}`, projectKey)
-	for _, key := range []string{"bob", "carol", "dave", "erin", "gina", "hank"} {
-		w.users[key] = h.expect(200, "POST", requestFacts+"/users", `{"key":"`+key+`"}`,
-			projectKey)
-	}
-	for _, a := range [][3]string{
-		{"alice", "reviewers", "acme"},
-		{"bob", "reviewers", "acme"},
-		{"dave", "managers", "acme"},
-		{"erin", "billing", "acme"},
-		{"gina", "guest", "acme"},
-		{"hank", "support", "acme"},
-		{"bob", "reviewers", "globex"},
+	h.run(steps{
+		{"POST $facts/tenants as acme", `{"key": "acme"}`, "200"},
+		{"POST $facts/tenants as globex", `{"key": "globex"}`, "200"},
+		{"POST $facts/users", `{"key": "carol"}`, "200"},
+		{
+			"POST /v2/elements/proj/dev/config as config", `{"key": "approvals", ` +
+				`"roles_to_levels": {"LEVEL_1": ["reviewers"], "LEVEL_2": ["managers"], ` +
+				`"LEVEL_3": ["auditor", "billing"], "LEVEL_4": ["support"]}}`, "200",
+		},
+	})
+	for _, u := range []struct{ user, role string }{
+		{"alice", "reviewers"},
+		{"bob", "reviewers"},
+		{"dave", "managers"},
+		{"erin", "billing"},
+		{"gina", "guest"},
+		{"hank", "support"},
 	} {
-		h.expect(200, "POST", requestFacts+"/role_assignments", `{"user":"`+a[0]+`","role":"`+
-			a[1]+`","tenant":"`+a[2]+`"}`, projectKey)
+		h.run(steps{
+			{
+				"POST $facts/users as " + u.user,
+				`{"key": "` + u.user + `", "email": "` + u.user + `@example.com"}`, "200",
+			},
+			{
+				"POST $facts/role_assignments",
+				`{"user": "` + u.user + `", "role": "` + u.role + `", "tenant": "acme"}`, "200",
+			},
+		})
+		h.login(u.user, u.user, "acme")
 	}
-	h.expect(200, "POST", "/v2/elements/proj/dev/config", `{"key":"approvals",`+
-		`"name":"Approvals","elements_type":"approval_flow","settings":{},"roles_to_levels":{`+
-		`"LEVEL_1":["reviewers"],"LEVEL_2":["managers"],"LEVEL_3":["auditor","billing"],`+
-		`"LEVEL_4":["support"]}}`, projectKey)
-	return w
+	h.run(steps{{
+		"POST $facts/role_assignments",
+		`{"user": "bob", "role": "reviewers", "tenant": "globex"}`, "200",
+	}})
+	h.login("bobInGlobex", "bob", "globex")
+	return h
 }
 
-// requestsPath returns the path of the access requests of user in tenant, through the config
-// approvals.
-func requestsPath(user, tenant string) string {
-	return requestFacts + "/access_requests/approvals/user/" + user + "/tenant/" + tenant
+// login logs user in to tenant, with the API key of dev, and keeps the bearer token of the login
+// as the key name.
+func (h *harness) login(name, user, tenant string) {
+	h.t.Helper()
+	h.keys[name] = text(h.run(steps{{
+		"POST /v2/auth/elements_login_as by dev",
+		`{"user_id": "` + user + `", "tenant_id": "` + tenant + `"}`,
+		`200 {"element_bearer_token": "*"}`,
+	}}), "element_bearer_token")
 }
 
-// requestPath returns the path of the access request r of acme as user.
-func requestPath(user string, r object) string {
-	return requestsPath(user, "acme") + "/" + text(r, "id")
+// byKey returns the call of method to path of the access requests, such as /$forAuditor/approve,
+// that user makes in the tenant acme along the routes of an API key.
+func byKey(method, user, path string) string {
+	return method + " $facts/access_requests/approvals/user/" + user + "/tenant/acme" + path
 }
 
-// requestBody returns the body of a create of an access request in tenant for role, with a
-// reason.
-func requestBody(tenant, role string) string {
-	return `{"access_request_details":{"tenant":"` + tenant + `","role":"` + role + `"},` +
-		`"reason":"for ` + role + `"}`
+// byLogin is byKey for the login of user, along the routes of a login.
+func byLogin(method, user, path string) string {
+	return method + " $requests" + path + " by " + user
 }
 
-// file files an access request of user in acme for role, and returns it.
-func (w accessRequestWorld) file(user, role string) object {
-	w.t.Helper()
-	return w.expect(200, "POST", requestsPath(user, "acme"), requestBody("acme", role),
-		projectKey)
+// forRole is the body of a create of an access request for role in tenant.
+func forRole(role, tenant string) string {
+	return `{"access_request_details": {"tenant": "` + tenant + `", "role": "` + role +
+		`"}, "reason": "for ` + role + `"}`
 }
 
-// TestAccessRequestActors checks whom a request of the access requests acts as: a path with a
-// config that the environment does not have gets 404, one with a user or a tenant that it does
-// not have 401, and one with a user who has no role in the tenant 401; an update by the reviewer
-// gets those of its path too, before the 403 that it gets otherwise.
+// file files an access request of user for role in the tenant acme, and keeps its ID as name.
+func (h *harness) file(user, role, name string) {
+	h.t.Helper()
+	h.run(steps{{byKey("POST", user, "") + " as " + name, forRole(role, "acme"), "200"}})
+}
+
+// fileInGlobex files an access request of bob for billing in the tenant globex, and keeps its ID
+// as inGlobex.
+func (h *harness) fileInGlobex() {
+	h.t.Helper()
+	h.run(steps{{
+		"POST $requests by bobInGlobex as inGlobex", forRole("billing", "globex"), "200",
+	}})
+}
+
+// ids returns the names of objects that have no name but the IDs that the harness keeps as names.
+func ids(names ...string) []string {
+	named := make([]string, 0, len(names))
+	for _, name := range names {
+		named = append(named, "with the ID $"+name)
+	}
+	return named
+}
+
+// TestAccessRequestActors checks whom a request of the access requests may act for: along the
+// routes of an API key, a user with a role in the tenant of the path, and along those of a login,
+// the user of the login's bearer token alone, in its environment, and which no other route takes.
 func TestAccessRequestActors(t *testing.T) {
-	w := newAccessRequestWorld(t)
-	w.expect(404, "GET", requestFacts+"/access_requests/other/user/alice/tenant/acme", "",
-		projectKey)
-	w.expect(401, "GET", requestsPath("nobody", "acme"), "", projectKey)
-	w.expect(401, "GET", requestsPath("alice", "nowhere"), "", projectKey)
-	w.expect(401, "GET", requestsPath("carol", "acme"), "", projectKey)
-	w.expect(401, "GET", requestsPath("alice", "globex"), "", projectKey)
-	w.expect(404, "PATCH", requestFacts+"/access_requests/other/user/alice/tenant/acme/r1"+
-		"/reviewer", `{}`, projectKey)
-	w.expect(401, "PATCH", requestsPath("carol", "acme")+"/r1/reviewer", `{}`, projectKey)
+	h := newAccessRequests(t)
+	h.environment("prod")
+	h.keys["forged"] = "fake-elements-bearer-unknown"
+	const (
+		user = "GET $facts/access_requests/approvals/user/"
+		ops  = "GET /v2/elements/proj/dev/config/approvals/operation_approval"
+
+		needsLogin = "the route needs the token of a login of Permit Elements, not an API key"
+	)
+	h.run(steps{
+		{
+			"GET $facts/access_requests/other/user/alice/tenant/acme",
+			"",
+			"404 no Elements config other",
+		},
+		{user + "nobody/tenant/acme", "", "401 no user nobody"},
+		{user + "alice/tenant/nowhere", "", "401 no tenant nowhere"},
+		{user + "carol/tenant/acme", "", "401 the user carol has no role in the tenant acme"},
+		{user + "alice/tenant/globex", "", "401 the user alice has no role in the tenant globex"},
+
+		{"GET $requests by alice", "", "200"},
+		{"GET $requests", "", "403 " + needsLogin},
+		{"GET $requests by dev", "", "403 " + needsLogin},
+		{"GET $requests by prod", "", "403"},
+		{ops + " by dev", "", "403 " + needsLogin},
+		{"GET $requests by forged", "", "401"},
+		{"GET $requests by nobody", "", "401"},
+		{"GET $facts/users by alice", "", "401"},
+		{"GET /v2/elements/proj/prod/config/approvals/access_requests by alice", "", "403"},
+		{"GET /v2/elements/proj/dev/config/other/access_requests by alice", "", "404"},
+		{"GET /v2/elements/proj/dev/config/other/operation_approval by alice", "", "404"},
+	})
 }
 
-// TestAccessRequestLists checks the create and the list of the access requests: a user at
-// LEVEL_1, at LEVEL_3 and at none files a pending request for a role by its key, while a request
-// for another tenant or for a role that the environment does not have gets 403 and 404; a user at
-// LEVEL_1 or LEVEL_2 lists every request filed through the config in the tenant, with the email
-// address and the name of the user who filed it, and not one of another tenant, and the filters
-// status and role keep theirs; a user at LEVEL_3 lists only the user's own; a user at LEVEL_4 or
-// at none gets 403; and the filter resource gets 400.
+// TestAccessRequestLists checks the creates of access requests, in the tenant of the path or the
+// login alone, and their lists, which hold every one of that tenant at levels 1 and 2, those of
+// the user at level 3, and get 403 at level 4 and at none.
 func TestAccessRequestLists(t *testing.T) {
-	w := newAccessRequestWorld(t)
-	filed := w.file("alice", "auditor")
-	details, _ := filed["access_request_details"].(object)
-	if text(filed, "id") == "" || filed["status"] != "pending" ||
-		filed["type"] != "access_request" || filed["reason"] != "for auditor" ||
-		filed["requesting_user_id"] != w.users["alice"]["id"] ||
-		details["role"] != w.roles["auditor"] || details["element_config_id"] == "" ||
-		filed["created_at"] == "" {
-		t.Errorf("the create answered %v, want a pending access request of alice for the role "+
-			"auditor (%s), with its reason", filed, w.roles["auditor"])
+	h := newAccessRequests(t)
+	filed := func(user, role string) string {
+		return `200 {"type": "access_request", "status": "pending", "reason": "for ` + role +
+			`", "requesting_user_id": "$` + user + `", "created_at": "*", ` +
+			`"access_request_details": {"role": "$` + role + `", "tenant": "$acme", ` +
+			`"element_config_id": "$config"}}`
 	}
-	byErin := w.file("erin", "billing")
-	byGina := w.file("gina", "billing")
-	w.expect(403, "POST", requestsPath("alice", "acme"), requestBody("globex", "auditor"),
-		projectKey)
-	w.expect(404, "POST", requestsPath("alice", "acme"), requestBody("acme", "nobody"),
-		projectKey)
-	w.expect(200, "POST", requestsPath("bob", "globex"), requestBody("globex", "auditor"),
-		projectKey)
-
-	listed := w.expect(200, "GET", requestsPath("bob", "acme"), "", projectKey)
-	items, _ := listed["data"].([]any)
-	if item, _ := items[0].(object); len(items) != 3 || item["id"] != filed["id"] ||
-		item["requesting_user_email"] != "alice@example.com" ||
-		item["requesting_user_first_name"] != "Alice" {
-		t.Errorf("the list of a user at LEVEL_1 answered %v, want the three requests of acme, "+
-			"first %s with the email address and the first name of alice", listed, filed["id"])
+	h.run(steps{
+		{
+			byLogin("POST", "erin", "") + " as ofErin",
+			forRole("billing", "acme"),
+			filed("erin", "billing"),
+		},
+		{
+			byLogin("POST", "gina", "") + " as ofGina",
+			forRole("auditor", "acme"),
+			filed("gina", "auditor"),
+		},
+		{
+			byKey("POST", "alice", "") + " as ofAlice",
+			forRole("auditor", "acme"),
+			filed("alice", "auditor"),
+		},
+	})
+	h.fileInGlobex()
+	every := ids("ofErin", "ofGina", "ofAlice")
+	for _, by := range []func(method, user, path string) string{byKey, byLogin} {
+		h.run(steps{
+			{by("POST", "alice", ""), forRole("auditor", "globex"), "403"},
+			{by("POST", "alice", ""), forRole("nobody", "acme"), "404 no role nobody"},
+			{by("POST", "alice", ""), "", "501"},
+			{
+				by("GET", "alice", "?page=3&per_page=1"), "", `200 {"data": [{"id": "$ofAlice", ` +
+					`"requesting_user_email": "alice@example.com"}], "total_count": 3}`,
+			},
+			{by("GET", "alice", ""), "", page(every...)},
+			{by("GET", "dave", ""), "", page(every...)},
+			{by("GET", "erin", ""), "", page(ids("ofErin")...)},
+			{by("GET", "hank", ""), "", "403"},
+			{by("GET", "gina", ""), "", "403"},
+			{by("GET", "bob", "?status=pending&role=billing"), "", page(ids("ofErin")...)},
+			{by("GET", "bob", "?role=$auditor"), "", page(ids("ofGina", "ofAlice")...)},
+			{by("GET", "bob", "?status=approved"), "", page()},
+		})
+		h.reports("the query parameter resource is not modelled", steps{
+			{by("GET", "bob", "?resource=document"), "", "400"},
+		})
 	}
-	every := []object{filed, byErin, byGina}
-	w.expectInvitePage(requestsPath("dave", "acme"), every, 3)
-	w.expectInvitePage(requestsPath("bob", "acme")+"?status=pending&role=billing",
-		[]object{byErin, byGina}, 2)
-	w.expectInvitePage(requestsPath("bob", "acme")+"?role="+w.roles["auditor"],
-		[]object{filed}, 1)
-	w.expectInvitePage(requestsPath("erin", "acme"), []object{byErin}, 1)
-	w.expect(403, "GET", requestsPath("hank", "acme"), "", projectKey)
-	w.expect(403, "GET", requestsPath("gina", "acme"), "", projectKey)
-	w.expect(400, "GET", requestsPath("bob", "acme")+"?resource=document", "", projectKey)
-	if errs := w.tb.take(); len(errs) != 1 || !strings.Contains(errs[0], "resource") {
-		t.Errorf("the filter resource reported %q, want one error about it", errs)
-	}
+	h.run(steps{
+		{byLogin("GET", "bobInGlobex", ""), "", page(ids("inGlobex")...)},
+		{byLogin("GET", "bob", "?tenant=$acme"), "", page(every...)},
+		{byLogin("GET", "bob", "?tenant=globex"), "", page()},
+		{byLogin("GET", "bob", "?tenant=nowhere"), "", page()},
+	})
 }
 
-// TestAccessRequestGets checks the get of an access request: a user at LEVEL_1 gets a request for
-// a role at any level, and a user at LEVEL_2 one for a role at a level other than LEVEL_1, while
-// a user at LEVEL_2 gets 403 for a request for a role at LEVEL_1, a user at LEVEL_1 or LEVEL_2 403
-// for one for a role that the config gives no level, and a user at LEVEL_3 403 for every request,
-// the user's own too; an ID that the config and the tenant do not hold gets 404 at LEVEL_1, LEVEL_2
-// and LEVEL_3, such as the ID of a request of another tenant, and 403 at LEVEL_4 and at none.
+// TestAccessRequestGets checks whom the fake lets read an access request: a user at level 1 or 2
+// whose level reaches that of its role, in its tenant, and never the user who filed it.
 func TestAccessRequestGets(t *testing.T) {
-	w := newAccessRequestWorld(t)
-	auditor := w.file("alice", "auditor")
-	reviewers := w.file("erin", "reviewers")
-	guest := w.file("alice", "guest")
-	own := w.file("erin", "billing")
-	missing := object{"id": "missing"}
-	for _, tc := range []struct {
-		user    string
-		request object
-		want    int
-	}{
-		{"bob", auditor, 200},
-		{"bob", reviewers, 200},
-		{"dave", auditor, 200},
-		{"dave", own, 200},
-		{"dave", reviewers, 403},
-		{"bob", guest, 403},
-		{"dave", guest, 403},
-		{"erin", own, 403},
-		{"erin", auditor, 403},
-		{"hank", auditor, 403},
-		{"bob", missing, 404},
-		{"dave", missing, 404},
-		{"erin", missing, 404},
-		{"hank", missing, 403},
-		{"gina", missing, 403},
+	h := newAccessRequests(t)
+	h.file("alice", "auditor", "forAuditor")
+	h.file("erin", "reviewers", "forReviewers")
+	h.file("alice", "guest", "forGuest")
+	h.file("erin", "billing", "ofErin")
+	h.fileInGlobex()
+	for _, tc := range []struct{ user, request, want string }{
+		{"bob", "$forAuditor", `200 {"id": "$forAuditor"}`},
+		{"bob", "$forReviewers", `200 {"id": "$forReviewers"}`},
+		{"dave", "$forAuditor", `200 {"id": "$forAuditor"}`},
+		{"dave", "$forReviewers", "403"},
+		{"bob", "$forGuest", "403"},
+		{"dave", "$forGuest", "403"},
+		{"erin", "$ofErin", "403"},
+		{"erin", "$forAuditor", "403"},
+		{"hank", "$forAuditor", "403"},
+		{"bob", "$inGlobex", "404"},
+		{"dave", "missing", "404"},
+		{"erin", "missing", "404"},
+		{"hank", "missing", "403"},
+		{"gina", "missing", "403"},
 	} {
-		got := w.expect(tc.want, "GET", requestPath(tc.user, tc.request), "", projectKey)
-		if tc.want == 200 && got["id"] != tc.request["id"] {
-			t.Errorf("the get of %s answered %v, want the request %s", tc.user, got,
-				tc.request["id"])
-		}
+		h.run(steps{
+			{byKey("GET", tc.user, "/"+tc.request), "", tc.want},
+			{byLogin("GET", tc.user, "/"+tc.request), "", tc.want},
+		})
 	}
-	inGlobex := w.expect(200, "POST", requestsPath("bob", "globex"),
-		requestBody("globex", "auditor"), projectKey)
-	w.expect(404, "GET", requestPath("bob", inGlobex), "", projectKey)
+	h.run(steps{{byLogin("GET", "bobInGlobex", "/$inGlobex"), "", `200 {"id": "$inGlobex"}`}})
 }
 
-// TestAccessRequestReviews checks the approval and the denial of an access request: a user at
-// LEVEL_3, LEVEL_4 or none gets 403, an ID that the config and the tenant do not hold too, and a
-// user at LEVEL_1 or LEVEL_2 404 for it; a user who filed the request, a user at LEVEL_2 for a
-// request for a role at LEVEL_1 and a user at LEVEL_1 for a request for a role that the config
-// gives no level get 403; a user at LEVEL_2 approves a request for a role at LEVEL_3, with a role
-// in the body that the approval ignores, so that the user who filed it gets the request's role in
-// its tenant and not the body's; a user at LEVEL_1 denies a request; a review of a request that is
-// no longer pending gets 403; a review without a body is a request that the fake does not
-// implement; and the fake reports the role assignment of the approval, and no access request, as
-// left over.
+// TestAccessRequestReviews checks whom the fake lets approve and deny an access request: a user
+// who may read it, unless the user filed it, while it is pending. An approval assigns the role of
+// the request, not the one of its body.
 func TestAccessRequestReviews(t *testing.T) {
-	w := newAccessRequestWorld(t)
-	auditor := w.file("alice", "auditor")
-	reviewers := w.file("erin", "reviewers")
-	guest := w.file("erin", "guest")
-	toDeny := w.file("alice", "billing")
-	for _, review := range []string{"/approve", "/deny"} {
-		for _, user := range []string{"erin", "hank", "gina"} {
-			w.expect(403, "PUT", requestsPath(user, "acme")+"/missing"+review, `{}`, projectKey)
-			w.expect(403, "PUT", requestPath(user, toDeny)+review, `{}`, projectKey)
-		}
-		for _, user := range []string{"bob", "dave"} {
-			w.expect(404, "PUT", requestsPath(user, "acme")+"/missing"+review, `{}`, projectKey)
-		}
-		w.expect(403, "PUT", requestPath("alice", auditor)+review, `{}`, projectKey)
-		w.expect(403, "PUT", requestPath("dave", reviewers)+review, `{}`, projectKey)
-		w.expect(403, "PUT", requestPath("bob", guest)+review, `{}`, projectKey)
-	}
-
-	approved := w.expect(200, "PUT", requestPath("dave", auditor)+"/approve",
-		`{"reviewer_comment":"Welcome","role":"billing"}`, projectKey)
-	details, _ := approved["access_request_details"].(object)
-	if approved["status"] != "approved" || approved["reviewer_user_id"] != w.users["dave"]["id"] ||
-		approved["reviewer_comment"] != "Welcome" || approved["reviewed_at"] == nil ||
-		details["role"] != w.roles["auditor"] {
-		t.Errorf("the approval answered %v, want the request for auditor (%s) approved by dave "+
-			"with the comment Welcome", approved, w.roles["auditor"])
-	}
-	assigned := requestFacts + "/role_assignments?user=alice&tenant=acme&role="
-	if got := w.list(assigned+"auditor", projectKey); len(got) != 1 {
-		t.Errorf("after the approval alice has the role assignments %v of auditor, want one", got)
-	}
-	if got := w.list(assigned+"billing", projectKey); len(got) != 0 {
-		t.Errorf("after the approval alice has the role assignments %v of billing, want none", got)
-	}
-	denied := w.expect(200, "PUT", requestPath("bob", toDeny)+"/deny",
-		`{"reviewer_comment":"Ask your manager"}`, projectKey)
-	if denied["status"] != "denied" || denied["reviewer_user_id"] != w.users["bob"]["id"] ||
-		denied["reviewer_comment"] != "Ask your manager" {
-		t.Errorf("the denial answered %v, want the request denied by bob with its comment",
-			denied)
-	}
-	for _, done := range []object{auditor, toDeny} {
+	h := newAccessRequests(t)
+	h.file("alice", "auditor", "forAuditor")
+	h.file("erin", "reviewers", "forReviewers")
+	h.file("erin", "guest", "forGuest")
+	h.file("alice", "billing", "forBilling")
+	h.fileInGlobex()
+	for _, tc := range []struct{ user, request, byKey, byLogin string }{
+		{"alice", "$forAuditor", "403", "403"},
+		{"dave", "$forReviewers", "403", "403"},
+		{"bob", "$forGuest", "403", "403"},
+		{"erin", "$forBilling", "403", "403"},
+		{"hank", "$forBilling", "403", "403"},
+		{"bob", "$inGlobex", "404", "404"},
+		{"bob", "missing", "404", "404"},
+		{"dave", "missing", "404", "404"},
+		{"erin", "missing", "403", "404"},
+		{"hank", "missing", "403", "403"},
+		{"gina", "missing", "403", "403"},
+	} {
 		for _, review := range []string{"/approve", "/deny"} {
-			w.expect(403, "PUT", requestPath("bob", done)+review, `{}`, projectKey)
+			h.run(steps{
+				{byKey("PUT", tc.user, "/"+tc.request+review), `{}`, tc.byKey},
+				{byLogin("PUT", tc.user, "/"+tc.request+review), `{}`, tc.byLogin},
+			})
 		}
 	}
-	w.expect(501, "PUT", requestPath("bob", reviewers)+"/approve", "", projectKey)
-	w.expectUnsupported("an approval without a body")
-
-	var approvals int
-	for _, left := range w.fake.Leftovers("") {
-		if strings.HasPrefix(left, "access_requests ") {
-			t.Errorf("the fake reports the access request %s as left over", left)
-		}
-		if strings.HasPrefix(left, "role_assignments ") && strings.HasSuffix(left, "/approve") {
-			approvals++
-		}
+	const aliceAt = "$facts/role_assignments?user=alice&tenant=acme"
+	h.run(steps{
+		{"GET " + aliceAt, "", list("user=alice role=reviewers tenant=acme")},
+		{byKey("PUT", "bob", "/$forReviewers/approve"), "", "501"},
+		{byLogin("PUT", "bob", "/$forReviewers/approve"), "", "501"},
+		{
+			byKey("PUT", "dave", "/$forAuditor/approve"),
+			`{"reviewer_comment": "Welcome", "role": "support"}`,
+			`200 {"status": "approved", "reviewer_user_id": "$dave", "reviewed_at": "*", ` +
+				`"reviewer_comment": "Welcome", "access_request_details": {"role": "$auditor"}}`,
+		},
+		{
+			byLogin("PUT", "dave", "/$forBilling/approve"), `{"role": "support"}`,
+			`200 {"status": "approved", "reviewer_user_id": "$dave", "reviewed_at": "*", ` +
+				`"reviewer_comment": "-", "access_request_details": {"role": "$billing"}}`,
+		},
+		{
+			"GET " + aliceAt, "", list("user=alice role=reviewers tenant=acme",
+				"user=alice role=auditor tenant=acme", "user=alice role=billing tenant=acme"),
+		},
+	})
+	left := slices.DeleteFunc(h.fake.Leftovers(""), func(o string) bool {
+		return !strings.HasPrefix(o, "access_requests") && !strings.HasSuffix(o, "/approve")
+	})
+	if len(left) != 2 || !strings.HasPrefix(left[0], "role_assignments user=alice") {
+		t.Errorf("Leftovers reported %q, want the role assignments of the two approvals and no "+
+			"access request, which the API cannot delete", left)
 	}
-	if approvals != 1 {
-		t.Errorf("the fake reports %d role assignments of an approval as left over, want 1",
-			approvals)
+	h.file("alice", "billing", "toDeny")
+	h.file("alice", "billing", "toDenyToo")
+	const denied = `200 {"status": "denied", "reviewer_user_id": "$bob", "reviewed_at": "*", ` +
+		`"reviewer_comment": "No"}`
+	h.run(steps{
+		{byKey("PUT", "bob", "/$toDeny/deny"), `{"reviewer_comment": "No"}`, denied},
+		{byLogin("PUT", "bob", "/$toDenyToo/deny"), `{"reviewer_comment": "No"}`, denied},
+	})
+	for _, review := range []string{"/approve", "/deny"} {
+		h.run(steps{
+			{
+				byKey("PUT", "bob", "/$forAuditor"+review),
+				`{}`,
+				"403 the access request is approved, not pending",
+			},
+			{
+				byLogin("PUT", "bob", "/$toDeny"+review),
+				`{}`,
+				"403 the access request is denied, not pending",
+			},
+		})
 	}
 }
 
-// TestAccessRequestCancels checks the cancel of an access request: the user who filed a pending
-// request, at LEVEL_1 or LEVEL_2, cancels it, and a cancel of it after that gets 403; another
-// user gets 403, and so does a user at LEVEL_3, LEVEL_4 or none, the user who filed it too, for a
-// request or for an ID that the config and the tenant do not hold, for which a user at LEVEL_1
-// gets 404.
+// TestAccessRequestCancels checks that the user who filed an access request alone cancels it,
+// while it is pending, and with an API key not at level 3.
 func TestAccessRequestCancels(t *testing.T) {
-	w := newAccessRequestWorld(t)
-	byAlice := w.file("alice", "billing")
-	byDave := w.file("dave", "billing")
-	byErin := w.file("erin", "billing")
-	w.expect(403, "PUT", requestPath("bob", byAlice)+"/cancel", "", projectKey)
-	w.expect(403, "PUT", requestPath("erin", byErin)+"/cancel", "", projectKey)
-	for _, user := range []string{"erin", "hank", "gina"} {
-		w.expect(403, "PUT", requestsPath(user, "acme")+"/missing/cancel", "", projectKey)
-	}
-	w.expect(404, "PUT", requestsPath("alice", "acme")+"/missing/cancel", "", projectKey)
-	for user, r := range map[string]object{"alice": byAlice, "dave": byDave} {
-		got := w.expect(200, "PUT", requestPath(user, r)+"/cancel", "", projectKey)
-		if got["status"] != "canceled" {
-			t.Errorf("the cancel of %s answered %v, want the request canceled", user, got)
-		}
-		w.expect(403, "PUT", requestPath(user, r)+"/cancel", "", projectKey)
-	}
-	got := w.expect(200, "GET", requestPath("bob", byErin), "", projectKey)
-	if got["status"] != "pending" {
-		t.Errorf("after the refused cancels the request of erin is %v, want it pending", got)
-	}
-}
-
-// TestAccessRequestUpdateReviewer checks that an update by the reviewer gets 403 at every level,
-// the user's own request too, with a role that the environment does not have and with one that
-// it has, and changes nothing: a get shows the request's role, comment and time of its last
-// change as they were.
-func TestAccessRequestUpdateReviewer(t *testing.T) {
-	w := newAccessRequestWorld(t)
-	filed := w.file("alice", "billing")
-	for _, user := range []string{"alice", "bob", "dave", "erin", "gina", "hank"} {
-		for _, body := range []string{
-			`{"role":"nobody"}`, `{"role":"auditor","reviewer_comment":"Auditor fits"}`,
-		} {
-			w.expect(403, "PATCH", requestPath(user, filed)+"/reviewer", body, projectKey)
-		}
-	}
-	got := w.expect(200, "GET", requestPath("bob", filed), "", projectKey)
-	details, _ := got["access_request_details"].(object)
-	if details["role"] != w.roles["billing"] || got["reviewer_comment"] != nil ||
-		got["status"] != "pending" || got["updated_at"] != filed["updated_at"] {
-		t.Errorf("after the refused updates the request is %v, want %v unchanged", got, filed)
+	h := newAccessRequests(t)
+	h.file("alice", "billing", "ofAlice")
+	h.file("erin", "billing", "ofErin")
+	h.fileInGlobex()
+	const canceled = `200 {"status": "canceled"}`
+	for _, tc := range []struct{ user, request, byKey, byLogin string }{
+		{"bob", "$ofAlice", "403", "403"},
+		{"bob", "$ofErin", "403", "403"},
+		{"bob", "$inGlobex", "404", "404"},
+		{"alice", "missing", "404", "404"},
+		{"erin", "missing", "403", "404"},
+		{"hank", "missing", "403", "403"},
+		{"gina", "missing", "403", "403"},
+		{"erin", "$ofErin", "403", canceled},
+		{"alice", "$ofAlice", canceled, "403 the request is canceled, not pending"},
+		{"alice", "$ofAlice", "403 the request is canceled, not pending", "403"},
+	} {
+		h.run(steps{
+			{byKey("PUT", tc.user, "/"+tc.request+"/cancel"), "", tc.byKey},
+			{byLogin("PUT", tc.user, "/"+tc.request+"/cancel"), "", tc.byLogin},
+		})
 	}
 }
 
-// TestLevelOf checks that levelOf returns the lowest level under which a config of Permit Elements
-// lists one of the roles, skips a key that names no level, and returns 0 when no level lists one.
+// TestAccessRequestUpdates checks the update of an access request by its reviewer: with a login
+// who may review it for its role and for the new one, and for no one with an API key.
+func TestAccessRequestUpdates(t *testing.T) {
+	h := newAccessRequests(t)
+	h.file("erin", "billing", "forBilling")
+	h.file("erin", "reviewers", "forReviewers")
+	h.fileInGlobex()
+	before := jsonOf(h.run(steps{{byKey("GET", "bob", "/$forBilling"), "", "200"}}))
+	for _, user := range []string{"bob", "dave", "erin", "hank", "gina"} {
+		h.run(steps{{
+			byKey("PATCH", user, "/$forBilling/reviewer"),
+			`{"role": "auditor", "reviewer_comment": "Fits"}`, "403",
+		}})
+	}
+	const billing = "/$forBilling/reviewer"
+	h.run(steps{
+		{byKey("GET", "bob", "/$forBilling"), "", "200 = " + before},
+		{byLogin("PATCH", "dave", "/$forReviewers/reviewer"), `{"role": "auditor"}`, "403"},
+		{
+			byLogin("GET", "bob", "/$forReviewers"), "",
+			`200 {"access_request_details": {"role": "$reviewers"}}`,
+		},
+		{
+			byLogin("PATCH", "alice", billing), `{"role": "auditor", "reviewer_comment": "Fits"}`,
+			`200 {"access_request_details": {"role": "$auditor"}, "reviewer_comment": "Fits", ` +
+				`"status": "pending"}`,
+		},
+		{
+			byLogin("PATCH", "dave", billing), `{"reviewer_comment": "Still"}`,
+			`200 {"access_request_details": {"role": "$auditor"}, "reviewer_comment": "Still"}`,
+		},
+		{byLogin("PATCH", "bob", billing), `{}`, `200 {"reviewer_comment": "Still"}`},
+		{byLogin("PATCH", "dave", billing), `{"role": "reviewers"}`, "403"},
+		{byLogin("PATCH", "erin", billing), `{}`, "403"},
+		{byLogin("PATCH", "alice", billing), `{"role": "nobody"}`, "404 no role nobody"},
+		{byLogin("PATCH", "alice", "/$inGlobex/reviewer"), `{}`, "404"},
+		{byLogin("PATCH", "alice", "/missing/reviewer"), `{}`, "404"},
+		{byLogin("PATCH", "hank", "/missing/reviewer"), `{}`, "403"},
+		{byLogin("PATCH", "alice", billing), "", "501"},
+		{byLogin("PUT", "erin", "/$forBilling/cancel"), "", "200"},
+		{
+			byLogin("PATCH", "alice", billing), `{}`,
+			"403 the access request is canceled, not pending",
+		},
+	})
+}
+
+// TestLevelOf checks that levelOf gives the lowest level of a set of roles, whatever the order of
+// the levels in the map, which it repeats each case for, and 0 for roles that have none.
 func TestLevelOf(t *testing.T) {
-	roles := func(ids ...string) []any {
-		var list []any
-		for _, id := range ids {
-			list = append(list, object{"id": id})
-		}
-		return list
-	}
+	role := func(id string) object { return object{"id": id} }
 	config := object{"roles_to_levels": object{
-		"LEVEL_1": roles("a"),
-		"LEVEL_2": roles("c"),
-		"LEVEL_3": roles("b"),
-		"LEVEL_x": roles("a", "z"),
+		"LEVEL_1": []any{role("a")},
+		"LEVEL_2": []any{role("c")},
+		"LEVEL_3": []any{role("b")},
+		"LEVEL_x": []any{role("a"), role("z")},
 	}}
 	for _, tc := range []struct {
-		roleIDs []string
-		want    int
+		config object
+		roles  []string
+		want   int
 	}{
-		{roleIDs: []string{"b"}, want: 3},
-		{roleIDs: []string{"b", "a"}, want: 1},
-		{roleIDs: []string{"b", "c"}, want: 2},
-		{roleIDs: []string{"a"}, want: 1},
-		{roleIDs: []string{"z"}, want: 0},
-		{roleIDs: nil, want: 0},
+		{config, []string{"b"}, 3},
+		{config, []string{"b", "a"}, 1},
+		{config, []string{"b", "c"}, 2},
+		{config, []string{"z"}, 0},
+		{config, nil, 0},
+		{object{}, []string{"a"}, 0},
 	} {
 		for range 20 {
-			if got := levelOf(config, tc.roleIDs); got != tc.want {
-				t.Fatalf("levelOf of the roles %v is %d, want %d", tc.roleIDs, got, tc.want)
+			if got := levelOf(tc.config, tc.roles); got != tc.want {
+				t.Fatalf("levelOf of the roles %v is %d, want %d", tc.roles, got, tc.want)
 			}
 		}
-	}
-	if got := levelOf(object{}, []string{"a"}); got != 0 {
-		t.Errorf("levelOf of a config without roles_to_levels is %d, want 0", got)
 	}
 }

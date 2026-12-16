@@ -523,7 +523,7 @@ func TestNotFoundOfOtherResourceActionGroupCalls(t *testing.T) {
 // golden files in testdata/golden, with each state of the Optional fields: a create with the
 // required fields only, one with empty actions and attributes, which send [] and {}, and one with
 // every field; the zero update, which sends {}; an update of the name alone, which sends no
-// actions; one that sends null for the description and the actions; one that sends [] for the
+// actions; one that sends null for the description and the attributes; one that sends [] for the
 // actions and {} for the attributes; and one that sets every field.
 func TestResourceActionGroupBodies(t *testing.T) {
 	create := func(group models.ResourceActionGroupCreate) func(c *Client) error {
@@ -572,19 +572,19 @@ func TestResourceActionGroupBodies(t *testing.T) {
 		{
 			"update_resource_action_group.null.golden", updateActionGroupRoute,
 			update(models.ResourceActionGroupUpdate{
-				Description: models.Null[string](),
+				Description: models.Null[string](), Attributes: models.Null[models.Attributes](),
 			}),
 		},
 		{
 			"update_resource_action_group.empty.golden", updateActionGroupRoute,
 			update(models.ResourceActionGroupUpdate{
-				Attributes: models.Attributes{}, Actions: []string{},
+				Attributes: models.Some(models.Attributes{}), Actions: []string{},
 			}),
 		},
 		{
 			"update_resource_action_group.values.golden", updateActionGroupRoute,
 			update(models.ResourceActionGroupUpdate{
-				Name: "G", Description: models.Some(""), Attributes: attributes,
+				Name: "G", Description: models.Some(""), Attributes: models.Some(attributes),
 				Actions: []string{"read", "write"},
 			}),
 		},
@@ -615,7 +615,9 @@ func TestResourceActionGroupBodiesThatCannotBeJSON(t *testing.T) {
 			Key: "g", Name: "G", Attributes: models.Attributes{"c": make(chan int)},
 		})
 	_, updateErr := c.ResourceActionGroups.Update(t.Context(), "r", "g",
-		models.ResourceActionGroupUpdate{Attributes: models.Attributes{"n": math.NaN()}})
+		models.ResourceActionGroupUpdate{
+			Attributes: models.Some(models.Attributes{"n": math.NaN()}),
+		})
 	for i, tc := range []struct {
 		op  string
 		err error

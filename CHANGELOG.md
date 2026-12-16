@@ -506,11 +506,11 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   resource whose key was the group's key, so it deleted that action, or failed and left the group
   in place.
 - `Update` is new: v1 had no update of an action group. In `models.ResourceActionGroupUpdate`,
-  `Description` is a `models.Optional` field: unset leaves it out, `models.Null` sends null and
-  `models.Some` sends the value; `Name` is left out when empty, and `Attributes` and `Actions`
-  when nil, and an empty slice of `Actions` that is not nil sends `[]`. Set `Actions` in each
-  update to the keys of the actions that the group keeps: an update that leaves them out may
-  remove them all.
+  `Description` and `Attributes` are `models.Optional` fields: unset leaves the field out,
+  `models.Null` sends null, which clears it, and `models.Some` sends the value; `Name` is left
+  out when empty, and `Actions` when nil, and an empty slice of `Actions` that is not nil sends
+  `[]`. Set `Actions` in each update to the keys of the actions that the group keeps: an update
+  that leaves them out may remove them all.
 - The list sends no attribute filter: v1's `ListByAttributes` never sent its filter, and listed
   every action group of the resource. Filter the action groups that `List` or `All` return by
   their `Attributes` instead.
@@ -699,6 +699,9 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   place of v1's `Get`, `GetById` and `GetByKey`; `Create` takes a `models.ConditionSetCreate` and
   `Update` a `models.ConditionSetUpdate`, and each returns the set as a
   `*models.ConditionSetRead`; `Delete` deletes a set.
+- In `models.ConditionSetUpdate`, `Description` and `ParentID` are `models.Optional[string]`
+  fields, so an update can send null for them, which clears the description or leaves the set
+  without a parent.
 - `List` and `All` read the list whether the API answers it as a JSON array or as the paginated
   object, as v1.3.0 does. A reply in 200-299 whose body is empty, `null`, or an object without a
   `data` array is an error that names the model, where v1.3.0 returned an empty list. The `Type`

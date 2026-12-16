@@ -726,8 +726,9 @@ func TestNotFoundOfOtherConditionSetCalls(t *testing.T) {
 // files in testdata/golden: a create with the required fields only; one of a resource set with
 // every field, conditions whose values an encoder may change, a number beyond 2^53, a line
 // separator and <, > and &, and a type that the SDK does not know with a resource, which it sends
-// as it is; the zero update, which sends {}; an update with empty conditions, which sends {}; and
-// one that sets every field.
+// as it is; the zero update, which sends {}; an update with empty conditions, which sends {}; one
+// that sends null for the description and the parent; one with an empty description, which sends
+// it; and one that sets every field.
 func TestConditionSetBodies(t *testing.T) {
 	description := "<a>&" + fixtures.LineSeparator + "b"
 	conditions := models.Attributes{"allOf": []any{map[string]any{"allOf": []any{
@@ -778,10 +779,20 @@ func TestConditionSetBodies(t *testing.T) {
 			update(models.ConditionSetUpdate{Conditions: models.Attributes{}}),
 		},
 		{
+			"update_condition_set.null.golden", updateConditionSetRoute,
+			update(models.ConditionSetUpdate{
+				Description: models.Null[string](), ParentID: models.Null[string](),
+			}),
+		},
+		{
+			"update_condition_set.empty-description.golden", updateConditionSetRoute,
+			update(models.ConditionSetUpdate{Description: models.Some("")}),
+		},
+		{
 			"update_condition_set.values.golden", updateConditionSetRoute,
 			update(models.ConditionSetUpdate{
-				Name: "S2", Description: description, Conditions: conditions,
-				ParentID: fixtures.UUIDKey,
+				Name: "S2", Description: models.Some(description), Conditions: conditions,
+				ParentID: models.Some(fixtures.UUIDKey),
 			}),
 		},
 	} {

@@ -88,7 +88,8 @@ func conditionSetLifecycle(s *suite) func(t *testing.T) {
 			}
 		}
 		updated, err := c.ConditionSets.Update(ctx, child, models.ConditionSetUpdate{
-			Name: child + "-renamed", Description: "A child of " + parent, ParentID: ids[parent],
+			Name: child + "-renamed", Description: models.Some("A child of " + parent),
+			ParentID: models.Some(ids[parent]),
 		})
 		if err != nil {
 			t.Fatalf("Update of the set %s: %v", child, err)

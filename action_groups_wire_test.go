@@ -208,12 +208,13 @@ func actionGroupCases() []wireCase {
 				return c.ResourceActionGroups.Update(ctx, "document", "a b",
 					models.ResourceActionGroupUpdate{
 						Name: "Renamed editing", Description: models.Null[string](),
-						Actions: []string{"read"},
+						Attributes: models.Null[models.Attributes](), Actions: []string{"read"},
 					})
 			},
 			Request: wireRequest{
 				RawPath: document + "/a%20b",
-				Body:    `{"name":"Renamed editing","description":null,"actions":["read"]}`,
+				Body: `{"name":"Renamed editing","description":null,"attributes":null,` +
+					`"actions":["read"]}`,
 			},
 			Reply: mockpermit.Reply{
 				Body: replyFixture("update_resource_action_group.200.json"),

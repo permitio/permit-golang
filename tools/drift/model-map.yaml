@@ -299,10 +299,9 @@ models:
   # descendants. A create reads null for a field that the schema does not require and that has
   # no default as the field left out, as every create does, and rejects null for a required one
   # and for a field with a default; these null policies are not measured yet: the phase
-  # api.condition_sets of the local harness confirms them. No null policy of the update is
-  # measured either, so the update never sends null and its rows say rejects: the same phase
-  # measures whether null clears the description or the parent, which would make each an
-  # Optional.
+  # api.condition_sets of the local harness confirms them. A run of the local harness against the
+  # API measured the null policies of the update: null clears the description and the parent, and
+  # the API rejects it for the name and the conditions.
   ConditionSetCreate:
     schema: ConditionSetCreate
     fields:
@@ -381,9 +380,9 @@ models:
     schema: ConditionSetUpdate
     fields:
       name: {required: false, null_policy: rejects}
-      description: {required: false, null_policy: rejects}
+      description: {required: false, null_policy: accepts}
       conditions: {required: false, null_policy: rejects}
-      parent_id: {required: false, null_policy: rejects}
+      parent_id: {required: false, null_policy: accepts}
   # How a user gets a role of a resource through a role on a related resource, in the
   # granted_to of the role, as a create, a replace and an update of the resource send it and as
   # the API returns it. Each field of a block that a request holds is required or has a
@@ -1096,10 +1095,10 @@ models:
   # An action group of a resource, as a create sends it, as an update changes it and as the API
   # returns it. A create reads null for the description and the attributes, which have no
   # default, as the fields left out, as every create does, and rejects null for its required
-  # fields and for the actions, which have a default. An update accepts null for the description,
-  # which clears it, and rejects null for the name, the attributes and the actions, which only a
-  # value changes. The null of the actions of an update is measured; the phase
-  # api.resource_action_groups of the local harness confirms the other null policies.
+  # fields and for the actions, which have a default; these null policies are not measured yet:
+  # the phase api.action_groups of the local harness confirms them. A run of the local harness
+  # against the API measured the null policies of the update: null clears the description and the
+  # attributes, and the API rejects it for the name and the actions.
   ResourceActionGroupCreate:
     schema: ResourceActionGroupCreate
     fields:
@@ -1128,7 +1127,7 @@ models:
     fields:
       name: {required: false, null_policy: rejects}
       description: {required: false, null_policy: accepts}
-      attributes: {required: false, null_policy: rejects}
+      attributes: {required: false, null_policy: accepts}
       actions: {required: false, null_policy: rejects}
   # A resource of an environment, as a create, a replace and an update send it and as the API
   # returns it. A create reads null for a field that the schema does not require as the field

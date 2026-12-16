@@ -262,10 +262,12 @@ func conditionSetCases() []wireCase {
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
 				return c.ConditionSets.Update(ctx, ".hidden", models.ConditionSetUpdate{
 					Name: "Grown-ups", Conditions: models.Attributes{},
+					ParentID: models.Null[string](),
 				})
 			},
 			Request: wireRequest{
-				RawPath: sets + "/.hidden", Body: `{"name":"Grown-ups","conditions":{}}`,
+				RawPath: sets + "/.hidden",
+				Body:    `{"name":"Grown-ups","conditions":{},"parent_id":null}`,
 			},
 			Reply:      mockpermit.Reply{Body: replyFixture("update_condition_set.200.json")},
 			WantResult: &updated,

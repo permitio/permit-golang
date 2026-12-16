@@ -174,24 +174,23 @@ type ConditionSetCreate struct {
 
 // ConditionSetUpdate is a change to a condition set: the request holds only the fields that it
 // sets, and the set keeps the others, so the zero ConditionSetUpdate sends {} and changes nothing.
-// Its type and its resource cannot be changed. No field sends null, so an update cannot clear the
-// description or the parent of a set.
+// Its type and its resource cannot be changed.
 type ConditionSetUpdate struct {
 	// Name is the set's new name. Empty leaves it out, and the set keeps its name.
 	Name string `json:"name,omitzero"`
 
-	// Description is the set's new description. Empty leaves it out, and the set keeps its
-	// description.
-	Description string `json:"description,omitzero"`
+	// Description is the set's new description: unset, the zero value, leaves it out, and the
+	// set keeps its description; [Null] sends null, which clears it, and [Some] sends the value.
+	Description Optional[string] `json:"description,omitzero"`
 
 	// Conditions are the set's new conditions, which replace its conditions as a whole, with
 	// values of any JSON type. Nil leaves them out, and the set keeps its conditions; an empty
 	// map that is not nil sends {}.
 	Conditions Attributes `json:"conditions,omitzero"`
 
-	// ParentID is the ID of the set's new parent set. Empty leaves it out, and the set keeps its
-	// parent.
-	ParentID string `json:"parent_id,omitzero"`
+	// ParentID is the ID of the set's new parent set: unset leaves it out, and the set keeps its
+	// parent; [Null] sends null, after which the set has no parent, and [Some] sends the ID.
+	ParentID Optional[string] `json:"parent_id,omitzero"`
 }
 
 // ConditionSetRuleRead is a condition set rule of an environment, as the API returns it: a

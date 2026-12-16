@@ -2054,9 +2054,12 @@ request for the call.
 
 `ResourceActionGroupsService.Update(ctx, resourceKey, actionGroupKey, update)` is new: v1 had no
 update of an action group. It takes a `models.ResourceActionGroupUpdate`, whose request holds
-only the fields that are set. Its `Actions` are a `[]string`: nil leaves them out, and an empty
-slice that is not nil sends `[]`, a group without actions. Set the actions in each update, to the
-keys of the actions that the group keeps: an update that leaves them out may remove them all.
+only the fields that are set. Its `Description` is a `models.Optional[string]` and its `Attributes`
+are a `models.Optional[models.Attributes]`: unset leaves the field out, `models.Null` sends null,
+which clears it, and `models.Some` sends the value. Its `Actions` are a `[]string`: nil leaves them
+out, and an empty slice that is not nil sends `[]`, a group without actions. Set the actions in each
+update, to the keys of the actions that the group keeps: an update that leaves them out may remove
+them all.
 
 <a id="M-action-groups-2"></a>
 ### M-action-groups-2: GetById and GetByKey become Get
@@ -3004,19 +3007,20 @@ after a 429, as [M-wire-5](#M-wire-5) says, as the API may have created the set 
 no complete reply.
 
 <a id="M-condition-sets-5"></a>
-### M-condition-sets-5: ConditionSets.Update takes models.ConditionSetUpdate with plain fields
+### M-condition-sets-5: ConditionSets.Update takes models.ConditionSetUpdate, which can send null
 
 - v1: `api.ConditionSets.Update`
 - v2: `permit.ConditionSetsService.Update`
 
 Build the change as a struct literal of `models.ConditionSetUpdate`, in place of
-`models.NewConditionSetUpdate` and its setters. The request holds only the fields that are set: an
-empty name, description or parent is left out, and the set keeps it, and nil conditions are left
-out, while an empty map that is not nil sends `{}`, in place of the set's conditions. v1 sent an
-empty description given through `SetDescription("")`; v2 leaves an empty description out, so an
-update cannot send one. Like v1, v2 cannot send null for a field of the update. An update is sent
-again after a 500, 502, 503 or 504 reply or a failed connection, as sending it twice sets the same
-fields.
+`models.NewConditionSetUpdate` and its setters. The request holds only the fields that are set,
+and the set keeps the others. `Description` and `ParentID` are each a `models.Optional[string]`:
+unset leaves the field out, `models.Null[string]()` sends null, which v1 could not send and which
+clears the description or leaves the set without a parent, and `models.Some("...")` sends the
+value, also an empty description, as v1's `SetDescription("")` did. An empty name is left out, and
+so are nil conditions, while an empty map that is not nil sends `{}`, in place of the set's
+conditions. An update is sent again after a 500, 502, 503 or 504 reply or a failed connection, as
+sending it twice sets the same fields.
 
 <a id="M-condition-sets-6"></a>
 ### M-condition-sets-6: ConditionSets.Delete of a set that is gone returns nil
@@ -3073,7 +3077,8 @@ v1's `models.ConditionSetCreate` and `models.ConditionSetRead` held the resource
 in a `*models.ResourceId`, and they and `models.ConditionSetUpdate` held the parent of a set in a
 `*models.ParentId`, each a wrapper of a `*string`. v2's models hold them as the plain strings
 `ResourceID` and `ParentID`, empty when the set has none, as
-[M-condition-sets-1](#M-condition-sets-1) says.
+[M-condition-sets-1](#M-condition-sets-1) says, but for the `ParentID` of an update, which is a
+`models.Optional[string]`, as [M-condition-sets-5](#M-condition-sets-5) says.
 
 <a id="M-condition-set-rules-1"></a>
 ### M-condition-set-rules-1: AssignSetPermissions becomes ConditionSetRules.Create

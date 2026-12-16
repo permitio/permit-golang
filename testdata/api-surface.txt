@@ -357,9 +357,9 @@ models: type ConditionSetRuleRemove struct, UserSet string
 models: type ConditionSetType string
 models: type ConditionSetUpdate struct
 models: type ConditionSetUpdate struct, Conditions Attributes
-models: type ConditionSetUpdate struct, Description string
+models: type ConditionSetUpdate struct, Description Optional[string]
 models: type ConditionSetUpdate struct, Name string
-models: type ConditionSetUpdate struct, ParentID string
+models: type ConditionSetUpdate struct, ParentID Optional[string]
 models: type DerivationSettings struct
 models: type DerivationSettings struct, NoDirectRolesOnObject bool
 models: type DerivedRoleBlockEdit struct
@@ -876,7 +876,7 @@ models: type ResourceActionGroupRead struct, ResourceID string
 models: type ResourceActionGroupRead struct, UpdatedAt Time
 models: type ResourceActionGroupUpdate struct
 models: type ResourceActionGroupUpdate struct, Actions []string
-models: type ResourceActionGroupUpdate struct, Attributes Attributes
+models: type ResourceActionGroupUpdate struct, Attributes Optional[Attributes]
 models: type ResourceActionGroupUpdate struct, Description Optional[string]
 models: type ResourceActionGroupUpdate struct, Name string
 models: type ResourceActionRead struct

@@ -19,25 +19,29 @@ import (
 	"github.com/permitio/permit-golang/v2/tools/e2e/framework"
 )
 
-// conditionSetCount is the number of user sets that conditionSetLifecycle creates: more than one
-// page of 30, so that All reads a second page.
-const conditionSetCount = 31
+// conditionSetCount is the number of user sets that conditionSetLifecycle creates, more than one
+// page of conditionSetPerPage, so that All reads past the first page.
+const (
+	conditionSetCount   = 3
+	conditionSetPerPage = 2
+)
 
 // conditionSetLifecycle checks the calls of the condition sets with the environment-level API key
 // of the scratch environment, whose scope the client looks up, on a resource and sets of its own,
 // whose keys start with the run's prefix, each of which it registers with the ledger before it
 // creates it. Each set has a condition on an attribute, as a user set without one is in no policy,
-// and each create returns the conditions that it sent. It creates 31 user sets, of the users whose
-// email, an attribute that each environment has, is at example.com, and checks that All, at 30 sets
-// on a page, lists each of them once, and that List returns a page of sets; the environment can
-// hold other sets, such as those that the API creates with a role. It creates a resource and a
-// resource set of it, which All of the resource sets lists, and checks a condition set rule that
-// grants the users of the first user set the action read of the resource on the resource set, as
-// conditionSetRules says. It gets the first user set by its key and by its ID, with no issue that
-// keeps it out of the policy, makes the second its child, and reads the ancestors of the
-// child, the first set alone, and the descendants of the first set, the child alone, each with the
-// call of a page and with its iterator. It changes the name and the description of the child,
-// deletes it, waits until a get matches ErrNotFound, and deletes it again, which returns nil.
+// and each create returns the conditions that it sent. It creates three user sets, of the users
+// whose email, an attribute that each environment has, is at example.com, and checks that All, at
+// two sets on a page, lists each of them once, and that List returns a page of sets; the
+// environment can hold other sets, such as those that the API creates with a role. It creates a
+// resource and a resource set of it, which All of the resource sets lists, and checks a condition
+// set rule that grants the users of the first user set the action read of the resource on the
+// resource set, as conditionSetRules says. It gets the first user set by its key and by its ID,
+// with no issue that keeps it out of the policy, makes the second its child, and reads the
+// ancestors of the child, the first set alone, and the descendants of the first set, the child
+// alone, each with the call of a page and with its iterator. It changes the name and the
+// description of the child, deletes it, waits until a get matches ErrNotFound, and deletes it
+// again, which returns nil.
 func conditionSetLifecycle(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		schema := "/v2/schema/" + url.PathEscape(s.env.ProjectID) + "/" + url.PathEscape(s.env.ID)
@@ -136,13 +140,14 @@ func checkConditions(t *testing.T, set *models.ConditionSetRead, want models.Att
 	}
 }
 
-// listConditionSets checks that All, at 30 sets on a page, lists each of keys once, and that List
-// returns a page of sets, whichever form the API's reply has.
+// listConditionSets checks that All, at conditionSetPerPage sets on a page, lists each of keys
+// once, and that List returns a page of sets, whichever form the API's reply has.
 func listConditionSets(ctx context.Context, t *testing.T, c *permit.Client, keys []string) {
 	t.Helper()
 	seen := map[string]int{}
-	for set, err := range c.ConditionSets.All(ctx,
-		&permit.ConditionSetsListOptions{ListOptions: permit.ListOptions{PerPage: 30}}) {
+	for set, err := range c.ConditionSets.All(ctx, &permit.ConditionSetsListOptions{
+		ListOptions: permit.ListOptions{PerPage: conditionSetPerPage},
+	}) {
 		if err != nil {
 			t.Fatalf("All of the condition sets: %v", err)
 		}
@@ -150,8 +155,8 @@ func listConditionSets(ctx context.Context, t *testing.T, c *permit.Client, keys
 	}
 	for _, key := range keys {
 		if seen[key] != 1 {
-			t.Errorf("All, 30 sets on a page, listed the set %s %d times, want once", key,
-				seen[key])
+			t.Errorf("All, %d sets on a page, listed the set %s %d times, want once",
+				conditionSetPerPage, key, seen[key])
 		}
 	}
 	page, err := c.ConditionSets.List(ctx, nil)

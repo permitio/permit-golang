@@ -2,7 +2,7 @@ package mockpermit
 
 import "strings"
 
-// containerOnlyRoutes are the routes of the PDP container (permitio/pdp-v2 0.9.16) that the
+// containerOnlyRoutes are the routes of the PDP container (permitio/pdp-v2 0.9.17) that the
 // cloud PDP does not serve: it answers each with 404 and an empty body, as it does any route it
 // does not have.
 var containerOnlyRoutes = []struct{ method, path string }{

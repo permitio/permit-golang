@@ -84,12 +84,13 @@ env:
   # leave the runner fails; requests to loopback addresses, such as httptest servers, go direct.
   OFFLINE_PROXY: http://127.0.0.1:9
   # The container PDP of the e2e job, pinned by digest. Dependabot does not update it.
-  PDP_IMAGE_PINNED_TAG: permitio/pdp-v2:0.9.16
-  PDP_IMAGE_PINNED_DIGEST: sha256:e3cf30794ec2d256636b4714641df46e51ee58a3f1f0d24c606e214e0bf8669a
+  PDP_IMAGE_PINNED_TAG: permitio/pdp-v2:0.9.17
+  PDP_IMAGE_PINNED_DIGEST: sha256:8ff1c2ce4d568ece7d9651d3909106b853ffb02d1a2f09d3c9e48fef76dbe848
   # The container PDP of the advisory e2e-latest job: the candidate that the pin moves to next,
   # the newest release at least 7 days old, pinned by digest. spec-drift compares Docker Hub's
   # latest with the image of the pinned snapshot, not with the candidate: a pull request moves
-  # the candidate when latest is a release newer than it and at least 7 days old.
+  # the candidate when latest is a release newer than it and at least 7 days old. Until then,
+  # once the pin has moved to the candidate, both name the same release.
   PDP_IMAGE_CANDIDATE_TAG: permitio/pdp-v2:0.9.17
   PDP_IMAGE_CANDIDATE_DIGEST: >-
     sha256:8ff1c2ce4d568ece7d9651d3909106b853ffb02d1a2f09d3c9e48fef76dbe848

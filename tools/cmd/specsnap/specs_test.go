@@ -85,10 +85,10 @@ func TestCommittedSnapshots(t *testing.T) {
 			Operations:   11,
 		},
 		"pdp-container": {
-			Image:        "permitio/pdp-v2:0.9.16",
-			Digest:       "sha256:e3cf30794ec2d256636b4714641df46e51ee58a3f1f0d24c606e214e0bf8669a",
-			Fetched:      "2026-09-30",
-			SourceSHA256: "863635167e13483f21ccce5b3f38d93a2f8625c4e480d5fdea306c56a461b46f",
+			Image:        "permitio/pdp-v2:0.9.17",
+			Digest:       "sha256:8ff1c2ce4d568ece7d9651d3909106b853ffb02d1a2f09d3c9e48fef76dbe848",
+			Fetched:      "2026-12-16",
+			SourceSHA256: "d1c1cc2050fedc3cf0373d41236b5ed9678f02afd4b02d5cbafcb25a83c6408e",
 			Operations:   34,
 		},
 	}
@@ -273,7 +273,7 @@ func TestContainerExtras(t *testing.T) {
 	var doc containerExtras
 	readSpecsJSON(t, "pdp-container.extra.json", &doc)
 	lock := readLockFile(t, specsDir)
-	if doc.Image != lock["pdp-container"].Image || doc.Tag != "0.9.16" ||
+	if doc.Image != lock["pdp-container"].Image || doc.Tag != "0.9.17" ||
 		doc.Repository != "https://github.com/permitio/PDP" {
 		t.Errorf("pdp-container.extra.json is of %s at %s %s, and the snapshot of %s", doc.Image,
 			doc.Repository, doc.Tag, lock["pdp-container"].Image)

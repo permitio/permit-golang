@@ -1,10 +1,10 @@
 {
-  "image": "permitio/pdp-v2:0.9.16",
+  "image": "permitio/pdp-v2:0.9.17",
   "mounts": [
     {
       "prefix": "/v2/facts/{proj_id}/{env_id}",
       "same_as": "/facts",
-      "source": "horizon/pdp.py:515"
+      "source": "horizon/pdp.py:660"
     }
   ],
   "repository": "https://github.com/permitio/PDP",
@@ -69,7 +69,7 @@
         "PUT"
       ],
       "path": "/facts/{full_path}",
-      "source": "horizon/facts/router.py:387"
+      "source": "horizon/facts/router.py:433"
     },
     {
       "group": "health",
@@ -120,5 +120,5 @@
       "source": "pdp-server/src/api/trino/mod.rs:15"
     }
   ],
-  "tag": "0.9.16"
+  "tag": "0.9.17"
 }

@@ -1892,15 +1892,7 @@
           {
             "in": "header",
             "name": "permit-user-key",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "permit-tenant-id",
-            "required": false,
+            "required": true,
             "schema": {
               "type": "string"
             }
@@ -1908,7 +1900,7 @@
           {
             "in": "header",
             "name": "permit-action",
-            "required": false,
+            "required": true,
             "schema": {
               "type": "string"
             }
@@ -1916,6 +1908,14 @@
           {
             "in": "header",
             "name": "permit-resource-type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "permit-tenant-id",
             "required": false,
             "schema": {
               "type": "string"
@@ -2117,7 +2117,8 @@
                 }
               }
             }
-          }
+          },
+          "503": {}
         },
         "security": [
           {

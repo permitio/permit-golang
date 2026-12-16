@@ -1746,9 +1746,7 @@ PDP, it answers each with 404 and an empty body. A dry run also starts the fake 
 older than 0.9.17, `fake.LastValueContainerPDP`, which sends a request under `/facts` on with only
 the last value of each query parameter that it repeats, as those releases do;
 `facts_list_of_two_keys` lists through both fakes, and on a live leg through the leg's container,
-which sends on only the last value on the leg `pinned`, as `legLastValue` says. The pull request
-that moves the pin to 0.9.17 or later changes `legLastValue` too, or the `e2e` job fails in
-`facts_list_of_two_keys/last_value`. It is an approximation that
+which sends on every value, as each leg runs 0.9.17 or later. It is an approximation that
 proves that a scenario's calls and its seed reach a PDP, never how the PDP decides: it knows no
 attributes, conditions, relations or role derivations, lists tenants without attributes, and filters
 the role assignments that it lists by user only. The `test` job runs the dry run on every pull
@@ -1971,9 +1969,10 @@ and the same allowed skips, each in a scratch environment of its own,
   compares the digest of Docker Hub's `latest` `permitio/pdp-v2` with the image of the pinned
   snapshot, not with the candidate; a pull request moves the candidate when `latest` is a
   release newer than the candidate and at least 7 days old, with the digest that
-  `docker buildx imagetools inspect permitio/pdp-v2:<tag>` prints. No job runs an image by its
-  tag alone. It runs the scenarios of the PDP container, checks them
-  against `tools/e2e/required.txt`, and uploads its request record as the artifact
+  `docker buildx imagetools inspect permitio/pdp-v2:<tag>` prints. Until then,
+  once the pin has moved to the candidate, both name the same release. No job runs an image by
+  its tag alone. It runs the scenarios of the PDP container, checks them against
+  `tools/e2e/required.txt`, and uploads its request record as the artifact
   `e2e-record-latest`. Then `specsnap -check-pdp http://127.0.0.1:7766`, without `-image`,
   compares the spec that this PDP serves with `tools/specs/pdp-container.json`, the snapshot of
   the pinned image. Both images are pinned, so a difference stays until a pin moves: it shows what

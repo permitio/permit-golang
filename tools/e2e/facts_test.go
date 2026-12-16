@@ -198,18 +198,15 @@ type factsContainer struct {
 }
 
 // factsContainers returns the PDP containers that factsListOfTwoKeys lists through: in a live
-// run, the leg's, which sends on only the last value on the legs that legLastValue names, and
-// every value on the others; in a dry run, a fake of each.
+// run, the leg's, which sends on every value, as each leg runs 0.9.17 or later; in a dry run, a
+// fake of such a container and one of an older release, which sends on only the last value.
 func (s *suite) factsContainers() []factsContainer {
-	every := factsContainer{name: "every_value", url: s.pdpURL}
-	last := factsContainer{name: "last_value", url: s.lastValuePDP, lastValue: true}
-	switch {
-	case s.cfg.mode == testhook.DryRun:
-		return []factsContainer{every, last}
-	case s.cfg.lastValue:
-		return []factsContainer{last}
+	containers := []factsContainer{{name: "every_value", url: s.pdpURL}}
+	if s.cfg.mode == testhook.DryRun {
+		containers = append(containers,
+			factsContainer{name: "last_value", url: s.lastValuePDP, lastValue: true})
 	}
-	return []factsContainer{every}
+	return containers
 }
 
 // factsListOfTwoKeys checks a list of the role assignments with two keys of one filter, Users,
@@ -219,11 +216,9 @@ func (s *suite) factsContainers() []factsContainer {
 // without WithFactsViaPDP. Each request of the lists through the container carries both keys. A
 // container that sends on every value, as the container does from 0.9.17 on, lists the role
 // assignments of both too, with List, All, ListDetailed and AllDetailed. One that sends on only
-// the last value, as an older release does, such as the 0.9.16 of the leg pinned, lists those of
-// the second user alone, and each call returns no error: the subtest of such a container asserts
-// that result, a known difference of those releases, and logs it. When that subtest fails in a
-// live run, it logs that the leg's container is taken to be such a release, and what to change
-// when the pin has moved past it.
+// the last value, as an older release does, lists those of the second user alone, and each call
+// returns no error: the subtest of such a container, which only a dry run has, asserts that
+// result, a known difference of those releases, and logs it.
 func factsListOfTwoKeys(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		tenant := s.cfg.prefix.Key("facts-keys-tenant")
@@ -262,12 +257,6 @@ func factsListOfTwoKeys(s *suite) func(t *testing.T) {
 					want = both[1:]
 				}
 				listAssignments(s.ctx(t), t, c, opts, want)
-				if container.lastValue && s.cfg.mode != testhook.DryRun && t.Failed() {
-					t.Log("the PDP container of this leg is taken to send on only the last value " +
-						"of a repeated query parameter, as a release older than 0.9.17 does: if " +
-						"PDP_IMAGE_PINNED_TAG of ci.yml is 0.9.17 or later, make legLastValue " +
-						"return false for the leg")
-				}
 				for _, path := range []string{
 					"/facts/role_assignments", "/facts/role_assignments/detailed",
 				} {

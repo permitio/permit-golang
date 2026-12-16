@@ -63,8 +63,8 @@ const WEBHOOK_REFUSAL_CODE = "no_service_id";
 //   and `<!here>` or `@here` can ping a channel.
 // validatePayload takes only what this poster sends: header, section and context blocks
 // of mrkdwn text, a plain_text header, and https links. The scripts build each mrkdwn text
-// with mrkdwn(), which sets `verbatim: true`; the bash of the last step of a job that posts
-// sends its text objects without it.
+// with mrkdwn(), which sets `verbatim: true`, and the bash of the last step of a job that posts
+// sets it too.
 const MAX_BLOCKS = 50;
 const MAX_HEADER_CHARS = 150;
 const MAX_TEXT_OBJECT_CHARS = 3000;

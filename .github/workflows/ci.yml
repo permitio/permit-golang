@@ -898,8 +898,10 @@ jobs:
               text: $title,
               blocks: [
                 {type: "header", text: {type: "plain_text", text: $title, emoji: true}},
-                {type: "section", text: {type: "mrkdwn", text: ($detail | inert | fit)}},
-                {type: "context", elements: [{type: "mrkdwn", text: "<\($run)|View the run>"}]}
+                {type: "section",
+                  text: {type: "mrkdwn", verbatim: true, text: ($detail | inert | fit)}},
+                {type: "context",
+                  elements: [{type: "mrkdwn", verbatim: true, text: "<\($run)|View the run>"}]}
               ],
               unfurl_links: false,
               unfurl_media: false
@@ -1170,8 +1172,10 @@ jobs:
               text: $title,
               blocks: [
                 {type: "header", text: {type: "plain_text", text: $title, emoji: true}},
-                {type: "section", text: {type: "mrkdwn", text: ($detail | inert | fit)}},
-                {type: "context", elements: [{type: "mrkdwn", text: "<\($run)|View the run>"}]}
+                {type: "section",
+                  text: {type: "mrkdwn", verbatim: true, text: ($detail | inert | fit)}},
+                {type: "context",
+                  elements: [{type: "mrkdwn", verbatim: true, text: "<\($run)|View the run>"}]}
               ],
               unfurl_links: false,
               unfurl_media: false
@@ -1400,8 +1404,10 @@ jobs:
               text: $title,
               blocks: [
                 {type: "header", text: {type: "plain_text", text: $title, emoji: true}},
-                {type: "section", text: {type: "mrkdwn", text: ($detail | inert | fit)}},
-                {type: "context", elements: [{type: "mrkdwn", text: "<\($run)|View the run>"}]}
+                {type: "section",
+                  text: {type: "mrkdwn", verbatim: true, text: ($detail | inert | fit)}},
+                {type: "context",
+                  elements: [{type: "mrkdwn", verbatim: true, text: "<\($run)|View the run>"}]}
               ],
               unfurl_links: false,
               unfurl_media: false
@@ -1636,8 +1642,10 @@ jobs:
               text: $title,
               blocks: [
                 {type: "header", text: {type: "plain_text", text: $title, emoji: true}},
-                {type: "section", text: {type: "mrkdwn", text: ($detail | inert | fit)}},
-                {type: "context", elements: [{type: "mrkdwn", text: "<\($run)|View the run>"}]}
+                {type: "section",
+                  text: {type: "mrkdwn", verbatim: true, text: ($detail | inert | fit)}},
+                {type: "context",
+                  elements: [{type: "mrkdwn", verbatim: true, text: "<\($run)|View the run>"}]}
               ],
               unfurl_links: false,
               unfurl_media: false
@@ -2143,8 +2151,10 @@ jobs:
               text: $title,
               blocks: [
                 {type: "header", text: {type: "plain_text", text: $title, emoji: true}},
-                {type: "section", text: {type: "mrkdwn", text: ($detail | inert | fit)}},
-                {type: "context", elements: [{type: "mrkdwn", text: "<\($run)|View the run>"}]}
+                {type: "section",
+                  text: {type: "mrkdwn", verbatim: true, text: ($detail | inert | fit)}},
+                {type: "context",
+                  elements: [{type: "mrkdwn", verbatim: true, text: "<\($run)|View the run>"}]}
               ],
               unfurl_links: false,
               unfurl_media: false

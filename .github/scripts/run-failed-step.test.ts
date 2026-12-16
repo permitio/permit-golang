@@ -152,9 +152,12 @@ describe("the post that the run failed", () => {
       assert.equal(payload.blocks[0]?.type, "header");
       assert.match(payload.text, /^:(rotating_light|x): .+ failed$/);
       assert.ok(sectionText(payload).includes(BASE_ENV.GITHUB_REF_NAME), sectionText(payload));
+      const detail = payload.blocks[1];
+      assert.ok(detail?.type === "section" && "text" in detail);
+      assert.equal(detail.text.verbatim, true);
       assert.deepEqual(payload.blocks[2], {
         type: "context",
-        elements: [{ type: "mrkdwn", text: RUN_LINK }],
+        elements: [{ type: "mrkdwn", verbatim: true, text: RUN_LINK }],
       });
     });
 

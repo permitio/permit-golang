@@ -44,10 +44,10 @@ describe("every Slack message", () => {
     assert.deepEqual(files, previews.map(previewFile).sort(), REWRITE);
   });
 
-  it("sets verbatim on each mrkdwn text of a script's message", () => {
+  it("sets verbatim on each mrkdwn text of a message", () => {
     // verbatim keeps Slack from linking a URL or a channel name, or parsing a mention, in plain
-    // text. The bash of a fallback posts no text object with it.
-    for (const preview of previews.filter((entry) => entry.case !== "fallback")) {
+    // text.
+    for (const preview of previews) {
       const texts = (preview.payload?.blocks ?? []).flatMap((block) => {
         if (block.type === "header") {
           return [];

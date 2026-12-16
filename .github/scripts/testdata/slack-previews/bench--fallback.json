@@ -18,7 +18,8 @@
         "type": "section",
         "text": {
           "type": "mrkdwn",
-          "text": "The benchmark run of permitio/permit-golang (master) could not post its result. The bench job failed."
+          "text": "The benchmark run of permitio/permit-golang (master) could not post its result. The bench job failed.",
+          "verbatim": true
         }
       },
       {
@@ -26,7 +27,8 @@
         "elements": [
           {
             "type": "mrkdwn",
-            "text": "<https://github.com/permitio/permit-golang/actions/runs/42|View the run>"
+            "text": "<https://github.com/permitio/permit-golang/actions/runs/42|View the run>",
+            "verbatim": true
           }
         ]
       }

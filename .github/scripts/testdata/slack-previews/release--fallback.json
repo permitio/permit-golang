@@ -18,7 +18,8 @@
         "type": "section",
         "text": {
           "type": "mrkdwn",
-          "text": "The release run of v2.1.0 (master) could not post its result. The publish job passed."
+          "text": "The release run of v2.1.0 (master) could not post its result. The publish job passed.",
+          "verbatim": true
         }
       },
       {
@@ -26,7 +27,8 @@
         "elements": [
           {
             "type": "mrkdwn",
-            "text": "<https://github.com/permitio/permit-golang/actions/runs/42|View the run>"
+            "text": "<https://github.com/permitio/permit-golang/actions/runs/42|View the run>",
+            "verbatim": true
           }
         ]
       }

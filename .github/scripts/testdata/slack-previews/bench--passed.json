@@ -1,0 +1,7 @@
+{
+  "message": "bench",
+  "case": "passed",
+  "channel": "rnd",
+  "when": "No benchmark regressed, so nothing is posted.",
+  "payload": null
+}

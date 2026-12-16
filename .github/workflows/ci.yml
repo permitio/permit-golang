@@ -1226,11 +1226,12 @@ jobs:
   # same name of the newest earlier run of this repository's master that has one, as the artifacts
   # API lists them; a run uploads it only after benchreport accepted it. Without one, such as once
   # the artifacts expired, the report says so and the job passes. A median over 20% higher in ns/op
-  # or allocs/op is posted to the R&D channel, PERMITIO_RND_SLACK_WEBHOOK_URL, and the job passes:
-  # it reports, and does not gate. The job fails when the benchmarks or the report did not
-  # complete, which is posted too, or the result cannot be uploaded or posted. It is in
-  # ADVISORY_JOBS, so CI only warns when it fails; that is why it may run on a push, which no pull
-  # request checks first. Reading another run's artifacts needs actions: read.
+  # or allocs/op is a regression, and the job passes: it reports, and does not gate. The report is
+  # uploaded as the artifact bench-report, and the outcome of its step is the job's output report,
+  # which bench-notify posts. The job fails when the benchmarks or the report did not complete, or
+  # the result cannot be uploaded. It is in ADVISORY_JOBS, so CI only warns when it fails; that is
+  # why it may run on a push, which no pull request checks first. Reading another run's artifacts
+  # needs actions: read.
   bench:
     name: bench
     if: >-
@@ -1243,6 +1244,8 @@ jobs:
       actions: read  # the artifacts of earlier runs, for the previous result
     env:
       GOFLAGS: -mod=readonly
+    outputs:
+      report: ${{ steps.report.outcome }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -1291,8 +1294,8 @@ jobs:
           path: ${{ runner.temp }}/previous
           run-id: ${{ steps.previous.outputs.run-id }}
           github-token: ${{ github.token }}
-      # benchreport exits 1 on a regression, which the next step posts. A run that did not
-      # happen fails this step.
+      # benchreport exits 1 on a regression, which bench-notify posts, and this step passes. A
+      # report that did not complete fails it.
       - name: Compare with the previous result
         id: report
         run: .github/scripts/bench-compare.sh
@@ -1306,46 +1309,150 @@ jobs:
           path: ${{ runner.temp }}/bench/bench.txt
           if-no-files-found: error
           overwrite: true
-      # notify posts one line to the R&D channel, PERMITIO_RND_SLACK_WEBHOOK_URL: the regressions
-      # that benchreport's verdict lists, or that the benchmarks or the report did not complete;
-      # without the webhook it warns and posts nothing. A report without a regression posts
-      # nothing.
-      - name: Post the result
-        if: always()
+      # Also after a report that did not complete, which says why. overwrite: as above.
+      - name: Upload the report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: bench-report
+          path: ${{ runner.temp }}/bench-report.txt
+          if-no-files-found: warn
+          overwrite: true
+
+  # After bench, whatever its result, the run cancelled included: .github/scripts/bench-slack.ts
+  # posts to the R&D channel, PERMITIO_RND_SLACK_WEBHOOK_URL, the regressions that benchreport
+  # lists, or that the report did not complete and why; a report without a regression posts
+  # nothing. It reads the artifact bench-report and the outcome of the report's step, which bench
+  # gives as its output report. Its if: is always() && the if: of bench, so it runs on a push too,
+  # and it is in ADVISORY_JOBS, as bench is; each step's if: starts with always(). When the post
+  # does not succeed, the last step posts that the run failed.
+  bench-notify:
+    name: bench-notify
+    needs: bench
+    if: >-
+      always() && ((!inputs.mode && (github.event_name == 'push' || github.event.schedule ==
+      '41 6 * * 1')) || inputs.mode == 'weekly')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        if: ${{ always() }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      # Node runs the script as it is; it needs no package (.github/scripts/slack.ts).
+      - name: Set up Node
+        if: ${{ always() }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      # There is no report when the job stopped before benchreport ran; the script says so.
+      - name: Download the report
+        if: ${{ always() }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: bench-report
+          path: ${{ runner.temp }}/bench-report
+      # The script prints workflow commands of its own, its notices and errors, so the run
+      # resumes them before it starts the script, which prints no tool output.
+      - name: Post the result to Slack
+        id: post
+        if: ${{ always() }}
         env:
-          SLACK_WEBHOOK_URL: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
-          OUTCOME: ${{ steps.report.outcome }}
+          BENCH_RESULT: ${{ needs.bench.result }}
+          REPORT_OUTCOME: ${{ needs.bench.outputs.report }}
+          BENCH_REPORT: ${{ runner.temp }}/bench-report/bench-report.txt
+          PERMITIO_RND_SLACK_WEBHOOK_URL: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
         run: |
           token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
           echo "::stop-commands::$token"
           trap 'echo "::$token::"' EXIT
-          go -C tools build -o "$RUNNER_TEMP/notify" ./cmd/notify
-          verdict=''
-          if [[ -s $RUNNER_TEMP/bench-report.txt ]]; then
-            verdict=$(tail -n 1 "$RUNNER_TEMP/bench-report.txt")
-          fi
-          result="DID NOT RUN"
-          details="the benchmarks or their report did not complete ($OUTCOME)"
-          case $OUTCOME:$verdict in
-          "success:benchreport: PASS: "* | "success:benchreport: NO PREVIOUS RESULT: "*)
-            echo "Nothing to post: ${verdict#benchreport: }"
-            exit 0
-            ;;
-          "success:benchreport: REGRESSION: "*)
-            result=REGRESSION
-            details="over 20% above the previous result on master:"
-            details="$details ${verdict#benchreport: REGRESSION: }"
-            ;;
-          "failure:benchreport: DID NOT RUN: "*)
-            details="the benchmark report did not complete: ${verdict#benchreport: DID NOT RUN: }"
-            ;;
-          esac
           echo "::$token::"
           trap - EXIT
-          "$RUNNER_TEMP/notify" -channel ops -repo "$GITHUB_REPOSITORY" -check bench \
-            -result "$result" -details "$details" \
-            -run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          [[ $result == REGRESSION ]]
+          node .github/scripts/bench-slack.ts
+      # The post above did not succeed. This posts that the run failed, with the bash of every
+      # job that posts; see notify-gate-failure.
+      - name: Post that the run failed
+        if: ${{ always() && steps.post.outcome != 'success' }}
+        shell: bash
+        env:
+          WEBHOOK: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
+          SECRET_NAME: PERMITIO_RND_SLACK_WEBHOOK_URL
+          TITLE: ":rotating_light: Benchmark alert: the CI workflow failed"
+          DETAIL: >-
+            The benchmark run of ${{ github.repository }} (${{ github.ref_name }}) could not post
+            its result.
+          RESULT_OF: The bench job
+          RESULT: ${{ needs.bench.result }}
+        run: |
+          set -euo pipefail
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          webhook=""
+          read -r webhook <<<"${WEBHOOK}" || true
+          not_set="${SECRET_NAME} is not set, so Slack was not told that this run failed."
+          if [[ -z ${webhook} ]]; then
+            if [[ ${GITHUB_REPOSITORY} == "permitio/permit-golang" &&
+              ${GITHUB_EVENT_NAME} != pull_request* ]]; then
+              echo "::error title=Slack not configured::${not_set}"
+              exit 1
+            fi
+            echo "::notice title=Slack not configured::${not_set}"
+            exit 0
+          fi
+          if [[ ! ${webhook} =~ ^https://hooks\.slack\.com/services/[A-Za-z0-9_/-]+$ ]]; then
+            not_slack="${SECRET_NAME} is not an https://hooks.slack.com/services/ URL."
+            echo "::error title=Slack post failed::${not_slack}"
+            exit 1
+          fi
+          payload="${RUNNER_TEMP}/slack-run-failed.json"
+          detail=${DETAIL}
+          # RESULT_OF names a job or a step whose result, RESULT, the message gives in words.
+          if [[ -n ${RESULT_OF:-} ]]; then
+            case ${RESULT:-} in
+              success) ended="passed" ;;
+              failure) ended="failed" ;;
+              cancelled) ended="was cancelled" ;;
+              skipped) ended="did not run" ;;
+              *) ended="has no result" ;;
+            esac
+            detail="${detail} ${RESULT_OF} ${ended}."
+          fi
+          # DETAIL can hold a branch name. As escapeMrkdwn in slack.ts does, it is kept on one
+          # line, and can neither ping, link nor format itself. It is cut after escaping, to 1400
+          # characters, so it fits in Slack's 3000 even when each character is an emoji, which
+          # counts as two.
+          jq -n --arg title "${TITLE}" --arg detail "${detail}" --arg run "${run_url}" '
+            def inert:
+              gsub("[\t\n\r\u000b\u000c]+"; " ") | gsub("[[:cntrl:]]|\\p{Cf}"; "")
+              | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;")
+              | gsub("@(?<m>channel|here|everyone)"; "@" + ([8203] | implode) + .m; "i")
+              | gsub("`"; [8217] | implode) | gsub("\\*"; [8727] | implode)
+              | gsub("_"; [65343] | implode) | gsub("~"; [65374] | implode);
+            def fit:
+              if length > 1400 then (.[:1399] | sub("&[a-z]*$"; "")) + ([8230] | implode)
+              else . end;
+            {
+              text: $title,
+              blocks: [
+                {type: "header", text: {type: "plain_text", text: $title, emoji: true}},
+                {type: "section", text: {type: "mrkdwn", text: ($detail | inert | fit)}},
+                {type: "context", elements: [{type: "mrkdwn", text: "<\($run)|View the run>"}]}
+              ],
+              unfurl_links: false,
+              unfurl_media: false
+            }' >"${payload}"
+          if ! curl --silent --show-error --fail --proto '=https' --max-time 10 --retry 2 \
+            --header 'Content-Type: application/json' --data-binary "@${payload}" \
+            "${webhook}" >/dev/null; then
+            refused="Slack did not take the message that this run failed."
+            echo "::error title=Slack post failed::${refused} Check the ${SECRET_NAME} secret."
+            exit 1
+          fi
+          echo "Posted that the run failed to Slack."
 
   # On a push to master, in the mode e2e and in a release: the end-to-end scenarios of tools/e2e
   # against Permit, at PERMIT_E2E_API_URL, with the container PDP pinned by digest. The mode e2e
@@ -1693,6 +1800,7 @@ jobs:
       - spec-drift
       - spec-drift-notify
       - bench
+      - bench-notify
       - e2e
       - e2e-latest
       - e2e-cloudpdp
@@ -1710,14 +1818,14 @@ jobs:
           EVENT: ${{ github.event_name }}
           INPUT_MODE: ${{ inputs.mode }}
           SCHEDULE: ${{ github.event.schedule }}
-          EXPECTED_JOBS: 26
+          EXPECTED_JOBS: 27
           PULL_REQUEST_JOBS: mutation dependency-review api-surface release-dryrun
           SCHEDULED_JOBS: >-
             prek-upstream:weekly mutation-weekly:weekly mutation-weekly-notify:weekly
             security-scan:security tag-watchdog:security digest:weekly spec-drift:weekly
-            spec-drift-notify:weekly bench:weekly
+            spec-drift-notify:weekly bench:weekly bench-notify:weekly
           E2E_JOBS: e2e e2e-latest e2e-cloudpdp
-          ADVISORY_JOBS: bench e2e-latest e2e-cloudpdp
+          ADVISORY_JOBS: bench bench-notify e2e-latest e2e-cloudpdp
         run: .github/scripts/ci-aggregate.sh
 
   # After CI, on a push to master when CI did not pass: .github/scripts/ci-failure-slack.ts posts

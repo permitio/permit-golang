@@ -420,11 +420,10 @@ var cleanupCalls = []func(command string) bool{
 type workflowStep struct{ path, job, step string }
 
 // goNotifySteps are the steps that still post to Slack with the Go notify tool, until a Slack
-// script of .github/scripts replaces each: weekly R&D checks of the CI workflow, the release's
-// check and the tag watchdog. Each may run notify under if: always() and with more
-// than maxRunLines command lines. Take a step out when a Slack script replaces it.
+// script of .github/scripts replaces each: the release's check and the tag watchdog. Each may
+// run notify under if: always() and with more than maxRunLines command lines. Take a step out
+// when a Slack script replaces it.
 var goNotifySteps = []workflowStep{
-	{path: ".github/workflows/ci.yml", job: "bench", step: "Post the result"},
 	{path: ".github/workflows/release.yml", job: "verify", step: "Post the result"},
 	{path: ".github/workflows/tag-watchdog.yml", job: "watchdog", step: "Post the result"},
 }

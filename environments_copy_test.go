@@ -139,9 +139,9 @@ func TestCopyAsyncSubmitsOnce(t *testing.T) {
 	}
 }
 
-// TestCopyAsyncWait checks the query of CopyAsync: none for nil options, for the zero options
-// and for a zero Wait; and the Wait in seconds otherwise, a fraction of a second too, and a Wait
-// above the 60 seconds of the API's spec, which the client sends as it is, each with the body of
+// TestCopyAsyncWait checks the query of CopyAsync: none for nil options, for the zero options and
+// for a zero Wait; and the Wait in seconds otherwise, a fraction of a second too, and a Wait above
+// 60 seconds, the most that the copy waits, which the client sends as it is, each with the body of
 // the copy. A Wait less than zero is an error that matches ErrInvalidConfig and names the
 // operation, the options and the rule, and the call sends no request.
 func TestCopyAsyncWait(t *testing.T) {
@@ -185,11 +185,11 @@ func TestCopyAsyncWait(t *testing.T) {
 	}
 }
 
-// TestCopyResultWait checks the query of CopyResult: none for nil options, for the zero options
-// and for a zero Wait; and the Wait in seconds otherwise, a fraction of a second too, and a Wait
-// above the 60 seconds of the API's spec, which the client sends as it is. A Wait less than zero
-// is an error that matches ErrInvalidConfig and names the operation, the options and the rule,
-// and the call sends no request.
+// TestCopyResultWait checks the query of CopyResult: none for nil options, for the zero options and
+// for a zero Wait; and the Wait in seconds otherwise, a fraction of a second too, and a Wait above
+// 60 seconds, the most that the copy waits, which the client sends as it is. A Wait less than zero
+// is an error that matches ErrInvalidConfig and names the operation, the options and the rule, and
+// the call sends no request.
 func TestCopyResultWait(t *testing.T) {
 	for _, tc := range []struct {
 		opts  *TaskOptions

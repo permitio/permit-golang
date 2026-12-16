@@ -777,6 +777,7 @@ jobs:
           name: mutation-report
           path: ${{ runner.temp }}/mutation.txt
           if-no-files-found: warn
+          overwrite: true
 
   # After mutation (weekly), whatever its result, the run cancelled included:
   # .github/scripts/mutation-slack.ts posts each module's efficacy and count of mutants that lived
@@ -1265,6 +1266,7 @@ jobs:
           name: spec-snapshots
           path: ${{ runner.temp }}/spec-snapshots
           if-no-files-found: warn
+          overwrite: true
       - name: Upload the report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
@@ -1274,6 +1276,7 @@ jobs:
             ${{ runner.temp }}/spec-drift.txt
             ${{ runner.temp }}/models.txt
           if-no-files-found: warn
+          overwrite: true
 
   # After spec-drift, whatever its result, the run cancelled included:
   # .github/scripts/spec-drift-slack.ts posts to the R&D channel, PERMITIO_RND_SLACK_WEBHOOK_URL,

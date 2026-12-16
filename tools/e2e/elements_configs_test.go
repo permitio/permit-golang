@@ -51,10 +51,10 @@ func roleKeysAt(config *models.ElementsConfigRead, level models.ElementsPermissi
 // its ID, which list the role at LEVEL_1, lists a page of one config, finds it with All, and
 // updates only its name and its roles, moving the role to LEVEL_2; a get of the config then has
 // the role at LEVEL_2 only, and the type, the settings, the email notifications and the webhook of
-// the create. It reads the roles with gets because the API's reply of a create lists no roles; it
-// logs the roles of the update's reply, which may be those from before the update. It deletes
-// the config, waits until a get of it matches ErrNotFound, and deletes it again, which returns
-// nil. The token joins the secrets that no Debug log of the run may hold.
+// the create. It reads the roles of the create with gets because the API's reply of a create
+// lists no roles; the update's reply lists them. It deletes the config, waits until a get of it
+// matches ErrNotFound, and deletes it again, which returns nil. The token joins the secrets that
+// no Debug log of the run may hold.
 func elementsConfigLifecycle(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		key := s.cfg.prefix.Key("sdk-elements")
@@ -111,10 +111,12 @@ func elementsConfigLifecycle(s *suite) func(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Update of the Elements config %s: %v", key, err)
 		}
-		if updated.Name != key+"-renamed" {
-			t.Errorf("Update returned %+v, want the name %s-renamed", updated, key)
+		if updated.Name != key+"-renamed" ||
+			!slices.Contains(roleKeysAt(updated, models.ElementsPermissionLevel2), role) ||
+			slices.Contains(roleKeysAt(updated, models.ElementsPermissionLevel1), role) {
+			t.Errorf("Update returned %+v, want the name %s-renamed and the role %s at LEVEL_2 "+
+				"only", updated, key, role)
 		}
-		t.Logf("the reply of Update lists the roles %v", updated.RolesToLevels)
 		moved, err := c.ElementsConfigs.Get(ctx, created.ID)
 		if err != nil ||
 			!slices.Contains(roleKeysAt(moved, models.ElementsPermissionLevel2), role) ||

@@ -236,8 +236,7 @@ func (s *ElementsConfigsService) Create(ctx context.Context, config models.Eleme
 // level that it lists it under, and keeps the level of each role that it does not list. A webhook
 // replaces the URL and the bearer token of the config's webhook together, and Update sends the
 // credential of its bearer token, as Create does. The route is in early access, as
-// [ElementsConfigsService] says. The API's reply may list the roles as they were before the
-// update, so read the roles with [ElementsConfigsService.Get].
+// [ElementsConfigsService] says.
 //
 // Update is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [ElementsConfigsService] says. Sending the same update twice leaves the config

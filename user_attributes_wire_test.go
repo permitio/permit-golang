@@ -60,6 +60,15 @@ func fixtureUserAttribute() *models.ResourceAttributeRead {
 	return &a
 }
 
+// unknownUserAttribute is the attribute of the reply fixture
+// get_user_attribute.200.unknown-type.json, of the type geo_point, which the SDK does not know.
+func unknownUserAttribute() *models.ResourceAttributeRead {
+	a := userAttributeOf("location", 110, "geo_point", "2026-10-15T08:00:00Z",
+		"2026-10-15T09:00:00Z")
+	a.Description = "Where the user is"
+	return &a
+}
+
 // createdUserAttribute is the attribute of the reply fixture create_user_attribute.200.json.
 func createdUserAttribute() *models.ResourceAttributeRead {
 	a := userAttributeOf("address", 108, models.AttributeTypeObject, "2026-10-15T08:00:00Z",
@@ -82,7 +91,8 @@ func updatedUserAttribute() *models.ResourceAttributeRead {
 // query of each case is the whole query that its call sends. The keys of the attributes hold
 // characters that the path escapes, a space, a | and a letter outside ASCII, as a b and 50|é do,
 // and a key has a leading dot, .hidden, which the path sends as it is. The replies of List and All
-// hold an attribute of each type that the SDK knows.
+// hold an attribute of each type that the SDK knows, and a reply of Get one of a type that it does
+// not know, which it returns as it is.
 func userAttributeCases() []wireCase {
 	const (
 		attributesRoute = "/v2/schema/{proj_id}/{env_id}/users/attributes"
@@ -155,6 +165,22 @@ func userAttributeCases() []wireCase {
 			Request:    wireRequest{RawPath: attributes + "/a%20b"},
 			Reply:      mockpermit.Reply{Body: replyFixture("get_user_attribute.200.json")},
 			WantResult: fixtureUserAttribute(),
+			ErrorReply: mockpermit.Reply{Status: http.StatusNotFound, Body: attributeNotFoundBody},
+			WantErr:    getErr,
+		},
+		{
+			Method: "UserAttributesService.Get",
+			Op:     "get_user_attribute",
+			Route:  "GET " + attributeRoute,
+			Modes:  []wireMode{apiMode},
+			Call: func(ctx context.Context, c *permit.Client) (any, error) {
+				return c.UserAttributes.Get(ctx, "a b")
+			},
+			Request: wireRequest{RawPath: attributes + "/a%20b"},
+			Reply: mockpermit.Reply{
+				Body: replyFixture("get_user_attribute.200.unknown-type.json"),
+			},
+			WantResult: unknownUserAttribute(),
 			ErrorReply: mockpermit.Reply{Status: http.StatusNotFound, Body: attributeNotFoundBody},
 			WantErr:    getErr,
 		},

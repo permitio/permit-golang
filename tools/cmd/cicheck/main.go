@@ -417,9 +417,6 @@ var (
 	pdpSpecCall = regexp.MustCompile(`^"?[^\s"]*specsnap"?\s(?:[^&|;]*\s)?-check-pdp[\s=]`)
 	// envExpression matches a read of the env context, ${{ env.NAME }}, and captures the name.
 	envExpression = regexp.MustCompile(`\$\{\{\s*env\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}`)
-	// scratchenvsDelete matches a command line that runs the delete command of the scratch
-	// environment tool, built to a binary or run with go run.
-	scratchenvsDelete = regexp.MustCompile(`(?:^|[\s/])scratchenvs"?\s+delete(?:\s|$)`)
 	// slackScriptCall matches a run: that runs a Slack script of .github/scripts with node, and
 	// captures the script's name.
 	slackScriptCall = regexp.MustCompile(`\bnode \.github/scripts/([\w-]+-slack\.ts)\b`)
@@ -437,7 +434,7 @@ var (
 var cleanupCalls = []func(command string) bool{
 	func(command string) bool { return runsScript(command, "pdp-up.sh", "down") },
 	func(command string) bool { return runsScript(command, "e2e-env.sh", "delete") },
-	scratchenvsDelete.MatchString,
+	scratchenvsDeleteCall.MatchString,
 }
 
 // workflowStep is a step of a job, by the workflow's path, the job's id and the step's name.

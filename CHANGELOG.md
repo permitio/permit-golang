@@ -1351,9 +1351,7 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   parameter, or one that is `.` or `..`, fails with an error that matches `ErrInvalidConfig`
   before any request is sent. So does one that holds a `/`, a `?`, a `#`, a `%`, a backslash or an
   ASCII control character, with the rule `path.segment.unsendable`, as no escaping keeps it in one
-  segment on the way to the API: the API decodes an escaped `/` before it routes a request, and
-  the PDP container, with `WithFactsViaPDP`, forwards the path that it decoded, so that an escaped
-  `?`, `#` or `%` cuts or splits it. Pass a key or an ID as the API returns it, not
+  segment through every server on the way. Pass a key or an ID as the API returns it, not
   percent-encoded.
 - A list reply is read by its first byte, as a JSON array or as the paginated object that holds
   the array in `data`, so both shapes give the same items, and a reply of another shape is an

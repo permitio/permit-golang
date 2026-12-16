@@ -27,6 +27,14 @@ var publicTextBans = []publicTextBan{
 		Phrase: "@permitio/",
 		Reason: "an organization handle; name the code owners, whom .github/CODEOWNERS lists",
 	},
+	{
+		Phrase: "the API decodes an escaped",
+		Reason: "how the API routes a path; say what the SDK does and why, not how the API reacts",
+	},
+	{
+		Phrase: "forwards the path that it decoded",
+		Reason: "how the PDP container handles a path; say what the SDK does and why instead",
+	},
 }
 
 // publicTextProblems returns a problem for each phrase of bans that the document name holds.

@@ -4520,16 +4520,12 @@ once, as v1 did, pass `permit.WithRetry(permit.RetryPolicy{})`.
 - v2: an error that matches `permit.ErrInvalidConfig`, with the rule `path.segment.unsendable`, and no request
 
 v1 escaped each key or ID in the path of a request, such as `a%2Fb` for `a/b`, but no escaping
-keeps such a value in one segment on the way to the API. The API decodes an escaped `/` before it
-routes a request, so the request reaches another route or object. The PDP container, which
-`permit.WithFactsViaPDP` sends the facts to, forwards the path that it decoded, so that an escaped
-`?`, `#` or `%` cuts or splits it: a sync of the user `alice?x` would reach the user `alice`. A
-server may also read a backslash as a `/`, and an ASCII control character is dropped or fails
-the request. v2 fails the call with an error that matches `permit.ErrInvalidConfig`, and sends
-nothing, when a path parameter holds a `/`, a `?`, a `#`, a `%`, a backslash or an ASCII
-control character, U+0000 to U+001F or U+007F. Pass a key or an ID as the API returns it, not
-percent-encoded: v2 escapes the other characters, such as a space or an `é`, and sends `:`, `@`
-and `+` as they are.
+keeps such a value in one segment through every server on the way, so the request may not name
+the object that the call meant. v2 fails the call with an error that matches
+`permit.ErrInvalidConfig`, and sends nothing, when a path parameter holds a `/`, a `?`, a `#`, a
+`%`, a backslash or an ASCII control character, U+0000 to U+001F or U+007F. Pass a key or an ID
+as the API returns it, not percent-encoded: v2 escapes the other characters, such as a space or
+an `é`, and sends `:`, `@` and `+` as they are.
 
 <a id="M-scope-4"></a>
 ### M-scope-4: The scope of the API key is looked up only for a call that needs it

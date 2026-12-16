@@ -324,12 +324,11 @@ func TestInvalidAuditLogListOptions(t *testing.T) {
 }
 
 // TestAuditLogIDsInThePath checks that Get sends the ID of the audit log as one segment of the
-// path, escaped, and that an ID that is empty, . or .. is an error that matches ErrInvalidConfig
-// and names {log_id}, without a request.
+// path, escaped, and that an ID that is empty, . or .., or holds a character that no escaping keeps
+// in one segment, such as a / or a %, is an error that matches ErrInvalidConfig and names {log_id},
+// without a request.
 func TestAuditLogIDsInThePath(t *testing.T) {
 	for id, escaped := range map[string]string{
-		"a/b":            "a%2Fb",
-		"50%":            "50%25",
 		"é":              "%C3%A9",
 		fixtures.UUIDKey: fixtures.UUIDKey,
 		".hidden":        ".hidden",
@@ -346,7 +345,7 @@ func TestAuditLogIDsInThePath(t *testing.T) {
 			t.Errorf("Get(%q) sent %+v, want one request to %s", id, requests, want)
 		}
 	}
-	for _, id := range []string{"", ".", ".."} {
+	for _, id := range []string{"", ".", "..", "a/b", "50%", "a b?c#d"} {
 		api := mockpermit.NewAPI(t)
 		_, err := resourceClient(t, api).AuditLogs.Get(t.Context(), id)
 		named := err != nil && strings.Contains(err.Error(), "{log_id}")

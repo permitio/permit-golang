@@ -295,10 +295,10 @@ func TestEnvironmentsNeedNoScope(t *testing.T) {
 }
 
 // TestEnvironmentKeysInThePath checks that each method sends the key of the project, and of the
-// environment, as one segment of the path each, escaped, whatever the key holds: a slash, a
-// percent sign, a space, a question mark and a hash, a letter outside ASCII, the shape of a UUID
-// and a leading dot. A key that is empty, . or .. would change the route, so it is an error that
-// matches ErrInvalidConfig and names the placeholder, and no request.
+// environment, as one segment of the path each, escaped, for keys with a space, a | and a ;, a
+// letter outside ASCII, the shape of a UUID and a leading dot. A key that is empty, . or .., or
+// holds a character that no escaping keeps in one segment, such as a / or a %, would change the
+// route, so it is an error that matches ErrInvalidConfig and names the placeholder, and no request.
 func TestEnvironmentKeysInThePath(t *testing.T) {
 	ok := mockpermit.Reply{Body: environmentBody}
 	task := mockpermit.Reply{Body: `{"task_id":"t","status":"processing"}`}
@@ -391,9 +391,7 @@ func TestEnvironmentKeysInThePath(t *testing.T) {
 		},
 	}
 	for key, escaped := range map[string]string{
-		"a/b":              "a%2Fb",
-		"50%":              "50%25",
-		"a b?c#d":          "a%20b%3Fc%23d",
+		"a b|c;d":          "a%20b%7Cc%3Bd",
 		"é":                "%C3%A9",
 		fixtures.UUIDKey:   fixtures.UUIDKey,
 		".hidden":          ".hidden",
@@ -415,7 +413,7 @@ func TestEnvironmentKeysInThePath(t *testing.T) {
 			}
 		}
 	}
-	for _, key := range []string{"", ".", ".."} {
+	for _, key := range []string{"", ".", "..", "a/b", "50%", "a b?c#d"} {
 		for _, m := range methods {
 			checks := []struct{ projectKey, environmentKey, placeholder string }{
 				{key, "production", "{proj_id}"},

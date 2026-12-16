@@ -114,10 +114,10 @@ func firstUsers(seq iter.Seq2[models.UserRead, error], n int) ([]models.UserRead
 
 // userCases returns the wire cases of the users of an environment, each of which the runner runs
 // against the API, with its scope, and against the PDP container under /facts/users, with
-// WithFactsViaPDP. The keys of the users hold characters that the path escapes, a slash, a
-// percent sign, a letter outside ASCII and a |, as a/b, 50%é and idp|dave@example.com do, and
-// one key has a leading dot, .hidden, which the path sends as it is. The cases of the roles of a
-// user are those of userRoleCases.
+// WithFactsViaPDP. The keys of the users hold characters that the path escapes, a space, a letter
+// outside ASCII and a |, as a b, 50|é and idp|dave@example.com do, and one key has a leading dot,
+// .hidden, which the path sends as it is. The cases of the roles of a user are those of
+// userRoleCases.
 func userCases() []wireCase {
 	const (
 		users = "/v2/facts/{proj_id}/{env_id}/users"
@@ -196,9 +196,9 @@ func userCases() []wireCase {
 			Route:  "GET " + user,
 			Modes:  both,
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.Users.Get(ctx, "a/b")
+				return c.Users.Get(ctx, "a b")
 			},
-			Request:    wireRequest{RawPath: "/v2/facts/p/e/users/a%2Fb"},
+			Request:    wireRequest{RawPath: "/v2/facts/p/e/users/a%20b"},
 			Reply:      mockpermit.Reply{Body: replyFixture("get_user.200.json")},
 			WantResult: fixtureUser(),
 			ErrorReply: mockpermit.Reply{Status: http.StatusNotFound, Body: userNotFoundBody},
@@ -275,14 +275,14 @@ func userCases() []wireCase {
 			Route:  "PATCH " + user,
 			Modes:  both,
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.Users.Update(ctx, "50%é", models.UserUpdate{
+				return c.Users.Update(ctx, "50|é", models.UserUpdate{
 					Email:      models.Some("alice@example.org"),
 					LastName:   models.Null[string](),
 					Attributes: models.Some(models.Attributes{"department": "legal"}),
 				})
 			},
 			Request: wireRequest{
-				RawPath: "/v2/facts/p/e/users/50%25%C3%A9",
+				RawPath: "/v2/facts/p/e/users/50%7C%C3%A9",
 				Body: `{"email":"alice@example.org","last_name":null,` +
 					`"attributes":{"department":"legal"}}`,
 			},
@@ -334,11 +334,11 @@ func userRoleCases(forbidden func(op, method, route string) *permit.Error) []wir
 			Route:  "POST " + roles,
 			Modes:  both,
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.Users.AssignRole(ctx, "50%é",
+				return c.Users.AssignRole(ctx, "50|é",
 					models.UserRoleCreate{Role: "editor", Tenant: "tenant-a"})
 			},
 			Request: wireRequest{
-				RawPath: "/v2/facts/p/e/users/50%25%C3%A9/roles",
+				RawPath: "/v2/facts/p/e/users/50%7C%C3%A9/roles",
 				Body:    `{"role":"editor","tenant":"tenant-a"}`,
 			},
 			Reply:      mockpermit.Reply{Body: replyFixture("assign_role_to_user.200.json")},
@@ -392,12 +392,12 @@ func userRoleCases(forbidden func(op, method, route string) *permit.Error) []wir
 			Route:  "DELETE " + roles,
 			Modes:  both,
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return wireNoResult{}, c.Users.UnassignRole(ctx, "a/b", models.UserRoleRemove{
+				return wireNoResult{}, c.Users.UnassignRole(ctx, "a b", models.UserRoleRemove{
 					Role: "owner", Tenant: "tenant-a", ResourceInstance: "document:doc-1",
 				})
 			},
 			Request: wireRequest{
-				RawPath: "/v2/facts/p/e/users/a%2Fb/roles",
+				RawPath: "/v2/facts/p/e/users/a%20b/roles",
 				Body: `{"role":"owner","tenant":"tenant-a",` +
 					`"resource_instance":"document:doc-1"}`,
 			},

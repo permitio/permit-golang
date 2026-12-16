@@ -111,10 +111,10 @@ func firstElementsConfigs(seq iter.Seq2[models.ElementsConfigRead, error], n int
 // elementsConfigCases returns the wire cases of the configs of Permit Elements of an environment.
 // Each sends one request to the API, along a route of /v2/elements/ that the runner's scope fills,
 // p and e, as WithScope gives it, and none runs through the PDP container, which does not serve
-// them. The keys of the configs hold characters that the path escapes, a slash, a percent sign and
-// a letter outside ASCII, as a/b and 50%é do, and a key has a leading dot, .hidden, which the path
-// sends as it is. Delete sends its key without the /config segment of the other routes, as the
-// spec's route has it. Create and Update send the bearer token of a webhook as the credential.
+// them. The keys of the configs hold characters that the path escapes, a space, a | and a letter
+// outside ASCII, as a b and 50|é do, and a key has a leading dot, .hidden, which the path sends as
+// it is. Delete sends its key without the /config segment of the other routes, as the spec's route
+// has it. Create and Update send the bearer token of a webhook as the credential.
 func elementsConfigCases() []wireCase {
 	const (
 		configsRoute = "/v2/elements/{proj_id}/{env_id}/config"
@@ -183,9 +183,9 @@ func elementsConfigCases() []wireCase {
 			Route:  "GET " + configRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.ElementsConfigs.Get(ctx, "a/b")
+				return c.ElementsConfigs.Get(ctx, "a b")
 			},
-			Request:    wireRequest{RawPath: configs + "/a%2Fb"},
+			Request:    wireRequest{RawPath: configs + "/a%20b"},
 			Reply:      mockpermit.Reply{Body: replyFixture("get_elements_config.200.json")},
 			WantResult: userManagementConfig(),
 			ErrorReply: mockpermit.Reply{
@@ -267,9 +267,9 @@ func elementsConfigCases() []wireCase {
 			Route:  "DELETE " + deleteRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return wireNoResult{}, c.ElementsConfigs.Delete(ctx, "50%é")
+				return wireNoResult{}, c.ElementsConfigs.Delete(ctx, "50|é")
 			},
-			Request:    wireRequest{RawPath: "/v2/elements/p/e/50%25%C3%A9"},
+			Request:    wireRequest{RawPath: "/v2/elements/p/e/50%7C%C3%A9"},
 			Reply:      mockpermit.Reply{Status: http.StatusNoContent},
 			WantResult: wireNoResult{},
 			ErrorReply: mockpermit.Reply{

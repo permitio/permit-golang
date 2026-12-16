@@ -83,7 +83,7 @@ type Request struct {
 	BaseURL string
 
 	// Path follows BaseURL: the path of the operation's route with its parameters escaped, such
-	// as /v2/facts/p/e/users/a%2Fb.
+	// as /v2/facts/p/e/users/a%20b.
 	Path string
 
 	// Query is the query without the "?", or empty when the request has none.

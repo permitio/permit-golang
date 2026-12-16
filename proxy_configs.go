@@ -19,12 +19,13 @@ const (
 )
 
 // ProxyConfigsService lists, reads, creates, changes and deletes the proxy configs of an
-// environment; [Client.ProxyConfigs] holds it. A proxy config holds the credential that the
-// Permit proxy adds to the requests that it sends on to a backend service, its secret, and the
-// mapping rules that map a URL and an HTTP method to a resource and an action, which
-// [Client.CheckURL] decides on. A method that acts on one config takes its key or its ID, such as
-// payments, and sends it as one segment of the path, escaped: a key that holds a / or a % names
-// that config, not another route.
+// environment; [Client.ProxyConfigs] holds it. A proxy config holds the credential that the Permit
+// proxy adds to the requests that it sends on to a backend service, its secret, and the mapping
+// rules that map a URL and an HTTP method to a resource and an action, which [Client.CheckURL]
+// decides on. A method that acts on one config takes its key or its ID, such as payments, and sends
+// it as one segment of the path, escaped; a key that holds a /, a ?, a #, a %, a backslash or a
+// control character, which no escaping keeps in one segment, is an error that matches
+// [ErrInvalidConfig], and the call sends no request.
 //
 // The secret is a [models.ProxySecret]: a Basic credential, a Bearer token or a set of headers,
 // as the config's [models.AuthMechanism] says. Create and Update send its credentials, which

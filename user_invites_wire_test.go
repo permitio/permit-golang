@@ -105,13 +105,13 @@ func inviteBody(lastName, instance string) string {
 // userInviteCases returns the wire cases of the user invites of an environment. Each sends one
 // request to the API, along a route of /v2/facts/ that the runner's scope fills, p and e, as
 // WithScope gives it, and none runs through the PDP container, as the client sends the invites to
-// the API in both modes. The IDs of the invites hold characters that the path escapes, a slash, a
-// percent sign and a letter outside ASCII, as a/b and 50%é do; one has a leading dot, .hidden, and
-// another the shape of a UUID, which the path sends as they are. The filters of the list hold a
-// space, an ampersand and an @, which the query escapes. The reply of the list is the paginated
-// object, whose counts the page holds, and the reply of an approval is a user. A create and an
-// update send the resource instance of an invite as its ID, and null for an invite without one,
-// which the API answers without an ID.
+// the API in both modes. The IDs of the invites hold characters that the path escapes, a space, a |
+// and a letter outside ASCII, as a b and 50|é do; one has a leading dot, .hidden, and another the
+// shape of a UUID, which the path sends as they are. The filters of the list hold a space, an
+// ampersand and an @, which the query escapes. The reply of the list is the paginated object, whose
+// counts the page holds, and the reply of an approval is a user. A create and an update send the
+// resource instance of an invite as its ID, and null for an invite without one, which the API
+// answers without an ID.
 func userInviteCases() []wireCase {
 	const (
 		invitesRoute = "/v2/facts/{proj_id}/{env_id}/user_invites"
@@ -187,9 +187,9 @@ func userInviteCases() []wireCase {
 			Route:  "GET " + inviteRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.UserInvites.Get(ctx, "a/b")
+				return c.UserInvites.Get(ctx, "a b")
 			},
-			Request:    wireRequest{RawPath: invites + "/a%2Fb"},
+			Request:    wireRequest{RawPath: invites + "/a%20b"},
 			Reply:      mockpermit.Reply{Body: replyFixture("get_user_invite.200.json")},
 			WantResult: inviteFixture(),
 			ErrorReply: mockpermit.Reply{Status: http.StatusNotFound, Body: inviteNotFoundBody},
@@ -313,9 +313,9 @@ func userInviteCases() []wireCase {
 			Route:  "DELETE " + inviteRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return wireNoResult{}, c.UserInvites.Delete(ctx, "50%é")
+				return wireNoResult{}, c.UserInvites.Delete(ctx, "50|é")
 			},
-			Request:    wireRequest{RawPath: invites + "/50%25%C3%A9"},
+			Request:    wireRequest{RawPath: invites + "/50%7C%C3%A9"},
 			Reply:      mockpermit.Reply{Status: http.StatusNoContent},
 			WantResult: wireNoResult{},
 			ErrorReply: mockpermit.Reply{Status: http.StatusForbidden, Body: inviteForbiddenBody},

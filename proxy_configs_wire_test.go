@@ -117,10 +117,10 @@ func firstProxyConfigs(seq iter.Seq2[models.ProxyConfigRead, error], n int,
 // proxyConfigCases returns the wire cases of the proxy configs of an environment. Each sends one
 // request to the API, along a route of /v2/facts/ that the runner's scope fills, p and e, as
 // WithScope gives it, and none runs through the PDP container, which does not serve the proxy
-// configs. The keys of the configs hold characters that the path escapes, a slash, a percent sign
-// and a letter outside ASCII, as a/b and 50%é do, and a key has a leading dot, .hidden, which the
-// path sends as it is. Create sends a secret of headers, and Update a Basic credential, each as
-// the credentials themselves; the reply of List holds a config of each auth mechanism.
+// configs. The keys of the configs hold characters that the path escapes, a space, a | and a letter
+// outside ASCII, as a b and 50|é do, and a key has a leading dot, .hidden, which the path sends as
+// it is. Create sends a secret of headers, and Update a Basic credential, each as the credentials
+// themselves; the reply of List holds a config of each auth mechanism.
 func proxyConfigCases() []wireCase {
 	const (
 		configsRoute = "/v2/facts/{proj_id}/{env_id}/proxy_configs"
@@ -187,9 +187,9 @@ func proxyConfigCases() []wireCase {
 			Route:  "GET " + configRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.ProxyConfigs.Get(ctx, "a/b")
+				return c.ProxyConfigs.Get(ctx, "a b")
 			},
-			Request:    wireRequest{RawPath: configs + "/a%2Fb"},
+			Request:    wireRequest{RawPath: configs + "/a%20b"},
 			Reply:      mockpermit.Reply{Body: replyFixture("get_proxy_config.200.json")},
 			WantResult: paymentsConfig(),
 			ErrorReply: mockpermit.Reply{
@@ -263,9 +263,9 @@ func proxyConfigCases() []wireCase {
 			Route:  "DELETE " + configRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return wireNoResult{}, c.ProxyConfigs.Delete(ctx, "50%é")
+				return wireNoResult{}, c.ProxyConfigs.Delete(ctx, "50|é")
 			},
-			Request:    wireRequest{RawPath: configs + "/50%25%C3%A9"},
+			Request:    wireRequest{RawPath: configs + "/50%7C%C3%A9"},
 			Reply:      mockpermit.Reply{Status: http.StatusNoContent},
 			WantResult: wireNoResult{},
 			ErrorReply: mockpermit.Reply{

@@ -48,7 +48,7 @@ func listedPDPConfigs() []models.PDPConfig {
 // route of /v2/pdps/ that the runner's scope fills, p and e, as WithScope gives it. The reply of
 // the list holds the PDP's key and OPAL token of each configuration, which the result does not.
 // Refresh sends a reason that holds characters that an encoder may escape, <, > and &, and
-// RefreshPDP the shard 0, which a pointer to 0 sends, to a PDP whose ID holds a slash, which the
+// RefreshPDP the shard 0, which a pointer to 0 sends, to a PDP whose ID holds a space, which the
 // path escapes.
 func pdpCases() []wireCase {
 	const (
@@ -129,10 +129,10 @@ func pdpCases() []wireCase {
 			Route:  "POST " + refreshPDPRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.PDPs.RefreshPDP(ctx, "a/b", models.PDPDataRefreshRequest{ShardID: new(0)})
+				return c.PDPs.RefreshPDP(ctx, "a b", models.PDPDataRefreshRequest{ShardID: new(0)})
 			},
 			Request: wireRequest{
-				RawPath: "/v2/pdps/p/e/configs/a%2Fb/refresh", Body: `{"shard_id":0}`,
+				RawPath: "/v2/pdps/p/e/configs/a%20b/refresh", Body: `{"shard_id":0}`,
 			},
 			Reply: mockpermit.Reply{Body: replyFixture("refresh_pdp_data.200.json")},
 			WantResult: &models.PDPDataRefreshResponse{

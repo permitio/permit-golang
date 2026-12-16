@@ -16,13 +16,14 @@ const (
 	opDeleteResourceAttribute = "delete_resource_attribute"
 )
 
-// ResourceAttributesService lists, reads, creates, changes and deletes the attributes of a
-// resource of an environment, the attributes that each instance of the resource has, such as
-// owner of the resource document; [Client.ResourceAttributes] holds it. Each method takes the key
-// or the ID of the resource first, such as document, and a method that acts on one attribute
-// takes the key or the ID of the attribute after it, such as owner. The call sends each as one
-// segment of the path, escaped: a key that holds a / or a % names that resource or that
-// attribute, not another route.
+// ResourceAttributesService lists, reads, creates, changes and deletes the attributes of a resource
+// of an environment, the attributes that each instance of the resource has, such as owner of the
+// resource document; [Client.ResourceAttributes] holds it. Each method takes the key or the ID of
+// the resource first, such as document, and a method that acts on one attribute takes the key or
+// the ID of the attribute after it, such as owner. The call sends each as one segment of the path,
+// escaped; a key that holds a /, a ?, a #, a %, a backslash or a control character, which no
+// escaping keeps in one segment, is an error that matches [ErrInvalidConfig], and the call sends no
+// request.
 //
 // An attribute's type is a [models.AttributeType], an open enum: a reply that holds a type that
 // this version of the SDK does not know, such as one that the API adds later, is read rather than

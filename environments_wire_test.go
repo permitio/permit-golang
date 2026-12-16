@@ -106,12 +106,12 @@ func firstEnvironments(seq iter.Seq2[models.EnvironmentReadWithEmailConfig, erro
 	return got, nil
 }
 
-// environmentCases returns the wire cases of the environments of a project. Each sends one
-// request to the API, and none needs the scope of the client: the runner gives the client a
-// scope for the routes with {proj_id}, which the calls do not read, as they take the project.
-// The keys of the projects and of the environments hold characters that the path escapes, a
-// slash, a percent sign and a letter outside ASCII, as a/b and 50%é do, and a key has a leading
-// dot, .hidden, which the path sends as it is.
+// environmentCases returns the wire cases of the environments of a project. Each sends one request
+// to the API, and none needs the scope of the client: the runner gives the client a scope for the
+// routes with {proj_id}, which the calls do not read, as they take the project. The keys of the
+// projects and of the environments hold characters that the path escapes, a space, a | and a letter
+// outside ASCII, as a b and 50|é do, and a key has a leading dot, .hidden, which the path sends as
+// it is.
 func environmentCases() []wireCase {
 	forbidden := func(op, method, route string) *permit.Error {
 		e := projectError(op, method, route, http.StatusForbidden, environmentForbiddenBody)
@@ -144,10 +144,10 @@ func environmentCases() []wireCase {
 			Route:  "GET " + envsRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.Environments.List(ctx, "a/b", &permit.ListOptions{Page: 2, PerPage: 10})
+				return c.Environments.List(ctx, "a b", &permit.ListOptions{Page: 2, PerPage: 10})
 			},
 			Request: wireRequest{
-				RawPath: "/v2/projects/a%2Fb/envs", RawQuery: "page=2&per_page=10",
+				RawPath: "/v2/projects/a%20b/envs", RawQuery: "page=2&per_page=10",
 			},
 			Reply: mockpermit.Reply{Body: replyFixture("list_environments.200.json")},
 			WantResult: &permit.Page[models.EnvironmentReadWithEmailConfig]{
@@ -180,9 +180,9 @@ func environmentCases() []wireCase {
 			Route:  "GET " + envRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.Environments.Get(ctx, "50%é", "a/b")
+				return c.Environments.Get(ctx, "50|é", "a b")
 			},
-			Request:    wireRequest{RawPath: "/v2/projects/50%25%C3%A9/envs/a%2Fb"},
+			Request:    wireRequest{RawPath: "/v2/projects/50%7C%C3%A9/envs/a%20b"},
 			Reply:      mockpermit.Reply{Body: replyFixture("get_environment.200.json")},
 			WantResult: fixtureEnvironment(),
 			ErrorReply: mockpermit.Reply{
@@ -196,9 +196,9 @@ func environmentCases() []wireCase {
 			Route:  "POST " + envsRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.Environments.Create(ctx, "a/b", newEnvironment())
+				return c.Environments.Create(ctx, "a b", newEnvironment())
 			},
-			Request:    wireRequest{RawPath: "/v2/projects/a%2Fb/envs", Body: newEnvironmentBody},
+			Request:    wireRequest{RawPath: "/v2/projects/a%20b/envs", Body: newEnvironmentBody},
 			Reply:      mockpermit.Reply{Body: replyFixture("create_environment.200.json")},
 			WantResult: createdEnvironment(),
 			ErrorReply: mockpermit.Reply{
@@ -212,7 +212,7 @@ func environmentCases() []wireCase {
 			Route:  "PATCH " + envRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.Environments.Update(ctx, ".hidden", "50%é", models.EnvironmentUpdate{
+				return c.Environments.Update(ctx, ".hidden", "50|é", models.EnvironmentUpdate{
 					Name:        "Live",
 					Description: models.Null[string](),
 					JWKS: models.Some(models.JwksConfig{
@@ -222,7 +222,7 @@ func environmentCases() []wireCase {
 				})
 			},
 			Request: wireRequest{
-				RawPath: "/v2/projects/.hidden/envs/50%25%C3%A9",
+				RawPath: "/v2/projects/.hidden/envs/50%7C%C3%A9",
 				Body: `{"name":"Live","description":null,"jwks":{"audience":"app","ttl":600},` +
 					`"settings":{"limit":10}}`,
 			},
@@ -239,9 +239,9 @@ func environmentCases() []wireCase {
 			Route:  "DELETE " + envRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return wireNoResult{}, c.Environments.Delete(ctx, "a/b", ".hidden")
+				return wireNoResult{}, c.Environments.Delete(ctx, "a b", ".hidden")
 			},
-			Request:    wireRequest{RawPath: "/v2/projects/a%2Fb/envs/.hidden"},
+			Request:    wireRequest{RawPath: "/v2/projects/a%20b/envs/.hidden"},
 			Reply:      mockpermit.Reply{Status: http.StatusNoContent},
 			WantResult: wireNoResult{},
 			ErrorReply: mockpermit.Reply{
@@ -286,7 +286,7 @@ func environmentCopyCases(forbidden func(op, method, route string) *permit.Error
 			Route:  "POST " + asyncRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.Environments.CopyAsync(ctx, "50%é", ".hidden", models.EnvironmentCopy{
+				return c.Environments.CopyAsync(ctx, "50|é", ".hidden", models.EnvironmentCopy{
 					TargetEnv:        models.EnvironmentCopyTarget{Existing: "staging"},
 					ConflictStrategy: models.EnvironmentCopyConflictStrategyOverwrite,
 					Scope: models.EnvironmentCopyScope{
@@ -295,7 +295,7 @@ func environmentCopyCases(forbidden func(op, method, route string) *permit.Error
 				}, opts)
 			},
 			Request: wireRequest{
-				RawPath:  "/v2/projects/50%25%C3%A9/envs/.hidden/copy/async",
+				RawPath:  "/v2/projects/50%7C%C3%A9/envs/.hidden/copy/async",
 				RawQuery: query,
 				Body: `{"target_env":{"existing":"staging"},"conflict_strategy":"overwrite",` +
 					`"scope":{"roles":{"include":["admin"]}}}`,
@@ -319,10 +319,10 @@ func environmentCopyCases(forbidden func(op, method, route string) *permit.Error
 			Route:  "GET " + resultRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.Environments.CopyResult(ctx, "50%é", ".hidden", "a/b", opts)
+				return c.Environments.CopyResult(ctx, "50|é", ".hidden", "a b", opts)
 			},
 			Request: wireRequest{
-				RawPath:  "/v2/projects/50%25%C3%A9/envs/.hidden/copy/async/a%2Fb/result",
+				RawPath:  "/v2/projects/50%7C%C3%A9/envs/.hidden/copy/async/a%20b/result",
 				RawQuery: query,
 			},
 			Reply: mockpermit.Reply{
@@ -340,9 +340,9 @@ func environmentCopyCases(forbidden func(op, method, route string) *permit.Error
 			Route:  "GET " + statsRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.Environments.Stats(ctx, "a/b", "50%é")
+				return c.Environments.Stats(ctx, "a b", "50|é")
 			},
-			Request:    wireRequest{RawPath: "/v2/projects/a%2Fb/envs/50%25%C3%A9/stats"},
+			Request:    wireRequest{RawPath: "/v2/projects/a%20b/envs/50%7C%C3%A9/stats"},
 			Reply:      mockpermit.Reply{Body: replyFixture("stats_environments.200.json")},
 			WantResult: fixtureStats(),
 			ErrorReply: mockpermit.Reply{
@@ -356,10 +356,10 @@ func environmentCopyCases(forbidden func(op, method, route string) *permit.Error
 			Route:  "POST " + copyRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.Environments.Copy(ctx, ".hidden", "a/b", copyToNewEnvironment())
+				return c.Environments.Copy(ctx, ".hidden", "a b", copyToNewEnvironment())
 			},
 			Request: wireRequest{
-				RawPath: "/v2/projects/.hidden/envs/a%2Fb/copy", Body: copyToNewEnvironmentBody,
+				RawPath: "/v2/projects/.hidden/envs/a%20b/copy", Body: copyToNewEnvironmentBody,
 			},
 			Reply: mockpermit.Reply{
 				Status: http.StatusCreated, Body: replyFixture("copy_environment.201.json"),

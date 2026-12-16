@@ -18,10 +18,12 @@ const (
 
 // UserAttributesService lists, reads, creates, changes and deletes the attributes of the users of
 // an environment, the schema of what a user may hold, such as department, with the type of its
-// values; [Client.UserAttributes] holds it. The values that a user holds for them are a part of
-// the user, in its attributes, which this service neither reads nor changes. A method that acts on
-// one attribute takes its key or its ID, such as department, which the call sends as one segment
-// of the path, escaped: a key that holds a / or a % names that attribute, not another route.
+// values; [Client.UserAttributes] holds it. The values that a user holds for them are a part of the
+// user, in its attributes, which this service neither reads nor changes. A method that acts on one
+// attribute takes its key or its ID, such as department, which the call sends as one segment of the
+// path, escaped; a key that holds a /, a ?, a #, a %, a backslash or a control character, which no
+// escaping keeps in one segment, is an error that matches [ErrInvalidConfig], and the call sends no
+// request.
 //
 // The API takes and returns an attribute of the users as it does an attribute of a resource, so
 // the calls take a [models.ResourceAttributeCreate] or a [models.ResourceAttributeUpdate], and

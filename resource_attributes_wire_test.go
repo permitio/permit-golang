@@ -83,12 +83,12 @@ func firstAttributes(seq iter.Seq2[models.ResourceAttributeRead, error], n int,
 	return got, nil
 }
 
-// resourceAttributeCases returns the wire cases of the attributes of a resource of an
-// environment. Each sends one request to the API, along a route that the runner's scope fills, p
-// and e, as WithScope gives it. The keys of the resources and the attributes hold characters that
-// the path escapes, a slash, a percent sign and a letter outside ASCII, as a/b and 50%é do, and a
-// key has a leading dot, .hidden, which the path sends as it is. The replies of List, All and Get
-// hold attributes of each type that the SDK knows.
+// resourceAttributeCases returns the wire cases of the attributes of a resource of an environment.
+// Each sends one request to the API, along a route that the runner's scope fills, p and e, as
+// WithScope gives it. The keys of the resources and the attributes hold characters that the path
+// escapes, a space, a | and a letter outside ASCII, as a b and 50|é do, and a key has a leading
+// dot, .hidden, which the path sends as it is. The replies of List, All and Get hold attributes of
+// each type that the SDK knows.
 func resourceAttributeCases() []wireCase {
 	const (
 		attributesRoute = "/v2/schema/{proj_id}/{env_id}/resources/{resource_id}/attributes"
@@ -123,11 +123,11 @@ func resourceAttributeCases() []wireCase {
 			Route:  "GET " + attributesRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.ResourceAttributes.List(ctx, "a/b",
+				return c.ResourceAttributes.List(ctx, "a b",
 					&permit.ListOptions{Page: 2, PerPage: 10})
 			},
 			Request: wireRequest{
-				RawPath: resources + "/a%2Fb/attributes", RawQuery: "page=2&per_page=10",
+				RawPath: resources + "/a%20b/attributes", RawQuery: "page=2&per_page=10",
 			},
 			Reply: mockpermit.Reply{Body: replyFixture("list_resource_attributes.200.json")},
 			WantResult: &permit.Page[models.ResourceAttributeRead]{
@@ -142,10 +142,10 @@ func resourceAttributeCases() []wireCase {
 			Route:  "GET " + attributesRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return firstAttributes(c.ResourceAttributes.All(ctx, "50%é", nil), 8)
+				return firstAttributes(c.ResourceAttributes.All(ctx, "50|é", nil), 8)
 			},
 			Request: wireRequest{
-				RawPath: resources + "/50%25%C3%A9/attributes", RawQuery: "page=1&per_page=100",
+				RawPath: resources + "/50%7C%C3%A9/attributes", RawQuery: "page=1&per_page=100",
 			},
 			Reply:      mockpermit.Reply{Body: replyFixture("list_resource_attributes.200.json")},
 			WantResult: listedAttributes(),
@@ -161,9 +161,9 @@ func resourceAttributeCases() []wireCase {
 			Route:  "GET " + attributeRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.ResourceAttributes.Get(ctx, ".hidden", "a/b")
+				return c.ResourceAttributes.Get(ctx, ".hidden", "a b")
 			},
-			Request:    wireRequest{RawPath: resources + "/.hidden/attributes/a%2Fb"},
+			Request:    wireRequest{RawPath: resources + "/.hidden/attributes/a%20b"},
 			Reply:      mockpermit.Reply{Body: replyFixture("get_resource_attribute.200.json")},
 			WantResult: fixtureAttribute(),
 			ErrorReply: mockpermit.Reply{Status: http.StatusNotFound, Body: attributeNotFoundBody},
@@ -175,13 +175,13 @@ func resourceAttributeCases() []wireCase {
 			Route:  "POST " + attributesRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.ResourceAttributes.Create(ctx, "a/b", models.ResourceAttributeCreate{
+				return c.ResourceAttributes.Create(ctx, "a b", models.ResourceAttributeCreate{
 					Key: "address", Type: models.AttributeTypeObject,
 					Description: "Where it is kept",
 				})
 			},
 			Request: wireRequest{
-				RawPath: resources + "/a%2Fb/attributes",
+				RawPath: resources + "/a%20b/attributes",
 				Body:    `{"key":"address","type":"object","description":"Where it is kept"}`,
 			},
 			Reply:      mockpermit.Reply{Body: replyFixture("create_resource_attribute.200.json")},
@@ -195,13 +195,13 @@ func resourceAttributeCases() []wireCase {
 			Route:  "PATCH " + attributeRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.ResourceAttributes.Update(ctx, "50%é", ".hidden",
+				return c.ResourceAttributes.Update(ctx, "50|é", ".hidden",
 					models.ResourceAttributeUpdate{
 						Type: models.AttributeTypeObjectArray, Description: models.Null[string](),
 					})
 			},
 			Request: wireRequest{
-				RawPath: resources + "/50%25%C3%A9/attributes/.hidden",
+				RawPath: resources + "/50%7C%C3%A9/attributes/.hidden",
 				Body:    `{"type":"object_array","description":null}`,
 			},
 			Reply:      mockpermit.Reply{Body: replyFixture("update_resource_attribute.200.json")},
@@ -217,9 +217,9 @@ func resourceAttributeCases() []wireCase {
 			Route:  "DELETE " + attributeRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return wireNoResult{}, c.ResourceAttributes.Delete(ctx, "a/b", "50%é")
+				return wireNoResult{}, c.ResourceAttributes.Delete(ctx, "a b", "50|é")
 			},
-			Request:    wireRequest{RawPath: resources + "/a%2Fb/attributes/50%25%C3%A9"},
+			Request:    wireRequest{RawPath: resources + "/a%20b/attributes/50%7C%C3%A9"},
 			Reply:      mockpermit.Reply{Status: http.StatusNoContent},
 			WantResult: wireNoResult{},
 			ErrorReply: mockpermit.Reply{

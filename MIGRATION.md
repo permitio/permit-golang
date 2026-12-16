@@ -1178,10 +1178,10 @@ reply has none, in place of pointers; `CreatedAt` and `UpdatedAt` are `models.Ti
 - v2: `permit.ProjectsService.Get`
 
 `ProjectsService.Get(ctx, projectKey)` takes the key or the ID of the project, as all three v1
-methods sent the same request: pass `id.String()` for a `uuid.UUID`. A key that holds a `/` or a
-`%` is sent escaped, as one segment of the path, and an empty key, `.` or `..` is an error that
-matches `permit.ErrInvalidConfig`, with no request. A project that the organization does not have
-is a `*permit.Error` that matches `permit.ErrNotFound`.
+methods sent the same request: pass `id.String()` for a `uuid.UUID`. A key is sent escaped, as one
+segment of the path, and an empty key, `.` or `..`, or a key that holds a `/` or a `%`
+([M-wire-6](#M-wire-6)), is an error that matches `permit.ErrInvalidConfig`, with no request. A
+project that the organization does not have is a `*permit.Error` that matches `permit.ErrNotFound`.
 
 <a id="M-projects-3"></a>
 ### M-projects-3: Projects.List returns a page, and All reads every page
@@ -1285,10 +1285,10 @@ environment, as all three v1 methods sent the same request: pass `id.String()` f
 returns, in place of a `*models.EnvironmentRead`, which dropped fields of the reply: it embeds
 `models.EnvironmentRead`, whose fields it promotes, so `environment.Key` reads as before, and
 `environment.EnvironmentRead` is the value that code which takes a `models.EnvironmentRead`
-needs; `EmailConfiguration` is the ID of the environment's email configuration. A key that holds
-a `/` or a `%` is sent escaped, as one segment of the path, and an empty key, `.` or `..` is an
-error that matches `permit.ErrInvalidConfig`, with no request. An environment that the project
-does not have is a `*permit.Error` that matches `permit.ErrNotFound`.
+needs; `EmailConfiguration` is the ID of the environment's email configuration. A key is sent
+escaped, as one segment of the path, and an empty key, `.` or `..`, or a key that holds a `/` or a
+`%` ([M-wire-6](#M-wire-6)), is an error that matches `permit.ErrInvalidConfig`, with no request. An
+environment that the project does not have is a `*permit.Error` that matches `permit.ErrNotFound`.
 
 <a id="M-environments-3"></a>
 ### M-environments-3: Environments.List returns a page, and All reads every page
@@ -1587,10 +1587,11 @@ optional field that is its zero value is left out of the request, in place of a 
 - v2: `permit.ResourcesService.Get`
 
 `ResourcesService.Get(ctx, resourceKey)` takes the key or the ID of the resource, as all three v1
-methods sent the same request: pass `id.String()` for a `uuid.UUID`. A key that holds a `/` or a
-`%` is sent escaped, as one segment of the path, and an empty key, `.` or `..` is an error that
-matches `permit.ErrInvalidConfig`, with no request for the resource. A resource that the
-environment does not have is a `*permit.Error` that matches `permit.ErrNotFound`.
+methods sent the same request: pass `id.String()` for a `uuid.UUID`. A key is sent escaped, as one
+segment of the path, and an empty key, `.` or `..`, or a key that holds a `/` or a `%`
+([M-wire-6](#M-wire-6)), is an error that matches `permit.ErrInvalidConfig`, with no request for the
+resource. A resource that the environment does not have is a `*permit.Error` that matches
+`permit.ErrNotFound`.
 
 <a id="M-resources-3"></a>
 ### M-resources-3: Resources.List returns a page, and All reads every page
@@ -1718,10 +1719,11 @@ and returns only an error.
 - v2: `permit.TenantsService.Get`
 
 `TenantsService.Get(ctx, tenantKey)` takes the key or the ID of the tenant, as all three v1
-methods sent the same request: pass `id.String()` for a `uuid.UUID`. A key that holds a `/` or a
-`%` is sent escaped, as one segment of the path, and an empty key, `.` or `..` is an error that
-matches `permit.ErrInvalidConfig`, with no request for the tenant. A tenant that the environment
-does not have is a `*permit.Error` that matches `permit.ErrNotFound`.
+methods sent the same request: pass `id.String()` for a `uuid.UUID`. A key is sent escaped, as one
+segment of the path, and an empty key, `.` or `..`, or a key that holds a `/` or a `%`
+([M-wire-6](#M-wire-6)), is an error that matches `permit.ErrInvalidConfig`, with no request for the
+tenant. A tenant that the environment does not have is a `*permit.Error` that matches
+`permit.ErrNotFound`.
 
 <a id="M-tenants-3"></a>
 ### M-tenants-3: List and ListByAttributes become List with TenantsListOptions
@@ -1915,10 +1917,10 @@ their constructors and setters.
 
 `ResourceActionsService.Get(ctx, resourceKey, actionKey)` takes the key or the ID of the resource
 and of the action, as all three v1 methods sent the same request: pass `id.String()` for a
-`uuid.UUID`. A key that holds a `/` or a `%` is sent escaped, as one segment of the path, and an
-empty key, `.` or `..` is an error that matches `permit.ErrInvalidConfig`, with no request for
-the action. An action that the resource does not have is a `*permit.Error` that matches
-`permit.ErrNotFound`.
+`uuid.UUID`. A key is sent escaped, as one segment of the path, and an empty key, `.` or `..`, or a
+key that holds a `/` or a `%` ([M-wire-6](#M-wire-6)), is an error that matches
+`permit.ErrInvalidConfig`, with no request for the action. An action that the resource does not have
+is a `*permit.Error` that matches `permit.ErrNotFound`.
 
 <a id="M-resource-actions-3"></a>
 ### M-resource-actions-3: ResourceActions.List returns a page, and All reads every page
@@ -2037,10 +2039,10 @@ keys of the actions that the group keeps: an update that leaves them out may rem
 
 `ResourceActionGroupsService.Get(ctx, resourceKey, actionGroupKey)` takes the key or the ID of the
 resource and of the action group, as all three v1 methods sent the same request: pass
-`id.String()` for a `uuid.UUID`. A key that holds a `/` or a `%` is sent escaped, as one segment
-of the path, and an empty key, `.` or `..` is an error that matches `permit.ErrInvalidConfig`,
-with no request. An action group that the resource does not have is a `*permit.Error` that
-matches `permit.ErrNotFound`.
+`id.String()` for a `uuid.UUID`. A key is sent escaped, as one segment of the path, and an empty
+key, `.` or `..`, or a key that holds a `/` or a `%` ([M-wire-6](#M-wire-6)), is an error that
+matches `permit.ErrInvalidConfig`, with no request. An action group that the resource does not have
+is a `*permit.Error` that matches `permit.ErrNotFound`.
 
 <a id="M-action-groups-3"></a>
 ### M-action-groups-3: ResourceActionGroups.List returns a page, and All reads every page
@@ -2157,10 +2159,10 @@ of their constructors and setters.
 
 `ResourceAttributesService.Get(ctx, resourceKey, attributeKey)` takes the key or the ID of the
 resource and of the attribute, as all three v1 methods sent the same request: pass `id.String()`
-for a `uuid.UUID`. A key that holds a `/` or a `%` is sent escaped, as one segment of the path,
-and an empty key, `.` or `..` is an error that matches `permit.ErrInvalidConfig`, with no request
-for the attribute. An attribute that the resource does not have is a `*permit.Error` that matches
-`permit.ErrNotFound`.
+for a `uuid.UUID`. A key is sent escaped, as one segment of the path, and an empty key, `.` or `..`,
+or a key that holds a `/` or a `%` ([M-wire-6](#M-wire-6)), is an error that matches
+`permit.ErrInvalidConfig`, with no request for the attribute. An attribute that the resource does
+not have is a `*permit.Error` that matches `permit.ErrNotFound`.
 
 v1's three methods failed for an attribute of the type `object` or `object_array`, with the error
 `object is not a valid AttributeType`, as v1's `models.AttributeType` rejected every type that it
@@ -2298,10 +2300,11 @@ for relation, err := range client.ResourceRelations.All(ctx, "document", nil) {
 - v2: `permit.ResourceRelationsService.Get`
 
 `ResourceRelationsService.Get(ctx, resourceKey, relationKey)` takes the key or the ID of the
-resource and of the relation, as v1's `Get` did: pass `id.String()` for a `uuid.UUID`. A key that
-holds a `/` or a `%` is sent escaped, as one segment of the path, and an empty key, `.` or `..`
-is an error that matches `permit.ErrInvalidConfig`, with no request for the relation. A relation
-that the resource does not have is a `*permit.Error` that matches `permit.ErrNotFound`.
+resource and of the relation, as v1's `Get` did: pass `id.String()` for a `uuid.UUID`. A key is sent
+escaped, as one segment of the path, and an empty key, `.` or `..`, or a key that holds a `/` or a
+`%` ([M-wire-6](#M-wire-6)), is an error that matches `permit.ErrInvalidConfig`, with no request for
+the relation. A relation that the resource does not have is a `*permit.Error` that matches
+`permit.ErrNotFound`.
 
 <a id="M-resource-relations-4"></a>
 ### M-resource-relations-4: ResourceRelations.Create takes models.RelationCreate as a struct literal
@@ -2378,10 +2381,11 @@ which every method of `permit.RolesService` that returns a role returns, as
 - v2: `permit.RolesService.Get`
 
 `RolesService.Get(ctx, roleKey)` takes the key or the ID of the role, as all three v1 methods
-sent the same request: pass `id.String()` for a `uuid.UUID`. A key that holds a `/` or a `%` is
-sent escaped, as one segment of the path, and an empty key, `.` or `..` is an error that matches
-`permit.ErrInvalidConfig`, with no request for the role. A role that the environment does not
-have is a `*permit.Error` that matches `permit.ErrNotFound`.
+sent the same request: pass `id.String()` for a `uuid.UUID`. A key is sent escaped, as one segment
+of the path, and an empty key, `.` or `..`, or a key that holds a `/` or a `%`
+([M-wire-6](#M-wire-6)), is an error that matches `permit.ErrInvalidConfig`, with no request for the
+role. A role that the environment does not have is a `*permit.Error` that matches
+`permit.ErrNotFound`.
 
 <a id="M-roles-4"></a>
 ### M-roles-4: List and ListByAttributes become List with RolesListOptions
@@ -2550,10 +2554,10 @@ v2 sends the number as given, and the API answers above 100 with an error.
 - v2: `permit.ResourceRolesService.Get`
 
 `ResourceRolesService.Get(ctx, resourceKey, roleKey)` takes the key or the ID of the resource and
-of the role, as v1's `Get` did: pass `id.String()` for a `uuid.UUID`. A key that holds a `/` or a
-`%` is sent escaped, as one segment of the path, and an empty key, `.` or `..` is an error that
-matches `permit.ErrInvalidConfig`, with no request for the role. A role that the resource does
-not have is a `*permit.Error` that matches `permit.ErrNotFound`.
+of the role, as v1's `Get` did: pass `id.String()` for a `uuid.UUID`. A key is sent escaped, as one
+segment of the path, and an empty key, `.` or `..`, or a key that holds a `/` or a `%`
+([M-wire-6](#M-wire-6)), is an error that matches `permit.ErrInvalidConfig`, with no request for the
+role. A role that the resource does not have is a `*permit.Error` that matches `permit.ErrNotFound`.
 
 <a id="M-resource-roles-4"></a>
 ### M-resource-roles-4: ResourceRoles.Create takes models.ResourceRoleCreate as a struct literal
@@ -2716,10 +2720,10 @@ them, and acts on the environment of the client's scope, as v1's methods acted o
 environment of the client's context: `permit.WithScope`, or else the scope of the API key, which
 the client looks up once, as [M-scope-2](#M-scope-2) says. A scope without an environment, such
 as that of a project-level API key without `permit.WithScope`, is an error that matches
-`permit.ErrInvalidConfig`, with no request for the call. A key that holds a `/` or a `%` is sent
-escaped, as one segment of the path, and an empty key, `.` or `..` is an error that matches
-`permit.ErrInvalidConfig`, with no request. Every method returns a `*permit.Error`, or an error
-that wraps one, as [M-errors-1](#M-errors-1) says.
+`permit.ErrInvalidConfig`, with no request for the call. A key is sent escaped, as one segment of
+the path, and an empty key, `.` or `..`, or a key that holds a `/` or a `%` ([M-wire-6](#M-wire-6)),
+is an error that matches `permit.ErrInvalidConfig`, with no request. Every method returns a
+`*permit.Error`, or an error that wraps one, as [M-errors-1](#M-errors-1) says.
 
 `models.DerivedRoleRuleCreate`, `models.DerivedRoleRuleDelete` and `models.DerivedRoleRuleRead`
 keep their names: build the first two as struct literals, in place of their constructors and
@@ -2830,11 +2834,11 @@ reads every attribute of the page, of any type, also one that the API adds later
 
 `UserAttributesService.Get(ctx, attributeKey)` takes the key or the ID of the attribute, in place
 of the project, the environment and the attribute of `GetUserAttribute`: pass `id.String()` for a
-`uuid.UUID`. A key that holds a `/` or a `%` is sent escaped, as one segment of the path, and an
-empty key, `.` or `..` is an error that matches `permit.ErrInvalidConfig`, with no request for
-the attribute. An attribute that the users do not have is a `*permit.Error` that matches
-`permit.ErrNotFound`. v2 reads an attribute of every type, where v1 failed for the type `object`
-or `object_array`.
+`uuid.UUID`. A key is sent escaped, as one segment of the path, and an empty key, `.` or `..`, or a
+key that holds a `/` or a `%` ([M-wire-6](#M-wire-6)), is an error that matches
+`permit.ErrInvalidConfig`, with no request for the attribute. An attribute that the users do not
+have is a `*permit.Error` that matches `permit.ErrNotFound`. v2 reads an attribute of every type,
+where v1 failed for the type `object` or `object_array`.
 
 <a id="M-user-attributes-3"></a>
 ### M-user-attributes-3: CreateUserAttribute becomes UserAttributes.Create, which takes the attribute as a value
@@ -2923,10 +2927,11 @@ constructors and setters.
 - v2: `permit.ConditionSetsService.Get`
 
 `ConditionSetsService.Get(ctx, conditionSetKey)` takes the key or the ID of the set, as all three
-v1 methods sent the same request: pass `id.String()` for a `uuid.UUID`. A key that holds a `/` or
-a `%` is sent escaped, as one segment of the path, and an empty key, `.` or `..` is an error that
-matches `permit.ErrInvalidConfig`, with no request for the set. A set that the environment does
-not have is a `*permit.Error` that matches `permit.ErrNotFound`.
+v1 methods sent the same request: pass `id.String()` for a `uuid.UUID`. A key is sent escaped, as
+one segment of the path, and an empty key, `.` or `..`, or a key that holds a `/` or a `%`
+([M-wire-6](#M-wire-6)), is an error that matches `permit.ErrInvalidConfig`, with no request for the
+set. A set that the environment does not have is a `*permit.Error` that matches
+`permit.ErrNotFound`.
 
 <a id="M-condition-sets-3"></a>
 ### M-condition-sets-3: ConditionSets.List returns a page with filters, and All reads every page
@@ -3580,11 +3585,11 @@ got the instances without their relationships, so check what it did without them
 
 `ResourceInstancesService.Get(ctx, instance)` sends the instance as v1's `Get` did, as one
 segment of the path: as `<resource>:<key>`, such as `document:doc-1`, or its ID, not the `Key` of
-the instance alone. A `/` or a `%` in it is sent escaped, and an empty instance, `.` or `..` is an
-error that matches `permit.ErrInvalidConfig`, with no request for the instance. So is the instance
-`detailed`, which names the route of the detailed list, not an instance; v1 sent the request to
-that route. An instance that the environment does not have is a `*permit.Error` that matches
-`permit.ErrNotFound`.
+the instance alone. It is sent escaped, and an empty instance, `.` or `..`, or one that holds a `/`
+or a `%` ([M-wire-6](#M-wire-6)), is an error that matches `permit.ErrInvalidConfig`, with no
+request for the instance. So is the instance `detailed`, which names the route of the detailed list,
+not an instance; v1 sent the request to that route. An instance that the environment does not have
+is a `*permit.Error` that matches `permit.ErrNotFound`.
 
 <a id="M-resource-instances-5"></a>
 ### M-resource-instances-5: ResourceInstances.Create takes models.ResourceInstanceCreate, which needs a tenant
@@ -3827,12 +3832,12 @@ key or the ID of the config where it acts on one, and acts on the environment of
 scope, as v1's methods acted on the environment of the client's context: `permit.WithScope`, or
 else the scope of the API key, which the client looks up once, as [M-scope-2](#M-scope-2) says. A
 scope without an environment, such as that of a project-level API key without `permit.WithScope`,
-is an error that matches `permit.ErrInvalidConfig`, with no request for the call. A key that holds
-a `/` or a `%` is sent escaped, as one segment of the path, and an empty key, `.` or `..` is an
-error that matches `permit.ErrInvalidConfig`, with no request. Every method returns a
-`*permit.Error`, or an error that wraps one, as [M-errors-1](#M-errors-1) says. The routes start
-with `/v2/facts/`, but only the API serves them: a client with `permit.WithFactsViaPDP` sends them
-to the API too, and none waits for sync.
+is an error that matches `permit.ErrInvalidConfig`, with no request for the call. A key is sent
+escaped, as one segment of the path, and an empty key, `.` or `..`, or a key that holds a `/` or a
+`%` ([M-wire-6](#M-wire-6)), is an error that matches `permit.ErrInvalidConfig`, with no request.
+Every method returns a `*permit.Error`, or an error that wraps one, as [M-errors-1](#M-errors-1)
+says. The routes start with `/v2/facts/`, but only the API serves them: a client with
+`permit.WithFactsViaPDP` sends them to the API too, and none waits for sync.
 
 `models.ProxyConfigCreate`, `models.ProxyConfigUpdate`, `models.ProxyConfigRead`,
 `models.MappingRule`, `models.AuthMechanism` and `models.Methods` keep their names: build them as
@@ -4471,6 +4476,24 @@ the first, and up to twice as long before each later one, up to 5 seconds. The t
 returns the error of its last attempt at once instead. A server, a proxy or a log that counts
 requests sees each attempt, and the client writes a Debug line for each. To send each request
 once, as v1 did, pass `permit.WithRetry(permit.RetryPolicy{})`.
+
+<a id="M-wire-6"></a>
+### M-wire-6: A path parameter that no escaping keeps in one segment fails before the request
+
+- v1: a key or an ID that holds a `/`, a `?`, a `#`, a `%`, a backslash or a control character sent escaped in the path, such as `GET /v2/facts/{proj_id}/{env_id}/users/a%2Fb` for the get of the user `a/b`
+- v2: an error that matches `permit.ErrInvalidConfig`, with the rule `path.segment.unsendable`, and no request
+
+v1 escaped each key or ID in the path of a request, such as `a%2Fb` for `a/b`, but no escaping
+keeps such a value in one segment on the way to the API. The API decodes an escaped `/` before it
+routes a request, so the request reaches another route or object. The PDP container, which
+`permit.WithFactsViaPDP` sends the facts to, forwards the path that it decoded, so that an escaped
+`?`, `#` or `%` cuts or splits it: a sync of the user `alice?x` would reach the user `alice`. A
+server may also read a backslash as a `/`, and a control character is dropped or fails the
+request. v2 fails the call with an error that matches `permit.ErrInvalidConfig`, and sends
+nothing, when a path parameter holds a `/`, a `?`, a `#`, a `%`, a backslash or a control
+character, U+0000 to U+001F or U+007F. Pass a key or an ID as the API returns it, not
+percent-encoded: v2 escapes the other characters, such as a space or an `é`, and sends `:`, `@`
+and `+` as they are.
 
 <a id="M-scope-4"></a>
 ### M-scope-4: The scope of the API key is looked up only for a call that needs it

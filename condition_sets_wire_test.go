@@ -114,12 +114,12 @@ func firstConditionSets(seq iter.Seq2[models.ConditionSetRead, error], n int,
 	return got, nil
 }
 
-// conditionSetCases returns the wire cases of the condition sets of an environment. Each sends
-// one request to the API, along a route that the runner's scope fills, p and e, as WithScope
-// gives it. The keys of the sets hold characters that the path escapes, a slash, a percent sign
-// and a letter outside ASCII, as a/b and 50%é do, a key has a leading dot, .hidden, which the
-// path sends as it is, and one has the shape of a UUID; the search holds characters that the
-// query escapes. The reply of List is the paginated object, and that of All a JSON array.
+// conditionSetCases returns the wire cases of the condition sets of an environment. Each sends one
+// request to the API, along a route that the runner's scope fills, p and e, as WithScope gives it.
+// The keys of the sets hold characters that the path escapes, a space, a | and a letter outside
+// ASCII, as a b and 50|é do, a key has a leading dot, .hidden, which the path sends as it is, and
+// one has the shape of a UUID; the search holds characters that the query escapes. The reply of
+// List is the paginated object, and that of All a JSON array.
 func conditionSetCases() []wireCase {
 	const (
 		setsRoute        = "/v2/schema/{proj_id}/{env_id}/condition_sets"
@@ -208,9 +208,9 @@ func conditionSetCases() []wireCase {
 			Route:  "GET " + setRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.ConditionSets.Get(ctx, "a/b")
+				return c.ConditionSets.Get(ctx, "a b")
 			},
-			Request: wireRequest{RawPath: sets + "/a%2Fb"},
+			Request: wireRequest{RawPath: sets + "/a%20b"},
 			Reply:   mockpermit.Reply{Body: replyFixture("get_condition_set.200.json")},
 			WantResult: func() *models.ConditionSetRead {
 				s := publicDocsSet("2026-10-15T10:00:00.123456")
@@ -280,9 +280,9 @@ func conditionSetCases() []wireCase {
 			Route:  "DELETE " + setRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return wireNoResult{}, c.ConditionSets.Delete(ctx, "50%é")
+				return wireNoResult{}, c.ConditionSets.Delete(ctx, "50|é")
 			},
-			Request:    wireRequest{RawPath: sets + "/50%25%C3%A9"},
+			Request:    wireRequest{RawPath: sets + "/50%7C%C3%A9"},
 			Reply:      mockpermit.Reply{Status: http.StatusNoContent},
 			WantResult: wireNoResult{},
 			ErrorReply: mockpermit.Reply{
@@ -318,10 +318,10 @@ func conditionSetCases() []wireCase {
 			Route:  "GET " + ancestorsRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return firstConditionSets(c.ConditionSets.AncestorsAll(ctx, "a/b", nil), 1)
+				return firstConditionSets(c.ConditionSets.AncestorsAll(ctx, "a b", nil), 1)
 			},
 			Request: wireRequest{
-				RawPath: sets + "/a%2Fb/ancestors", RawQuery: "page=1&per_page=100",
+				RawPath: sets + "/a%20b/ancestors", RawQuery: "page=1&per_page=100",
 			},
 			Reply: mockpermit.Reply{
 				Body: replyFixture("get_condition_set_ancestors.200.json"),
@@ -338,9 +338,9 @@ func conditionSetCases() []wireCase {
 			Route:  "GET " + descendantsRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.ConditionSets.Descendants(ctx, "50%é", nil)
+				return c.ConditionSets.Descendants(ctx, "50|é", nil)
 			},
-			Request: wireRequest{RawPath: sets + "/50%25%C3%A9/descendants"},
+			Request: wireRequest{RawPath: sets + "/50%7C%C3%A9/descendants"},
 			Reply: mockpermit.Reply{
 				Body: replyFixture("get_condition_set_descendants.200.json"),
 			},

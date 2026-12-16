@@ -655,6 +655,7 @@ github.com/permitio/permit-golang/v2/internal/wire FuzzQuery
 github.com/permitio/permit-golang/v2/internal/wire TestPlaceholders
 github.com/permitio/permit-golang/v2/internal/wire TestPath
 github.com/permitio/permit-golang/v2/internal/wire TestPathRejectsEmptyAndDotSegments
+github.com/permitio/permit-golang/v2/internal/wire TestPathRejectsUnsendableCharacters
 github.com/permitio/permit-golang/v2/internal/wire TestPathErrorText
 github.com/permitio/permit-golang/v2/internal/wire TestPathRejectsBadArguments
 github.com/permitio/permit-golang/v2/internal/wire FuzzPath
@@ -1341,6 +1342,7 @@ github.com/permitio/permit-golang/v2 TestUsersAllReadsEveryPage
 github.com/permitio/permit-golang/v2 TestUsersAllReadsTheOptionsOnce
 github.com/permitio/permit-golang/v2 TestUsersScope
 github.com/permitio/permit-golang/v2 TestUserKeysInThePath
+github.com/permitio/permit-golang/v2 TestUnsendableUserKeySendsNothing
 github.com/permitio/permit-golang/v2 TestDeleteUserThatIsGone
 github.com/permitio/permit-golang/v2 TestUserBodies
 github.com/permitio/permit-golang/v2 TestUserRetries

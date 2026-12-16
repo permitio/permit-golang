@@ -359,17 +359,15 @@ func TestResourcesUseTheScope(t *testing.T) {
 }
 
 // TestResourceKeysInThePath checks that each method that names a resource sends its key as one
-// segment of the path, escaped, after the project and the environment of the scope, whatever the
-// key holds: a slash, a percent sign, a space, a question mark and a hash, a letter outside
-// ASCII, the shape of a UUID and a leading dot. A key that is empty, . or .. would change the
-// route, so it is an error that matches ErrInvalidConfig and names the placeholder, and no
-// request.
+// segment of the path, escaped, after the project and the environment of the scope, for keys with a
+// space, a | and a ;, a letter outside ASCII, the shape of a UUID and a leading dot. A key that is
+// empty, . or .., or holds a character that no escaping keeps in one segment, such as a / or a %,
+// would change the route, so it is an error that matches ErrInvalidConfig and names the
+// placeholder, and no request.
 func TestResourceKeysInThePath(t *testing.T) {
 	const prefix = "/v2/schema/p/e/resources/"
 	for key, want := range map[string]string{
-		"a/b":            prefix + "a%2Fb",
-		"50%":            prefix + "50%25",
-		"a b?c#d":        prefix + "a%20b%3Fc%23d",
+		"a b|c;d":        prefix + "a%20b%7Cc%3Bd",
 		"é":              prefix + "%C3%A9",
 		fixtures.UUIDKey: prefix + fixtures.UUIDKey,
 		".hidden":        prefix + ".hidden",
@@ -386,7 +384,7 @@ func TestResourceKeysInThePath(t *testing.T) {
 			}
 		}
 	}
-	for _, key := range []string{"", ".", ".."} {
+	for _, key := range []string{"", ".", "..", "a/b", "50%", "a b?c#d"} {
 		for _, m := range resourceCalls {
 			api := mockpermit.NewAPI(t)
 			err := m.call(t.Context(), resourceClient(t, api), key)

@@ -380,21 +380,21 @@ func TestTenantsScope(t *testing.T) {
 		api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
 		pdp.Handle("GET /facts/tenants/{tenant_id}", mockpermit.Reply{Body: tenantBody})
 		c := decisionClient(t, api, pdp, WithFactsViaPDP())
-		if _, err := c.Tenants.Get(t.Context(), "a/b"); err != nil {
+		if _, err := c.Tenants.Get(t.Context(), "a b"); err != nil {
 			t.Fatal(err)
 		}
 		if requests := pdp.Requests(); len(requests) != 1 ||
-			requests[0].RawPath != "/facts/tenants/a%2Fb" {
-			t.Errorf("the PDP got %+v, want one request to /facts/tenants/a%%2Fb", requests)
+			requests[0].RawPath != "/facts/tenants/a%20b" {
+			t.Errorf("the PDP got %+v, want one request to /facts/tenants/a%%20b", requests)
 		}
 		api.AssertUntouched()
 	})
 }
 
-// TestTenantKeysInThePath checks that each method that names a tenant sends its key as one
-// segment of the path, escaped, whatever the key holds. A key that is empty, . or .. would change
-// the route, so it is an error that matches ErrInvalidConfig and names the placeholder, and no
-// request.
+// TestTenantKeysInThePath checks that each method that names a tenant sends its key as one segment
+// of the path, escaped. A key that is empty, . or .., or holds a character that no escaping keeps
+// in one segment, such as a / or a %, would change the route, so it is an error that matches
+// ErrInvalidConfig and names the placeholder, and no request.
 func TestTenantKeysInThePath(t *testing.T) {
 	methods := []struct {
 		name  string
@@ -423,9 +423,7 @@ func TestTenantKeysInThePath(t *testing.T) {
 		},
 	}
 	for key, want := range map[string]string{
-		"a/b":            "/v2/facts/p/e/tenants/a%2Fb",
-		"50%":            "/v2/facts/p/e/tenants/50%25",
-		"a b?c#d":        "/v2/facts/p/e/tenants/a%20b%3Fc%23d",
+		"a b|c;d":        "/v2/facts/p/e/tenants/a%20b%7Cc%3Bd",
 		"é":              "/v2/facts/p/e/tenants/%C3%A9",
 		fixtures.UUIDKey: "/v2/facts/p/e/tenants/" + fixtures.UUIDKey,
 		".hidden":        "/v2/facts/p/e/tenants/.hidden",
@@ -441,7 +439,7 @@ func TestTenantKeysInThePath(t *testing.T) {
 			}
 		}
 	}
-	for _, key := range []string{"", ".", ".."} {
+	for _, key := range []string{"", ".", "..", "a/b", "50%", "a b?c#d"} {
 		for _, m := range methods {
 			api := mockpermit.NewAPI(t)
 			err := m.call(tenantClient(t, api), key)
@@ -1036,11 +1034,11 @@ func TestTenantUsersAllReadsEveryPage(t *testing.T) {
 func TestTenantUsersAllReadsTheOptionsOnce(t *testing.T) {
 	for _, viaPDP := range []bool{false, true} {
 		api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
-		to, route, path := api, listTenantUsersRoute, "/v2/facts/p/e/tenants/a%2Fb/users"
+		to, route, path := api, listTenantUsersRoute, "/v2/facts/p/e/tenants/a%20b/users"
 		opts := []Option{WithScope("p", "e")}
 		if viaPDP {
 			to, route = pdp, "GET /facts/tenants/{tenant_id}/users"
-			path = "/facts/tenants/a%2Fb/users"
+			path = "/facts/tenants/a%20b/users"
 			opts = append(opts, WithFactsViaPDP())
 		}
 		two := pageOf(t, usersOf(0, 2), `,"total_count":9`)
@@ -1048,7 +1046,7 @@ func TestTenantUsersAllReadsTheOptionsOnce(t *testing.T) {
 		options := &TenantUsersListOptions{
 			ListOptions: ListOptions{Page: 3, PerPage: 2}, Search: "u", Role: "viewer",
 		}
-		seq := decisionClient(t, api, pdp, opts...).Tenants.AllUsers(t.Context(), "a/b", options)
+		seq := decisionClient(t, api, pdp, opts...).Tenants.AllUsers(t.Context(), "a b", options)
 		options.Page, options.PerPage, options.Search, options.Role = 5, 50, "x", ""
 		for loop := 1; loop <= 2; loop++ {
 			for user, err := range seq {
@@ -1073,10 +1071,11 @@ func TestTenantUsersAllReadsTheOptionsOnce(t *testing.T) {
 	}
 }
 
-// TestTenantUserKeysInThePath checks that ListUsers, AllUsers, AddUser and RemoveUser send the
-// key of the tenant, and RemoveUser the key of the user after it, each as one segment of the
-// path, escaped, whatever the key holds. A key that is empty, . or .. would change the route, so
-// it is an error that matches ErrInvalidConfig and names its placeholder, and no request.
+// TestTenantUserKeysInThePath checks that ListUsers, AllUsers, AddUser and RemoveUser send the key
+// of the tenant, and RemoveUser the key of the user after it, each as one segment of the path,
+// escaped. A key that is empty, . or .., or holds a character that no escaping keeps in one
+// segment, such as a / or a %, would change the route, so it is an error that matches
+// ErrInvalidConfig and names its placeholder, and no request.
 func TestTenantUserKeysInThePath(t *testing.T) {
 	inTenant := func(suffix string) func(escaped string) string {
 		return func(escaped string) string {
@@ -1140,9 +1139,7 @@ func TestTenantUserKeysInThePath(t *testing.T) {
 		},
 	}
 	for key, escaped := range map[string]string{
-		"a/b":                  "a%2Fb",
-		"50%":                  "50%25",
-		"a b?c#d":              "a%20b%3Fc%23d",
+		"a b|c;d":              "a%20b%7Cc%3Bd",
 		"é":                    "%C3%A9",
 		"idp|dave@example.com": "idp%7Cdave@example.com",
 		fixtures.UUIDKey:       fixtures.UUIDKey,
@@ -1160,7 +1157,7 @@ func TestTenantUserKeysInThePath(t *testing.T) {
 			}
 		}
 	}
-	for _, key := range []string{"", ".", ".."} {
+	for _, key := range []string{"", ".", "..", "a/b", "50%", "a b?c#d"} {
 		for _, m := range methods {
 			api := mockpermit.NewAPI(t)
 			err := m.call(tenantClient(t, api), key)

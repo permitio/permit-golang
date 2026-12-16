@@ -19,10 +19,11 @@ const (
 )
 
 // ResourcesService lists, reads, creates, replaces, changes and deletes the resources of an
-// environment, the types of objects that permissions protect, such as document;
-// [Client.Resources] holds it. A method that acts on one resource takes its key or its ID, such
-// as document, and sends it as one segment of the path, escaped: a key that holds a / or a %
-// names that resource, not another route.
+// environment, the types of objects that permissions protect, such as document; [Client.Resources]
+// holds it. A method that acts on one resource takes its key or its ID, such as document, and sends
+// it as one segment of the path, escaped; a key that holds a /, a ?, a #, a %, a backslash or a
+// control character, which no escaping keeps in one segment, is an error that matches
+// [ErrInvalidConfig], and the call sends no request.
 //
 // Its calls act on the environment of the client's scope, whose project and environment fill the
 // route: those that [WithScope] gives, or else those of the client's API key, which the first call

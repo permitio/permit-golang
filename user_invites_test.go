@@ -484,16 +484,14 @@ func TestUserInvitesStayOnTheAPI(t *testing.T) {
 
 // TestUserInviteIDsInThePath checks that each method that acts on one invite sends the ID it is
 // given as one segment of the path, escaped, after the project and the environment of the scope,
-// and that Approve sends it before /approve, whatever the ID holds: escaped where it holds a
-// slash, a percent sign, a space, a question mark and a hash, or a letter outside ASCII, and as it
-// is for the shape of a UUID, a key with an @, a leading dot and dots inside it. An ID that is
-// empty, . or .. would change the route, so it is an error that matches ErrInvalidConfig and names
-// the placeholder, and no request.
+// and that Approve sends it before /approve, escaped where the ID holds a space, a | and a ;, or a
+// letter outside ASCII, and as it is for the shape of a UUID, a key with an @, a leading dot and
+// dots inside it. An ID that is empty, . or .., or holds a character that no escaping keeps in one
+// segment, such as a / or a %, would change the route, so it is an error that matches
+// ErrInvalidConfig and names the placeholder, and no request.
 func TestUserInviteIDsInThePath(t *testing.T) {
 	for id, segment := range map[string]string{
-		"a/b":               "a%2Fb",
-		"50%":               "50%25",
-		"a b?c#d":           "a%20b%3Fc%23d",
+		"a b|c;d":           "a%20b%7Cc%3Bd",
 		"é":                 "%C3%A9",
 		fixtures.UUIDKey:    fixtures.UUIDKey,
 		"alice@example.com": "alice@example.com",
@@ -515,7 +513,7 @@ func TestUserInviteIDsInThePath(t *testing.T) {
 			}
 		}
 	}
-	for _, id := range []string{"", ".", ".."} {
+	for _, id := range []string{"", ".", "..", "a/b", "50%", "a b?c#d"} {
 		for _, m := range inviteIDCalls {
 			api := mockpermit.NewAPI(t)
 			err := m.call(t.Context(), resourceClient(t, api), id)

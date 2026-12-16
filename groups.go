@@ -26,15 +26,16 @@ const (
 // the resource of that instance, group by default, as [models.GroupCreate] says.
 //
 // A method that acts on one group takes it as groupInstanceKey and sends it as it is given, as one
-// segment of the path, escaped: a key that holds a / or a % names that group, not another route.
-// The SDK does not tell an instance key from an ID, so a key in the shape of a UUID is sent as it
-// is, as any other key is. The API's documentation says that the path takes "Either the unique id
-// of the resource instance, or the URL-friendly key of the resource instance" of the group, and the
-// API finds a group by its ID in the path too. A method that acts on one user of a group takes the
-// key or the ID of the user next, as userKey, and sends it in the same way. A path can fit two
-// routes: /groups/direct/users is the list of the users of the group direct, as
-// [GroupsService.ListUsers] sends it, and the group users, as [GroupsService.Get] sends it, and the
-// API answers ListUsers of a group whose key is direct with 404. /groups/direct/roles,
+// segment of the path, escaped; a key that holds a /, a ?, a #, a %, a backslash or a control
+// character, which no escaping keeps in one segment, is an error that matches [ErrInvalidConfig],
+// and the call sends no request. The SDK does not tell an instance key from an ID, so a key in the
+// shape of a UUID is sent as it is, as any other key is. The API's documentation says that the path
+// takes "Either the unique id of the resource instance, or the URL-friendly key of the resource
+// instance" of the group, and the API finds a group by its ID in the path too. A method that acts
+// on one user of a group takes the key or the ID of the user next, as userKey, and sends it in the
+// same way. A path can fit two routes: /groups/direct/users is the list of the users of the group
+// direct, as [GroupsService.ListUsers] sends it, and the group users, as [GroupsService.Get] sends
+// it, and the API answers ListUsers of a group whose key is direct with 404. /groups/direct/roles,
 // /groups/direct/children and /groups/direct/parents fit two routes in the same way; which of the
 // two the API answers for them is not confirmed yet.
 //

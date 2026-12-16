@@ -17,12 +17,13 @@ const (
 	opDeleteResourceAction = "delete_resource_action"
 )
 
-// ResourceActionsService lists, reads, creates, changes and deletes the actions of a resource of
-// an environment, such as read and write of the resource document; [Client.ResourceActions]
-// holds it. Each method takes the key or the ID of the resource first, such as document, and a
-// method that acts on one action takes the key or the ID of the action after it, such as read.
-// The call sends each as one segment of the path, escaped: a key that holds a / or a % names
-// that resource or that action, not another route.
+// ResourceActionsService lists, reads, creates, changes and deletes the actions of a resource of an
+// environment, such as read and write of the resource document; [Client.ResourceActions] holds it.
+// Each method takes the key or the ID of the resource first, such as document, and a method that
+// acts on one action takes the key or the ID of the action after it, such as read. The call sends
+// each as one segment of the path, escaped; a key that holds a /, a ?, a #, a %, a backslash or a
+// control character, which no escaping keeps in one segment, is an error that matches
+// [ErrInvalidConfig], and the call sends no request.
 //
 // Its calls act on the environment of the client's scope, whose project and environment fill the
 // route: those that [WithScope] gives, or else those of the client's API key, which the first call

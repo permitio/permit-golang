@@ -262,9 +262,8 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   fields, so an update can send null for each with `models.Null`: null clears the description,
   stores null for the settings, and switches the project from its policy repository back to
   Permit's policy. `Name` is left out when it is empty, and the project keeps it.
-- A key of a project is sent as one segment of the path, escaped, so a key that holds a `/` or a
-  `%` names that project; an empty key, `.` or `..` is an error that matches `ErrInvalidConfig`,
-  and no request is sent. `Delete` returns nil when the API answers 404, as the project is gone
+- A key of a project is sent as one segment of the path, escaped; an empty key, `.` or `..` is
+  an error that matches `ErrInvalidConfig`, and no request is sent. `Delete` returns nil when the API answers 404, as the project is gone
   already. `Create` is sent again after a 429 only; the other calls are sent again after a 500,
   502, 503 or 504 reply or a failed connection too.
 
@@ -1292,9 +1291,14 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
 - A list in a query repeats its key, such as `user=a&user=b`. A filter that is not set is left
   out, and the query parameters that the API marks deprecated, `detailed`, `include_total_count`
   and `return_deleted`, are never sent.
-- Each path parameter is escaped on its own, so a key such as `a/b` stays one segment, `a%2Fb`.
-  An empty path parameter, or one that is `.` or `..`, fails with an error that matches
-  `ErrInvalidConfig` before any request is sent.
+- Each path parameter is escaped on its own, such as `a%20b` for the key `a b`. An empty path
+  parameter, or one that is `.` or `..`, fails with an error that matches `ErrInvalidConfig`
+  before any request is sent. So does one that holds a `/`, a `?`, a `#`, a `%`, a backslash or a
+  control character, with the rule `path.segment.unsendable`, as no escaping keeps it in one
+  segment on the way to the API: the API decodes an escaped `/` before it routes a request, and
+  the PDP container, with `WithFactsViaPDP`, forwards the path that it decoded, so that an escaped
+  `?`, `#` or `%` cuts or splits it. Pass a key or an ID as the API returns it, not
+  percent-encoded.
 - A list reply is read by its first byte, as a JSON array or as the paginated object that holds
   the array in `data`, so both shapes give the same items, and a reply of another shape is an
   error rather than an empty list.

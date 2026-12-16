@@ -145,10 +145,9 @@ func auditLogFirst(seq iter.Seq2[models.AuditLogModel, error], n int,
 	return got, nil
 }
 
-// auditLogCases returns the wire cases of the audit logs of an environment. Each sends one
-// request to the API, along a route of /v2/pdps/ that the runner's scope fills, p and e, as
-// WithScope gives it. List sends every filter, and Get an ID that holds a slash, which the path
-// escapes.
+// auditLogCases returns the wire cases of the audit logs of an environment. Each sends one request
+// to the API, along a route of /v2/pdps/ that the runner's scope fills, p and e, as WithScope gives
+// it. List sends every filter, and Get an ID that holds a space, which the path escapes.
 func auditLogCases() []wireCase {
 	const (
 		logsRoute = "/v2/pdps/{proj_id}/{env_id}/audit_logs"
@@ -207,9 +206,9 @@ func auditLogCases() []wireCase {
 			Route:  "GET " + logRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.AuditLogs.Get(ctx, "a/b")
+				return c.AuditLogs.Get(ctx, "a b")
 			},
-			Request:    wireRequest{RawPath: logs + "/a%2Fb"},
+			Request:    wireRequest{RawPath: logs + "/a%20b"},
 			Reply:      mockpermit.Reply{Body: replyFixture("get_detailed_audit_log.200.json")},
 			WantResult: auditLogDetailed(),
 			ErrorReply: mockpermit.Reply{Status: http.StatusNotFound, Body: auditLogNotFoundBody},

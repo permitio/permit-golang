@@ -2173,7 +2173,10 @@ request record leaves out requests to these routes.
   `float64` with 64 bits, as `encoding/json` does;
 - paths with `wire.Path`, which escapes each path parameter on its own with `url.PathEscape`, and
   returns a `*wire.PathError`, with the validation rule `path.segment.empty` or
-  `path.segment.dot`, for an empty parameter or one that is `.` or `..`, before anything is sent.
+  `path.segment.dot`, for an empty parameter or one that is `.` or `..`, and then
+  `path.segment.unsendable` for one that holds a `/`, a `?`, a `#`, a `%`, a backslash or a control
+  character, which no escaping keeps in one segment on the way to the API, before anything is
+  sent.
 
 `TestRepositoryDeprecatedParams`, in `tools/registry_test.go`, checks `wire.DeprecatedParams`
 against the specs: it lists every query parameter that a spec marks deprecated, and no parameter
@@ -2279,15 +2282,15 @@ on the environment of the client's scope, and a list whose options filter it: `r
    `<operationId>.<status>[.<variant>].json`, which the drift tests check against the spec, and
    rewrite the surface snapshot; see [Wire tests](#wire-tests), [Model drift](#model-drift) and
    [Public surface and wire cases](#public-surface-and-wire-cases). The cases of an area send keys
-   that the path escapes, such as `a/b` and `50%é`, and a key with a leading dot, `.hidden`,
+   that the path escapes, such as `a b` and `50|é`, and a key with a leading dot, `.hidden`,
    which it sends as it is, and give each method an error reply of the API with the error it
    returns: a 404 that matches `ErrNotFound` for a Get, a 409 that matches `ErrConflict` for a
    Create, and a 422 whose `Detail` names the field. The tests of `<area>_test.go`, in
    `package permit`, check what one case cannot: that All reads 31 items at a `PerPage` of 30,
    up to the empty page, with the `collect` and `arrayOf` of
    `page_test.go`, which take items of any type; the keys of the path that the path escapes, and
-   an empty key, `.` and `..`, which fail before any request; that a `DeleteSelf` delete returns
-   nil for a 404; the bodies of creates and updates byte for byte with `ExpectBytes` and golden
+   an empty key, `.`, `..` and a key that holds a `/` or a `%`, which fail before any request;
+   that a `DeleteSelf` delete returns nil for a 404; the bodies of creates and updates byte for byte with `ExpectBytes` and golden
    files in `testdata/golden`, with each state of an `Optional` field; the retries of each kind of
    operation; replies in 200-299 that are not the model; and `ErrClosed` after `Close`. Add each
    new test to `.github/required-tests.txt`.

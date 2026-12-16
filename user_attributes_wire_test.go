@@ -76,13 +76,13 @@ func updatedUserAttribute() *models.ResourceAttributeRead {
 	return &a
 }
 
-// userAttributeCases returns the wire cases of the attributes of the users of an environment.
-// Each sends one request to the API, along a route that the runner's scope fills, p and e, as
-// WithScope gives it, and none sends resource_id, which the API's documentation lists on each
-// route: the query of each case is the whole query that its call sends. The keys of the attributes
-// hold characters that the path escapes, a slash, a percent sign and a letter outside ASCII, as
-// a/b and 50%é do, and a key has a leading dot, .hidden, which the path sends as it is. The
-// replies of List and All hold an attribute of each type that the SDK knows.
+// userAttributeCases returns the wire cases of the attributes of the users of an environment. Each
+// sends one request to the API, along a route that the runner's scope fills, p and e, as WithScope
+// gives it, and none sends resource_id, which the API's documentation lists on each route: the
+// query of each case is the whole query that its call sends. The keys of the attributes hold
+// characters that the path escapes, a space, a | and a letter outside ASCII, as a b and 50|é do,
+// and a key has a leading dot, .hidden, which the path sends as it is. The replies of List and All
+// hold an attribute of each type that the SDK knows.
 func userAttributeCases() []wireCase {
 	const (
 		attributesRoute = "/v2/schema/{proj_id}/{env_id}/users/attributes"
@@ -150,9 +150,9 @@ func userAttributeCases() []wireCase {
 			Route:  "GET " + attributeRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.UserAttributes.Get(ctx, "a/b")
+				return c.UserAttributes.Get(ctx, "a b")
 			},
-			Request:    wireRequest{RawPath: attributes + "/a%2Fb"},
+			Request:    wireRequest{RawPath: attributes + "/a%20b"},
 			Reply:      mockpermit.Reply{Body: replyFixture("get_user_attribute.200.json")},
 			WantResult: fixtureUserAttribute(),
 			ErrorReply: mockpermit.Reply{Status: http.StatusNotFound, Body: attributeNotFoundBody},
@@ -207,9 +207,9 @@ func userAttributeCases() []wireCase {
 			Route:  "DELETE " + attributeRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return wireNoResult{}, c.UserAttributes.Delete(ctx, "50%é")
+				return wireNoResult{}, c.UserAttributes.Delete(ctx, "50|é")
 			},
-			Request:    wireRequest{RawPath: attributes + "/50%25%C3%A9"},
+			Request:    wireRequest{RawPath: attributes + "/50%7C%C3%A9"},
 			Reply:      mockpermit.Reply{Status: http.StatusNoContent},
 			WantResult: wireNoResult{},
 			ErrorReply: mockpermit.Reply{

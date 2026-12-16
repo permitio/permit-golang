@@ -22,10 +22,11 @@ const (
 // folder:reports parent document:q3. The API has no update of a relation: delete it and create
 // it again to change it.
 //
-// Each method takes the key or the ID of the object first, such as document, and a method that
-// acts on one relation takes the relation's key or its ID next, such as parent. Each key is sent
-// as one segment of the path, escaped: a key that holds a / or a % names that resource or that
-// relation, not another route.
+// Each method takes the key or the ID of the object first, such as document, and a method that acts
+// on one relation takes the relation's key or its ID next, such as parent. Each key is sent as one
+// segment of the path, escaped; a key that holds a /, a ?, a #, a %, a backslash or a control
+// character, which no escaping keeps in one segment, is an error that matches [ErrInvalidConfig],
+// and the call sends no request.
 //
 // Its calls act on the environment of the client's scope, whose project and environment fill the
 // route: those that [WithScope] gives, or else those of the client's API key, which the first call

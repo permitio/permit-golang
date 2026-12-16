@@ -247,9 +247,9 @@ func TestResourceInstancesAllReadsTheOptionsOnce(t *testing.T) {
 }
 
 // TestResourceInstanceKeysInThePath checks that Get, Update and Delete send the instance as one
-// segment of the path, escaped, whatever it holds, with its : as it is. An instance that is
-// empty, . or .. would change the route, so it is an error that matches ErrInvalidConfig and
-// names the placeholder, and no request.
+// segment of the path, escaped, with its : as it is. An instance that is empty, . or .., or holds a
+// character that no escaping keeps in one segment, such as a / or a %, would change the route, so
+// it is an error that matches ErrInvalidConfig and names the placeholder, and no request.
 func TestResourceInstanceKeysInThePath(t *testing.T) {
 	ok := mockpermit.Reply{Body: instanceBody}
 	methods := []struct {
@@ -284,9 +284,7 @@ func TestResourceInstanceKeysInThePath(t *testing.T) {
 	const instances = "/v2/facts/p/e/resource_instances/"
 	for key, want := range map[string]string{
 		"document:doc-1":                      instances + "document:doc-1",
-		"document:a/b":                        instances + "document:a%2Fb",
-		"document:50%":                        instances + "document:50%25",
-		"a b?c#d;e,f":                         instances + "a%20b%3Fc%23d%3Be%2Cf",
+		"a b|c;e,f":                           instances + "a%20b%7Cc%3Be%2Cf",
 		fixtures.UUIDKey:                      instances + fixtures.UUIDKey,
 		".hidden":                             instances + ".hidden",
 		"document:é" + fixtures.LineSeparator: instances + "document:%C3%A9%E2%80%A8",
@@ -302,7 +300,9 @@ func TestResourceInstanceKeysInThePath(t *testing.T) {
 			}
 		}
 	}
-	for _, key := range []string{"", ".", ".."} {
+	for _, key := range []string{
+		"", ".", "..", "document:a/b", "document:50%", "a b?c#d;e,f",
+	} {
 		for _, m := range methods {
 			api := mockpermit.NewAPI(t)
 			err := m.call(instanceClient(t, api), key)

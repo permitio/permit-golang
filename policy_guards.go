@@ -31,13 +31,14 @@ const (
 // change them before they are generally available, as the Early access section of the README
 // says. A call that the API no longer accepts returns the API's error.
 //
-// A method that acts on one scope takes its key or its ID, such as production, and sends it as
-// one segment of the path, escaped: a key that holds a / or a % names that scope, not another
-// route. Its calls need no scope of the client: they send no lookup of the scope of the API key,
-// and fill in no project and no environment from [WithScope], so they work with an
-// organization-level API key, whose scope has neither. Each method needs an organization-level
-// API key; the API answers a key of a narrower level with an error status, such as 403, which
-// the call returns as an [Error] that matches [ErrForbidden].
+// A method that acts on one scope takes its key or its ID, such as production, and sends it as one
+// segment of the path, escaped; a key that holds a /, a ?, a #, a %, a backslash or a control
+// character, which no escaping keeps in one segment, is an error that matches [ErrInvalidConfig],
+// and the call sends no request. Its calls need no scope of the client: they send no lookup of the
+// scope of the API key, and fill in no project and no environment from [WithScope], so they work
+// with an organization-level API key, whose scope has neither. Each method needs an
+// organization-level API key; the API answers a key of a narrower level with an error status, such
+// as 403, which the call returns as an [Error] that matches [ErrForbidden].
 type PolicyGuardsService struct {
 	client *Client
 }

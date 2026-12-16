@@ -128,12 +128,11 @@ func validationOf(body string) []permit.ValidationError {
 	return fields
 }
 
-// projectCases returns the wire cases of the projects of the organization. Each sends one
-// request to the API, and none needs the scope of the client: the runner gives the client a
-// scope for the routes with {proj_id}, which the calls do not read, as they take the project.
-// The keys of the projects hold characters that the path escapes, a slash, a percent sign and a
-// letter outside ASCII, as a/b and 50%é do, and one key has a leading dot, .hidden, which the
-// path sends as it is.
+// projectCases returns the wire cases of the projects of the organization. Each sends one request
+// to the API, and none needs the scope of the client: the runner gives the client a scope for the
+// routes with {proj_id}, which the calls do not read, as they take the project. The keys of the
+// projects hold characters that the path escapes, a space, a | and a letter outside ASCII, as a b
+// and 50|é do, and one key has a leading dot, .hidden, which the path sends as it is.
 func projectCases() []wireCase {
 	forbidden := func(op, method, route string) *permit.Error {
 		e := projectError(op, method, route, http.StatusForbidden, projectForbiddenBody)
@@ -192,9 +191,9 @@ func projectCases() []wireCase {
 			Route:  "GET /v2/projects/{proj_id}",
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.Projects.Get(ctx, "a/b")
+				return c.Projects.Get(ctx, "a b")
 			},
-			Request:    wireRequest{RawPath: "/v2/projects/a%2Fb"},
+			Request:    wireRequest{RawPath: "/v2/projects/a%20b"},
 			Reply:      mockpermit.Reply{Body: replyFixture("get_project.200.json")},
 			WantResult: fixtureProject(),
 			ErrorReply: mockpermit.Reply{Status: http.StatusNotFound, Body: projectNotFoundBody},
@@ -220,14 +219,14 @@ func projectCases() []wireCase {
 			Route:  "PATCH /v2/projects/{proj_id}",
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.Projects.Update(ctx, "50%é", models.ProjectUpdate{
+				return c.Projects.Update(ctx, "50|é", models.ProjectUpdate{
 					Name:        "Renamed project",
 					Description: models.Null[string](),
 					Settings:    models.Some(models.Attributes{"limit": 10}),
 				})
 			},
 			Request: wireRequest{
-				RawPath: "/v2/projects/50%25%C3%A9",
+				RawPath: "/v2/projects/50%7C%C3%A9",
 				Body:    `{"name":"Renamed project","description":null,"settings":{"limit":10}}`,
 			},
 			Reply:      mockpermit.Reply{Body: replyFixture("update_project.200.json")},

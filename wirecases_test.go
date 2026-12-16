@@ -89,9 +89,9 @@ var wireModes = []wireMode{apiMode, pdpMode, factsViaPDPMode}
 // wireRequest is the request a case expects its method to send.
 type wireRequest struct {
 	// RawPath is the path as the client sends it to the API, with its escapes, such as
-	// /v2/facts/p/e/users/a%2Fb, where wireProject and wireEnvironment fill {proj_id} and
+	// /v2/facts/p/e/users/a%20b, where wireProject and wireEnvironment fill {proj_id} and
 	// {env_id} for a method that takes neither. In factsViaPDPMode, the runner expects the path
-	// under /facts, such as /facts/users/a%2Fb.
+	// under /facts, such as /facts/users/a%20b.
 	RawPath string
 
 	// RawQuery is the query without the "?", or empty when the method sends none.
@@ -822,7 +822,7 @@ func checkWireCase(c wireCase) []string {
 	}
 	if !strings.HasPrefix(c.Request.RawPath, "/") {
 		problems = append(problems,
-			"Request.RawPath must be the path the method sends, such as /v2/facts/p/e/users/a%2Fb")
+			"Request.RawPath must be the path the method sends, such as /v2/facts/p/e/users/a%20b")
 	}
 	if c.WantResult == nil {
 		problems = append(problems, "WantResult must be the result the method returns for "+

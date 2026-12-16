@@ -84,11 +84,11 @@ func firstRelations(seq iter.Seq2[models.RelationRead, error], n int,
 }
 
 // relationCases returns the wire cases of the relations of a resource. Each sends one request to
-// the API, along a route that the runner's scope fills, p and e, as WithScope gives it. The keys
-// of the resources and of the relations hold characters that the path escapes, a slash, a percent
-// sign and a letter outside ASCII, as a/b and 50%é do; a key has a leading dot, .hidden, and
-// another the shape of a UUID, which the path sends as they are. The list's reply is the
-// paginated object, whose counts the page holds.
+// the API, along a route that the runner's scope fills, p and e, as WithScope gives it. The keys of
+// the resources and of the relations hold characters that the path escapes, a space, a | and a
+// letter outside ASCII, as a b and 50|é do; a key has a leading dot, .hidden, and another the shape
+// of a UUID, which the path sends as they are. The list's reply is the paginated object, whose
+// counts the page holds.
 func relationCases() []wireCase {
 	const (
 		relationsRoute = "/v2/schema/{proj_id}/{env_id}/resources/{resource_id}/relations"
@@ -119,11 +119,11 @@ func relationCases() []wireCase {
 			Route:  "GET " + relationsRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.ResourceRelations.List(ctx, "a/b",
+				return c.ResourceRelations.List(ctx, "a b",
 					&permit.ListOptions{Page: 1, PerPage: 10})
 			},
 			Request: wireRequest{
-				RawPath:  "/v2/schema/p/e/resources/a%2Fb/relations",
+				RawPath:  "/v2/schema/p/e/resources/a%20b/relations",
 				RawQuery: "page=1&per_page=10",
 			},
 			Reply: mockpermit.Reply{Body: replyFixture("list_resource_relations.200.json")},
@@ -157,9 +157,9 @@ func relationCases() []wireCase {
 			Route:  "GET " + relationRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.ResourceRelations.Get(ctx, "document", "50%é")
+				return c.ResourceRelations.Get(ctx, "document", "50|é")
 			},
-			Request:    wireRequest{RawPath: document + "/50%25%C3%A9"},
+			Request:    wireRequest{RawPath: document + "/50%7C%C3%A9"},
 			Reply:      mockpermit.Reply{Body: replyFixture("get_resource_relation.200.json")},
 			WantResult: fixtureRelation(),
 			ErrorReply: mockpermit.Reply{Status: http.StatusNotFound, Body: relationNotFoundBody},

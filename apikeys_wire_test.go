@@ -132,11 +132,10 @@ func rotatedAPIKey() *models.APIKeyRead {
 }
 
 // apiKeyCases returns the wire cases of the API keys. Each sends one request to the API, and none
-// needs the scope of the client: the runner gives the client a scope for the route with
-// {proj_id} and {env_id}, which GetEnvironmentKey does not read, as it takes the project and the
-// environment. The keys and IDs hold characters that the path escapes, a slash, a percent sign
-// and a letter outside ASCII, as a/b and 50%é do, and one ID has a leading dot, .hidden, which
-// the path sends as it is.
+// needs the scope of the client: the runner gives the client a scope for the route with {proj_id}
+// and {env_id}, which GetEnvironmentKey does not read, as it takes the project and the environment.
+// The keys and IDs hold characters that the path escapes, a space, a | and a letter outside ASCII,
+// as a b and 50|é do, and one ID has a leading dot, .hidden, which the path sends as it is.
 func apiKeyCases() []wireCase {
 	forbidden := func(op, method, route string) *permit.Error {
 		e := projectError(op, method, route, http.StatusForbidden, apiKeyForbiddenBody)
@@ -167,9 +166,9 @@ func apiKeyCases() []wireCase {
 			Route:  "GET /v2/api-key/{proj_id}/{env_id}",
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.APIKeys.GetEnvironmentKey(ctx, "a/b", "50%é")
+				return c.APIKeys.GetEnvironmentKey(ctx, "a b", "50|é")
 			},
-			Request:    wireRequest{RawPath: "/v2/api-key/a%2Fb/50%25%C3%A9"},
+			Request:    wireRequest{RawPath: "/v2/api-key/a%20b/50%7C%C3%A9"},
 			Reply:      mockpermit.Reply{Body: replyFixture("get_environment_api_key.200.json")},
 			WantResult: fixtureEnvironmentKey(),
 			ErrorReply: mockpermit.Reply{
@@ -220,9 +219,9 @@ func apiKeyCases() []wireCase {
 			Route:  "GET /v2/api-key/{api_key_id}",
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.APIKeys.Get(ctx, "50%é")
+				return c.APIKeys.Get(ctx, "50|é")
 			},
-			Request:    wireRequest{RawPath: "/v2/api-key/50%25%C3%A9"},
+			Request:    wireRequest{RawPath: "/v2/api-key/50%7C%C3%A9"},
 			Reply:      mockpermit.Reply{Body: replyFixture("get_api_key.200.json")},
 			WantResult: fixtureAPIKey(),
 			ErrorReply: mockpermit.Reply{Status: http.StatusNotFound, Body: apiKeyNotFoundBody},
@@ -265,9 +264,9 @@ func apiKeyCases() []wireCase {
 			Route:  "POST /v2/api-key/{api_key_id}/rotate-secret",
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.APIKeys.RotateSecret(ctx, "a/b")
+				return c.APIKeys.RotateSecret(ctx, "a b")
 			},
-			Request:    wireRequest{RawPath: "/v2/api-key/a%2Fb/rotate-secret"},
+			Request:    wireRequest{RawPath: "/v2/api-key/a%20b/rotate-secret"},
 			Reply:      mockpermit.Reply{Body: replyFixture("rotate_api_key.200.json")},
 			WantResult: rotatedAPIKey(),
 			ErrorReply: mockpermit.Reply{Status: http.StatusNotFound, Body: apiKeyNotFoundBody},

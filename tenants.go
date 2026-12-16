@@ -25,9 +25,10 @@ const (
 // TenantsService lists, reads, creates, changes and deletes the tenants of an environment, and
 // lists, adds and removes the users in a tenant; it also creates and deletes tenants in bulk;
 // [Client.Tenants] holds it. A method that acts on one tenant takes its key or its ID, such as
-// tenant-a, and one that acts on a user in it the key or the ID of the user too, such as alice,
-// and sends each as one segment of the path, escaped: a key that holds a / or a % names that
-// tenant or that user, not another route.
+// tenant-a, and one that acts on a user in it the key or the ID of the user too, such as alice, and
+// sends each as one segment of the path, escaped; a key that holds a /, a ?, a #, a %, a backslash
+// or a control character, which no escaping keeps in one segment, is an error that matches
+// [ErrInvalidConfig], and the call sends no request.
 //
 // Its calls are calls of the facts API. By default they go to the Permit API, under
 // /v2/facts/{proj_id}/{env_id}/tenants, or /v2/facts/{proj_id}/{env_id}/bulk/tenants for the

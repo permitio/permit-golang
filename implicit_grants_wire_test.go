@@ -33,12 +33,12 @@ func fixtureImplicitGrant() *models.DerivedRoleRuleRead {
 }
 
 // implicitGrantCases returns the wire cases of the implicit grants of a role of a resource. Each
-// sends one request to the API, along a route that the runner's scope fills, p and e, as
-// WithScope gives it. The keys of the resources and of the roles hold characters that the path
-// escapes, a slash, a percent sign and a letter outside ASCII, as a/b and 50%é do, and a key has
-// a leading dot, .hidden, which the path sends as it is; each method takes the key of the
-// resource first and that of the role second, as the route names them. A 404 to Delete is an
-// error that matches ErrNotFound, as its body names the rule to delete.
+// sends one request to the API, along a route that the runner's scope fills, p and e, as WithScope
+// gives it. The keys of the resources and of the roles hold characters that the path escapes, a
+// space, a | and a letter outside ASCII, as a b and 50|é do, and a key has a leading dot, .hidden,
+// which the path sends as it is; each method takes the key of the resource first and that of the
+// role second, as the route names them. A 404 to Delete is an error that matches ErrNotFound, as
+// its body names the rule to delete.
 func implicitGrantCases() []wireCase {
 	const (
 		grantsRoute = "/v2/schema/{proj_id}/{env_id}/resources/{resource_id}/roles/{role_id}/" +
@@ -66,13 +66,13 @@ func implicitGrantCases() []wireCase {
 			Route:  "POST " + grantsRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.ImplicitGrants.Create(ctx, ".hidden", "a/b", models.DerivedRoleRuleCreate{
+				return c.ImplicitGrants.Create(ctx, ".hidden", "a b", models.DerivedRoleRuleCreate{
 					Role: "owner", OnResource: "folder", LinkedByRelation: "parent",
 					When: &models.DerivationSettings{NoDirectRolesOnObject: true},
 				})
 			},
 			Request: wireRequest{
-				RawPath: schema + ".hidden/roles/a%2Fb/implicit_grants",
+				RawPath: schema + ".hidden/roles/a%20b/implicit_grants",
 				Body:    rule + `,"when":{"no_direct_roles_on_object":true}}`,
 			},
 			Reply:      mockpermit.Reply{Body: replyFixture("create_implicit_grant.200.json")},
@@ -88,13 +88,13 @@ func implicitGrantCases() []wireCase {
 			Route:  "DELETE " + grantsRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return wireNoResult{}, c.ImplicitGrants.Delete(ctx, "a/b", "50%é",
+				return wireNoResult{}, c.ImplicitGrants.Delete(ctx, "a b", "50|é",
 					models.DerivedRoleRuleDelete{
 						Role: "owner", OnResource: "folder", LinkedByRelation: "parent",
 					})
 			},
 			Request: wireRequest{
-				RawPath: schema + "a%2Fb/roles/50%25%C3%A9/implicit_grants", Body: rule + `}`,
+				RawPath: schema + "a%20b/roles/50%7C%C3%A9/implicit_grants", Body: rule + `}`,
 			},
 			Reply:      mockpermit.Reply{Status: http.StatusNoContent},
 			WantResult: wireNoResult{},
@@ -109,11 +109,11 @@ func implicitGrantCases() []wireCase {
 			Route:  "PUT " + conditionsRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.ImplicitGrants.UpdateConditions(ctx, "50%é", ".hidden",
+				return c.ImplicitGrants.UpdateConditions(ctx, "50|é", ".hidden",
 					models.DerivationSettings{NoDirectRolesOnObject: true})
 			},
 			Request: wireRequest{
-				RawPath: schema + "50%25%C3%A9/roles/.hidden/implicit_grants/conditions",
+				RawPath: schema + "50%7C%C3%A9/roles/.hidden/implicit_grants/conditions",
 				Body:    `{"no_direct_roles_on_object":true}`,
 			},
 			Reply: mockpermit.Reply{

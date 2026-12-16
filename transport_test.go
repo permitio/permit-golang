@@ -589,7 +589,7 @@ func TestCallsGoToTheirTarget(t *testing.T) {
 func TestRequestBodyAndQuery(t *testing.T) {
 	api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
 	api.Handle(route(opCreate), mockpermit.Reply{Status: 201, Body: `{"key":"a<b>"}`})
-	api.Handle(route(opGet), mockpermit.Reply{Body: `{"key":"a/b"}`})
+	api.Handle(route(opGet), mockpermit.Reply{Body: `{"key":"a b"}`})
 	c := wireClient(t, api, pdp)
 	var query wire.Query
 	query.AddStrings("user", []string{"a", "b c"})
@@ -599,7 +599,7 @@ func TestRequestBodyAndQuery(t *testing.T) {
 	if err != nil || created.Key != "a<b>" {
 		t.Fatalf("do returned %v, %v", created, err)
 	}
-	if _, err := do[testObject](t.Context(), c, get("a/b")); err != nil {
+	if _, err := do[testObject](t.Context(), c, get("a b")); err != nil {
 		t.Fatal(err)
 	}
 	requests := api.Requests()
@@ -613,7 +613,7 @@ func TestRequestBodyAndQuery(t *testing.T) {
 		t.Errorf("the request has the body %s, the query %q and the Content-Type %q", sent.Body,
 			sent.RawQuery, sent.Header.Get("Content-Type"))
 	}
-	if got := requests[1]; got.RawPath != "/__test/objects/a%2Fb" || got.RawQuery != "" ||
+	if got := requests[1]; got.RawPath != "/__test/objects/a%20b" || got.RawQuery != "" ||
 		len(got.Body) != 0 || got.Header.Get("Content-Type") != "" {
 		t.Errorf("the GET went to %s?%s with the body %q and the Content-Type %q", got.RawPath,
 			got.RawQuery, got.Body, got.Header.Get("Content-Type"))
@@ -631,8 +631,9 @@ func (c *countingTransport) RoundTrip(*http.Request) (*http.Response, error) {
 }
 
 // TestCallsThatSendNothing checks the calls that fail before a request: a path parameter that is
-// empty, . or .., which matches ErrInvalidConfig and names the placeholder, a body that cannot
-// be JSON, and an operation that the registry does not hold. None sends a request.
+// empty, . or .., or holds a character that no escaping keeps in one segment, which matches
+// ErrInvalidConfig and names the placeholder, a body that cannot be JSON, and an operation that
+// the registry does not hold. None sends a request.
 func TestCallsThatSendNothing(t *testing.T) {
 	counter := &countingTransport{}
 	c := urlClient(t, canary.Key("nothing"), codeURL,
@@ -650,6 +651,7 @@ func TestCallsThatSendNothing(t *testing.T) {
 		{"an empty parameter", get(""), pathError(validate.PathSegmentEmpty), true},
 		{"a dot", get("."), pathError(validate.PathSegmentDot), true},
 		{"two dots", get(".."), pathError(validate.PathSegmentDot), true},
+		{"a slash", get("a/b"), pathError(validate.PathSegmentUnsendable), true},
 		{
 			"a missing parameter",
 			request{op: opGet.ID, target: apiTarget},

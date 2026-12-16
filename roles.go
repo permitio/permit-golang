@@ -23,12 +23,13 @@ const (
 )
 
 // RolesService lists, reads, creates, changes and deletes the roles of an environment, such as
-// editor, grants permissions to them and removes permissions from them, reads the ancestors and
-// the descendants of a role, and creates or replaces many roles at once; [Client.Roles] holds it.
-// A method that acts on one role takes its key or its ID, such as editor, and sends it as one
-// segment of the path, escaped: a key that holds a / or a % names that role, not another route. A
-// role extends other roles with the Extends of its create or its update, such as
-// [models.RoleUpdate]; no method adds or removes one role that it extends.
+// editor, grants permissions to them and removes permissions from them, reads the ancestors and the
+// descendants of a role, and creates or replaces many roles at once; [Client.Roles] holds it. A
+// method that acts on one role takes its key or its ID, such as editor, and sends it as one segment
+// of the path, escaped; a key that holds a /, a ?, a #, a %, a backslash or a control character,
+// which no escaping keeps in one segment, is an error that matches [ErrInvalidConfig], and the call
+// sends no request. A role extends other roles with the Extends of its create or its update, such
+// as [models.RoleUpdate]; no method adds or removes one role that it extends.
 //
 // A role's attributes are a [models.Attributes], whose values may be of any JSON type, such as a
 // number or an object, each number kept as a json.Number with every digit of the reply.

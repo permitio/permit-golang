@@ -25,11 +25,12 @@ const (
 // [models.ElementsUserInviteCreate] says.
 //
 // A method that acts on one invite takes it as userInviteID, such as the ID of the invite that
-// Create returns, and sends it as it is given, as one segment of the path, escaped: a value that
-// holds a / or a % names that invite, not another route. The API's documentation says that the
-// path takes "Either the unique id of the user_invite, or the URL-friendly key of the
-// user_invite", but the API finds an invite by its ID only: it answers the key of an invite with
-// 404.
+// Create returns, and sends it as it is given, as one segment of the path, escaped; a value that
+// holds a /, a ?, a #, a %, a backslash or a control character, which no escaping keeps in one
+// segment, is an error that matches [ErrInvalidConfig], and the call sends no request. The API's
+// documentation says that the path takes "Either the unique id of the user_invite, or the
+// URL-friendly key of the user_invite", but the API finds an invite by its ID only: it answers the
+// key of an invite with 404.
 //
 // The routes of the invites start with /v2/facts/, as those of the facts API do, but the client
 // sends them to the API in both modes: a client with [WithFactsViaPDP] sends them to the API too,

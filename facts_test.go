@@ -94,20 +94,20 @@ func deleteObject(ctx context.Context, f facts, key string) error {
 // /v2/facts with the project and the environment of the client's scope, and not to the PDP.
 func TestFactsGoToTheAPI(t *testing.T) {
 	api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
-	api.Handle(apiUpdateRoute, mockpermit.Reply{Body: `{"key":"a/b"}`})
+	api.Handle(apiUpdateRoute, mockpermit.Reply{Body: `{"key":"a b"}`})
 	c := factsClient(t, api, pdp, WithScope("my-project", "production"))
-	got, err := update(t.Context(), facts{client: c}, "a/b")
-	if err != nil || got.Key != "a/b" {
+	got, err := update(t.Context(), facts{client: c}, "a b")
+	if err != nil || got.Key != "a b" {
 		t.Fatalf("the call returned %+v, %v", got, err)
 	}
 	requests := api.Requests()
 	if len(requests) != 1 {
 		t.Fatalf("the API got %d requests, want 1", len(requests))
 	}
-	if want := "/__test/v2/facts/my-project/production/objects/a%2Fb"; requests[0].RawPath != want {
+	if want := "/__test/v2/facts/my-project/production/objects/a%20b"; requests[0].RawPath != want {
 		t.Errorf("the call went to %s, want %s", requests[0].RawPath, want)
 	}
-	requests[0].ExpectJSON(t, `{"key":"a/b"}`)
+	requests[0].ExpectJSON(t, `{"key":"a b"}`)
 	pdp.AssertUntouched()
 }
 
@@ -116,13 +116,13 @@ func TestFactsGoToTheAPI(t *testing.T) {
 // not even a lookup of the scope, which the call does not need.
 func TestFactsGoToThePDPContainer(t *testing.T) {
 	api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
-	pdp.Handle(pdpUpdateRoute, mockpermit.Reply{Body: `{"key":"a/b"}`})
+	pdp.Handle(pdpUpdateRoute, mockpermit.Reply{Body: `{"key":"a b"}`})
 	pdp.Handle("DELETE /__test/facts/objects/{object_id}",
 		mockpermit.Reply{Status: http.StatusNoContent})
 	c := factsClient(t, api, pdp, WithFactsViaPDP())
 	f := facts{client: c}
-	got, err := update(t.Context(), f, "a/b")
-	if err != nil || got.Key != "a/b" {
+	got, err := update(t.Context(), f, "a b")
+	if err != nil || got.Key != "a b" {
 		t.Fatalf("the call returned %+v, %v", got, err)
 	}
 	if err := deleteObject(t.Context(), f, "c"); err != nil {
@@ -133,14 +133,14 @@ func TestFactsGoToThePDPContainer(t *testing.T) {
 		t.Fatalf("the PDP got %d requests, want 2", len(requests))
 	}
 	for i, want := range []string{
-		"PATCH /__test/facts/objects/a%2Fb",
+		"PATCH /__test/facts/objects/a%20b",
 		"DELETE /__test/facts/objects/c",
 	} {
 		if got := requests[i].Method + " " + requests[i].RawPath; got != want {
 			t.Errorf("request %d is %s, want %s", i+1, got, want)
 		}
 	}
-	requests[0].ExpectJSON(t, `{"key":"a/b"}`)
+	requests[0].ExpectJSON(t, `{"key":"a b"}`)
 	api.AssertUntouched()
 }
 

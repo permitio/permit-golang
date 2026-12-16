@@ -240,10 +240,11 @@ func TestUsersScope(t *testing.T) {
 	})
 }
 
-// TestUserKeysInThePath checks that each method that names a user sends its key as one segment
-// of the path, escaped, whatever the key holds, before /roles for AssignRole and UnassignRole:
-// Sync the Key of the user that it sends. A key that is empty, . or .. would change the route, so
-// it is an error that matches ErrInvalidConfig and names the placeholder, and no request.
+// TestUserKeysInThePath checks that each method that names a user sends its key as one segment of
+// the path, escaped, before /roles for AssignRole and UnassignRole: Sync the Key of the user that
+// it sends. A key that is empty, . or .., or holds a character that no escaping keeps in one
+// segment, such as a / or a %, would change the route, so it is an error that matches
+// ErrInvalidConfig and names the placeholder, and no request.
 func TestUserKeysInThePath(t *testing.T) {
 	ok := mockpermit.Reply{Body: userBody}
 	methods := []struct {
@@ -298,9 +299,7 @@ func TestUserKeysInThePath(t *testing.T) {
 		},
 	}
 	for key, want := range map[string]string{
-		"a/b":                 "/v2/facts/p/e/users/a%2Fb",
-		"50%":                 "/v2/facts/p/e/users/50%25",
-		"a b?c#d":             "/v2/facts/p/e/users/a%20b%3Fc%23d",
+		"a b|c;d":             "/v2/facts/p/e/users/a%20b%7Cc%3Bd",
 		"idp|a+b@example.com": "/v2/facts/p/e/users/idp%7Ca+b@example.com",
 		fixtures.UUIDKey:      "/v2/facts/p/e/users/" + fixtures.UUIDKey,
 		".hidden":             "/v2/facts/p/e/users/.hidden",
@@ -320,7 +319,7 @@ func TestUserKeysInThePath(t *testing.T) {
 			}
 		}
 	}
-	for _, key := range []string{"", ".", ".."} {
+	for _, key := range []string{"", ".", "..", "a/b", "50%", "a b?c#d"} {
 		for _, m := range methods {
 			api := mockpermit.NewAPI(t)
 			err := m.call(userClient(t, api), key)
@@ -331,6 +330,37 @@ func TestUserKeysInThePath(t *testing.T) {
 			api.AssertUntouched()
 		}
 	}
+}
+
+// TestUnsendableUserKeySendsNothing checks that a key that no escaping keeps in one segment of the
+// path is an error that matches ErrInvalidConfig, names the placeholder and the rule
+// path.segment.unsendable, and sends no request: a get through the API of the user a/b, which
+// the API would route as the path a/b, and a sync through the PDP container of the user
+// alice?x, which the container would forward as the user alice.
+func TestUnsendableUserKeySendsNothing(t *testing.T) {
+	t.Run("the API", func(t *testing.T) {
+		api := mockpermit.NewAPI(t)
+		_, err := userClient(t, api).Users.Get(t.Context(), "a/b")
+		want := "permit: invalid configuration: get_user: {user_id} of " +
+			"/v2/facts/{proj_id}/{env_id}/users/{user_id}: " +
+			validate.PathSegmentUnsendable.Message
+		if !errors.Is(err, ErrInvalidConfig) || err == nil || err.Error() != want {
+			t.Errorf("Get returned %v, want %q", err, want)
+		}
+		api.AssertUntouched()
+	})
+	t.Run("the PDP container", func(t *testing.T) {
+		api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
+		c := decisionClient(t, api, pdp, WithFactsViaPDP())
+		_, err := c.Users.Sync(t.Context(), models.UserCreate{Key: "alice?x"})
+		want := "permit: invalid configuration: replace_user: {user_id} of " +
+			"/facts/users/{user_id}: " + validate.PathSegmentUnsendable.Message
+		if !errors.Is(err, ErrInvalidConfig) || err == nil || err.Error() != want {
+			t.Errorf("Sync returned %v, want %q", err, want)
+		}
+		pdp.AssertUntouched()
+		api.AssertUntouched()
+	})
 }
 
 // TestDeleteUserThatIsGone checks that Delete returns nil for a 404 of the API, with or without

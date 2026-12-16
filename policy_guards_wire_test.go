@@ -82,11 +82,11 @@ func listedPolicyGuardRules() []models.PolicyGuardRuleRead {
 	}
 }
 
-// policyGuardCases returns the wire cases of the policy guards of the organization. Each sends
-// one request to the API, and none needs the scope of the client, as the routes name no project
-// and no environment. The keys of the scopes hold characters that the path escapes, a slash, a
-// percent sign and a letter outside ASCII, as a/b and 50%é do, and one key has a leading dot,
-// .hidden, which the path sends as it is.
+// policyGuardCases returns the wire cases of the policy guards of the organization. Each sends one
+// request to the API, and none needs the scope of the client, as the routes name no project and no
+// environment. The keys of the scopes hold characters that the path escapes, a space, a | and a
+// letter outside ASCII, as a b and 50|é do, and one key has a leading dot, .hidden, which the path
+// sends as it is.
 func policyGuardCases() []wireCase {
 	const (
 		scopes = "/v2/policy_guards/scopes"
@@ -155,9 +155,9 @@ func policyGuardCases() []wireCase {
 			Route:  "GET " + scope,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.PolicyGuards.GetScope(ctx, "a/b")
+				return c.PolicyGuards.GetScope(ctx, "a b")
 			},
-			Request:    wireRequest{RawPath: scopes + "/a%2Fb"},
+			Request:    wireRequest{RawPath: scopes + "/a%20b"},
 			Reply:      mockpermit.Reply{Body: replyFixture("get_policy_guard_scope.200.json")},
 			WantResult: fixtureScope(),
 			ErrorReply: mockpermit.Reply{
@@ -213,11 +213,11 @@ func policyGuardCases() []wireCase {
 			Route:  "POST " + scope + "/associate",
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.PolicyGuards.AssociateProject(ctx, "50%é", project,
+				return c.PolicyGuards.AssociateProject(ctx, "50|é", project,
 					&permit.TaskOptions{Wait: 1500 * time.Millisecond})
 			},
 			Request: wireRequest{
-				RawPath: scopes + "/50%25%C3%A9/associate", RawQuery: "wait=1.5",
+				RawPath: scopes + "/50%7C%C3%A9/associate", RawQuery: "wait=1.5",
 				Body: `{"project_id":"my-project"}`,
 			},
 			Reply: mockpermit.Reply{Body: replyFixture("associate_policy_guard_scope.200.json")},
@@ -279,10 +279,10 @@ func policyGuardCases() []wireCase {
 			Route:  "GET " + rules,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return firstOf(c.PolicyGuards.AllRules(ctx, "a/b", nil), 2)
+				return firstOf(c.PolicyGuards.AllRules(ctx, "a b", nil), 2)
 			},
 			Request: wireRequest{
-				RawPath: scopes + "/a%2Fb/rules", RawQuery: "page=1&per_page=100",
+				RawPath: scopes + "/a%20b/rules", RawQuery: "page=1&per_page=100",
 			},
 			Reply:      mockpermit.Reply{Body: replyFixture("list_policy_guard_rules.200.json")},
 			WantResult: listedPolicyGuardRules(),

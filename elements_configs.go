@@ -27,10 +27,11 @@ const (
 // may change them before they are generally available, and a call that the API no longer accepts
 // returns the API's error.
 //
-// A method that acts on one config takes its key or its ID, such as approvals, and sends it as
-// one segment of the path, escaped: a key that holds a / or a % names that config, not another
-// route. Delete sends it as the spec's route of the delete says, without the /config segment of
-// the other routes.
+// A method that acts on one config takes its key or its ID, such as approvals, and sends it as one
+// segment of the path, escaped; a key that holds a /, a ?, a #, a %, a backslash or a control
+// character, which no escaping keeps in one segment, is an error that matches [ErrInvalidConfig],
+// and the call sends no request. Delete sends it as the spec's route of the delete says, without
+// the /config segment of the other routes.
 //
 // The bearer token of a webhook is a [models.Secret]: Create and Update send its Value, and the
 // client adds each such token of at least 8 bytes to the credentials that its errors and its log

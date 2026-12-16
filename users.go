@@ -23,11 +23,12 @@ const (
 	opUnassignUserRole = "unassign_role_from_user"
 )
 
-// UsersService lists, reads, creates, syncs, changes and deletes the users of an environment,
-// and assigns and unassigns their roles; it also creates, replaces and deletes users in bulk;
-// [Client.Users] holds it. A method that acts on one user takes its key or its ID, such as
-// alice, and sends it as one segment of the path, escaped: a key that holds a / or a % names
-// that user, not another route.
+// UsersService lists, reads, creates, syncs, changes and deletes the users of an environment, and
+// assigns and unassigns their roles; it also creates, replaces and deletes users in bulk;
+// [Client.Users] holds it. A method that acts on one user takes its key or its ID, such as alice,
+// and sends it as one segment of the path, escaped; a key that holds a /, a ?, a #, a %, a
+// backslash or a control character, which no escaping keeps in one segment, is an error that
+// matches [ErrInvalidConfig], and the call sends no request.
 //
 // Its calls are calls of the facts API. By default they go to the Permit API, under
 // /v2/facts/{proj_id}/{env_id}/users, or /v2/facts/{proj_id}/{env_id}/bulk/users for the bulk

@@ -61,10 +61,13 @@ func TestPath(t *testing.T) {
 		want   string
 	}{
 		{userRoute, []string{"p", "e", "u"}, "/v2/facts/p/e/users/u"},
-		{userRoute, []string{"p", "e", "a/b"}, "/v2/facts/p/e/users/a%2Fb"},
-		{userRoute, []string{"p", "e", "100%"}, "/v2/facts/p/e/users/100%25"},
 		{userRoute, []string{"p", "e", "a b"}, "/v2/facts/p/e/users/a%20b"},
-		{userRoute, []string{"p", "e", "a?b#c;d,e"}, "/v2/facts/p/e/users/a%3Fb%23c%3Bd%2Ce"},
+		{userRoute, []string{"p", "e", "a|b"}, "/v2/facts/p/e/users/a%7Cb"},
+		{userRoute, []string{"p", "e", "é"}, "/v2/facts/p/e/users/%C3%A9"},
+		{userRoute, []string{"p", "e", "a:b"}, "/v2/facts/p/e/users/a:b"},
+		{userRoute, []string{"p", "e", "a@b"}, "/v2/facts/p/e/users/a@b"},
+		{userRoute, []string{"p", "e", "a+b"}, "/v2/facts/p/e/users/a+b"},
+		{userRoute, []string{"p", "e", "a;b,c"}, "/v2/facts/p/e/users/a%3Bb%2Cc"},
 		{userRoute, []string{"p", "e", "é" + fixtures.LineSeparator}, "/v2/facts/p/e/users/" +
 			"%C3%A9%E2%80%A8"},
 		{userRoute, []string{"p", "e", fixtures.UUIDKey}, "/v2/facts/p/e/users/" +
@@ -74,7 +77,6 @@ func TestPath(t *testing.T) {
 		{userRoute, []string{"p", "e", fixtures.HTMLSpecial}, "/v2/facts/p/e/users/%3C%3E&"},
 		{userRoute, []string{"p", "e", ".x"}, "/v2/facts/p/e/users/.x"},
 		{userRoute, []string{"p", "e", "..."}, "/v2/facts/p/e/users/..."},
-		{userRoute, []string{"p", "e", "../x"}, "/v2/facts/p/e/users/..%2Fx"},
 		{userRoute, []string{"p", "e", "a+b@c=d"}, "/v2/facts/p/e/users/a+b@c=d"},
 		{userRoute, []string{"p", "e", "\xff"}, "/v2/facts/p/e/users/%FF"},
 		{"/v2/api-key/scope", nil, "/v2/api-key/scope"},
@@ -117,6 +119,58 @@ func TestPathRejectsEmptyAndDotSegments(t *testing.T) {
 		}
 		if got != "" {
 			t.Errorf("Path(%q) returned the path %q with its error, want none", tc.values, got)
+		}
+	}
+}
+
+func TestPathRejectsUnsendableCharacters(t *testing.T) {
+	unsendable := validate.PathSegmentUnsendable
+	for _, tc := range []struct {
+		values      []string
+		placeholder string
+		rule        validate.Rule
+	}{
+		{[]string{"p", "e", "a/b"}, "user_id", unsendable},
+		{[]string{"p", "e", "a?b"}, "user_id", unsendable},
+		{[]string{"p", "e", "a#b"}, "user_id", unsendable},
+		{[]string{"p", "e", "100%"}, "user_id", unsendable},
+		{[]string{"p", "e", "a%2Fb"}, "user_id", unsendable},
+		{[]string{"p", "e", `a\b`}, "user_id", unsendable},
+		{[]string{"p", "e", "a\x00b"}, "user_id", unsendable},
+		{[]string{"p", "e", "a\tb"}, "user_id", unsendable},
+		{[]string{"p", "e", "alice\n"}, "user_id", unsendable},
+		{[]string{"p", "e", "a\rb"}, "user_id", unsendable},
+		{[]string{"p", "e", "a\x1fb"}, "user_id", unsendable},
+		{[]string{"p", "e", "a\x7fb"}, "user_id", unsendable},
+		{[]string{"p", "e", "../x"}, "user_id", unsendable},
+		{[]string{"a/b", "e", "u"}, "proj_id", unsendable},
+		{[]string{"p", "a?b", "u"}, "env_id", unsendable},
+		{[]string{"p", "a#b", ""}, "env_id", unsendable},
+		{[]string{"p", "", "a/b"}, "env_id", validate.PathSegmentEmpty},
+		{[]string{"p", "..", "a/b"}, "env_id", validate.PathSegmentDot},
+	} {
+		got, err := Path(userRoute, tc.values...)
+		pathErr, ok := errors.AsType[*PathError](err)
+		if !ok {
+			t.Errorf("Path(%q) = %q, %v; want a *PathError", tc.values, got, err)
+			continue
+		}
+		want := &PathError{Route: userRoute, Placeholder: tc.placeholder, Rule: tc.rule}
+		if diff := cmp.Diff(want, pathErr); diff != "" {
+			t.Errorf("Path(%q) returned another *PathError (-want +got):\n%s", tc.values, diff)
+		}
+		if got != "" {
+			t.Errorf("Path(%q) returned the path %q with its error, want none", tc.values, got)
+		}
+	}
+	for c := range rune(0x80) {
+		value := "a" + string(c) + "b"
+		_, err := Path(userRoute, "p", "e", value)
+		pathErr, rejected := errors.AsType[*PathError](err)
+		want := c < 0x20 || c == 0x7f || strings.ContainsRune(`/?#%\`, c)
+		if rejected != want || rejected && pathErr.Rule != unsendable {
+			t.Errorf("Path(%q) returned %v; want a *PathError with the rule %s: %t", value, err,
+				unsendable.ID, want)
 		}
 	}
 }
@@ -203,10 +257,14 @@ func FuzzPath(f *testing.F) {
 }
 
 // firstRejected reports whether Path rejects one of the values a and b, which fill {a_id} and
-// {b_id}, and names the placeholder of the first such value.
+// {b_id}, and names the placeholder of the first such value: one that is empty, . or .., or holds
+// a /, a ?, a #, a %, a backslash or a control character.
 func firstRejected(a, b string) (bool, string) {
 	for _, v := range []struct{ value, placeholder string }{{a, "a_id"}, {b, "b_id"}} {
-		if v.value == "" || v.value == "." || v.value == ".." {
+		if v.value == "" || v.value == "." || v.value == ".." ||
+			strings.ContainsFunc(v.value, func(c rune) bool {
+				return c < 0x20 || c == 0x7f || strings.ContainsRune(`/?#%\`, c)
+			}) {
 			return true, v.placeholder
 		}
 	}

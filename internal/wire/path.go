@@ -40,9 +40,10 @@ func Placeholders(route string) ([]string, error) {
 }
 
 // PathError is the error of a path parameter that the SDK does not send, as it would change the
-// request's route: an empty one, which would leave an empty segment, or . or .., which a server
-// or a proxy on the way may resolve as a step up or across the path. [Path] returns it before
-// anything is sent.
+// request's route: an empty one, which would leave an empty segment; . or .., which a server or a
+// proxy on the way may resolve as a step up or across the path; or one that holds a character
+// that no escaping keeps in one segment on the way to the API, as [Path] says. [Path] returns it
+// before anything is sent.
 type PathError struct {
 	// Route is the route template, such as /v2/facts/{proj_id}/{env_id}/users/{user_id}.
 	Route string
@@ -61,10 +62,16 @@ func (e *PathError) Error() string {
 
 // Path returns route, a route template that [Placeholders] accepts, with its placeholders
 // replaced by values, in order: the path as the request sends it. It escapes each value on its
-// own with url.PathEscape, so that a value stays one segment whatever it holds: a / becomes %2F,
-// a % becomes %25 and a space %20, such as /v2/facts/p/e/users/a%2Fb for the user key a/b. It
-// returns a *PathError when a value is empty, or is . or .., and an error when route is not a
-// route template or values has another number of values than route has placeholders.
+// own with url.PathEscape, such as /v2/facts/p/e/users/a%20b for the user key "a b": a space
+// becomes %20, a | %7C and an é %C3%A9, and a :, an @ and a + stay as they are.
+//
+// It returns a *PathError when a value is empty; when it is . or ..; and, after those checks,
+// when it holds a /, a ?, a #, a %, a backslash, a byte under 0x20 or 0x7F, with the rule
+// [validate.PathSegmentUnsendable], as no escaping keeps such a value in one segment on the way
+// to the API: the API decodes an escaped / before it routes a request, and the PDP container
+// forwards the path that it decoded, so that an escaped ?, # or % cuts or splits it. It returns
+// an error when route is not a route template or values has another number of values than route
+// has placeholders.
 func Path(route string, values ...string) (string, error) {
 	names, err := Placeholders(route)
 	if err != nil {
@@ -93,8 +100,20 @@ func Path(route string, values ...string) (string, error) {
 				Rule: validate.PathSegmentDot,
 			}
 		}
+		if strings.ContainsFunc(value, unsendable) {
+			return "", &PathError{
+				Route: route, Placeholder: names[next],
+				Rule: validate.PathSegmentUnsendable,
+			}
+		}
 		segments[i] = url.PathEscape(value)
 		next++
 	}
 	return strings.Join(segments, "/"), nil
+}
+
+// unsendable reports whether c is a character that no escaping keeps in one segment of a path on
+// the way to the API: a /, a ?, a #, a %, a backslash, or a control character under 0x20 or 0x7F.
+func unsendable(c rune) bool {
+	return c < 0x20 || c == 0x7f || strings.ContainsRune(`/?#%\`, c)
 }

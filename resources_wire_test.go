@@ -114,11 +114,11 @@ func firstResources(seq iter.Seq2[models.ResourceRead, error], n int,
 	return got, nil
 }
 
-// resourceCases returns the wire cases of the resources of an environment. Each sends one
-// request to the API, along a route that the runner's scope fills, p and e, as WithScope gives
-// it. The keys of the resources hold characters that the path escapes, a slash, a percent sign
-// and a letter outside ASCII, as a/b and 50%é do, and a key has a leading dot, .hidden, which
-// the path sends as it is; the search holds characters that the query escapes.
+// resourceCases returns the wire cases of the resources of an environment. Each sends one request
+// to the API, along a route that the runner's scope fills, p and e, as WithScope gives it. The keys
+// of the resources hold characters that the path escapes, a space, a | and a letter outside ASCII,
+// as a b and 50|é do, and a key has a leading dot, .hidden, which the path sends as it is; the
+// search holds characters that the query escapes.
 func resourceCases() []wireCase {
 	const (
 		resourcesRoute = "/v2/schema/{proj_id}/{env_id}/resources"
@@ -192,9 +192,9 @@ func resourceCases() []wireCase {
 			Route:  "GET " + resourceRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.Resources.Get(ctx, "a/b")
+				return c.Resources.Get(ctx, "a b")
 			},
-			Request:    wireRequest{RawPath: resourcesPath + "/a%2Fb"},
+			Request:    wireRequest{RawPath: resourcesPath + "/a%20b"},
 			Reply:      mockpermit.Reply{Body: replyFixture("get_resource.200.json")},
 			WantResult: fixtureResource(),
 			ErrorReply: mockpermit.Reply{Status: http.StatusNotFound, Body: resourceNotFoundBody},
@@ -220,10 +220,10 @@ func resourceCases() []wireCase {
 			Route:  "PUT " + resourceRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.Resources.Replace(ctx, "50%é", replacement())
+				return c.Resources.Replace(ctx, "50|é", replacement())
 			},
 			Request: wireRequest{
-				RawPath: resourcesPath + "/50%25%C3%A9", Body: replacementBody,
+				RawPath: resourcesPath + "/50%7C%C3%A9", Body: replacementBody,
 			},
 			Reply:      mockpermit.Reply{Body: replyFixture("replace_resource.200.json")},
 			WantResult: replacedResource(),
@@ -262,9 +262,9 @@ func resourceCases() []wireCase {
 			Route:  "DELETE " + resourceRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return wireNoResult{}, c.Resources.Delete(ctx, "a/b")
+				return wireNoResult{}, c.Resources.Delete(ctx, "a b")
 			},
-			Request:    wireRequest{RawPath: resourcesPath + "/a%2Fb"},
+			Request:    wireRequest{RawPath: resourcesPath + "/a%20b"},
 			Reply:      mockpermit.Reply{Status: http.StatusNoContent},
 			WantResult: wireNoResult{},
 			ErrorReply: mockpermit.Reply{Status: http.StatusForbidden, Body: resourceForbiddenBody},

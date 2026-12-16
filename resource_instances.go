@@ -24,13 +24,14 @@ const (
 // which a get of an instance cannot send as the instance's ID.
 const detailedInstanceID = "detailed"
 
-// ResourceInstancesService lists, reads, creates, changes and deletes the resource instances of
-// an environment, the objects of its resources in its tenants, such as the document doc-1 in the
-// tenant tenant-a, and lists them with their relationship tuples; it also creates or replaces,
-// and deletes, instances in bulk; [Client.ResourceInstances] holds it. A method that acts on one
-// instance takes the instance as <resource>:<key>, such as document:doc-1, or its ID, and sends
-// it as it is given, as one segment of the path, escaped, with its : as it is: an identifier that
-// holds a / or a % names that instance, not another route.
+// ResourceInstancesService lists, reads, creates, changes and deletes the resource instances of an
+// environment, the objects of its resources in its tenants, such as the document doc-1 in the
+// tenant tenant-a, and lists them with their relationship tuples; it also creates or replaces, and
+// deletes, instances in bulk; [Client.ResourceInstances] holds it. A method that acts on one
+// instance takes the instance as <resource>:<key>, such as document:doc-1, or its ID, and sends it
+// as it is given, as one segment of the path, escaped, with its : as it is; an identifier that
+// holds a /, a ?, a #, a %, a backslash or a control character, which no escaping keeps in one
+// segment, is an error that matches [ErrInvalidConfig], and the call sends no request.
 //
 // Its calls are calls of the facts API. By default they go to the Permit API, under
 // /v2/facts/{proj_id}/{env_id}/resource_instances, or

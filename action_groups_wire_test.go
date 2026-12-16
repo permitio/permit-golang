@@ -83,11 +83,11 @@ func firstActionGroups(seq iter.Seq2[models.ResourceActionGroupRead, error], n i
 }
 
 // actionGroupCases returns the wire cases of the action groups of a resource. Each sends one
-// request to the API, along a route that the runner's scope fills, p and e, as WithScope gives
-// it. The keys of the resources and of the action groups hold characters that the path escapes,
-// a slash, a percent sign and a letter outside ASCII, as a/b and 50%é do; a key has a leading
-// dot, .hidden, and another the shape of a UUID, which the path sends as they are. The route of
-// Delete is that of an action group, never that of an action of the resource.
+// request to the API, along a route that the runner's scope fills, p and e, as WithScope gives it.
+// The keys of the resources and of the action groups hold characters that the path escapes, a
+// space, a | and a letter outside ASCII, as a b and 50|é do; a key has a leading dot, .hidden, and
+// another the shape of a UUID, which the path sends as they are. The route of Delete is that of an
+// action group, never that of an action of the resource.
 func actionGroupCases() []wireCase {
 	const (
 		groupsRoute = "/v2/schema/{proj_id}/{env_id}/resources/{resource_id}/action_groups"
@@ -121,11 +121,11 @@ func actionGroupCases() []wireCase {
 			Route:  "GET " + groupsRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.ResourceActionGroups.List(ctx, "a/b",
+				return c.ResourceActionGroups.List(ctx, "a b",
 					&permit.ListOptions{Page: 2, PerPage: 10})
 			},
 			Request: wireRequest{
-				RawPath:  "/v2/schema/p/e/resources/a%2Fb/action_groups",
+				RawPath:  "/v2/schema/p/e/resources/a%20b/action_groups",
 				RawQuery: "page=2&per_page=10",
 			},
 			Reply: mockpermit.Reply{Body: replyFixture("list_resource_action_groups.200.json")},
@@ -162,9 +162,9 @@ func actionGroupCases() []wireCase {
 			Route:  "GET " + groupRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.ResourceActionGroups.Get(ctx, "document", "50%é")
+				return c.ResourceActionGroups.Get(ctx, "document", "50|é")
 			},
-			Request:    wireRequest{RawPath: document + "/50%25%C3%A9"},
+			Request:    wireRequest{RawPath: document + "/50%7C%C3%A9"},
 			Reply:      mockpermit.Reply{Body: replyFixture("get_resource_action_group.200.json")},
 			WantResult: fixtureActionGroup(),
 			ErrorReply: mockpermit.Reply{
@@ -205,14 +205,14 @@ func actionGroupCases() []wireCase {
 			Route:  "PATCH " + groupRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.ResourceActionGroups.Update(ctx, "document", "a/b",
+				return c.ResourceActionGroups.Update(ctx, "document", "a b",
 					models.ResourceActionGroupUpdate{
 						Name: "Renamed editing", Description: models.Null[string](),
 						Actions: []string{"read"},
 					})
 			},
 			Request: wireRequest{
-				RawPath: document + "/a%2Fb",
+				RawPath: document + "/a%20b",
 				Body:    `{"name":"Renamed editing","description":null,"actions":["read"]}`,
 			},
 			Reply: mockpermit.Reply{

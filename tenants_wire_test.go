@@ -82,11 +82,10 @@ func firstTenants(seq iter.Seq2[models.TenantRead, error], n int) ([]models.Tena
 }
 
 // tenantCases returns the wire cases of the tenants of an environment, each of which the runner
-// runs against the API, with its scope, and against the PDP container under /facts/tenants,
-// with WithFactsViaPDP. The keys of the tenants hold characters that the path escapes, a slash,
-// a percent sign and a letter outside ASCII, as a/b and 50%é do, and one key has a leading dot,
-// .hidden, which the path sends as it is. The cases of the users in a tenant are those of
-// tenantUserCases.
+// runs against the API, with its scope, and against the PDP container under /facts/tenants, with
+// WithFactsViaPDP. The keys of the tenants hold characters that the path escapes, a space, a | and
+// a letter outside ASCII, as a b and 50|é do, and one key has a leading dot, .hidden, which the
+// path sends as it is. The cases of the users in a tenant are those of tenantUserCases.
 func tenantCases() []wireCase {
 	const (
 		tenants = "/v2/facts/{proj_id}/{env_id}/tenants"
@@ -163,9 +162,9 @@ func tenantCases() []wireCase {
 			Route:  "GET " + tenant,
 			Modes:  both,
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.Tenants.Get(ctx, "a/b")
+				return c.Tenants.Get(ctx, "a b")
 			},
-			Request:    wireRequest{RawPath: "/v2/facts/p/e/tenants/a%2Fb"},
+			Request:    wireRequest{RawPath: "/v2/facts/p/e/tenants/a%20b"},
 			Reply:      mockpermit.Reply{Body: replyFixture("get_tenant.200.json")},
 			WantResult: fixtureTenant(),
 			ErrorReply: mockpermit.Reply{Status: http.StatusNotFound, Body: tenantNotFoundBody},
@@ -198,12 +197,12 @@ func tenantCases() []wireCase {
 			Route:  "PATCH " + tenant,
 			Modes:  both,
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.Tenants.Update(ctx, "50%é", models.TenantUpdate{
+				return c.Tenants.Update(ctx, "50|é", models.TenantUpdate{
 					Name: "Renamed Tenant A", Attributes: models.Null[models.Attributes](),
 				})
 			},
 			Request: wireRequest{
-				RawPath: "/v2/facts/p/e/tenants/50%25%C3%A9",
+				RawPath: "/v2/facts/p/e/tenants/50%7C%C3%A9",
 				Body:    `{"name":"Renamed Tenant A","attributes":null}`,
 			},
 			Reply: mockpermit.Reply{
@@ -241,11 +240,11 @@ const (
 		`"msg":"field required","type":"value_error.missing"}]}`
 )
 
-// tenantUserCases returns the wire cases of the users in a tenant, in both modes, with the error
-// of a 403 that forbidden returns. The keys of the tenants and of the users hold characters that
-// the path escapes, a slash, a percent sign, a letter outside ASCII and a |, as a/b, 50%é and
-// idp|dave@example.com do, and one key has a leading dot, .hidden, which the path sends as it is:
-// a removal sends one of them in each of its two keys.
+// tenantUserCases returns the wire cases of the users in a tenant, in both modes, with the error of
+// a 403 that forbidden returns. The keys of the tenants and of the users hold characters that the
+// path escapes, a space, a letter outside ASCII and a |, as a b, 50|é and idp|dave@example.com do,
+// and one key has a leading dot, .hidden, which the path sends as it is: a removal sends one of
+// them in each of its two keys.
 func tenantUserCases(forbidden func(op, method, route string) *permit.Error) []wireCase {
 	const (
 		users = "/v2/facts/{proj_id}/{env_id}/tenants/{tenant_id}/users"
@@ -269,13 +268,13 @@ func tenantUserCases(forbidden func(op, method, route string) *permit.Error) []w
 			Route:  "GET " + users,
 			Modes:  both,
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.Tenants.ListUsers(ctx, "50%é", &permit.TenantUsersListOptions{
+				return c.Tenants.ListUsers(ctx, "50|é", &permit.TenantUsersListOptions{
 					ListOptions: permit.ListOptions{Page: 2, PerPage: 1},
 					Search:      "a&b c", Role: "viewer",
 				})
 			},
 			Request: wireRequest{
-				RawPath:  "/v2/facts/p/e/tenants/50%25%C3%A9/users",
+				RawPath:  "/v2/facts/p/e/tenants/50%7C%C3%A9/users",
 				RawQuery: "page=2&per_page=1&role=viewer&search=a%26b+c",
 			},
 			Reply: mockpermit.Reply{Body: replyFixture("list_tenant_users.200.json")},
@@ -307,11 +306,11 @@ func tenantUserCases(forbidden func(op, method, route string) *permit.Error) []w
 			Route:  "POST " + users,
 			Modes:  both,
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.Tenants.AddUser(ctx, "a/b",
+				return c.Tenants.AddUser(ctx, "a b",
 					models.UserCreate{Key: "erin", Email: "erin@example.com"})
 			},
 			Request: wireRequest{
-				RawPath: "/v2/facts/p/e/tenants/a%2Fb/users",
+				RawPath: "/v2/facts/p/e/tenants/a%20b/users",
 				Body:    `{"key":"erin","email":"erin@example.com"}`,
 			},
 			Reply:      mockpermit.Reply{Body: replyFixture("add_user_to_tenant.200.json")},
@@ -325,10 +324,10 @@ func tenantUserCases(forbidden func(op, method, route string) *permit.Error) []w
 			Route:  "DELETE " + user,
 			Modes:  both,
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return wireNoResult{}, c.Tenants.RemoveUser(ctx, "50%é", syncedKey)
+				return wireNoResult{}, c.Tenants.RemoveUser(ctx, "50|é", syncedKey)
 			},
 			Request: wireRequest{
-				RawPath: "/v2/facts/p/e/tenants/50%25%C3%A9/users/idp%7Cdave@example.com",
+				RawPath: "/v2/facts/p/e/tenants/50%7C%C3%A9/users/idp%7Cdave@example.com",
 			},
 			Reply:      mockpermit.Reply{Status: http.StatusNoContent},
 			WantResult: wireNoResult{},
@@ -341,9 +340,9 @@ func tenantUserCases(forbidden func(op, method, route string) *permit.Error) []w
 			Route:  "DELETE " + user,
 			Modes:  both,
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return wireNoResult{}, c.Tenants.RemoveUser(ctx, ".hidden", "a/b")
+				return wireNoResult{}, c.Tenants.RemoveUser(ctx, ".hidden", "a b")
 			},
-			Request:    wireRequest{RawPath: "/v2/facts/p/e/tenants/.hidden/users/a%2Fb"},
+			Request:    wireRequest{RawPath: "/v2/facts/p/e/tenants/.hidden/users/a%20b"},
 			Reply:      mockpermit.Reply{Status: http.StatusNoContent},
 			WantResult: wireNoResult{},
 			ErrorReply: mockpermit.Reply{

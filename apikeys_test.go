@@ -312,15 +312,15 @@ func TestAPIKeysNeedNoScope(t *testing.T) {
 	}
 }
 
-// TestAPIKeyIDsInThePath checks that each method that names an API key sends its ID as one
-// segment of the path, escaped, whatever the ID holds: a slash, a percent sign, a space, a
-// question mark and a hash, a letter outside ASCII, the shape of a UUID, a leading dot, and a
-// word that only looks like scope; and that GetEnvironmentKey sends the key of the project and
-// that of the environment so too. An ID or a key that is empty, . or .. would change the route,
-// so it is an error that matches ErrInvalidConfig and names the placeholder, and no request. The
-// API key ID scope would reach the route of the scope of the API key, so it is such an error
-// too, which says so, for each method that names an API key; GetEnvironmentKey sends the key
-// scope as it is, as its route has two segments after /v2/api-key.
+// TestAPIKeyIDsInThePath checks that each method that names an API key sends its ID as one segment
+// of the path, escaped, for IDs with a space, a | and a ;, a letter outside ASCII, the shape of a
+// UUID, a leading dot, and a word that only looks like scope; and that GetEnvironmentKey sends the
+// key of the project and that of the environment so too. An ID or a key that is empty, . or .., or
+// holds a character that no escaping keeps in one segment, such as a / or a %, would change the
+// route, so it is an error that matches ErrInvalidConfig and names the placeholder, and no request.
+// The API key ID scope would reach the route of the scope of the API key, so it is such an error
+// too, which says so, for each method that names an API key; GetEnvironmentKey sends the key scope
+// as it is, as its route has two segments after /v2/api-key.
 func TestAPIKeyIDsInThePath(t *testing.T) {
 	key := mockpermit.Reply{Body: apiKeyBody("k", "")}
 	methods := []struct {
@@ -367,16 +367,13 @@ func TestAPIKeyIDsInThePath(t *testing.T) {
 		},
 	}
 	for id, escaped := range map[string]string{
-		"a/b":            "a%2Fb",
-		"50%":            "50%25",
-		"a b?c#d":        "a%20b%3Fc%23d",
+		"a b|c;d":        "a%20b%7Cc%3Bd",
 		"é":              "%C3%A9",
 		fixtures.UUIDKey: fixtures.UUIDKey,
 		".hidden":        ".hidden",
 		"key.v2..x":      "key.v2..x",
 		"Scope":          "Scope",
 		"scopes":         "scopes",
-		"scope/":         "scope%2F",
 	} {
 		for _, m := range methods {
 			api := mockpermit.NewAPI(t)
@@ -390,7 +387,7 @@ func TestAPIKeyIDsInThePath(t *testing.T) {
 			}
 		}
 	}
-	for _, id := range []string{"", ".", ".."} {
+	for _, id := range []string{"", ".", "..", "a/b", "50%", "a b?c#d", "scope/"} {
 		for _, m := range methods {
 			api := mockpermit.NewAPI(t)
 			err := m.call(projectClient(t, api), id)

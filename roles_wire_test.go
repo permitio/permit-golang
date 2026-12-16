@@ -106,13 +106,13 @@ func firstRoles(seq iter.Seq2[models.RoleRead, error], n int) ([]models.RoleRead
 }
 
 // roleCases returns the wire cases of the roles of an environment. Each sends one request to the
-// API, along a route that the runner's scope fills, p and e, as WithScope gives it. The keys of
-// the roles hold characters that the path escapes, a slash, a percent sign and a letter outside
-// ASCII, as a/b and 50%é do, and a key has a leading dot, .hidden, which the path sends as it is;
-// the attribute filters hold one value of each type, and a string and the key of an attribute
-// that the query escapes. The replies of List, All and Get hold attributes whose values are
-// numbers and objects; that of Ancestors holds its roles in a JSON array, and that of Descendants
-// in the paginated object.
+// API, along a route that the runner's scope fills, p and e, as WithScope gives it. The keys of the
+// roles hold characters that the path escapes, a space, a | and a letter outside ASCII, as a b and
+// 50|é do, and a key has a leading dot, .hidden, which the path sends as it is; the attribute
+// filters hold one value of each type, and a string and the key of an attribute that the query
+// escapes. The replies of List, All and Get hold attributes whose values are numbers and objects;
+// that of Ancestors holds its roles in a JSON array, and that of Descendants in the paginated
+// object.
 func roleCases() []wireCase {
 	const (
 		rolesRoute       = "/v2/schema/{proj_id}/{env_id}/roles"
@@ -251,14 +251,14 @@ func roleCases() []wireCase {
 			Route:  "PATCH " + roleRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.Roles.Update(ctx, "a/b", models.RoleUpdate{
+				return c.Roles.Update(ctx, "a b", models.RoleUpdate{
 					Permissions: []string{}, Extends: []string{},
 					Attributes: models.Some(models.Attributes{"tier": "silver", "seats": 5}),
 					GrantedTo:  models.Null[models.DerivedRoleBlockEdit](),
 				})
 			},
 			Request: wireRequest{
-				RawPath: roles + "/a%2Fb",
+				RawPath: roles + "/a%20b",
 				Body: `{"permissions":[],"attributes":{"tier":"silver","seats":5},` +
 					`"extends":[],"granted_to":null}`,
 			},
@@ -276,9 +276,9 @@ func roleCases() []wireCase {
 			Route:  "DELETE " + roleRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return wireNoResult{}, c.Roles.Delete(ctx, "50%é")
+				return wireNoResult{}, c.Roles.Delete(ctx, "50|é")
 			},
-			Request:    wireRequest{RawPath: roles + "/50%25%C3%A9"},
+			Request:    wireRequest{RawPath: roles + "/50%7C%C3%A9"},
 			Reply:      mockpermit.Reply{Status: http.StatusNoContent},
 			WantResult: wireNoResult{},
 			ErrorReply: mockpermit.Reply{Status: http.StatusForbidden, Body: roleForbiddenBody},
@@ -290,10 +290,10 @@ func roleCases() []wireCase {
 			Route:  "POST " + permissionsRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.Roles.AssignPermissions(ctx, "a/b", []string{"document:share"})
+				return c.Roles.AssignPermissions(ctx, "a b", []string{"document:share"})
 			},
 			Request: wireRequest{
-				RawPath: roles + "/a%2Fb/permissions",
+				RawPath: roles + "/a%20b/permissions",
 				Body:    `{"permissions":["document:share"]}`,
 			},
 			Reply: mockpermit.Reply{Body: replyFixture("assign_permissions_to_role.200.json")},
@@ -330,9 +330,9 @@ func roleCases() []wireCase {
 			Route:  "GET " + ancestorsRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.Roles.Ancestors(ctx, "50%é")
+				return c.Roles.Ancestors(ctx, "50|é")
 			},
-			Request:    wireRequest{RawPath: roles + "/50%25%C3%A9/ancestors"},
+			Request:    wireRequest{RawPath: roles + "/50%7C%C3%A9/ancestors"},
 			Reply:      mockpermit.Reply{Body: replyFixture("get_role_ancestors.200.json")},
 			WantResult: []models.RoleRead{editor, viewer},
 			ErrorReply: mockpermit.Reply{Status: http.StatusNotFound, Body: roleNotFoundBody},
@@ -344,9 +344,9 @@ func roleCases() []wireCase {
 			Route:  "GET " + descendantsRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.Roles.Descendants(ctx, "a/b")
+				return c.Roles.Descendants(ctx, "a b")
 			},
-			Request:    wireRequest{RawPath: roles + "/a%2Fb/descendants"},
+			Request:    wireRequest{RawPath: roles + "/a%20b/descendants"},
 			Reply:      mockpermit.Reply{Body: replyFixture("get_role_descendants.200.json")},
 			WantResult: []models.RoleRead{editor, admin},
 			ErrorReply: mockpermit.Reply{Status: http.StatusForbidden, Body: roleForbiddenBody},

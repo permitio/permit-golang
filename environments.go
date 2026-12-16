@@ -21,10 +21,11 @@ const (
 )
 
 // EnvironmentsService lists, reads, creates, changes, copies and deletes the environments of a
-// project, and reads their statistics; [Client.Environments] holds it. Each method takes the key
-// or the ID of the project, such as my-project, and a method that acts on one environment takes
-// its key or its ID too, such as production. It sends each as one segment of the path, escaped:
-// a key that holds a / or a % names that project or that environment, not another route.
+// project, and reads their statistics; [Client.Environments] holds it. Each method takes the key or
+// the ID of the project, such as my-project, and a method that acts on one environment takes its
+// key or its ID too, such as production. It sends each as one segment of the path, escaped; a key
+// that holds a /, a ?, a #, a %, a backslash or a control character, which no escaping keeps in one
+// segment, is an error that matches [ErrInvalidConfig], and the call sends no request.
 //
 // Its calls need no scope: they send no lookup of the scope of the API key, and fill in no
 // project and no environment from [WithScope], so they act on the project that they name, also

@@ -21,12 +21,13 @@ const (
 )
 
 // ConditionSetsService lists, reads, creates, changes and deletes the condition sets of an
-// environment, and lists the ancestors and the descendants of a set; [Client.ConditionSets]
-// holds it. A condition set is a user set, the users whose attributes match its conditions, such
-// as the users whose age is above 18, or a resource set, the instances of a resource whose
-// attributes match them, as its [models.ConditionSetType] says. A method that acts on one set
-// takes its key or its ID, such as adults, and sends it as one segment of the path, escaped: a
-// key that holds a / or a % names that set, not another route.
+// environment, and lists the ancestors and the descendants of a set; [Client.ConditionSets] holds
+// it. A condition set is a user set, the users whose attributes match its conditions, such as the
+// users whose age is above 18, or a resource set, the instances of a resource whose attributes
+// match them, as its [models.ConditionSetType] says. A method that acts on one set takes its key or
+// its ID, such as adults, and sends it as one segment of the path, escaped; a key that holds a /, a
+// ?, a #, a %, a backslash or a control character, which no escaping keeps in one segment, is an
+// error that matches [ErrInvalidConfig], and the call sends no request.
 //
 // A set's conditions are a [models.Attributes], whose values may be of any JSON type, each number
 // kept as a json.Number with every digit of the reply. A set's type is an open enum: a reply that

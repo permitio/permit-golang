@@ -436,19 +436,17 @@ func TestResourceRolesUseTheScope(t *testing.T) {
 	})
 }
 
-// TestResourceRoleKeysInThePath checks that each method sends the key of the resource, and the
-// key of the role when it names one, each as one segment of the path, escaped, after the project
-// and the environment of the scope, whatever the key holds: escaped where the key holds a slash,
-// a percent sign, a space, a question mark and a hash, or a letter outside ASCII, and as it is
-// for the shape of a UUID, a leading dot and dots inside a key. A key that is empty, . or .. would
-// change the route, so it is an error that matches ErrInvalidConfig and names its placeholder, and
-// no request.
+// TestResourceRoleKeysInThePath checks that each method sends the key of the resource, and the key
+// of the role when it names one, each as one segment of the path, escaped, after the project and
+// the environment of the scope, escaped where the key holds a space, a | and a ;, or a letter
+// outside ASCII, and as it is for the shape of a UUID, a leading dot and dots inside a key. A key
+// that is empty, . or .., or holds a character that no escaping keeps in one segment, such as a /
+// or a %, would change the route, so it is an error that matches ErrInvalidConfig and names its
+// placeholder, and no request.
 func TestResourceRoleKeysInThePath(t *testing.T) {
 	const prefix = "/v2/schema/p/e/resources/"
 	for key, segment := range map[string]string{
-		"a/b":            "a%2Fb",
-		"50%":            "50%25",
-		"a b?c#d":        "a%20b%3Fc%23d",
+		"a b|c;d":        "a%20b%7Cc%3Bd",
 		"é":              "%C3%A9",
 		fixtures.UUIDKey: fixtures.UUIDKey,
 		".hidden":        ".hidden",
@@ -478,7 +476,7 @@ func TestResourceRoleKeysInThePath(t *testing.T) {
 			}
 		}
 	}
-	for _, key := range []string{"", ".", ".."} {
+	for _, key := range []string{"", ".", "..", "a/b", "50%", "a b?c#d"} {
 		for _, m := range resourceRoleCalls {
 			api := mockpermit.NewAPI(t)
 			c := resourceClient(t, api)

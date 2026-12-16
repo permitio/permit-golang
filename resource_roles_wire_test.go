@@ -109,12 +109,12 @@ func firstResourceRoles(seq iter.Seq2[models.ResourceRoleRead, error], n int,
 }
 
 // resourceRoleCases returns the wire cases of the roles of a resource. Each sends one request to
-// the API, along a route that the runner's scope fills, p and e, as WithScope gives it. The keys
-// of the resources and of the roles hold characters that the path escapes, a slash, a percent
-// sign and a letter outside ASCII, as a/b and 50%é do, and a key has a leading dot, .hidden,
-// which the path sends as it is. The replies of List, All and Get hold attributes whose values
-// are numbers and objects; that of Ancestors holds its roles in a JSON array, and that of
-// Descendants in the paginated object.
+// the API, along a route that the runner's scope fills, p and e, as WithScope gives it. The keys of
+// the resources and of the roles hold characters that the path escapes, a space, a | and a letter
+// outside ASCII, as a b and 50|é do, and a key has a leading dot, .hidden, which the path sends as
+// it is. The replies of List, All and Get hold attributes whose values are numbers and objects;
+// that of Ancestors holds its roles in a JSON array, and that of Descendants in the paginated
+// object.
 func resourceRoleCases() []wireCase {
 	const (
 		rolesRoute       = "/v2/schema/{proj_id}/{env_id}/resources/{resource_id}/roles"
@@ -164,10 +164,10 @@ func resourceRoleCases() []wireCase {
 			Route:  "GET " + rolesRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.ResourceRoles.List(ctx, "a/b", &permit.ListOptions{Page: 2, PerPage: 10})
+				return c.ResourceRoles.List(ctx, "a b", &permit.ListOptions{Page: 2, PerPage: 10})
 			},
 			Request: wireRequest{
-				RawPath: schema + "a%2Fb/roles", RawQuery: "page=2&per_page=10",
+				RawPath: schema + "a%20b/roles", RawQuery: "page=2&per_page=10",
 			},
 			Reply: mockpermit.Reply{Body: replyFixture("list_resource_roles.200.json")},
 			WantResult: &permit.Page[models.ResourceRoleRead]{
@@ -182,10 +182,10 @@ func resourceRoleCases() []wireCase {
 			Route:  "GET " + rolesRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return firstResourceRoles(c.ResourceRoles.All(ctx, "50%é", nil), 3)
+				return firstResourceRoles(c.ResourceRoles.All(ctx, "50|é", nil), 3)
 			},
 			Request: wireRequest{
-				RawPath: schema + "50%25%C3%A9/roles", RawQuery: "page=1&per_page=100",
+				RawPath: schema + "50%7C%C3%A9/roles", RawQuery: "page=1&per_page=100",
 			},
 			Reply:      mockpermit.Reply{Body: replyFixture("list_resource_roles.200.json")},
 			WantResult: listedResourceRoles(),
@@ -244,14 +244,14 @@ func resourceRoleCases() []wireCase {
 			Route:  "PATCH " + roleRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.ResourceRoles.Update(ctx, "document", "a/b", models.ResourceRoleUpdate{
+				return c.ResourceRoles.Update(ctx, "document", "a b", models.ResourceRoleUpdate{
 					Permissions: []string{}, Extends: []string{},
 					Attributes: models.Some(models.Attributes{"tier": "silver", "seats": 5}),
 					GrantedTo:  models.Null[models.DerivedRoleBlockEdit](),
 				})
 			},
 			Request: wireRequest{
-				RawPath: schema + "document/roles/a%2Fb",
+				RawPath: schema + "document/roles/a%20b",
 				Body: `{"permissions":[],"attributes":{"tier":"silver","seats":5},` +
 					`"extends":[],"granted_to":null}`,
 			},
@@ -269,9 +269,9 @@ func resourceRoleCases() []wireCase {
 			Route:  "DELETE " + roleRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return wireNoResult{}, c.ResourceRoles.Delete(ctx, "a/b", "50%é")
+				return wireNoResult{}, c.ResourceRoles.Delete(ctx, "a b", "50|é")
 			},
-			Request:    wireRequest{RawPath: schema + "a%2Fb/roles/50%25%C3%A9"},
+			Request:    wireRequest{RawPath: schema + "a%20b/roles/50%7C%C3%A9"},
 			Reply:      mockpermit.Reply{Status: http.StatusNoContent},
 			WantResult: wireNoResult{},
 			ErrorReply: mockpermit.Reply{
@@ -285,11 +285,11 @@ func resourceRoleCases() []wireCase {
 			Route:  "POST " + permissionsRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.ResourceRoles.AssignPermissions(ctx, "50%é", "editor",
+				return c.ResourceRoles.AssignPermissions(ctx, "50|é", "editor",
 					[]string{"share"})
 			},
 			Request: wireRequest{
-				RawPath: schema + "50%25%C3%A9/roles/editor/permissions",
+				RawPath: schema + "50%7C%C3%A9/roles/editor/permissions",
 				Body:    `{"permissions":["share"]}`,
 			},
 			Reply: mockpermit.Reply{
@@ -333,9 +333,9 @@ func resourceRoleCases() []wireCase {
 			Route:  "GET " + ancestorsRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.ResourceRoles.Ancestors(ctx, ".hidden", "50%é")
+				return c.ResourceRoles.Ancestors(ctx, ".hidden", "50|é")
 			},
-			Request: wireRequest{RawPath: schema + ".hidden/roles/50%25%C3%A9/ancestors"},
+			Request: wireRequest{RawPath: schema + ".hidden/roles/50%7C%C3%A9/ancestors"},
 			Reply: mockpermit.Reply{
 				Body: replyFixture("get_resource_role_ancestors.200.json"),
 			},
@@ -351,9 +351,9 @@ func resourceRoleCases() []wireCase {
 			Route:  "GET " + descendantsRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.ResourceRoles.Descendants(ctx, "a/b", ".hidden")
+				return c.ResourceRoles.Descendants(ctx, "a b", ".hidden")
 			},
-			Request: wireRequest{RawPath: schema + "a%2Fb/roles/.hidden/descendants"},
+			Request: wireRequest{RawPath: schema + "a%20b/roles/.hidden/descendants"},
 			Reply: mockpermit.Reply{
 				Body: replyFixture("get_resource_role_descendants.200.json"),
 			},

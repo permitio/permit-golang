@@ -17,9 +17,10 @@ const (
 )
 
 // ProjectsService lists, reads, creates, changes and deletes the projects of the organization of
-// the client's API key; [Client.Projects] holds it. A method that acts on one project takes its
-// key or its ID, such as my-project, and sends it as one segment of the path, escaped: a key that
-// holds a / or a % names that project, not another route.
+// the client's API key; [Client.Projects] holds it. A method that acts on one project takes its key
+// or its ID, such as my-project, and sends it as one segment of the path, escaped; a key that holds
+// a /, a ?, a #, a %, a backslash or a control character, which no escaping keeps in one segment,
+// is an error that matches [ErrInvalidConfig], and the call sends no request.
 //
 // Its calls need no scope: they send no lookup of the scope of the API key, and fill in no
 // project and no environment from [WithScope], so they work with an organization-level API key,

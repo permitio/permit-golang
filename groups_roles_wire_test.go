@@ -47,11 +47,11 @@ func listedGroupChildren() []models.GroupReadSchema {
 
 // groupRoleCases returns the wire cases of the roles of a group and of the groups assigned to a
 // group. Each sends one request to the API, along a route that the runner's scope fills, p and e,
-// as WithScope gives it. The instance keys of the groups in the path hold characters that the
-// path escapes, a slash, a percent sign and a letter outside ASCII, as a/b and 50%é do; one has a
-// leading dot, .hidden, and another the shape of a UUID, which the path sends as they are. The
-// bodies hold such keys too, which they send as they are. Each list's reply is the paginated
-// object, whose counts the page holds.
+// as WithScope gives it. The instance keys of the groups in the path hold characters that the path
+// escapes, a space, a | and a letter outside ASCII, as a b and 50|é do; one has a leading dot,
+// .hidden, and another the shape of a UUID, which the path sends as they are. The bodies hold such
+// keys too, which they send as they are. Each list's reply is the paginated object, whose counts
+// the page holds.
 func groupRoleCases() []wireCase {
 	const (
 		rolesRoute     = "/v2/schema/{proj_id}/{env_id}/groups/{group_instance_key}/roles"
@@ -91,9 +91,9 @@ func groupRoleCases() []wireCase {
 			Route:  "POST " + rolesRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.Groups.AssignRole(ctx, "a/b", role)
+				return c.Groups.AssignRole(ctx, "a b", role)
 			},
-			Request: wireRequest{RawPath: groups + "/a%2Fb/roles", Body: roleBody},
+			Request: wireRequest{RawPath: groups + "/a%20b/roles", Body: roleBody},
 			Reply:   mockpermit.Reply{Body: replyFixture("assign_role_to_group.200.json")},
 			WantResult: &models.GroupRead{
 				AssignedRoles: []string{"editor"}, GroupInstanceKey: "engineering",
@@ -147,10 +147,10 @@ func groupRoleCases() []wireCase {
 			Route:  "GET " + rolesRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return firstOf(c.Groups.AllRoles(ctx, "50%é", nil), 2)
+				return firstOf(c.Groups.AllRoles(ctx, "50|é", nil), 2)
 			},
 			Request: wireRequest{
-				RawPath: groups + "/50%25%C3%A9/roles", RawQuery: "page=1&per_page=100",
+				RawPath: groups + "/50%7C%C3%A9/roles", RawQuery: "page=1&per_page=100",
 			},
 			Reply:      mockpermit.Reply{Body: replyFixture("list_group_roles.200.json")},
 			WantResult: listedGroupRoles(),
@@ -163,11 +163,11 @@ func groupRoleCases() []wireCase {
 			Route:  "PUT " + assignRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.Groups.AssignGroup(ctx, "a/b",
+				return c.Groups.AssignGroup(ctx, "a b",
 					models.GroupAssignment{GroupInstanceKey: "50%é"})
 			},
 			Request: wireRequest{
-				RawPath: groups + "/a%2Fb/assign_group",
+				RawPath: groups + "/a%20b/assign_group",
 				Body:    `{"group_instance_key":"50%é"}`,
 			},
 			Reply:      mockpermit.Reply{Body: replyFixture("assign_group_to_group.200.json")},
@@ -222,10 +222,10 @@ func groupRoleCases() []wireCase {
 			Route:  "GET " + childrenRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return firstOf(c.Groups.AllChildren(ctx, "a/b", nil), 2)
+				return firstOf(c.Groups.AllChildren(ctx, "a b", nil), 2)
 			},
 			Request: wireRequest{
-				RawPath: groups + "/a%2Fb/children", RawQuery: "page=1&per_page=100",
+				RawPath: groups + "/a%20b/children", RawQuery: "page=1&per_page=100",
 			},
 			Reply:      mockpermit.Reply{Body: replyFixture("list_group_children.200.json")},
 			WantResult: listedGroupChildren(),
@@ -238,9 +238,9 @@ func groupRoleCases() []wireCase {
 			Route:  "GET " + parentsRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.Groups.ListParents(ctx, "50%é", nil)
+				return c.Groups.ListParents(ctx, "50|é", nil)
 			},
-			Request: wireRequest{RawPath: groups + "/50%25%C3%A9/parents"},
+			Request: wireRequest{RawPath: groups + "/50%7C%C3%A9/parents"},
 			Reply:   mockpermit.Reply{Body: replyFixture("list_group_parents.200.json")},
 			WantResult: &permit.Page[models.GroupReadSchema]{
 				Data: []models.GroupReadSchema{*fixtureGroup()}, Page: 1, TotalCount: new(1),

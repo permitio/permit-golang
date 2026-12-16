@@ -131,13 +131,13 @@ func firstInstances[T any](seq iter.Seq2[T, error], n int) ([]T, error) {
 	return got, nil
 }
 
-// resourceInstanceCases returns the wire cases of the resource instances of an environment, each
-// of which the runner runs against the API, with its scope, and against the PDP container under
-// /facts/resource_instances, with WithFactsViaPDP. The instances are named as
-// <resource>:<key>, whose : the path sends as it is, with characters that the path escapes, a
-// slash, a percent sign and a letter outside ASCII, as document:a/b and document:50%é hold, or
-// by an ID, of the shape of a UUID, and one has a leading dot, .hidden, which the path sends as
-// it is. No list sends detailed: the detailed list has a route of its own.
+// resourceInstanceCases returns the wire cases of the resource instances of an environment, each of
+// which the runner runs against the API, with its scope, and against the PDP container under
+// /facts/resource_instances, with WithFactsViaPDP. The instances are named as <resource>:<key>,
+// whose : the path sends as it is, with characters that the path escapes, a space, a | and a letter
+// outside ASCII, as document:a b and document:50|é hold, or by an ID, of the shape of a UUID, and
+// one has a leading dot, .hidden, which the path sends as it is. No list sends detailed: the
+// detailed list has a route of its own.
 func resourceInstanceCases() []wireCase {
 	const (
 		instances = "/v2/facts/{proj_id}/{env_id}/resource_instances"
@@ -268,9 +268,9 @@ func resourceInstanceCases() []wireCase {
 			Route:  "GET " + instance,
 			Modes:  both,
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.ResourceInstances.Get(ctx, "document:a/b")
+				return c.ResourceInstances.Get(ctx, "document:a b")
 			},
-			Request:    wireRequest{RawPath: "/v2/facts/p/e/resource_instances/document:a%2Fb"},
+			Request:    wireRequest{RawPath: "/v2/facts/p/e/resource_instances/document:a%20b"},
 			Reply:      mockpermit.Reply{Body: replyFixture("get_resource_instance.200.json")},
 			WantResult: fixtureInstance(),
 			ErrorReply: mockpermit.Reply{Status: http.StatusNotFound, Body: instanceNotFoundBody},
@@ -303,13 +303,13 @@ func resourceInstanceCases() []wireCase {
 			Route:  "PATCH " + instance,
 			Modes:  both,
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.ResourceInstances.Update(ctx, "document:50%é",
+				return c.ResourceInstances.Update(ctx, "document:50|é",
 					models.ResourceInstanceUpdate{
 						Attributes: models.Some(models.Attributes{"owner": "bob"}),
 					})
 			},
 			Request: wireRequest{
-				RawPath: "/v2/facts/p/e/resource_instances/document:50%25%C3%A9",
+				RawPath: "/v2/facts/p/e/resource_instances/document:50%7C%C3%A9",
 				Body:    `{"attributes":{"owner":"bob"}}`,
 			},
 			Reply:      mockpermit.Reply{Body: replyFixture("update_resource_instance.200.json")},

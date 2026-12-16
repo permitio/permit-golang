@@ -21,10 +21,11 @@ const (
 // create or an update of a role of a resource, such as [models.ResourceRoleUpdate], sends such
 // rules as a whole; this service sends one rule at a time.
 //
-// Each method takes the key or the ID of the resource first, such as document, and then the key
-// or the ID of the role of the resource that the rule grants, such as viewer, in the order in
-// which the route names them. The call sends each as one segment of the path, escaped: a key that
-// holds a / or a % names that resource or that role, not another route.
+// Each method takes the key or the ID of the resource first, such as document, and then the key or
+// the ID of the role of the resource that the rule grants, such as viewer, in the order in which
+// the route names them. The call sends each as one segment of the path, escaped; a key that holds a
+// /, a ?, a #, a %, a backslash or a control character, which no escaping keeps in one segment, is
+// an error that matches [ErrInvalidConfig], and the call sends no request.
 //
 // Its calls act on the environment of the client's scope, whose project and environment fill the
 // route: those that [WithScope] gives, or else those of the client's API key, which the first call

@@ -63,14 +63,13 @@ func listedGroupUsers() []models.GroupUserReadSchema {
 	}
 }
 
-// groupCases returns the wire cases of the groups of an environment and of their users. Each
-// sends one request to the API, along a route that the runner's scope fills, p and e, as
-// WithScope gives it. The instance keys of the groups and the keys of the users hold characters
-// that the path escapes, a slash, a percent sign and a letter outside ASCII, as a/b and 50%é do;
-// one of each has a leading dot, .hidden, and another the shape of a UUID, which the path sends as
-// they are, as the SDK does not tell an instance key from an ID. The filters of the list hold a
-// space and an ampersand, which the query escapes. Each list's reply is the paginated object,
-// whose counts the page holds.
+// groupCases returns the wire cases of the groups of an environment and of their users. Each sends
+// one request to the API, along a route that the runner's scope fills, p and e, as WithScope gives
+// it. The instance keys of the groups and the keys of the users hold characters that the path
+// escapes, a space, a | and a letter outside ASCII, as a b and 50|é do; one of each has a leading
+// dot, .hidden, and another the shape of a UUID, which the path sends as they are, as the SDK does
+// not tell an instance key from an ID. The filters of the list hold a space and an ampersand, which
+// the query escapes. Each list's reply is the paginated object, whose counts the page holds.
 func groupCases() []wireCase {
 	const (
 		groupsRoute    = "/v2/schema/{proj_id}/{env_id}/groups"
@@ -146,9 +145,9 @@ func groupCases() []wireCase {
 			Route:  "GET " + directRoute + "/{group_instance_key}",
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.Groups.Get(ctx, "a/b")
+				return c.Groups.Get(ctx, "a b")
 			},
-			Request:    wireRequest{RawPath: groups + "/direct/a%2Fb"},
+			Request:    wireRequest{RawPath: groups + "/direct/a%20b"},
 			Reply:      mockpermit.Reply{Body: replyFixture("get_direct_group.200.json")},
 			WantResult: fixtureGroup(),
 			ErrorReply: mockpermit.Reply{Status: http.StatusNotFound, Body: groupNotFoundBody},
@@ -182,9 +181,9 @@ func groupCases() []wireCase {
 			Route:  "DELETE " + groupRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return wireNoResult{}, c.Groups.Delete(ctx, "50%é")
+				return wireNoResult{}, c.Groups.Delete(ctx, "50|é")
 			},
-			Request:    wireRequest{RawPath: groups + "/50%25%C3%A9"},
+			Request:    wireRequest{RawPath: groups + "/50%7C%C3%A9"},
 			Reply:      mockpermit.Reply{Status: http.StatusNoContent},
 			WantResult: wireNoResult{},
 			ErrorReply: mockpermit.Reply{Status: http.StatusForbidden, Body: groupForbiddenBody},
@@ -233,11 +232,11 @@ func groupCases() []wireCase {
 			Route:  "PUT " + userRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.Groups.AssignUser(ctx, "a/b", "50%é",
+				return c.Groups.AssignUser(ctx, "a b", "50|é",
 					models.GroupAssignUser{Tenant: "tenant-a"})
 			},
 			Request: wireRequest{
-				RawPath: groups + "/a%2Fb/users/50%25%C3%A9", Body: `{"tenant":"tenant-a"}`,
+				RawPath: groups + "/a%20b/users/50%7C%C3%A9", Body: `{"tenant":"tenant-a"}`,
 			},
 			Reply:      mockpermit.Reply{Body: replyFixture("assign_user_to_group.200.json")},
 			WantResult: groupWithUsers(resourceID(31), resourceID(32)),

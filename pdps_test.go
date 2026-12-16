@@ -97,10 +97,11 @@ func TestPDPRefreshBodies(t *testing.T) {
 	}
 }
 
-// TestPDPRefreshRoutes checks the route of each refresh: Refresh sends the refresh of every PDP
-// of the environment, never the route of one PDP; RefreshPDP sends the ID of the PDP as one
-// segment of the path, escaped, and an ID that is empty, . or .. is an error that matches
-// ErrInvalidConfig and names {pdp_id}, without a request. Each returns the reply.
+// TestPDPRefreshRoutes checks the route of each refresh: Refresh sends the refresh of every PDP of
+// the environment, never the route of one PDP; RefreshPDP sends the ID of the PDP as one segment of
+// the path, escaped, and an ID that is empty, . or .., or holds a character that no escaping keeps
+// in one segment, such as a / or a %, is an error that matches ErrInvalidConfig and names {pdp_id},
+// without a request. Each returns the reply.
 func TestPDPRefreshRoutes(t *testing.T) {
 	want := &models.PDPDataRefreshResponse{UpdateID: "u1", PDPIDs: []string{"pdp-1", "pdp-2"}}
 	api := mockpermit.NewAPI(t)
@@ -115,8 +116,6 @@ func TestPDPRefreshRoutes(t *testing.T) {
 		t.Errorf("Refresh sent %+v, want one POST to %s", requests, pdpRefreshPath)
 	}
 	for id, escaped := range map[string]string{
-		"a/b":            "a%2Fb",
-		"50%":            "50%25",
 		"é":              "%C3%A9",
 		fixtures.UUIDKey: fixtures.UUIDKey,
 		".hidden":        ".hidden",
@@ -134,7 +133,7 @@ func TestPDPRefreshRoutes(t *testing.T) {
 			t.Errorf("RefreshPDP(%q) sent %+v, want one request to %s", id, requests, path)
 		}
 	}
-	for _, id := range []string{"", ".", ".."} {
+	for _, id := range []string{"", ".", "..", "a/b", "50%", "a b?c#d"} {
 		api := mockpermit.NewAPI(t)
 		_, err := resourceClient(t, api).PDPs.RefreshPDP(t.Context(), id,
 			models.PDPDataRefreshRequest{})

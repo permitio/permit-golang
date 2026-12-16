@@ -222,7 +222,7 @@ func TestPolicyGuardsAllReadEveryPage(t *testing.T) {
 			api.Handle(listPolicyGuardRulesRoute,
 				append(replies, arrayOf(t, []models.PolicyGuardRuleRead{}))...)
 			items, errs := collect(t, projectClient(t, api).PolicyGuards.AllRules(t.Context(),
-				"a/b", tc.opts))
+				"a b", tc.opts))
 			if diff := cmp.Diff(policyGuardRulesOf(0, 31), items); diff != "" || errs != nil {
 				t.Errorf("AllRules yielded the errors %v and rules that differ "+
 					"(-want +got):\n%s", errs, diff)
@@ -231,8 +231,8 @@ func TestPolicyGuardsAllReadEveryPage(t *testing.T) {
 				t.Errorf("the queries differ (-want +got):\n%s", diff)
 			}
 			for _, r := range api.Requests() {
-				if r.RawPath != "/v2/policy_guards/scopes/a%2Fb/rules" {
-					t.Errorf("AllRules sent the path %s, want the scope a/b escaped", r.RawPath)
+				if r.RawPath != "/v2/policy_guards/scopes/a%20b/rules" {
+					t.Errorf("AllRules sent the path %s, want the scope a b escaped", r.RawPath)
 				}
 			}
 		})
@@ -349,16 +349,14 @@ func TestPolicyGuardsNeedNoScope(t *testing.T) {
 	}
 }
 
-// TestPolicyGuardScopeKeysInThePath checks that each method that names a scope sends its key as
-// one segment of the path, escaped, whatever the key holds: a slash, a percent sign, a space, a
-// question mark and a hash, a letter outside ASCII, the shape of a UUID and a leading dot. A key
-// that is empty, . or .. would change the route, so it is an error that matches
-// ErrInvalidConfig and names the placeholder, and no request.
+// TestPolicyGuardScopeKeysInThePath checks that each method that names a scope sends its key as one
+// segment of the path, escaped, for keys with a space, a | and a ;, a letter outside ASCII, the
+// shape of a UUID and a leading dot. A key that is empty, . or .., or holds a character that no
+// escaping keeps in one segment, such as a / or a %, would change the route, so it is an error that
+// matches ErrInvalidConfig and names the placeholder, and no request.
 func TestPolicyGuardScopeKeysInThePath(t *testing.T) {
 	for key, escaped := range map[string]string{
-		"a/b":            "a%2Fb",
-		"50%":            "50%25",
-		"a b?c#d":        "a%20b%3Fc%23d",
+		"a b|c;d":        "a%20b%7Cc%3Bd",
 		"é":              "%C3%A9",
 		fixtures.UUIDKey: fixtures.UUIDKey,
 		".hidden":        ".hidden",
@@ -379,7 +377,7 @@ func TestPolicyGuardScopeKeysInThePath(t *testing.T) {
 			}
 		}
 	}
-	for _, key := range []string{"", ".", ".."} {
+	for _, key := range []string{"", ".", "..", "a/b", "50%", "a b?c#d"} {
 		for _, m := range policyGuardCalls() {
 			if !m.keyed {
 				continue

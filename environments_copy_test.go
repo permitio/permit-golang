@@ -257,11 +257,12 @@ func TestCopyResultOfATaskThatFailed(t *testing.T) {
 }
 
 // TestCopyResultTaskInThePath checks that CopyResult sends the ID of the task as one segment of
-// the path, escaped, whatever it holds; and that an ID that is empty, . or .., which would change
-// the route, is an error that matches ErrInvalidConfig and names {task_id}, and no request.
+// the path, escaped; and that an ID that is empty, . or .., or holds a character that no escaping
+// keeps in one segment, such as a / or a %, which would change the route, is an error that
+// matches ErrInvalidConfig and names {task_id}, and no request.
 func TestCopyResultTaskInThePath(t *testing.T) {
 	for taskID, escaped := range map[string]string{
-		"a/b": "a%2Fb", "50%é": "50%25%C3%A9", ".hidden": ".hidden",
+		"a b": "a%20b", "50|é": "50%7C%C3%A9", ".hidden": ".hidden",
 		fixtures.UUIDKey: fixtures.UUIDKey,
 	} {
 		api := mockpermit.NewAPI(t)
@@ -275,7 +276,7 @@ func TestCopyResultTaskInThePath(t *testing.T) {
 			t.Errorf("CopyResult of the task %q sent %s, want %s", taskID, r.RawPath, want)
 		}
 	}
-	for _, taskID := range []string{"", ".", ".."} {
+	for _, taskID := range []string{"", ".", "..", "a/b", "50%", "a b?c#d"} {
 		api := mockpermit.NewAPI(t)
 		_, err := projectClient(t, api).Environments.CopyResult(t.Context(), "p", "e", taskID,
 			nil)

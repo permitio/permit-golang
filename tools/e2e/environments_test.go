@@ -211,7 +211,7 @@ func publicJWK(t *testing.T) models.Attributes {
 const copyTimeout = 2 * time.Minute
 
 // copyWait is the wait that environmentStatsAndCopy asks of a copy in the background and of each
-// read of its task, well within the client's timeout of 30 seconds.
+// read of its task, well within clientTimeout, the timeout of each call of the suite's clients.
 const copyWait = 5 * time.Second
 
 // environmentStatsAndCopy checks the statistics and the copies of an environment with the

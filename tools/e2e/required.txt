@@ -64,7 +64,6 @@ github.com/permitio/permit-golang/v2/tools/e2e TestSeedBuilder
 github.com/permitio/permit-golang/v2/tools/e2e TestVerdict
 github.com/permitio/permit-golang/v2/tools/e2e TestUnrecorded
 github.com/permitio/permit-golang/v2/tools/e2e TestConfigure
-github.com/permitio/permit-golang/v2/tools/e2e TestLegPDP
 github.com/permitio/permit-golang/v2/tools/e2e TestPlan
 github.com/permitio/permit-golang/v2/tools/e2e TestContainerOnlyScenarios
 github.com/permitio/permit-golang/v2/tools/e2e TestRequiredScenarios

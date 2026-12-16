@@ -16,8 +16,8 @@ import (
 const (
 	// foundMark lists what the scanner must report on the line.
 	foundMark = "// v1: "
-	// missedMark lists the methods and fields, on the line, of a value whose v1 type the scanner
-	// does not know, such as the result of a v1 API call, which it must not report.
+	// missedMark lists the uses, on the line, that the scanner cannot know, such as a method of
+	// the result of a v1 API call, which it must not report.
 	missedMark = "// v1 missed: "
 )
 
@@ -29,8 +29,7 @@ var fixtureDirs = []string{
 	"testdata/readme/sync",
 	"testdata/readme/calls",
 	"testdata/provider",
-	"testdata/unmapped",
-	"testdata/none",
+	"testdata/rules",
 }
 
 // annotations returns what the comments that start with marker, foundMark or missedMark, list
@@ -77,8 +76,8 @@ func TestFixtures(t *testing.T) {
 	}
 	// The fixtures annotate this many uses of v1 that the scanner finds, and this many that it
 	// cannot; a fixture that lost its comments would lower them.
-	if totalFound != 124 || totalMissed != 3 {
-		t.Errorf("the fixtures annotate %d uses of v1 as found and %d as missed, want 124 and 3",
+	if totalFound != 217 || totalMissed != 5 {
+		t.Errorf("the fixtures annotate %d uses of v1 as found and %d as missed, want 217 and 5",
 			totalFound, totalMissed)
 	}
 	for _, dir := range fixtureDirs {
@@ -90,41 +89,40 @@ func TestFixtures(t *testing.T) {
 			if err != nil {
 				t.Fatalf("scan: %v", err)
 			}
-			got := make([]string, 0, len(uses))
-			for _, u := range uses {
-				got = append(got, fmt.Sprintf("%s:%d %s", u.file, u.line, u.v1))
-			}
+			got := useLines(uses)
 			slices.Sort(got)
-			for _, missing := range difference(want, got) {
-				t.Errorf("the scanner did not report %s", missing)
+			if diff := lineDiff(want, got); diff != "" {
+				t.Errorf("the scanner did not report the lines with -, and no comment lists the "+
+					"lines with +:\n%s", diff)
 			}
-			knownMisses := annotations(t, fsys, missedMark)
-			for _, extra := range difference(got, want) {
-				if slices.Contains(knownMisses, extra) {
-					t.Errorf("the scanner reported %s, which a comment lists as missed; move it "+
-						"to the comment of what it reports", extra)
-					continue
-				}
-				t.Errorf("the scanner reported %s, which no comment lists", extra)
-			}
-			t.Logf("%s: %d uses of v1 annotated, %d reported", dir, len(want), len(got))
 		})
 	}
 }
 
-// difference returns the elements of a, sorted, that b does not have, counting repeats.
-func difference(a, b []string) []string {
-	left := map[string]int{}
-	for _, s := range b {
-		left[s]++
+// useLines returns each of uses as "<file>:<line> <v1>".
+func useLines(uses []use) []string {
+	lines := make([]string, 0, len(uses))
+	for _, u := range uses {
+		lines = append(lines, fmt.Sprintf("%s:%d %s", u.file, u.line, u.v1))
 	}
-	var out []string
-	for _, s := range a {
-		if left[s] > 0 {
-			left[s]--
-			continue
+	return lines
+}
+
+// lineDiff returns the elements that only one of the sorted want and got has, each on a line
+// that starts with - for want and + for got.
+func lineDiff(want, got []string) string {
+	var diff strings.Builder
+	for len(want) > 0 || len(got) > 0 {
+		switch {
+		case len(got) == 0 || len(want) > 0 && want[0] < got[0]:
+			fmt.Fprintf(&diff, "- %s\n", want[0])
+			want = want[1:]
+		case len(want) == 0 || got[0] < want[0]:
+			fmt.Fprintf(&diff, "+ %s\n", got[0])
+			got = got[1:]
+		default:
+			want, got = want[1:], got[1:]
 		}
-		out = append(out, s)
 	}
-	return out
+	return diff.String()
 }

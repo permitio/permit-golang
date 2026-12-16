@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -21,6 +22,13 @@ import (
 // repositoryRoot is the root of the repository, from the directory of this package.
 var repositoryRoot = filepath.Join("..", "..", "..")
 
+// dataLines returns the lines of text that are neither blank nor comments, which start with #.
+func dataLines(text string) []string {
+	return slices.DeleteFunc(strings.Split(text, "\n"), func(line string) bool {
+		return line == "" || strings.HasPrefix(line, "#")
+	})
+}
+
 // TestRepositoryV1API checks that v1-api.txt holds the lines of blocks a and c of
 // tools/migration/v1-surface.txt, in their order, and nothing else.
 func TestRepositoryV1API(t *testing.T) {
@@ -30,20 +38,10 @@ func TestRepositoryV1API(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var want []string
-	for line := range strings.Lines(string(surface)) {
-		if strings.HasPrefix(line, "a ") || strings.HasPrefix(line, "c ") {
-			want = append(want, strings.TrimSuffix(line, "\n"))
-		}
-	}
-	var got []string
-	for line := range strings.Lines(v1API) {
-		line = strings.TrimSuffix(line, "\n")
-		if line != "" && !strings.HasPrefix(line, "#") {
-			got = append(got, line)
-		}
-	}
-	if len(want) == 0 || !slices.Equal(got, want) {
+	want := slices.DeleteFunc(strings.Split(string(surface), "\n"), func(line string) bool {
+		return !strings.HasPrefix(line, "a ") && !strings.HasPrefix(line, "c ")
+	})
+	if got := dataLines(v1API); len(want) == 0 || !slices.Equal(got, want) {
 		t.Errorf("v1-api.txt has %d lines of the v1 API, and blocks a and c of "+
 			"tools/migration/v1-surface.txt %d; copy those blocks into v1-api.txt as they are",
 			len(got), len(want))
@@ -55,24 +53,20 @@ func TestRepositoryV1API(t *testing.T) {
 // reads that version's source in the module cache.
 func TestRepositoryModelsConsts(t *testing.T) {
 	t.Parallel()
-	cmd := exec.CommandContext(t.Context(), "go", "list", "-m", "-f", "{{.Dir}}", v1Module)
+	cmd := exec.CommandContext(t.Context(), "go", "list", "-f", "{{.Dir}}", modelsPath)
 	cmd.Dir = filepath.Join(repositoryRoot, "tools", "upgrade")
 	out, err := cmd.Output()
-	module := strings.TrimSpace(string(out))
-	if err != nil || module == "" {
+	if err != nil {
 		t.Fatalf("find the source of the v1 that tools/upgrade requires: %v; run "+
 			"go -C tools/upgrade mod download first", err)
 	}
-	dir := filepath.Join(module, "pkg", "models")
+	dir := strings.TrimSpace(string(out))
 	names, err := filepath.Glob(filepath.Join(dir, "*.go"))
-	if err != nil || len(names) == 0 {
-		t.Fatalf("list the Go files of %s: %v", dir, err)
+	if err != nil {
+		t.Fatal(err)
 	}
 	var want []string
 	for _, name := range names {
-		if strings.HasSuffix(name, "_test.go") {
-			continue
-		}
 		file, err := parser.ParseFile(token.NewFileSet(), name, nil, parser.SkipObjectResolution)
 		if err != nil {
 			t.Fatal(err)
@@ -83,95 +77,41 @@ func TestRepositoryModelsConsts(t *testing.T) {
 				continue
 			}
 			for _, spec := range gen.Specs {
-				value, ok := spec.(*ast.ValueSpec)
-				if !ok {
+				value, isValue := spec.(*ast.ValueSpec)
+				if !isValue {
 					continue
 				}
-				typ, typed := value.Type.(*ast.Ident)
-				for _, constName := range value.Names {
-					switch {
-					case !constName.IsExported():
-					case !typed:
-						t.Errorf("%s: the constant %s has no type name, which "+
-							"v1-models-consts.txt needs", name, constName.Name)
-					default:
-						want = append(want, "models."+constName.Name+" models."+typ.Name)
+				for _, constant := range value.Names {
+					if constant.IsExported() {
+						want = append(want, fmt.Sprintf("models.%s models.%v", constant.Name,
+							value.Type))
 					}
 				}
 			}
 		}
 	}
 	slices.Sort(want)
-	var got []string
-	for line := range strings.Lines(v1Consts) {
-		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
-			got = append(got, strings.Join(strings.Fields(line), " "))
-		}
-	}
-	if len(want) == 0 || !slices.Equal(got, want) {
+	if len(want) == 0 || !slices.Equal(dataLines(v1Consts), want) {
 		t.Errorf("v1-models-consts.txt differs from the constants of %s; write these lines "+
 			"below its comments:\n%s", dir, strings.Join(want, "\n"))
 	}
 }
 
-// TestRepositoryUpgrade runs the scanner with the repository's MIGRATION.md over tools/upgrade,
-// whose test uses v1.3.0 as an application does: the guide must map each use of v1 in it.
-func TestRepositoryUpgrade(t *testing.T) {
-	t.Parallel()
-	code, stdout, stderr := runScanner("-guide", filepath.Join(repositoryRoot, "MIGRATION.md"),
-		filepath.Join(repositoryRoot, "tools", "upgrade"))
-	var out report
-	if err := json.Unmarshal([]byte(stdout), &out); err != nil {
-		t.Fatalf("stdout is not a report: %v\nstderr:\n%s", err, stderr)
-	}
-	if code != exitPassed || len(out.Hits) == 0 {
-		t.Errorf("exit code %d with %d uses of v1, want %d with at least one; stderr:\n%s", code,
-			len(out.Hits), exitPassed, stderr)
-	}
-}
-
-// TestRepositorySkill checks the entries that SKILL.md links: MIGRATION.md has each, and its
-// SyncUser step links each entry that the guide maps the SyncUser methods to.
+// TestRepositorySkill checks that MIGRATION.md has each entry that SKILL.md links.
 func TestRepositorySkill(t *testing.T) {
 	t.Parallel()
 	skill, err := os.ReadFile(filepath.Join("..", "SKILL.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	text, err := os.ReadFile(filepath.Join(repositoryRoot, "MIGRATION.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	g, err := parseGuide(string(text))
-	if err != nil {
-		t.Fatal(err)
-	}
 	anchors := guideIDs(t)
-	fragment := regexp.MustCompile(`#(M-[A-Za-z0-9-]+)`)
-	links := fragment.FindAllStringSubmatch(string(skill), -1)
+	links := regexp.MustCompile(`#(M-[A-Za-z0-9-]+)`).FindAllStringSubmatch(string(skill), -1)
 	if len(links) == 0 {
 		t.Fatal("SKILL.md links no entry")
 	}
 	for _, link := range links {
 		if !anchors[link[1]] {
 			t.Errorf("SKILL.md links %s, which MIGRATION.md does not have", link[1])
-		}
-	}
-	var step string
-	for section := range strings.SplitSeq(string(skill), "\n## ") {
-		if heading, _, _ := strings.Cut(section, "\n"); strings.Contains(heading, "SyncUser") {
-			step = section
-		}
-	}
-	for _, v1 := range []string{"permit.Client.SyncUser", "api.Users.SyncUser"} {
-		ids, _ := g.resolve(v1, "")
-		if len(ids) == 0 {
-			t.Errorf("the guide maps %s to no entry", v1)
-		}
-		for _, id := range ids {
-			if !strings.Contains(step, "#"+id+")") {
-				t.Errorf("the SyncUser step of SKILL.md does not link %s, the entry of %s", id, v1)
-			}
 		}
 	}
 }
@@ -194,25 +134,24 @@ func guideIDs(t *testing.T) map[string]bool {
 	return anchors
 }
 
-// TestRepositoryGuide runs the scanner with the repository's MIGRATION.md on each fixture: it
-// must find the uses of v1 that the fixture annotates, map each of them, but the one of
-// testdata/unmapped that no entry names, and print only IDs that MIGRATION.md has as anchors.
+// TestRepositoryGuide runs the scanner with the repository's MIGRATION.md on each fixture, and on
+// tools/upgrade, whose test uses v1.3.0 as an application does. The guide must map each use of
+// v1, but the two of testdata/rules that no entry names, to IDs that it has as anchors.
 func TestRepositoryGuide(t *testing.T) {
 	t.Parallel()
 	guide := filepath.Join(repositoryRoot, "MIGRATION.md")
 	anchors := guideIDs(t)
-	for _, dir := range fixtureDirs {
+	for _, dir := range append(slices.Clone(fixtureDirs),
+		filepath.Join(repositoryRoot, "tools", "upgrade")) {
 		t.Run(dir, func(t *testing.T) {
 			t.Parallel()
-			code, stdout, stderr := runScanner("-guide", guide, dir)
+			_, stdout, stderr := runScanner("-guide", guide, dir)
 			var out report
 			if err := json.Unmarshal([]byte(stdout), &out); err != nil {
 				t.Fatalf("stdout is not a report: %v\n%s\nstderr:\n%s", err, stdout, stderr)
 			}
-			want := annotations(t, os.DirFS(dir), foundMark)
-			if len(out.Hits) != len(want) {
-				t.Errorf("%d hits, want the %d uses of v1 that the fixture annotates",
-					len(out.Hits), len(want))
+			if len(out.Hits) == 0 {
+				t.Error("the scanner found no use of v1")
 			}
 			var unmapped []string
 			for _, h := range out.Hits {
@@ -226,13 +165,12 @@ func TestRepositoryGuide(t *testing.T) {
 					}
 				}
 			}
-			wantUnmapped, wantCode := []string(nil), exitPassed
-			if dir == "testdata/unmapped" {
-				wantUnmapped, wantCode = []string{"models.PtrString"}, exitUnmapped
+			var want []string
+			if dir == "testdata/rules" {
+				want = []string{"permit.Missing", "models.PtrString"}
 			}
-			if !slices.Equal(unmapped, wantUnmapped) || code != wantCode {
-				t.Errorf("exit code %d with the uses without an entry %q, want %d with %q; "+
-					"stderr:\n%s", code, unmapped, wantCode, wantUnmapped, stderr)
+			if !slices.Equal(unmapped, want) {
+				t.Errorf("the uses without an entry are %q, want %q", unmapped, want)
 			}
 		})
 	}

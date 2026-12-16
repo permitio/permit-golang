@@ -538,7 +538,8 @@ project-level or organization-level API key. A key of a wider level may make mos
 `ElementsService.LoginAs` needs an environment-level key. A few calls also accept a narrower key,
 as their documentation says: `APIKeysService.GetEnvironmentKey`, `ProjectsService.Get` and
 `ProjectsService.List`. Otherwise a key of a narrower level gets the API's error, such as status
-403, which matches `permit.ErrForbidden`.
+403, which matches `permit.ErrForbidden`; `PolicyGuardsService.ListScopes` and `AllScopes` give it
+no scopes and no error instead.
 
 A call that acts on a project or an environment, such as one of `client.Users`, fills in the
 project and the environment from the client's scope: those of `WithScope(project, environment)`,

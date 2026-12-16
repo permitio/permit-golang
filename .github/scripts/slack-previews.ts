@@ -16,7 +16,6 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { main as benchMain, SECRET_NAME as BENCH_SECRET } from "./bench-slack.ts";
 import { main as ciFailureMain, SECRET_NAME as CI_FAILURE_SECRET } from "./ci-failure-slack.ts";
 import { main as mutationMain, SECRET_NAME as MUTATION_SECRET } from "./mutation-slack.ts";
 import {
@@ -136,18 +135,6 @@ const MODELS_DRIFT =
   "FAIL\nFAIL\tgithub.com/permitio/permit-golang/v2/tools/drift\t2.517s\n";
 // The Monday of a weekly run, from which the day to fix drift by is counted.
 const SPEC_DRIFT_NOW = new Date("2026-12-14T06:41:00Z");
-
-/** What benchreport prints: a row for each benchmark and unit, then its verdict. */
-function benchOutput(verdict: string): string {
-  return (
-    "benchmark                            unit       previous  current  change\n" +
-    "BenchmarkCheck-4                     ns/op      41250     41870    +1.5%\n" +
-    "BenchmarkCheck-4                     allocs/op  92        92       +0.0%\n" +
-    "BenchmarkBulkCheck/checks=100-4      ns/op      1184000   1201500  +1.5%\n" +
-    "BenchmarkBulkCheck/checks=100-4      allocs/op  2861      2861     +0.0%\n" +
-    `benchreport: ${verdict}\n`
-  );
-}
 
 const MUTATION_PASSED =
   MUTATION_ROOT +
@@ -532,103 +519,6 @@ export const MESSAGES: readonly PreviewMessage[] = [
           "The spec drift post did not succeed, here because Node could not be set up, so the " +
           "job's last step posts this with bash, jq and curl.",
         env: { SPEC_DRIFT_RESULT: "failure" },
-        lastStep: true,
-      },
-    ],
-  },
-  {
-    message: "bench",
-    job: { file: "ci.yml", job: "bench-notify" },
-    channel: "rnd",
-    secretName: BENCH_SECRET,
-    main: benchMain,
-    env: { GITHUB_EVENT_NAME: "push", BENCH_RESULT: "success", REPORT_OUTCOME: "success" },
-    cases: [
-      {
-        case: "passed",
-        when: "No benchmark regressed, so nothing is posted.",
-        files: {
-          BENCH_REPORT: benchOutput(
-            "PASS: no median more than 20% higher in ns/op or allocs/op in the 4 benchmarks " +
-              "compared",
-          ),
-        },
-      },
-      {
-        case: "no-previous-result",
-        when:
-          "There is no previous result to compare with, such as on a new Go version, so " +
-          "nothing is posted.",
-        files: {
-          BENCH_REPORT: benchOutput(
-            "NO PREVIOUS RESULT: the previous result has none of the current benchmarks; there " +
-              "is nothing to compare the 4 benchmarks with",
-          ),
-        },
-      },
-      {
-        case: "passed-then-failed",
-        when: "No benchmark regressed, but the upload of the result failed after it.",
-        env: { BENCH_RESULT: "failure" },
-        files: {
-          BENCH_REPORT: benchOutput(
-            "PASS: no median more than 20% higher in ns/op or allocs/op in the 4 benchmarks " +
-              "compared",
-          ),
-        },
-      },
-      {
-        case: "regression",
-        when: "Two medians are more than 20% above the previous result on master.",
-        files: {
-          BENCH_REPORT: benchOutput(
-            "REGRESSION: BenchmarkCheck-4 ns/op +27.4% (41250 -> 52553); " +
-              "BenchmarkBulkCheck/checks=100-4 allocs/op +23.1% (2861 -> 3522)",
-          ),
-        },
-      },
-      {
-        case: "did-not-run",
-        when: "benchreport could not read the benchmarks' output, so the bench job failed.",
-        env: { BENCH_RESULT: "failure", REPORT_OUTCOME: "failure" },
-        files: {
-          BENCH_REPORT: benchOutput(
-            "DID NOT RUN: bench.txt:9: BenchmarkCheck-4 reports no " + "allocs/op",
-          ),
-        },
-      },
-      {
-        case: "no-report",
-        when: "The benchmarks failed, so benchreport did not run and the job left no report.",
-        env: { BENCH_RESULT: "failure", REPORT_OUTCOME: "skipped", BENCH_REPORT: NO_FILE },
-      },
-      {
-        case: "cancelled",
-        when: "The run was cancelled before benchreport ran, so the job left no report.",
-        env: { BENCH_RESULT: "cancelled", REPORT_OUTCOME: "", BENCH_REPORT: NO_FILE },
-      },
-      {
-        case: "worst-case",
-        when:
-          "A test of the limits, not a real run: a long branch name, and many regressions, " +
-          "some with special characters at length.",
-        env: { GITHUB_REF_NAME: LONG_BRANCH },
-        files: {
-          BENCH_REPORT: benchOutput(
-            `REGRESSION: ${Array.from({ length: 30 }, (_, index) =>
-              index % 2 === 0
-                ? `BenchmarkCase${index}/${"sub-benchmark-".repeat(6)}-4 ns/op +25.0% (40 -> 50)`
-                : `${SPECIAL.replaceAll("\n", " ")} `.repeat(4),
-            ).join("; ")}`,
-          ),
-        },
-      },
-      {
-        case: "fallback",
-        when:
-          "The benchmark alert did not succeed, here because Node could not be set up, so the " +
-          "job's last step posts this with bash, jq and curl.",
-        env: { BENCH_RESULT: "failure" },
         lastStep: true,
       },
     ],

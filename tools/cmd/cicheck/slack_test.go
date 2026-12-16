@@ -258,11 +258,11 @@ func TestCheckSlackPosts(t *testing.T) {
 			name: "a second Slack script in the step that does not exist",
 			changes: withSlackJob("          node .github/scripts/ci-failure-slack.ts\n",
 				"          node .github/scripts/ci-failure-slack.ts\n"+
-					"          node .github/scripts/bench-slack.ts\n"),
+					"          node .github/scripts/missing-slack.ts\n"),
 			wantExit: exitFailed,
 			wantStdout: []string{
 				"cicheck: .github/workflows/ci.yml:87: the step runs " +
-					".github/scripts/bench-slack.ts, which does not exist\n",
+					".github/scripts/missing-slack.ts, which does not exist\n",
 			},
 		},
 		{

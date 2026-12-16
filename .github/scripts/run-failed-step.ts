@@ -33,7 +33,6 @@ const EXPRESSIONS: Readonly<Record<string, string>> = {
   "needs.ci.result": "CI_RESULT",
   "needs.mutation-weekly.result": "MUTATION_RESULT",
   "needs.spec-drift.result": "SPEC_DRIFT_RESULT",
-  "needs.bench.result": "BENCH_RESULT",
   "needs.security-scan.result": "SCAN_RESULT",
   "needs.publish.result": "PUBLISH_RESULT",
   "needs.watchdog.result": "WATCHDOG_RESULT",

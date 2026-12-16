@@ -694,8 +694,6 @@ requires: it fails unless every job it needs succeeded, or was not selected for 
 | `security-notify` | After `security-scan` and `tag-watchdog`, whatever their result: posts their results to Slack with `.github/scripts/security-slack.ts`; see [Scheduled scans and alerts](#scheduled-scans-and-alerts). |
 | `spec-drift` | Weekly: compares the published specs and the container PDP's latest image with the snapshots in `tools/specs`, checks the models against the published specs, and uploads what both checks printed as the artifact `spec-drift-report`; it also reports the API coverage against the published specs. See [Spec snapshots](#spec-snapshots) and [Model drift](#model-drift). |
 | `spec-drift-notify` | After `spec-drift`, whatever its result: posts its result to Slack with `.github/scripts/spec-drift-slack.ts`; see [Spec snapshots](#spec-snapshots). |
-| `bench` | On a push to `master` and weekly: runs the benchmarks of the decision calls, compares them with the previous result on `master`, writes the report to the job summary and uploads it as the artifact `bench-report`. Advisory: it never fails CI. See [Benchmarks](#benchmarks). |
-| `bench-notify` | After `bench`, whatever its result: posts a regression, or a report that did not complete, to Slack with `.github/scripts/bench-slack.ts`; a report without a regression posts nothing when `bench` passed. Advisory, as `bench` is: it never fails CI. See [Benchmarks](#benchmarks). |
 | `e2e` | On a push to `master`, in the mode `e2e` and in a release: the end-to-end scenarios against Permit in a scratch environment, with the container PDP pinned by digest, then the [upgrade test](#the-upgrade-test) in the same environment. See [Against Permit](#against-permit). |
 | `e2e-latest` | When `e2e` runs: the same scenarios with the candidate release of the container PDP, pinned by digest, and its spec compared with the snapshot of the pinned image, where a difference is reported and does not fail the job. Advisory: it never fails CI. See [Against Permit](#against-permit). |
 | `e2e-cloudpdp` | When `e2e` runs: the scenarios of the cloud PDP's leg, against the cloud PDP. Advisory: it never fails CI. See [Against Permit](#against-permit). |
@@ -707,8 +705,7 @@ Which jobs a run selects depends on its mode:
 - A pull request into any branch and a push to `master` run the pull request checks: `prek`,
   `test`, `crossbuild`, `consumer`, `zipcheck`, `api-coverage`, `vuln`, `secrets` and
   `slack-scripts`. A pull request runs `mutation`, `dependency-review`, `api-surface` and
-  `release-dryrun` too, and a push to `master` runs `bench`, `bench-notify`, `e2e`, `e2e-latest`
-  and `e2e-cloudpdp`.
+  `release-dryrun` too, and a push to `master` runs `e2e`, `e2e-latest` and `e2e-cloudpdp`.
 - A manual run (`workflow_dispatch`) takes a mode: `pr` runs the pull request checks, `weekly` the
   weekly jobs, `security` the security scan, the tag watchdog and the post of their results, and
   `e2e` the end-to-end jobs.
@@ -743,13 +740,11 @@ programs of `gitleaks-history.yml` and `scratch-env-sweep.yml`.
 
 The `CI` job fails when a job it needs failed or was cancelled, or was skipped in a run that
 selects it, and passes a job that the run does not select. Four lists in its step change that:
-`PULL_REQUEST_JOBS` run on pull requests only, each job in `SCHEDULED_JOBS` (`job:mode`) is
-required in its mode only (an advisory one, such as `bench`, may also run on a push to `master`),
-`E2E_JOBS` run on a push to `master` and in the modes `e2e` and `release` only, and a job in
-`ADVISORY_JOBS` may fail without failing CI. ci-aggregate.sh exits 0
-when CI passes, 1 when a job did not succeed, and 2 when it could not decide: the job results
-cannot be read, there are not `EXPECTED_JOBS` of them, a list names a job CI does not need, or
-the mode, event or cron is unknown.
+`PULL_REQUEST_JOBS` run on pull requests only, each job in `SCHEDULED_JOBS` (`job:mode`) runs in
+its mode only, `E2E_JOBS` run on a push to `master` and in the modes `e2e` and `release` only, and
+a job in `ADVISORY_JOBS` may fail without failing CI. ci-aggregate.sh exits 0 when CI passes, 1 when
+a job did not succeed, and 2 when it could not decide: the job results cannot be read, there are not
+`EXPECTED_JOBS` of them, a list names a job CI does not need, or the mode, event or cron is unknown.
 
 When you add a job, add it to `CI`'s `needs` and change `EXPECTED_JOBS`; when it runs only on
 pull requests, on a cron, as an end-to-end job or as an advisory check, add it to the list for
@@ -763,10 +758,6 @@ that, and when no pull request runs it, add it to `PULL_REQUEST_CHECKS`. Give th
   `(!inputs.mode && github.event.schedule == '<cron>') || inputs.mode == '<mode>'`, with the cron
   its `<MODE>_CRON` declares. A run that another workflow calls sees its caller's schedule, so
   `!inputs.mode` keeps the cron from selecting the job in a run that has a mode;
-- a job in `SCHEDULED_JOBS` that runs on a push to `master` too, as `bench` does:
-  `(!inputs.mode && (github.event_name == 'push' || github.event.schedule == '<cron>')) || inputs.mode == '<mode>'`.
-  Only a job in `ADVISORY_JOBS` may: no pull request runs it before the push, so its failure must
-  not fail CI on `master`;
 - a job in `E2E_JOBS`:
   `(!inputs.mode && github.event_name == 'push') || inputs.mode == 'e2e' || inputs.mode == 'release'`.
   A job of `ci.yml` that reads the key of the CI project must be in `E2E_JOBS`, so that no pull
@@ -922,9 +913,13 @@ resources. Each client sends its requests through an in-memory `http.RoundTrippe
 as the PDP does, with no network, and logs at Debug, through the client's redacting handler, to a
 handler that writes to `io.Discard`. So `ns/op` and `allocs/op` count what the client adds to a
 call: encoding the checks, the retry wrapper, the Debug line of each attempt and decoding the
-decisions. A new benchmark calls `b.ReportAllocs()`. Run them from the repository root, offline,
-and compare two results with benchreport (`tools/cmd/benchreport`), such as those of `master` and
-of your branch on one machine. Building benchreport first creates `bin/`, which holds the results:
+decisions. A new benchmark calls `b.ReportAllocs()`.
+
+No CI job measures them, since `ns/op` depends on the machine and two runs of CI get two
+machines. The `test` job only runs each one 100 times (`-benchtime 100x`), so that each compiles
+and runs. When you change the decision calls, compare `master` with your branch on one machine
+with benchreport (`tools/cmd/benchreport`), from the repository root. Building it first creates
+`bin/`, which git ignores and which holds the results:
 
 ```sh
 go -C tools build -o ../bin/benchreport ./cmd/benchreport
@@ -936,13 +931,6 @@ HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 \
   go test -run '^$' -bench . -count 6 . | tee bin/new.txt
 bin/benchreport bin/old.txt bin/new.txt
 ```
-
-The `test` job runs each benchmark 100 times (`-benchtime 100x`), so that each compiles and runs.
-The `bench` job runs them with `-count 6` on a push to `master` and weekly, and compares the
-output with the previous result through benchreport. Once benchreport accepted the output, the
-job keeps it as the artifact `bench-<Go version>`, such as `bench-go1.27.1`; the previous result
-is the artifact of the same name of the newest earlier run of this repository's `master` that
-has one.
 
 benchreport reads both files with benchstat's parser, `golang.org/x/perf/benchfmt`, and prints a
 row for each benchmark and unit: the median of the previous runs, the median of the current runs
@@ -956,16 +944,10 @@ and the change. A change marked `over 20%` is a regression, a median more than 2
 - `DID NOT RUN`: a file cannot be read, holds no result or a line that is not valid benchmark
   output, or a benchmark without `ns/op` or `allocs/op`.
 
-It exits 0, 1 on a regression and 2 when it did not run. The `bench` job writes the report to its
-job summary and uploads it as the artifact `bench-report`, and `bench-notify` posts a regression,
-or a report that did not complete, to Slack with `.github/scripts/bench-slack.ts`; a missing
-previous result passes, and posts nothing when the job passed. A job that failed after benchreport
-passed, as when the upload of the result failed, posts that the report did not complete, since
-the next run may have no result to compare with. Both jobs are in `ADVISORY_JOBS`, so neither
-fails CI.
-`ns/op` varies with the runner that a run gets, so a regression in `ns/op` alone can be noise: run
-the job again before you look for a cause. `allocs/op` hardly varies within one Go version; as the
-artifact's name holds the version, the first run on a new Go version has no previous result.
+It exits 0 on `PASS` and `NO PREVIOUS RESULT`, 1 on `REGRESSION` and 2 on `DID NOT RUN`. A
+regression in `ns/op` alone can be noise from other work on the machine: run both sides again
+before you look for a cause. `allocs/op` hardly varies within one Go version, so use the same
+version for both.
 
 ## Vulnerability scan
 
@@ -1109,7 +1091,6 @@ pull request must fix it, as [Spec snapshots](#spec-snapshots) says.
 | `tag-watchdog-notify` of `tag-watchdog.yml` | A push of a tag `v*`, after its `tag-watchdog` job, when a tag was not published by the release rules or the check did not complete, the run cancelled included; in `ci.yml`, `security-notify` posts the watchdog's result | `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` |
 | `mutation-weekly-notify` | After `mutation (weekly)`: Mondays, and in the mode `weekly` | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 | `spec-drift-notify` | After `spec-drift`: Mondays, and in the mode `weekly` | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
-| `bench-notify` | After `bench`: a push to `master`, Mondays and the mode `weekly`, when the benchmarks regressed or their report did not complete | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 | `notify-gate-failure` | After `CI`, when it did not pass on a push to `master`, such as when `e2e` failed or the run was cancelled; in a release, the `notify` job of `release.yml` posts the release's result instead | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 | `scratch-env-sweep-notify` of `scratch-env-sweep.yml` | Every day at 05:17 UTC (`SWEEP_CRON`), after its `scratch-env-sweep` job, when that job found a leftover scratch environment or did not pass, the run cancelled included; and after every manual run | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 
@@ -1209,9 +1190,9 @@ The scan needs these settings, which a maintainer makes before its first run on 
 
 - the organization secrets `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` and
   `PERMITIO_RND_SLACK_WEBHOOK_URL`, the incoming webhooks of the security channel and of the
-  channel for releases, failures, the weekly mutation report, spec drift, benchmark
-  regressions and leftover scratch environments, which the organization shares with this
-  repository. The Slack scripts read them by these names;
+  channel for releases, failures, the weekly mutation report, spec drift and leftover scratch
+  environments, which the organization shares with this repository. The Slack scripts read them by
+  these names;
 - the environment `security-scan`, which deploys only from `master`, with two secrets:
   `DEPENDABOT_ALERTS_TOKEN`, a fine-grained token that can read this repository's Dependabot
   alerts and nothing else, and `GITLEAKS_HISTORY_ACCEPT_SHA256`, once the secrets of the findings
@@ -1256,7 +1237,6 @@ each from a job of `ci.yml` unless the table names another workflow:
 | `ci-failure-slack.ts` | `notify-gate-failure` | That `CI` failed, was cancelled or did not run on a push to `master`. |
 | `mutation-slack.ts` | `mutation-weekly-notify` | Each module's efficacy and count of mutants that lived, from the report of `mutation (weekly)`; or that the tests did not complete, and why. |
 | `spec-drift-slack.ts` | `spec-drift-notify` | That the specs and the models match; or the drift, with the owner and the day, 7 days on, by which to fix it; or which check did not complete, and why. |
-| `bench-slack.ts` | `bench-notify` | Each regression that benchreport lists, from the report of `bench`; or that the report did not complete, and why, as when `bench` failed after it. A report without a regression posts nothing when `bench` passed. |
 | `security-slack.ts` | `security-notify`; `security-scan` from inside the job; and `gitleaks-history-notify` of `gitleaks-history.yml` | The security scan's results: an alert, a notice, or nothing when every part ran and found nothing; when `security-scan` fails, where each verified secret and new finding in the history is; and, when the scheduled scan of `gitleaks-history.yml` does not pass, that its report did not reach code scanning. |
 | `release-slack.ts` | `notify` of `release.yml` | The release, with its links and whether it is the Latest release or a release candidate, when every job passed; otherwise that it failed, how each job ended, and why `verify` did not pass. |
 | `tag-watchdog-slack.ts` | `tag-watchdog-notify` of `tag-watchdog.yml` | On a push of a tag, the tags that the release rules did not publish, or that the check did not complete and why. |

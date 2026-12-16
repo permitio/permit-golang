@@ -37,12 +37,6 @@ const POSTING_JOBS = [
     result: "SPEC_DRIFT_RESULT",
   },
   {
-    posting: { file: "ci.yml", job: "bench-notify" },
-    secret: "PERMITIO_RND_SLACK_WEBHOOK_URL",
-    resultOf: "The bench job",
-    result: "BENCH_RESULT",
-  },
-  {
     posting: { file: "ci.yml", job: "security-notify" },
     secret: "PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL",
     resultOf: "The security-scan job",

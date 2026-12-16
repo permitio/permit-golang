@@ -1672,7 +1672,7 @@ seed builder, each with keys of its own, as the scenarios of a run share its scr
 | `user_permissions` | `UserPermissions` of a user with a role in two tenants and a resource role on an instance, with the filters of tenants and of resource types and a context. |
 | `authorized_users` | `AuthorizedUsers` of an instance: a user with a role in its tenant and one with a resource role on it, each with that role assignment, and not a user with the role in another tenant. Each PDP names the resource role `<type>#<role>`; the PDP container names the role in the tenant by its key, and the cloud PDP `__tenant#<role>`. |
 | `user_tenants` | `UserTenants` of a user with a role in two of three tenants, which the PDP container and the cloud PDP both serve. |
-| `tenants_and_local_role_assignments` | The routes that only the PDP container serves: `AllTenantsCheck`, `LocalRoleAssignments`, which asks for 100 role assignments on a page without a `PerPage`, and `LocalRoleAssignmentsAll`. |
+| `tenants_and_local_role_assignments` | The routes that only the PDP container serves: `AllTenantsCheck`, also for a resource in a tenant where the user has no role, which changes no result, `LocalRoleAssignments`, which asks for 100 role assignments on a page without a `PerPage`, and `LocalRoleAssignmentsAll`. |
 | `container_only_routes_on_cloud_pdp` | Each route that only the PDP container serves, against the cloud PDP: one request, and an error that matches `ErrContainerPDPOnly`, not `ErrNotFound`, and names the route. `CheckURL` is called too, and stays pending until a scenario checks its decisions. |
 
 A live PDP gets the seed from the Permit API after a while, so a scenario with a seed first

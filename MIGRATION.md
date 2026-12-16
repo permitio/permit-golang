@@ -838,8 +838,8 @@ The context of the checks moves from a parameter to `permit.WithDecisionContext`
 check's own `Context` is merged over, as [M-checks-2](#M-checks-2) says. v2 has no `ResourceI`
 interface: the check of each value names a `permit.Resource`, whose key, tenant, attributes and
 context reach the PDP, so that each instance of a type gets its own decision. A nil `check` is an
-error that matches `permit.ErrInvalidConfig`, and an error of a check names the value, such as
-`FilterObjects: items[2].user`.
+error that matches `permit.ErrInvalidConfig`, and an error of a check names the check of the
+value, such as `FilterObjects: check(items[2]).user`.
 
 <a id="M-checks-4"></a>
 ### M-checks-4: The decisions move from the enforcer to the client

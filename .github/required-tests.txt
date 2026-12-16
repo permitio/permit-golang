@@ -1633,6 +1633,7 @@ github.com/permitio/permit-golang/v2/tools/e2e/fake TestPDPFactsAccess
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestPDPURLChecks
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestPDPAccess
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestCloudPDP
+github.com/permitio/permit-golang/v2/tools/e2e/fake TestPDPWithoutATenant
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestPDPRoutes
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestShortListRoutes
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestListFilters

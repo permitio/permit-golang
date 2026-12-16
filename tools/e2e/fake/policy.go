@@ -5,6 +5,11 @@ import (
 	"strings"
 )
 
+// defaultTenant is the key of the tenant that the Permit API makes with each environment, which
+// a role assignment may name without a create of it, and in which the cloud PDP decides a check
+// of a resource without a tenant.
+const defaultTenant = "default"
+
 // assignment is a role assignment that the fake PDP holds.
 type assignment struct {
 	user, role, tenant string
@@ -50,9 +55,10 @@ func madeBefore(objects []object, ident, id string) (object, bool) {
 // assignments returns the role assignments of the environment of s that the PDP holds, in the
 // order in which they were made, each with the permissions that its role grants: those whose
 // user, tenant and role, and for a role on an instance whose instance, the fake made before the
-// role assignment. The fake control plane takes a role assignment that names an object that does
-// not exist, which the Permit API refuses, so a seed that leaves out such an object, or makes it
-// after the role assignment, grants nothing. The caller holds f.mu.
+// role assignment; the tenant default, which each environment has, counts as made before it. The
+// fake control plane takes a role assignment that names an object that does not exist, which the
+// Permit API refuses, so a seed that leaves out such an object, or makes it after the role
+// assignment, grants nothing. The caller holds f.mu.
 func (f *Fake) assignments(s scope) []assignment {
 	var list []assignment
 	for _, o := range f.objectsOf(s, "facts", "role_assignments") {
@@ -63,6 +69,7 @@ func (f *Fake) assignments(s scope) []assignment {
 		}
 		_, user := madeBefore(f.objectsOf(s, "facts", "users"), a.user, id)
 		_, tenant := madeBefore(f.objectsOf(s, "facts", "tenants"), a.tenant, id)
+		tenant = tenant || a.tenant == defaultTenant
 		permissions, role := f.permissionsOf(s, a, id)
 		if user && tenant && role {
 			a.permissions = permissions
@@ -116,9 +123,15 @@ func (a assignment) grants(action string, r pdpResource) bool {
 	return slices.Contains(a.permissions, r.Type+":"+action)
 }
 
-// decides returns the decision of whether user may do action on r in the environment of s: true
-// when a role assignment of the user in r's tenant grants it. The caller holds f.mu.
-func (f *Fake) decides(s scope, user, action string, r pdpResource) bool {
+// decides returns the decision of the PDP of kind on whether user may do action on r in the
+// environment of s: true when a role assignment of the user in r's tenant grants it. For a
+// resource without a tenant the PDPs differ, as with the policy that Permit generates: the PDP
+// container gives the user no role of a tenant, so no role assignment grants it, and the cloud
+// PDP decides it in the tenant default. The caller holds f.mu.
+func (f *Fake) decides(kind PDPKind, s scope, user, action string, r pdpResource) bool {
+	if r.Tenant == "" && kind == CloudPDP {
+		r.Tenant = defaultTenant
+	}
 	return slices.ContainsFunc(f.assignments(s), func(a assignment) bool {
 		return a.user == user && a.tenant == r.Tenant && a.grants(action, r)
 	})

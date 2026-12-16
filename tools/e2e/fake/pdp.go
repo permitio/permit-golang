@@ -280,12 +280,12 @@ func decision(allow bool) object {
 
 // allowed answers POST /allowed, and adds the audit log of its decision to the environment of s,
 // as auditLog says.
-func (f *Fake) allowed(_ PDPKind, s scope, body []byte, _ url.Values) (int, any) {
+func (f *Fake) allowed(kind PDPKind, s scope, body []byte, _ url.Values) (int, any) {
 	var c check
 	if !f.decode(body, &c) {
 		return http.StatusUnprocessableEntity, badBody
 	}
-	allow := f.decides(s, c.User.Key, c.Action, c.Resource)
+	allow := f.decides(kind, s, c.User.Key, c.Action, c.Resource)
 	f.auditLog(s, c, allow)
 	return http.StatusOK, decision(allow)
 }
@@ -320,14 +320,14 @@ func (f *Fake) getAuditLog(rt route, segments []string) (int, any) {
 }
 
 // allowedBulk answers POST /allowed/bulk.
-func (f *Fake) allowedBulk(_ PDPKind, s scope, body []byte, _ url.Values) (int, any) {
+func (f *Fake) allowedBulk(kind PDPKind, s scope, body []byte, _ url.Values) (int, any) {
 	var checks []check
 	if !f.decode(body, &checks) {
 		return http.StatusUnprocessableEntity, badBody
 	}
 	decisions := make([]object, len(checks))
 	for i, c := range checks {
-		decisions[i] = decision(f.decides(s, c.User.Key, c.Action, c.Resource))
+		decisions[i] = decision(f.decides(kind, s, c.User.Key, c.Action, c.Resource))
 	}
 	return http.StatusOK, object{"allow": decisions}
 }
@@ -347,7 +347,7 @@ type urlCheck struct {
 // request's, in any case, and whose URL matches the request's, as urlMatches says, as a check of
 // the rule's action on the rule's resource in the tenant of the request. A URL that no rule maps
 // is denied.
-func (f *Fake) allowedURL(_ PDPKind, s scope, body []byte, _ url.Values) (int, any) {
+func (f *Fake) allowedURL(kind PDPKind, s scope, body []byte, _ url.Values) (int, any) {
 	var c urlCheck
 	if !f.decode(body, &c) {
 		return http.StatusUnprocessableEntity, badBody
@@ -361,7 +361,7 @@ func (f *Fake) allowedURL(_ PDPKind, s scope, body []byte, _ url.Values) (int, a
 				continue
 			}
 			resource := pdpResource{Type: text(rule, "resource"), Tenant: c.Tenant}
-			return http.StatusOK, decision(f.decides(s, c.User.Key, text(rule, "action"),
+			return http.StatusOK, decision(f.decides(kind, s, c.User.Key, text(rule, "action"),
 				resource))
 		}
 	}
@@ -386,7 +386,7 @@ func tenantDetails(key string) object {
 
 // allowedTenants answers POST /allowed/all-tenants: the tenants of the environment, in the
 // order in which they were created, in which the check is allowed.
-func (f *Fake) allowedTenants(_ PDPKind, s scope, body []byte, _ url.Values) (int, any) {
+func (f *Fake) allowedTenants(kind PDPKind, s scope, body []byte, _ url.Values) (int, any) {
 	var c check
 	if !f.decode(body, &c) {
 		return http.StatusUnprocessableEntity, badBody
@@ -396,7 +396,7 @@ func (f *Fake) allowedTenants(_ PDPKind, s scope, body []byte, _ url.Values) (in
 		key, _ := tenant["key"].(string)
 		resource := c.Resource
 		resource.Tenant = key
-		if f.decides(s, c.User.Key, c.Action, resource) {
+		if f.decides(kind, s, c.User.Key, c.Action, resource) {
 			allowed = append(allowed, object{"allow": true, "tenant": tenantDetails(key)})
 		}
 	}

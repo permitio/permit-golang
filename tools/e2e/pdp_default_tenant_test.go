@@ -19,16 +19,23 @@ import (
 // the AuthorizedUsers of the resource, in that tenant. A client without the option checks the
 // resource in the tenant default, where the user has no role. A client with WithoutDefaultTenant
 // sends the resource without a tenant, and without one in its context, and the PDP denies the
-// check, as the user's only role is in a tenant.
+// check, as the user's only role is in a tenant. For a second user, whose role is in the tenant
+// default, which each environment has, the PDPs differ on such a check: the PDP container gives
+// the user no role of a tenant and denies it, and the cloud PDP decides it in the tenant default
+// and allows it.
 func defaultTenant(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		const tenant, user, role = "dt-tenant", "dt-reader", "dt-sheet-reader"
+		const inDefaultUser = "dt-default-reader"
 		s.seed(t, world{
-			resources:   []seed.Resource{{Key: "dt-sheet", Actions: []string{"read"}}},
-			roles:       []seed.Role{{Key: role, Permissions: []string{"dt-sheet:read"}}},
-			tenants:     []string{tenant},
-			users:       []string{user},
-			assignments: []seed.RoleAssignment{{User: user, Role: role, Tenant: tenant}},
+			resources: []seed.Resource{{Key: "dt-sheet", Actions: []string{"read"}}},
+			roles:     []seed.Role{{Key: role, Permissions: []string{"dt-sheet:read"}}},
+			tenants:   []string{tenant},
+			users:     []string{user, inDefaultUser},
+			assignments: []seed.RoleAssignment{
+				{User: user, Role: role, Tenant: tenant},
+				{User: inDefaultUser, Role: role, Tenant: "default"},
+			},
 		})
 		who := permit.User{Key: user}
 		sheet := permit.Resource{Type: "dt-sheet"}
@@ -83,6 +90,19 @@ func defaultTenant(s *suite) func(t *testing.T) {
 		}
 		if _, ok := body.Resource["context"]; ok {
 			t.Errorf("the check with WithoutDefaultTenant sent a context: %s", checks[0].body)
+		}
+
+		inDefaultWho := permit.User{Key: inDefaultUser}
+		await(t, s, "Check of "+inDefaultUser+" in the tenant default", true,
+			func(ctx context.Context) (bool, error) {
+				return plain.Check(ctx, inDefaultWho, "read", sheet)
+			})
+		want := s.pdp == cloudPDP
+		if allowed, err := none.Check(ctx, inDefaultWho, "read", sheet); err != nil ||
+			allowed != want {
+			t.Errorf("Check of %s, whose role is in the tenant default, with "+
+				"WithoutDefaultTenant against the %s PDP = %t, %v; want %t", inDefaultUser, s.pdp,
+				allowed, err, want)
 		}
 	}
 }

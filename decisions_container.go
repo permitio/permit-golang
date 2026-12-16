@@ -32,8 +32,9 @@ const (
 // PDP's reply, or an empty list when the PDP allows none. It sends the check as [Client.Check]
 // does: a resource with a Key is checked as that instance of its type, and one without as its
 // type, and a resource without a Tenant is sent with the client's default tenant, default unless
-// [WithDefaultTenant] or [WithoutDefaultTenant] changes it. With [WithDecisionContext], the check
-// carries a context that the policy reads.
+// [WithDefaultTenant] or [WithoutDefaultTenant] changes it. The PDP decides for each tenant of the
+// environment in turn, so the tenant of the resource, its own or the client's default, changes no
+// result. With [WithDecisionContext], the check carries a context that the policy reads.
 //
 // AllTenantsCheck is container PDP only: it sends one request, POST /allowed/all-tenants, to the
 // PDP at the PDP URL, [WithPDPURL], which only the PDP container serves. The cloud PDP answers it

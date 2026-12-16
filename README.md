@@ -300,8 +300,11 @@ tenant; a resource with a `Tenant` keeps its own.
   an application whose users all work in one tenant. An empty tenant is an error that matches
   `permit.ErrInvalidConfig`.
 - `permit.WithoutDefaultTenant()` sends such a resource without a tenant, and the PDP decides it
-  as its policy decides a resource without a tenant. `client.CheckURL` needs a tenant then: an
-  empty one is an error that matches `permit.ErrInvalidConfig`, and sends no request.
+  as its policy decides a resource without a tenant. The PDPs differ there: with the policy that
+  Permit generates, the PDP container gives the user no role of a tenant for such a resource, and
+  the cloud PDP decides it in the tenant default, as without the option. `client.CheckURL` needs
+  a tenant then: an empty one is an error that matches `permit.ErrInvalidConfig`, and sends no
+  request.
 
 The SDK sends the tenant only as the tenant of the resource. Some other SDKs of Permit copy it
 into the resource's context too; the PDPs and the policies that Permit generates read the tenant

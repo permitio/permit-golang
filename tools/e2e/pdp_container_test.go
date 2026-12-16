@@ -49,7 +49,8 @@ func tenantKey(tenant permit.TenantDetails) string {
 }
 
 // tenantsAndLocalRoleAssignments checks the routes that only the PDP container serves, for a
-// user with a role in two of three tenants: AllTenantsCheck returns those two, and
+// user with a role in two of three tenants: AllTenantsCheck returns those two, also for a
+// resource in the third tenant, as the tenant of the resource changes no result, and
 // LocalRoleAssignments, which asks for 100 role assignments on a page without a PerPage, and
 // LocalRoleAssignmentsAll, a page of one at a time, the two role assignments, which takes
 // LocalRoleAssignmentsAll three pages, the last one empty.
@@ -78,6 +79,12 @@ func tenantsAndLocalRoleAssignments(s *suite) func(t *testing.T) {
 			})
 
 		ctx := s.ctx(t)
+		inAudit3 := permit.Resource{Type: "sheet", Tenant: "audit-3"}
+		allowed, err := c.AllTenantsCheck(ctx, who, "read", inAudit3)
+		if got := sortedKeys(allowed, tenantKey); err != nil || !slices.Equal(got, tenants) {
+			t.Errorf("AllTenantsCheck of a sheet in audit-3, where the user has no role = %v, %v; "+
+				"want %v, as the tenant of the resource changes no result", got, err, tenants)
+		}
 		want := []localAssignment{{user, role, "audit-1"}, {user, role, "audit-2"}}
 		page, err := c.LocalRoleAssignments(ctx, &permit.LocalRoleAssignmentsOptions{User: user})
 		listed := log.to("/local/role_assignments")

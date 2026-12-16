@@ -798,6 +798,59 @@ func TestCloudPDP(t *testing.T) {
 	}
 }
 
+// TestPDPWithoutATenant checks the decisions of a resource without a tenant, as the PDPs differ
+// on them with the policy that Permit generates: the PDP container gives the user no role of a
+// tenant, and denies the check, and the cloud PDP decides it in the tenant default, which each
+// environment has without a create, as a check with that tenant is decided. A bulk decides each
+// check in the same way.
+func TestPDPWithoutATenant(t *testing.T) {
+	h := newPDPHarness(t)
+	for _, seed := range []struct{ path, body string }{
+		{"/v2/facts/proj/dev/users", `{"key": "u10"}`},
+		{"/v2/facts/proj/dev/role_assignments", `{"user": "u10", "role": "editor", ` +
+			`"tenant": "default"}`},
+	} {
+		h.expect(http.StatusOK, http.MethodPost, seed.path, seed.body, projectKey)
+	}
+	noTenant := func(user string) string {
+		return `{"user": {"key": "` + user + `"}, "action": "read", "resource": ` +
+			`{"type": "document"}}`
+	}
+	for _, tc := range []struct {
+		name, path, body string
+
+		// container and cloud are the replies of the PDP container and of the cloud PDP.
+		container, cloud string
+	}{
+		{
+			"a role in default, no tenant", "/allowed", noTenant("u10"),
+			`{"allow":false}`, `{"allow":true}`,
+		},
+		{
+			"a role in default, the tenant default", "/allowed",
+			checkBody("u10", "read", "", "default"), `{"allow":true}`, `{"allow":true}`,
+		},
+		{
+			"a role in t1, no tenant", "/allowed", noTenant("u1"),
+			`{"allow":false}`, `{"allow":false}`,
+		},
+		{
+			"a bulk without tenants", "/allowed/bulk",
+			"[" + noTenant("u10") + ", " + noTenant("u1") + "]",
+			`{"allow":[{"allow":false},{"allow":false}]}`,
+			`{"allow":[{"allow":true},{"allow":false}]}`,
+		},
+	} {
+		for pdp, want := range map[string]string{h.container: tc.container, h.cloud: tc.cloud} {
+			status, data := h.send(pdp, http.MethodPost, tc.path, tc.body, h.envKey)
+			if status != http.StatusOK || string(data) != want {
+				t.Errorf("%s: the PDP at %s answered POST %s %s with %d %s, want %s", tc.name,
+					pdp, tc.path, tc.body, status, data, want)
+			}
+		}
+	}
+}
+
 // specOperations returns the operationId of each operation of the spec snapshot name of
 // tools/specs, such as pdp-container, by its method, upper case, and its path, such as
 // "POST /allowed". It reads the snapshot itself rather than through tools/drift, which needs the

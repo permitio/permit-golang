@@ -53,8 +53,11 @@ func WithDefaultTenant(tenant string) Option {
 // a tenant, rather than in the tenant default: [Client.Check], [Client.BulkCheck],
 // [FilterObjects], [Client.AllTenantsCheck] and [Client.AuthorizedUsers] then leave the
 // tenant out of the body, and the PDP decides the resource as its policy decides one without a
-// tenant. The request of [Client.CheckURL] needs a tenant, so a call of it with an empty tenant
-// then returns an error that matches [ErrInvalidConfig], and sends no request.
+// tenant. The PDPs differ there: with the policy that Permit generates, the PDP container gives
+// the user no role of a tenant for such a resource, and the cloud PDP decides it in the tenant
+// default, as without the option. The request of [Client.CheckURL] needs a tenant, so a call of
+// it with an empty tenant then returns an error that matches [ErrInvalidConfig], and sends no
+// request.
 func WithoutDefaultTenant() Option {
 	return Option{name: "WithoutDefaultTenant", apply: func(s *settings) error {
 		s.defaultTenant = new("")
@@ -292,9 +295,9 @@ func (c *Client) Check(ctx context.Context, user User, action string, resource R
 // merged over it: the merged context holds the keys of both; where both hold a key and both
 // values are a map[string]any, the two maps are merged in the same way, key by key and at every
 // depth; and else the value of the check's Context wins, a nil value too, and a nil
-// map[string]any or a map of another type, such as a map[string]string, which do not merge. A
-// check without a Context sends the shared context. The merge changes neither the shared context
-// nor the check, nor any map inside them.
+// map[string]any or a map of another type, such as a map[string]string or a models.Attributes,
+// which do not merge. A check without a Context sends the shared context. The merge changes
+// neither the shared context nor the check, nor any map inside them.
 //
 // BulkCheck sends one request for all the checks, POST /allowed/bulk, to the PDP at the PDP URL,
 // [WithPDPURL], and sends none for no checks: the PDP container and the cloud PDP both serve it.
@@ -309,7 +312,7 @@ func (c *Client) BulkCheck(ctx context.Context, checks []CheckRequest, opts ...C
 	if err != nil {
 		return nil, err
 	}
-	return c.bulkCheck(ctx, "BulkCheck: checks", checks, s.context)
+	return c.bulkCheck(ctx, "BulkCheck: checks[", "]", checks, s.context)
 }
 
 // FilterObjects returns the values of items whose checks the PDP allows, in their order, each as
@@ -325,9 +328,9 @@ func (c *Client) BulkCheck(ctx context.Context, checks []CheckRequest, opts ...C
 // the values, POST /allowed/bulk, to the PDP at the PDP URL of c, [WithPDPURL], and sends none
 // for no values: the PDP container and the cloud PDP both serve it. It needs an
 // environment-level API key. It sends its request again as [Client.Check] does, and returns the
-// errors that [Client.BulkCheck] returns, naming the value, such as items[2].user, whose check
-// has a user without a key or a resource without a type. A nil check is an error that matches
-// [ErrInvalidConfig], and sends no request.
+// errors that [Client.BulkCheck] returns, naming the check of the value, such as
+// check(items[2]).user, that has a user without a key or a resource without a type. A nil check
+// is an error that matches [ErrInvalidConfig], and sends no request.
 func FilterObjects[T any](ctx context.Context, c *Client, items []T,
 	check func(item T) CheckRequest, opts ...CheckOption,
 ) ([]T, error) {
@@ -342,7 +345,7 @@ func FilterObjects[T any](ctx context.Context, c *Client, items []T,
 	for i, item := range items {
 		checks[i] = check(item)
 	}
-	allowed, err := c.bulkCheck(ctx, "FilterObjects: items", checks, s.context)
+	allowed, err := c.bulkCheck(ctx, "FilterObjects: check(items[", "])", checks, s.context)
 	if err != nil {
 		return nil, err
 	}
@@ -356,13 +359,15 @@ func FilterObjects[T any](ctx context.Context, c *Client, items []T,
 }
 
 // bulkCheck returns the error of the first of checks that has a user without a key or a resource
-// without a type, which names the check after list, such as BulkCheck: checks[2].user; or else
-// the decisions of checks, each with its own context merged over shared, as decide returns them.
-func (c *Client) bulkCheck(ctx context.Context, list string, checks []CheckRequest,
+// without a type, which names the check as its caller gives it, such as BulkCheck:
+// checks[2].user or FilterObjects: check(items[2]).user, with the index of the check between
+// before and after; or else the decisions of checks, each with its own context merged over
+// shared, as decide returns them.
+func (c *Client) bulkCheck(ctx context.Context, before, after string, checks []CheckRequest,
 	shared map[string]any,
 ) ([]bool, error) {
 	for i, check := range checks {
-		at := list + "[" + strconv.Itoa(i) + "]."
+		at := before + strconv.Itoa(i) + after + "."
 		if err := userError(at+"user", check.User); err != nil {
 			return nil, err
 		}

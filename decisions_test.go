@@ -17,6 +17,7 @@ import (
 	"github.com/permitio/permit-golang/v2/internal/testkit/fixtures"
 	"github.com/permitio/permit-golang/v2/internal/testkit/mockpermit"
 	"github.com/permitio/permit-golang/v2/internal/wire"
+	"github.com/permitio/permit-golang/v2/models"
 )
 
 // The routes of the PDP's decisions, as mockpermit.Server.Handle takes them.
@@ -522,6 +523,12 @@ func TestMergeContext(t *testing.T) {
 			shared: map[string]any{"a": map[string]string{"c": "x"}},
 			own:    map[string]any{"a": map[string]any{"b": 1}},
 			want:   map[string]any{"a": map[string]any{"b": 1}},
+		},
+		{
+			name:   "a models.Attributes over a map",
+			shared: map[string]any{"a": map[string]any{"b": 1}},
+			own:    map[string]any{"a": models.Attributes{"c": "x"}},
+			want:   map[string]any{"a": models.Attributes{"c": "x"}},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1103,16 +1110,23 @@ func TestInvalidDecisions(t *testing.T) {
 			_, err := c.BulkCheck(ctx, nil, WithDecisionContext(nil), CheckOption{})
 			return err
 		}},
-		{"FilterObjects: items[0].user: " + noKey, func(ctx context.Context, c *Client) error {
-			_, err := FilterObjects(ctx, c, []Resource{document}, func(r Resource) CheckRequest {
-				return CheckRequest{Action: "read", Resource: r}
-			})
-			return err
-		}},
-		{"FilterObjects: items[1].resource: " + noType, func(ctx context.Context, c *Client) error {
-			_, err := FilterObjects(ctx, c, []Resource{document, {Tenant: "t"}}, readCheck)
-			return err
-		}},
+		{
+			"FilterObjects: check(items[0]).user: " + noKey,
+			func(ctx context.Context, c *Client) error {
+				noUser := func(r Resource) CheckRequest {
+					return CheckRequest{Action: "read", Resource: r}
+				}
+				_, err := FilterObjects(ctx, c, []Resource{document}, noUser)
+				return err
+			},
+		},
+		{
+			"FilterObjects: check(items[1]).resource: " + noType,
+			func(ctx context.Context, c *Client) error {
+				_, err := FilterObjects(ctx, c, []Resource{document, {Tenant: "t"}}, readCheck)
+				return err
+			},
+		},
 		{"FilterObjects: option 1: " + noOption, func(ctx context.Context, c *Client) error {
 			_, err := FilterObjects(ctx, c, []Resource{document}, readCheck, CheckOption{})
 			return err

@@ -22,6 +22,10 @@ const (
 	fakeEnvKey     = "permit_key_FAKEenvironment"
 )
 
+// projectScope is the scope of a project-level key of the project project-id-1.
+const projectScope = `{"organization_id": "org-id-1", "project_id": "project-id-1",
+	"environment_id": null}`
+
 // permitRequest is a request that a fake Permit API received.
 type permitRequest struct {
 	method, path, query, auth, body string

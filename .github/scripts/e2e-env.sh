@@ -12,7 +12,7 @@
 #   GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, and for create GITHUB_ENV, which the runner sets
 #   GITHUB_EVENT_NAME, GITHUB_REF and MODE (the workflow's mode input), for the rule below
 #
-# Both commands read the project from the key's scope, GET /v2/api-key/scope, as sweep-envs.sh
+# Both commands read the project from the key's scope, GET /v2/api-key/scope, as scratchenvs
 # does, and refuse a key whose scope is not a project, such as an environment-level or an
 # organization-level key.
 #
@@ -32,8 +32,8 @@
 # delete: deletes the environment with DELETE /v2/projects/<project>/envs/<key>. A 404 means
 # that it is gone already or was never created; without PERMIT_E2E_PROJECT_KEY the leg created
 # none. Any other reply, or no reply, to the delete or to the read of the scope leaves the
-# environment behind: the script warns that it leaked, and passes, as the sweep at the start of a
-# later e2e job (sweep-envs.sh) deletes it once it is 24 hours old.
+# environment behind: the script warns that it leaked, and passes, as the daily sweep,
+# .github/workflows/scratch-env-sweep.yml, lists it once it is 6 hours old.
 #
 # Replies are printed with workflow commands stopped; only the script's own annotations and the
 # ::add-mask:: line are printed with them on. The API key goes to curl in a header file, not on

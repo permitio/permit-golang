@@ -93,7 +93,7 @@ env:
   PDP_IMAGE_CANDIDATE_TAG: permitio/pdp-v2:0.9.17
   PDP_IMAGE_CANDIDATE_DIGEST: >-
     sha256:8ff1c2ce4d568ece7d9651d3909106b853ffb02d1a2f09d3c9e48fef76dbe848
-  # The Permit API of the end-to-end jobs, which e2e-env.sh, sweep-envs.sh, pdp-up.sh and the
+  # The Permit API of the end-to-end jobs, which e2e-env.sh, scratchenvs, pdp-up.sh and the
   # tests read; none of them has a default.
   PERMIT_E2E_API_URL: https://api.permit.io
 
@@ -1182,9 +1182,9 @@ jobs:
   # organization secret PERMITIO_SDK_CI_PROJECT_API_KEY, a project-level API key of the CI
   # project, as PERMIT_E2E_PROJECT_KEY; the scripts read the project from the key's scope. Only
   # the steps that call the Permit API get the key, and a workflow that calls CI passes it, as a
-  # called workflow gets only the secrets its caller passes. It sweeps the project's scratch
-  # environments older than 24 hours, those of the legs and those that the scenarios create,
-  # whose keys start with a run prefix (sweep-envs.sh), then creates the leg's own,
+  # called workflow gets only the secrets its caller passes. It writes the key of the leg's
+  # scratch environment to GITHUB_ENV, for the step that deletes it, then creates that
+  # environment,
   # gosdk-ci-<run>-<attempt>-pinned (e2e-env.sh create), and exports its API key once it is
   # masked. Without the secret, only a manual run from a ref other than master, such as a
   # release/* branch, passes with a notice; a pull request, a push to master, a release and a
@@ -1196,9 +1196,10 @@ jobs:
   # checkgotest checks it against tools/upgrade/required.txt. specsnap -check-pdp checks that
   # the PDP serves the spec of its snapshot, tools/specs/pdp-container.json. On a failure the
   # PDP's log is printed without the health checks, and at the end the container is removed and
-  # the environment deleted, with a warning when it leaked. Runs of the job do not wait for each
-  # other: each works in an environment of its own, and the sweep deletes only environments older
-  # than 24 hours. A failure on a push to master or in a release fails CI: notify-gate-failure
+  # the environment deleted (scratchenvs delete), with a warning when it may still exist. Runs of
+  # the job do not wait for each other: each works in an environment of its own, and the daily
+  # sweep, scratch-env-sweep.yml, picks only environments older than 6 hours. A failure on a push
+  # to master or in a release fails CI: notify-gate-failure
   # posts it on master, and the notify-failure job of release.yml in a release. The environment
   # deploys from master, pull requests and release/* branches only: a manual run from another
   # branch fails before its first step.
@@ -1223,10 +1224,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Sweep the scratch environments older than 24 hours
-        env:
-          PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
-        run: .github/scripts/sweep-envs.sh
       - name: Create the scratch environment
         id: env
         env:
@@ -1264,8 +1261,7 @@ jobs:
       # every kind that v1 writes in an environment, and v2 reads each of them, field by field.
       # It reads the environment's API key and IDs that e2e-env.sh exported, and no secret;
       # checkgotest checks its output against tools/upgrade/required.txt. The job's timeout
-      # covers the sweep, the create, the PDP's start, and the 20 and 5 minutes of the two test
-      # steps.
+      # covers the create, the PDP's start, and the 20 and 5 minutes of the two test steps.
       - name: Run the upgrade test
         if: steps.env.outputs.created == 'true'
         run: |
@@ -1331,7 +1327,6 @@ jobs:
   # release that breaks the SDK shows before the pin moves to it. The job runs as e2e does, with
   # the same scripts, the same rule for a missing secret and tools/e2e/required.txt, in a
   # scratch environment of its own, gosdk-ci-<run>-<attempt>-latest.
-  # It sweeps nothing: the e2e job of the same run sweeps the old environments of every leg.
   # specsnap -check-pdp, without -image, compares the spec that this PDP serves with
   # tools/specs/pdp-container.json, the snapshot of the pinned image: a difference fails this job
   # only, and shows what moving the pin must change. The request record is uploaded as the

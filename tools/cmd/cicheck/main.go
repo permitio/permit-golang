@@ -70,15 +70,15 @@
 //     sets SECRET_NAME to one of the organization's two Slack webhooks and WEBHOOK, as the post
 //     sets the variable of that name, to ${{ secrets.<SECRET_NAME> }}.
 //   - Only a job in the integration environment that E2E_JOBS of the CI workflow names, an
-//     end-to-end job, reads the organization secret PERMITIO_SDK_CI_PROJECT_API_KEY, the
-//     project-level API key of the CI project, and only in the env: of a step, so that only the
-//     steps that call the Permit API get it; such a job reads no other secret: an organization
-//     secret reaches every job of the repository. The only Slack and webhook secrets that a
-//     workflow reads are the organization's PERMITIO_RND_SLACK_WEBHOOK_URL and
-//     PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL. No workflow reads a setting of retiredSettings,
-//     as a secret or a variable. A workflow's top-level env and on: read none of these and not
-//     the key, as every job of the workflow would see them. GitHub matches the names of secrets
-//     and variables in any case, so these rules do too.
+//     end-to-end job, and the job sweep of scratch-env-sweep.yml read the organization secret
+//     PERMITIO_SDK_CI_PROJECT_API_KEY, the project-level API key of the CI project, and only in
+//     the env: of a step, so that only the steps that call the Permit API get it; such a job
+//     reads no other secret: an organization secret reaches every job of the repository. The
+//     only Slack and webhook secrets that a workflow reads are the organization's
+//     PERMITIO_RND_SLACK_WEBHOOK_URL and PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL. No workflow
+//     reads a setting of retiredSettings, as a secret or a variable. A workflow's top-level env
+//     and on: read none of these and not the key, as every job of the workflow would see them.
+//     GitHub matches the names of secrets and variables in any case, so these rules do too.
 //   - A job that calls a workflow passes no secrets: inherit. A call of the CI workflow passes
 //     only PERMITIO_SDK_CI_PROJECT_API_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}, in the
 //     modes e2e and release, which run the end-to-end jobs, and not in another mode: a called
@@ -107,6 +107,14 @@
 //     PULL_REQUEST_JOBS has !inputs.mode && github.event_name == 'pull_request' instead.
 //   - The crons in on.schedule are exactly the values of the workflow env's <MODE>_CRON
 //     variables, each declared once.
+//   - .github/workflows/scratch-env-sweep.yml, when it exists, runs on a schedule and on
+//     workflow_dispatch only, with one input, delete, a boolean that defaults to false. One
+//     command line of it runs scratchenvs sweep, in its job sweep, with -older-than-hours of at
+//     least 6 and -delete="$DELETE" as its only -delete, in a step whose env sets DELETE to
+//     ${{ vars.SCRATCH_ENV_SWEEP == 'delete' && (github.event_name == 'schedule' ||
+//     (github.event_name == 'workflow_dispatch' && inputs.delete)) }} and SCRATCH_ENV_SWEEP to
+//     ${{ vars.SCRATCH_ENV_SWEEP }}: the sweep deletes only when an admin set that repository
+//     variable to delete, and lists otherwise.
 //   - pull_request has no branches, branches-ignore, paths or paths-ignore filter, so every pull
 //     request runs CI, and no workflow runs on pull_request_target.
 //   - Every uses: outside this repository is pinned to a 40-character commit SHA with a comment
@@ -245,6 +253,20 @@ const (
 	// they read, the project-level API key of the CI project.
 	e2eEnvironment = "integration"
 	e2eKey         = "PERMITIO_SDK_CI_PROJECT_API_KEY"
+	// sweepYAML is the workflow that sweeps up the scratch environments that CI left behind,
+	// and sweepJob its job, the one job outside the integration environment that reads e2eKey.
+	sweepYAML = ".github/workflows/scratch-env-sweep.yml"
+	sweepJob  = "sweep"
+	// sweepDelete is the DELETE of the step that runs scratchenvs sweep, which it passes to
+	// -delete: true only when the repository variable SCRATCH_ENV_SWEEP is delete, on the
+	// schedule or on a manual run with the input delete ticked. sweepVariable is that step's
+	// SCRATCH_ENV_SWEEP, which scratchenvs checks too.
+	sweepDelete = "${{ vars.SCRATCH_ENV_SWEEP == 'delete' && (github.event_name == 'schedule' " +
+		"|| (github.event_name == 'workflow_dispatch' && inputs.delete)) }}"
+	sweepVariable = "${{ vars.SCRATCH_ENV_SWEEP }}"
+	// minSweepHours is the least age of an environment that the sweep picks: past the longest
+	// job that creates one, and GitHub's limit of 6 hours on a job.
+	minSweepHours = 6
 	// sameRepoIf is the if: of a job of a pull request lane that reads secrets: it runs only for
 	// a pull request from a branch of this repository, in a run that Dependabot did not trigger,
 	// as GitHub gives the others no secrets.
@@ -346,6 +368,11 @@ var (
 	// captures as legFlag does.
 	scratchenvsDeleteCall = regexp.MustCompile(`(?:^|[\s/])scratchenvs"?\s+delete(?:\s|$)`)
 	deleteLegFlag         = regexp.MustCompile(`(?:^|\s)--?leg(?:=|\s+)(?:"([^"]*)"|(\S*))`)
+	// scratchenvsSweepCall matches a command line that runs the sweep command of scratchenvs, and
+	// sweepHoursFlag its -older-than-hours flag and value, which it captures as legFlag does.
+	scratchenvsSweepCall = regexp.MustCompile(`(?:^|[\s/])scratchenvs"?\s+sweep(?:\s|$)`)
+	sweepHoursFlag       = regexp.MustCompile(
+		`(?:^|\s)--?older-than-hours(?:=|\s+)(?:"([^"]*)"|(\S*))`)
 	// pinnedImage matches an image reference with a tag, pinned by digest, as pdp-up.sh takes it,
 	// and captures the tag.
 	pinnedImage = regexp.MustCompile(
@@ -869,6 +896,11 @@ func check(output io.Writer, workflows []workflow, scripts, files map[string]str
 	}
 	c.checkCalls(workflows)
 	c.checkKeyReads()
+	for _, w := range workflows {
+		if w.path == sweepYAML {
+			c.checkSweep(w)
+		}
+	}
 	// Without any job there is nothing to check, which the verdict reports as not having run.
 	switch len(ciWorkflows) {
 	case 0:
@@ -1238,13 +1270,15 @@ func jobReads(job *yaml.Node) []jobRead {
 }
 
 // checkSettings checks the secrets and variables that a job reads: their names
-// (checkSettingName), e2eKey only in the integration environment and only in the env: of a step,
-// where it records the read for checkKeyReads, and no other secret in that environment. A job
-// that calls a workflow passes e2eKey under secrets:, not as an input; what it passes there
-// reaches only the called workflow, whose jobs read it, so checkCalls checks it instead.
+// (checkSettingName), e2eKey only in the integration environment, or in sweepJob of
+// sweepYAML, and only in the env: of a step, where it records the read for checkKeyReads,
+// and no other secret in that environment or that job. A job that calls a workflow passes e2eKey
+// under secrets:, not as an input; what it passes there reaches only the called workflow, whose
+// jobs read it, so checkCalls checks it instead.
 func (c *checker) checkSettings(path string, job pair) {
 	env := environment(job.value)
 	_, calls := scalar(field(job.value, "uses"))
+	sweep := path == sweepYAML && job.key == sweepJob
 	for _, read := range jobReads(job.value) {
 		ref := read.setting
 		if c.checkSettingName(path, "job "+job.key, ref) || ref.context != "secrets" ||
@@ -1255,7 +1289,7 @@ func (c *checker) checkSettings(path string, job pair) {
 		case key && calls:
 			c.add(path, ref.line, "job %s reads the secret %s in %s; pass %s under secrets:, not "+
 				"as an input", job.key, ref.name, read.where, e2eKey)
-		case key && env != e2eEnvironment:
+		case key && env != e2eEnvironment && !sweep:
 			c.add(path, ref.line, "job %s reads the secret %s outside the %s environment; give "+
 				"it environment: %s, so that only the runs that environment allows get it",
 				job.key, ref.name, e2eEnvironment, e2eEnvironment)
@@ -1263,10 +1297,14 @@ func (c *checker) checkSettings(path string, job pair) {
 			c.add(path, ref.line, "job %s reads the secret %s in %s; read it only in the env: of "+
 				"a step that calls the Permit API, so that only that step gets it", job.key,
 				ref.name, read.where)
+		case key && sweep:
 		case key:
 			c.keyReads = append(c.keyReads, keyRead{
 				workflowJob: workflowJob{path: path, job: job.key}, line: ref.line,
 			})
+		case sweep:
+			c.add(path, ref.line, "job %s sweeps the scratch environments and reads the secret "+
+				"%s; read only the secret %s there", job.key, ref.name, e2eKey)
 		case env == e2eEnvironment:
 			c.add(path, ref.line, "job %s runs in the %s environment and reads the secret %s; "+
 				"read only the secret %s there", job.key, e2eEnvironment, ref.name, e2eKey)
@@ -1875,6 +1913,96 @@ func (c *checker) checkE2EJob(path string, job pair, env map[string]envVar, advi
 	}
 	c.checkPDPSpec(path, job)
 	return leg
+}
+
+// checkSweep checks sweepYAML: it runs on a schedule and on workflow_dispatch only, with the
+// one input delete, a boolean that defaults to false; and one command line of it runs
+// scratchenvs sweep, as checkSweepStep checks.
+func (c *checker) checkSweep(w workflow) {
+	on := field(w.doc, "on")
+	for _, trigger := range pairs(on) {
+		if trigger.key != "schedule" && trigger.key != "workflow_dispatch" {
+			c.add(w.path, trigger.line, "the sweep runs on %s; run it on a schedule and on "+
+				"workflow_dispatch only", trigger.key)
+		}
+	}
+	dispatch := field(on, "workflow_dispatch")
+	inputs := pairs(field(dispatch, "inputs"))
+	kind, _ := scalar(field(field(field(dispatch, "inputs"), "delete"), "type"))
+	value, _ := scalar(field(field(field(dispatch, "inputs"), "delete"), "default"))
+	if field(on, "schedule") == nil || dispatch == nil || len(inputs) != 1 ||
+		inputs[0].key != "delete" || kind != "boolean" || value != "false" {
+		line := 1
+		if on != nil {
+			line = on.Line
+		}
+		c.add(w.path, line, "the sweep runs on a schedule, and on workflow_dispatch "+
+			"with one input, delete, of type boolean with default false, so that a manual run "+
+			"only lists unless it is ticked")
+	}
+	var calls []*yaml.Node
+	var jobs []string
+	for _, job := range pairs(field(w.doc, "jobs")) {
+		for _, step := range items(field(job.value, "steps")) {
+			script, _ := scalar(field(step, "run"))
+			for _, command := range commandLines(script) {
+				if scratchenvsSweepCall.MatchString(command) {
+					calls = append(calls, step)
+					jobs = append(jobs, job.key)
+					c.checkSweepStep(w.path, step, command)
+				}
+			}
+		}
+	}
+	if len(calls) != 1 || jobs[0] != sweepJob {
+		c.add(w.path, 1, "the sweep runs scratchenvs sweep %d times, in the jobs %q; run it "+
+			"once, in the job %s, the one job here that may read the secret %s", len(calls),
+			jobs, sweepJob, e2eKey)
+	}
+}
+
+// checkSweepStep checks a step whose command line runs scratchenvs sweep: it passes
+// -delete="$DELETE" as its only -delete, and -older-than-hours of at least minSweepHours; its env
+// sets DELETE to sweepDelete and SCRATCH_ENV_SWEEP to sweepVariable.
+func (c *checker) checkSweepStep(path string, step *yaml.Node, command string) {
+	var deletes []string
+	for word := range strings.FieldsSeq(command) {
+		if name, _, _ := strings.Cut(word, "="); name == "-delete" || name == "--delete" {
+			deletes = append(deletes, word)
+		}
+	}
+	if len(deletes) != 1 || !slices.Contains([]string{
+		`delete="$DELETE"`, `delete=$DELETE`,
+		`delete="${DELETE}"`, `delete=${DELETE}`,
+	}, strings.TrimLeft(deletes[0], "-")) {
+		passed := "no -delete"
+		if len(deletes) > 0 {
+			passed = strings.Join(deletes, " ")
+		}
+		c.add(path, step.Line, "the sweep passes %s; pass -delete=\"$DELETE\", once, so that "+
+			"it deletes only when its step's DELETE says so", passed)
+	}
+	hours := sweepHoursFlag.FindAllStringSubmatch(command, -1)
+	value := ""
+	if len(hours) > 0 {
+		value = hours[len(hours)-1][1] + hours[len(hours)-1][2]
+	}
+	if n, err := strconv.Atoi(value); err != nil || n < minSweepHours {
+		c.add(path, step.Line, "the sweep passes -older-than-hours %q; pass at least %d, past "+
+			"the longest job that creates a scratch environment and GitHub's limit of 6 hours "+
+			"on a job, so that it never picks the environment of a run that is still going",
+			value, minSweepHours)
+	}
+	env := field(step, "env")
+	got, _ := scalar(field(env, "DELETE"))
+	if strings.Join(strings.Fields(got), " ") != sweepDelete {
+		c.add(path, step.Line, "the sweep's DELETE is %q; set it to %s, so that only an admin, "+
+			"with the repository variable SCRATCH_ENV_SWEEP, turns deletes on", got, sweepDelete)
+	}
+	if got, _ := scalar(field(env, "SCRATCH_ENV_SWEEP")); got != sweepVariable {
+		c.add(path, step.Line, "the sweep's SCRATCH_ENV_SWEEP is %q; set it to %s, which "+
+			"scratchenvs checks before it deletes", got, sweepVariable)
+	}
 }
 
 // minDeleteMinutes is the least timeout-minutes of a step that deletes a scratch environment:

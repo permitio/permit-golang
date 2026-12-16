@@ -1,0 +1,76 @@
+# Sweeps up the scratch environments that CI left behind in the CI project, once a day and on a
+# manual run. The end-to-end jobs of ci.yml delete their own environments in their last step; an
+# environment stays behind only when that step could not delete it, such as when Permit did not
+# answer or the runner died. tools/cmd/scratchenvs sweep lists the project's environments and
+# picks those whose key has the form of this repository's own, gosdk-ci-<run>-<attempt>-<leg>
+# with an optional name after it, and that are older than 6 hours, past the longest job that
+# creates one. The CI project is shared with other repositories, so it picks nothing else.
+#
+# It only lists them, in the job summary and the job's outputs, unless an admin sets the
+# repository variable SCRATCH_ENV_SWEEP to delete: then the scheduled run, and a manual run with
+# the input delete ticked, delete what it picks. Each deleted environment is checked gone by its
+# ID and by its key. Without the key of the CI project, the organization secret
+# PERMITIO_SDK_CI_PROJECT_API_KEY, the run does not run and fails; a leftover that it could not
+# delete fails the run too.
+name: scratch-env-sweep
+
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+    inputs:
+      delete:
+        description: Delete what the sweep picks, when SCRATCH_ENV_SWEEP is delete
+        type: boolean
+        default: false
+
+env:
+  SWEEP_CRON: '17 5 * * *'
+
+permissions: {}
+
+concurrency:
+  group: scratch-env-sweep
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    name: scratch-env-sweep
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      mode: ${{ steps.sweep.outputs.mode }}
+      found: ${{ steps.sweep.outputs.found }}
+      deleted: ${{ steps.sweep.outputs.deleted }}
+      failed: ${{ steps.sweep.outputs.failed }}
+      exit: ${{ steps.sweep.outputs.exit }}
+    env:
+      GOFLAGS: -mod=readonly
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Sweep the scratch environments older than 6 hours
+        id: sweep
+        env:
+          PERMIT_E2E_API_URL: https://api.permit.io
+          PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
+          DELETE: >-
+            ${{ vars.SCRATCH_ENV_SWEEP == 'delete' && (github.event_name == 'schedule'
+            || (github.event_name == 'workflow_dispatch' && inputs.delete)) }}
+          SCRATCH_ENV_SWEEP: ${{ vars.SCRATCH_ENV_SWEEP }}
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          go -C tools build -o "$RUNNER_TEMP/scratchenvs" ./cmd/scratchenvs
+          echo "::$token::"
+          trap - EXIT
+          "$RUNNER_TEMP/scratchenvs" sweep -older-than-hours 6 -delete="$DELETE" \
+            -summary "$GITHUB_STEP_SUMMARY" -github-output "$GITHUB_OUTPUT"

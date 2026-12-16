@@ -1697,9 +1697,10 @@ by its key when no reply gave the ID, and counts as gone only once a get of its 
 its key both answer 404, within 3 minutes, as the API may find a deleted environment by its key
 for a while. The legs of a run
 and the runs of CI share the project, and so its rate limits, so the SDK's clients of a run send a
-request again up to 15 times, with waits of up to 30 seconds, within a timeout of 5 minutes,
-rather than the SDK's defaults. Each call of the SDK carries the request recorder of
-`internal/testhook`.
+request again up to 15 times, with waits of up to 30 seconds, within a timeout of 2 minutes,
+rather than the SDK's defaults. The SDK retries a 5xx or a failed connection the same way when it
+may send the operation twice, so the timeout also ends such a call to an API that keeps failing.
+Each call of the SDK carries the request recorder of `internal/testhook`.
 The seed builder in `tools/e2e/framework/seed` creates the test data that a scenario needs in
 plain `net/http` too: resources, roles, resource roles, relations, tenants, users, resource
 instances, role assignments and relationship tuples, each registered in a ledger before its

@@ -1838,6 +1838,7 @@ github.com/permitio/permit-golang/v2/tools/scripts TestPDPUpDidNotRun
 github.com/permitio/permit-golang/v2/tools/e2e/framework TestExistingEnvironment
 github.com/permitio/permit-golang/v2/tools/e2e TestUnrecorded
 github.com/permitio/permit-golang/v2/tools/e2e TestClientRetries429s
+github.com/permitio/permit-golang/v2/tools/e2e TestClientTimeoutBounds
 github.com/permitio/permit-golang/v2/tools/e2e TestConfigure
 github.com/permitio/permit-golang/v2/tools/e2e TestLegPDP
 github.com/permitio/permit-golang/v2/tools/e2e TestPlan

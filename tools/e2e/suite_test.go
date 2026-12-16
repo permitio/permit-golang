@@ -666,11 +666,14 @@ func startFake(t *testing.T) *fake.Fake {
 // a window of the rate limits of the project is full, which the legs of a run and the runs of CI
 // share, and the SDK's default retries wait 1.4 seconds at most in all when the reply has no
 // Retry-After header. 15 retries, each after a random wait of up to a limit that starts at 200
-// milliseconds and doubles up to 30 seconds, wait 130 seconds on average and 261 at most, so a
-// call outlasts a minute of 429s in all but rare runs.
+// milliseconds and doubles up to 30 seconds, wait 130 seconds on average, so a call outlasts a
+// minute of 429s in all but rare runs, and sends its first retry after that minute within 90
+// seconds of its start. The SDK sends the same retries after a 500, 502, 503 or 504, or a failed
+// connection, to an operation that it may send twice, such as a GET, and their waits can add up
+// to 261 seconds: clientTimeout, 2 minutes, ends such a call when the API keeps failing.
 var clientRetry = permit.RetryPolicy{MaxRetries: 15, MaxBackoff: 30 * time.Second}
 
-const clientTimeout = 5 * time.Minute
+const clientTimeout = 2 * time.Minute
 
 // client returns a client of the scratch environment that authenticates with key, retries as
 // clientRetry says within clientTimeout, has opts, and logs to the suite's logs at Debug. In a
@@ -724,6 +727,21 @@ func TestClientRetries429s(t *testing.T) {
 	}
 	if n := attempts.Load(); n != 11 {
 		t.Errorf("the client sent %d attempts, want 11", n)
+	}
+}
+
+// TestClientTimeoutBounds checks the two bounds of clientTimeout that clientRetry describes: it
+// is longer than a minute of 429s and the longest wait of clientRetry, so that a call that gets
+// them sends a retry after that minute; and it is at most 2 minutes, so that a call that gets a
+// 5xx or no reply each time, which clientRetry retries too, ends within 2 minutes.
+func TestClientTimeoutBounds(t *testing.T) {
+	if floor := time.Minute + clientRetry.MaxBackoff; clientTimeout <= floor {
+		t.Errorf("clientTimeout is %v, want more than %v, a minute of 429s and the longest wait "+
+			"of clientRetry", clientTimeout, floor)
+	}
+	if ceiling := 2 * time.Minute; clientTimeout > ceiling {
+		t.Errorf("clientTimeout is %v, want at most %v, so that a call to an API that keeps "+
+			"failing ends within it", clientTimeout, ceiling)
 	}
 }
 

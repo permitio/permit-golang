@@ -428,9 +428,10 @@ func TestClientString(t *testing.T) {
 	clearEnv(t)
 	key := canary.Key("string")
 	c := mustNew(t, WithAPIKey(key), WithAPIURL("http://127.0.0.1:1/api/"),
-		WithPDPURL("http://127.0.0.1:1/"+key), WithTimeout(1500*time.Millisecond))
+		WithPDPURL("http://127.0.0.1:1/"+key), WithTimeout(1500*time.Millisecond),
+		WithPDPTimeout(2*time.Second))
 	want := `permit.Client{APIKey: "[REDACTED]", APIURL: "http://127.0.0.1:1/api", ` +
-		`PDPURL: "http://127.0.0.1:1/[REDACTED]", Timeout: 1.5s}`
+		`PDPURL: "http://127.0.0.1:1/[REDACTED]", APITimeout: 1.5s, PDPTimeout: 2s}`
 	if got := c.String(); got != want {
 		t.Errorf("String() =\n%s\nwant\n%s", got, want)
 	}
@@ -449,7 +450,7 @@ func TestClientString(t *testing.T) {
 	if got := none.LogValue().String(); got != "<nil>" {
 		t.Errorf("LogValue() of a nil *Client = %q, want <nil>", got)
 	}
-	zero := `permit.Client{APIKey: "", APIURL: "", PDPURL: "", Timeout: 0s}`
+	zero := `permit.Client{APIKey: "", APIURL: "", PDPURL: "", APITimeout: 0s, PDPTimeout: 0s}`
 	if got := new(Client).String(); got != zero {
 		t.Errorf("the zero Client prints as %q, want %q", got, zero)
 	}

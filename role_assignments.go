@@ -106,23 +106,24 @@ func roleAssignmentsRequest(op string, opts *RoleAssignmentsListOptions,
 	return request{op: op, query: query}, o.ListOptions
 }
 
-// WaitForSync returns a copy of the service whose Assign and Unassign ask the PDP container to
-// wait for sync: to hold its answer until the change reaches its policy, for at most timeout, so
-// that a check made after the call returns sees it. A call through the copy sends the headers
+// WaitForSync returns a copy of the service whose Assign and Unassign ask the PDP container to wait
+// for sync: to hold its answer until the change reaches its policy, for at most timeout, so that a
+// check made after the call returns sees it. A call through the copy sends the headers
 // X-Wait-Timeout, the timeout in decimal seconds, such as 0 for a timeout of 0 or 0.5 for 500
-// milliseconds, and X-Timeout-Policy when opts give a policy with [WithSyncPolicy]. The service
-// that WaitForSync is called on, and its other copies, keep their own waits: the copy shares no
-// state with them.
+// milliseconds, or -1 for a timeout less than zero, which makes the container wait without a limit,
+// as [WithWaitForSync] says; and X-Timeout-Policy when opts give a policy with [WithSyncPolicy], or
+// else the policy of WithWaitForSync, when it gives one. The copy's wait replaces the wait of
+// WithWaitForSync. The service that WaitForSync is called on, and its other copies, keep their own
+// waits: the copy shares no state with them.
 //
-// Only [RoleAssignmentsService.Assign] and [RoleAssignmentsService.Unassign] wait for sync: of
-// the routes that RoleAssignmentsService calls, the PDP container waits on POST and DELETE
+// Only [RoleAssignmentsService.Assign] and [RoleAssignmentsService.Unassign] wait for sync: of the
+// routes that RoleAssignmentsService calls, the PDP container waits on POST and DELETE
 // /facts/role_assignments, and answers the lists and the bulk routes, under
 // /facts/role_assignments/bulk, without waiting. A call through the copy returns an error that
 // matches [ErrInvalidConfig], and sends no request: from a client without [WithFactsViaPDP], as
 // only the PDP container waits; of any other method, such as List, ListDetailed,
-// [RoleAssignmentsService.BulkAssign] or [RoleAssignmentsService.BulkUnassign], which the
-// container answers without waiting; for a timeout less than zero; and for a [SyncOption] that is
-// not valid, in any place among opts.
+// [RoleAssignmentsService.BulkAssign] or [RoleAssignmentsService.BulkUnassign], which the container
+// answers without waiting; and for a [SyncOption] that is not valid, in any place among opts.
 func (s *RoleAssignmentsService) WaitForSync(timeout time.Duration, opts ...SyncOption,
 ) *RoleAssignmentsService {
 	return &RoleAssignmentsService{facts: s.facts.withWait(newSyncWait(timeout, opts))}
@@ -269,14 +270,14 @@ func (s *RoleAssignmentsService) AllDetailed(ctx context.Context,
 // Tenant is left out of the request, not sent as an empty string.
 //
 // Assign needs an environment-level API key, or higher, and the scope of an environment, as
-// [RoleAssignmentsService] says. Through a copy of [RoleAssignmentsService.WaitForSync], with
-// [WithFactsViaPDP], it waits for sync: the PDP container holds its answer until the new role
-// assignment reaches its policy, or the timeout of the wait passes, so that a check made after
-// Assign returns sees the role. The API accepts the assignment of a role that the user has
-// already, but its spec lists a 409 for an assignment, so the call is sent again only after a
-// 429, which the API did not act on: after a 500, 502, 503 or 504 reply or a failed connection,
-// the API may have assigned the role, so Assign returns that error, and a List of the user's role
-// assignments tells whether the user has the role.
+// [RoleAssignmentsService] says. Through a copy of [RoleAssignmentsService.WaitForSync], or from a
+// client with [WithWaitForSync], and with [WithFactsViaPDP], it waits for sync: the PDP container
+// holds its answer until the new role assignment reaches its policy, or the timeout of the wait
+// passes, so that a check made after Assign returns sees the role. The API accepts the assignment
+// of a role that the user has already, but its spec lists a 409 for an assignment, so the call is
+// sent again only after a 429, which the API did not act on: after a 500, 502, 503 or 504 reply or
+// a failed connection, the API may have assigned the role, so Assign returns that error, and a List
+// of the user's role assignments tells whether the user has the role.
 //
 // Assign returns an error, and no role assignment:
 //
@@ -311,12 +312,13 @@ func (s *RoleAssignmentsService) Assign(ctx context.Context,
 // answers every route under /facts, is an error that matches [ErrContainerPDPOnly] instead.
 //
 // Unassign needs an environment-level API key, or higher, and the scope of an environment, as
-// [RoleAssignmentsService] says. Through a copy of [RoleAssignmentsService.WaitForSync], with
-// [WithFactsViaPDP], it waits for sync: the PDP container holds its answer until the removal
-// reaches its policy, or the timeout of the wait passes. Removing a role twice leaves it
-// removed, so the call sends its request again after a 500, 502, 503 or 504 reply or a failed
-// connection, as after a 429; when an attempt that got no complete reply removed the role, the
-// next attempt can get an error status, such as a 404, which Unassign returns.
+// [RoleAssignmentsService] says. Through a copy of [RoleAssignmentsService.WaitForSync], or from a
+// client with [WithWaitForSync], and with [WithFactsViaPDP], it waits for sync: the PDP container
+// holds its answer until the removal reaches its policy, or the timeout of the wait passes.
+// Removing a role twice leaves it removed, so the call sends its request again after a 500, 502,
+// 503 or 504 reply or a failed connection, as after a 429; when an attempt that got no complete
+// reply removed the role, the next attempt can get an error status, such as a 404, which Unassign
+// returns.
 //
 // Unassign returns an error:
 //

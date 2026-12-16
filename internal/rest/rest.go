@@ -77,8 +77,9 @@ type Op struct {
 	// operation, and ViaPDP gives the operation as the container serves it.
 	Facts bool
 
-	// WaitsForSync says that the PDP container can hold its answer until the change reaches its
-	// policy, when the request asks it to wait. Only a Facts operation can wait.
+	// WaitsForSync says that the PDP container holds its answer until the change reaches its
+	// policy, for at most the wait that the request asks for, or its own default without one.
+	// Only a Facts operation can wait.
 	WaitsForSync bool
 
 	// ContainerOnly says that only the PDP container serves the operation, and the cloud PDP

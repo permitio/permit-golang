@@ -592,7 +592,7 @@ github.com/permitio/permit-golang/v2/internal/testkit/mockpermit TestExampleServ
 github.com/permitio/permit-golang/v2 TestOptionsHaveEffect
 github.com/permitio/permit-golang/v2 TestAPIKeyPrecedence
 github.com/permitio/permit-golang/v2 TestURLPrecedence
-github.com/permitio/permit-golang/v2 TestDefaultTimeout
+github.com/permitio/permit-golang/v2 TestTimeouts
 github.com/permitio/permit-golang/v2 TestURLNormalization
 github.com/permitio/permit-golang/v2 TestInvalidConfiguration
 github.com/permitio/permit-golang/v2 TestOptionsPrintNoKey
@@ -600,6 +600,8 @@ github.com/permitio/permit-golang/v2 TestPrintingNeverShowsTheKey
 github.com/permitio/permit-golang/v2 TestOwnHTTPClient
 github.com/permitio/permit-golang/v2 TestCallerHTTPClientIsUsedAsIs
 github.com/permitio/permit-golang/v2 TestReplacedDefaultTransport
+github.com/permitio/permit-golang/v2 TestWithTLSConfigTrustsItsAuthority
+github.com/permitio/permit-golang/v2 TestWithTLSConfigWithAReplacedDefaultTransport
 github.com/permitio/permit-golang/v2 TestCloseTwiceReturnsNil
 github.com/permitio/permit-golang/v2 TestCallAfterCloseIsClosed
 github.com/permitio/permit-golang/v2 TestCloseIsSafeForConcurrentUse
@@ -703,6 +705,7 @@ github.com/permitio/permit-golang/v2 TestRequestBodyAndQuery
 github.com/permitio/permit-golang/v2 TestCallsThatSendNothing
 github.com/permitio/permit-golang/v2 TestWithTimeoutBoundsACall
 github.com/permitio/permit-golang/v2 TestContextDeadlineReplacesTheTimeout
+github.com/permitio/permit-golang/v2 TestTimeoutOfEachServer
 github.com/permitio/permit-golang/v2 TestCutReply
 github.com/permitio/permit-golang/v2 TestNoReply
 github.com/permitio/permit-golang/v2 TestDebugLineForEachAttempt
@@ -899,6 +902,15 @@ github.com/permitio/permit-golang/v2 TestWithScopeSkipsTheLookup
 github.com/permitio/permit-golang/v2 TestScopeForAnUnknownOperation
 github.com/permitio/permit-golang/v2 ExampleClient_Scope
 github.com/permitio/permit-golang/v2 ExampleWithScope
+github.com/permitio/permit-golang/v2 TestWithScopeActsOnItsScope
+github.com/permitio/permit-golang/v2 TestWithScopeRejectsWhatTheOptionRejects
+github.com/permitio/permit-golang/v2 TestWithScopeKeepsTheSettings
+github.com/permitio/permit-golang/v2 TestWithScopeServicesCallTheirClient
+github.com/permitio/permit-golang/v2 TestWithScopeSharesTheConnections
+github.com/permitio/permit-golang/v2 TestWithScopeSharesTheSet
+github.com/permitio/permit-golang/v2 TestWithScopeClose
+github.com/permitio/permit-golang/v2 TestWithScopeIsSafeForConcurrentUse
+github.com/permitio/permit-golang/v2 ExampleClient_WithScope
 
 github.com/permitio/permit-golang/v2 TestFactsGoToTheAPI
 github.com/permitio/permit-golang/v2 TestFactsGoToThePDPContainer
@@ -909,6 +921,7 @@ github.com/permitio/permit-golang/v2 TestWaitForSyncHeaders
 github.com/permitio/permit-golang/v2 TestWaitSeconds
 github.com/permitio/permit-golang/v2 TestWithWaitReturnsACopy
 github.com/permitio/permit-golang/v2 TestWaitForSyncMisuse
+github.com/permitio/permit-golang/v2 TestClientWaitForSync
 github.com/permitio/permit-golang/v2 TestPrepareRejectsOtherOperations
 github.com/permitio/permit-golang/v2 TestOtherOperationsStayOnTheAPI
 github.com/permitio/permit-golang/v2 TestFactsConcurrentWaits
@@ -1132,6 +1145,7 @@ github.com/permitio/permit-golang/v2 TestTenantRetries
 github.com/permitio/permit-golang/v2 TestMalformedTenantReplies
 github.com/permitio/permit-golang/v2 TestTenantsAfterClose
 github.com/permitio/permit-golang/v2 TestTenantsWaitForSync
+github.com/permitio/permit-golang/v2 TestTenantsClientWaitForSync
 github.com/permitio/permit-golang/v2 TestTenantsWaitForSyncMisuse
 github.com/permitio/permit-golang/v2 ExampleTenantsService
 github.com/permitio/permit-golang/v2 ExampleTenantsService_WaitForSync

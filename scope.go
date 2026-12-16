@@ -45,8 +45,8 @@ type Scope struct {
 // [ErrForbidden] or, after the retries that [WithRetry] allows, [ErrRateLimited]. When ctx ends
 // while Scope waits, it returns an Error that matches the error of ctx, such as
 // [context.Canceled], at once. The lookup runs on for the other calls that wait for it, bounded by
-// the client's timeout, [WithTimeout], and not by the deadline of ctx. After [Client.Close], Scope
-// returns an error that matches [ErrClosed].
+// the timeout of the client's calls to the API, [WithAPITimeout], and not by the deadline of ctx.
+// After [Client.Close], Scope returns an error that matches [ErrClosed].
 func (c *Client) Scope(ctx context.Context) (Scope, error) {
 	if err := c.checkOpen(); err != nil {
 		return Scope{}, err
@@ -61,6 +61,63 @@ func (c *Client) Scope(ctx context.Context) (Scope, error) {
 	// Any other error is that of ctx, which ended while the call waited for the lookup.
 	op, _ := c.registry.Op(opGetAPIKeyScope)
 	return Scope{}, opCall(op).transportError(err, c.secrets)
+}
+
+// WithScope returns a Client whose calls act on another project and environment, each by its key
+// or its ID, as [WithScope] gives them to [New], such as client.WithScope("my-project",
+// "staging"). It leaves c as it is, so a goroutine may call it while others make calls of c.
+// [Client.Scope] of the new Client returns the scope given and sends no request. Give an empty
+// environment for a Client that acts on a project only.
+//
+// The Client it returns shares everything else with c: the API key, the URLs, the other settings
+// of New, the *http.Client with the connections that it keeps open, the logger, and the
+// credentials that the clients replace in their errors and log lines, as [WithLogger] describes,
+// so a credential that a call of one of them returns is replaced in those of the other too.
+// WithScope sends no request: it does not check that the API key may act on the scope, and a
+// call outside the scope of the key returns the API's error, such as one that matches
+// [ErrForbidden].
+//
+// The Client that New built owns the connections. Its [Client.Close] closes them, and ends the
+// calls of every Client that WithScope returned from it, or from such a Client, which then fail
+// with an error that matches [ErrClosed]. Close of a Client that WithScope returned ends its own
+// calls only, and leaves the connections open; it holds nothing else to release, so calling it
+// is optional.
+//
+// WithScope returns an error that matches [ErrInvalidConfig], and no Client, for a scope that
+// the option WithScope rejects: an environment without a project, an empty project, and a
+// project or an environment that is . or ..; the error names Client.WithScope. After Close of c,
+// or of the Client that New built and that c comes from, it returns an error that matches
+// ErrClosed.
+func (c *Client) WithScope(project, environment string) (*Client, error) {
+	if err := c.checkOpen(); err != nil {
+		return nil, err
+	}
+	if err := checkScope("Client.WithScope", project, environment); err != nil {
+		return nil, err
+	}
+	owner := c.owner
+	if owner == nil {
+		owner = c
+	}
+	d := &Client{
+		apiKey:      c.apiKey,
+		apiURL:      c.apiURL,
+		pdpURL:      c.pdpURL,
+		apiTimeout:  c.apiTimeout,
+		pdpTimeout:  c.pdpTimeout,
+		syncWait:    c.syncWait,
+		secrets:     c.secrets,
+		httpClient:  c.httpClient,
+		owner:       owner,
+		sender:      c.sender,
+		retry:       c.retry,
+		logger:      c.logger,
+		registry:    c.registry,
+		scope:       scope.Known(scope.Scope{Project: project, Environment: environment}),
+		factsViaPDP: c.factsViaPDP,
+	}
+	d.attachServices()
+	return d, nil
 }
 
 // lookupScope looks up the scope of the client's API key, for the client's scope.Resolver. It

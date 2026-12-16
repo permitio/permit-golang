@@ -2,6 +2,7 @@ package permit
 
 import (
 	"cmp"
+	"crypto/tls"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -59,12 +60,20 @@ type settings struct {
 	apiURL     string
 	pdpURL     string
 	httpClient *http.Client
-	timeout    time.Duration
 	logger     *slog.Logger
+
+	// timeout is the timeout that WithTimeout gave, and apiTimeout and pdpTimeout those that
+	// WithAPITimeout and WithPDPTimeout gave, which replace it for their calls.
+	timeout    time.Duration
+	apiTimeout time.Duration
+	pdpTimeout time.Duration
 
 	// retry is the retry policy, with the default MaxBackoff in place of 0, or nil when no option
 	// gave one.
 	retry *transport.Policy
+
+	// tlsConfig is a copy of the TLS configuration that WithTLSConfig gave, or nil.
+	tlsConfig *tls.Config
 
 	// scope is the scope that WithScope gave, or nil when the client looks up the scope of its
 	// API key.
@@ -72,6 +81,9 @@ type settings struct {
 
 	// factsViaPDP says that WithFactsViaPDP was given.
 	factsViaPDP bool
+
+	// syncWait is the wait for sync that WithWaitForSync gave, or nil.
+	syncWait *syncWait
 }
 
 // WithAPIKey sets the Permit API key that the client sends with each request. Without it, [New]
@@ -143,10 +155,10 @@ func urlOption(name, raw string, set func(s *settings, normalized string)) Optio
 //
 // Without the option, each Client has an *http.Client of its own, whose transport is a copy of
 // [http.DefaultTransport] as the Client was built: it uses the proxy that the environment
-// variables HTTPS_PROXY, HTTP_PROXY and NO_PROXY name, the system's TLS settings, and keeps up to
-// 64 idle connections to each host. Close closes those connections. When http.DefaultTransport
-// is not an *http.Transport, as when a test replaced it, the client sends its requests through
-// it, and Close leaves it alone.
+// variables HTTPS_PROXY, HTTP_PROXY and NO_PROXY name, the system's TLS settings or those of
+// [WithTLSConfig], and keeps up to 64 idle connections to each host. Close closes those
+// connections. When http.DefaultTransport is not an *http.Transport, as when a test replaced it,
+// the client sends its requests through it, and Close leaves it alone.
 func WithHTTPClient(httpClient *http.Client) Option {
 	shown := "nil"
 	if httpClient != nil {
@@ -161,20 +173,52 @@ func WithHTTPClient(httpClient *http.Client) Option {
 	}}
 }
 
-// WithTimeout sets the longest that a call of the client may take, from its start to its
-// result, across all the requests it sends; the default is 30 seconds. A timeout of zero or less
-// is an error that matches [ErrInvalidConfig]. When the context of a call has a deadline, the
-// deadline bounds the call instead of the timeout. A call that runs out of time returns an error
-// that matches [context.DeadlineExceeded].
+// WithTimeout sets the timeout of the client's calls, to the Permit API and to the PDP alike: the
+// longest that a call may take, from its start to its result, across all the requests it sends
+// and the waits between them; the default is 30 seconds. [WithAPITimeout] and [WithPDPTimeout]
+// set the timeout of the calls to one of them in its place, whatever the order of the options. A
+// timeout of zero or less is an error that matches [ErrInvalidConfig].
 //
-// The client keeps the timeout to itself: it does not change the Timeout of the *http.Client
+// When the context of a call has a deadline, the deadline bounds the call instead of its timeout,
+// whether it comes sooner or later. A call that runs out of time returns an error that matches
+// [context.DeadlineExceeded]. The retries of a call, [WithRetry], and the waits before them count
+// toward its timeout, or the deadline of its context: a call never waits past it.
+//
+// The client keeps its timeouts to itself: it does not change the Timeout of the *http.Client
 // that [WithHTTPClient] gives.
 func WithTimeout(timeout time.Duration) Option {
-	return Option{name: "WithTimeout", shown: timeout.String(), apply: func(s *settings) error {
+	return timeoutOption("WithTimeout", timeout, func(s *settings) { s.timeout = timeout })
+}
+
+// WithAPITimeout sets the timeout of the client's calls to the Permit API, in place of the
+// timeout of [WithTimeout], 30 seconds by default: the calls of its services, such as
+// [Client.Users] and [Client.Elements], and the lookup of the scope of its API key, as
+// [Client.Scope] describes. With [WithFactsViaPDP], it is the timeout of the calls of the facts
+// API too, which go to the PDP container, and which the container sends on to the API, so it also
+// bounds a wait for sync, as [WithWaitForSync] says. A timeout of zero or less is an error that
+// matches [ErrInvalidConfig]. WithTimeout says how a timeout bounds a call.
+func WithAPITimeout(timeout time.Duration) Option {
+	return timeoutOption("WithAPITimeout", timeout, func(s *settings) { s.apiTimeout = timeout })
+}
+
+// WithPDPTimeout sets the timeout of the client's calls to the PDP, in place of the timeout of
+// [WithTimeout], 30 seconds by default: the decisions, such as [Client.Check],
+// [Client.BulkCheck] and [Client.UserPermissions], and [Client.LocalRoleAssignments]. The calls
+// of the facts API that [WithFactsViaPDP] sends to the PDP container take the timeout of
+// [WithAPITimeout] instead. A timeout of zero or less is an error that matches
+// [ErrInvalidConfig]. WithTimeout says how a timeout bounds a call.
+func WithPDPTimeout(timeout time.Duration) Option {
+	return timeoutOption("WithPDPTimeout", timeout, func(s *settings) { s.pdpTimeout = timeout })
+}
+
+// timeoutOption returns the option named name that sets timeout with set, or that New rejects
+// when timeout is zero or less.
+func timeoutOption(name string, timeout time.Duration, set func(s *settings)) Option {
+	return Option{name: name, shown: timeout.String(), apply: func(s *settings) error {
 		if timeout <= 0 {
-			return &configError{setting: "WithTimeout", rule: validate.TimeoutNotPositive}
+			return &configError{setting: name, rule: validate.TimeoutNotPositive}
 		}
-		s.timeout = timeout
+		set(s)
 		return nil
 	}}
 }
@@ -218,12 +262,13 @@ type RetryPolicy struct {
 // Before a retry, the call waits for what the reply's Retry-After header asks, in seconds or as
 // an HTTP-date. Without the header, it waits for a random time from 0 to 200 milliseconds before
 // the first retry, and from 0 to twice the limit of the wait before each later one, up to
-// MaxBackoff. The waits count toward the call's timeout, [WithTimeout], or the deadline of its
-// context: a call never waits past it, nor for a Retry-After of more than 60 seconds. It returns
-// the error of its last attempt at once instead, which matches [ErrRateLimited] for a 429. A call
-// whose context ends while it waits returns an error that matches the context's error, such as
-// [context.Canceled]. The client writes the Debug line of each attempt, as [WithLogger]
-// describes, with the attempt's number, from 1, in attempt.
+// MaxBackoff. The waits count toward the call's timeout, [WithAPITimeout] or [WithPDPTimeout],
+// both [WithTimeout] by default, or the deadline of its context: a call never waits past it, nor
+// for a Retry-After of more than 60 seconds. It returns the error of its last attempt at once
+// instead, which matches [ErrRateLimited] for a 429. A call whose context ends while it waits
+// returns an error that matches the context's error, such as [context.Canceled]. The client
+// writes the Debug line of each attempt, as [WithLogger] describes, with the attempt's number,
+// from 1, in attempt.
 func WithRetry(policy RetryPolicy) Option {
 	shown := "permit.RetryPolicy{MaxRetries: " + strconv.Itoa(policy.MaxRetries) +
 		", MaxBackoff: " + policy.MaxBackoff.String() + "}"
@@ -260,7 +305,7 @@ func WithScope(project, environment string) Option {
 	shown := strconv.Quote(redact.ScrubString(nil, project)) + ", " +
 		strconv.Quote(redact.ScrubString(nil, environment))
 	return Option{name: "WithScope", shown: shown, apply: func(s *settings) error {
-		if err := checkScope(project, environment); err != nil {
+		if err := checkScope("WithScope", project, environment); err != nil {
 			return err
 		}
 		s.scope = &scope.Scope{Project: project, Environment: environment}
@@ -268,21 +313,21 @@ func WithScope(project, environment string) Option {
 	}}
 }
 
-// checkScope returns the error of a scope that New rejects: an environment without a project, an
-// empty project, and a project or an environment that is . or .., which would change the route
-// of every call that fills it in.
-func checkScope(project, environment string) error {
+// checkScope returns the error of a scope that setting, WithScope or Client.WithScope, gives and
+// rejects: an environment without a project, an empty project, and a project or an environment
+// that is . or .., which would change the route of every call that fills it in.
+func checkScope(setting, project, environment string) error {
 	if project == "" && environment != "" {
-		return &configError{setting: "WithScope", rule: validate.ScopeEnvironmentWithoutProject}
+		return &configError{setting: setting, rule: validate.ScopeEnvironmentWithoutProject}
 	}
 	if project == "" {
-		return &configError{setting: "WithScope", rule: validate.ScopeProjectEmpty}
+		return &configError{setting: setting, rule: validate.ScopeProjectEmpty}
 	}
 	if isDotSegment(project) {
-		return &configError{setting: "WithScope: project", rule: validate.PathSegmentDot}
+		return &configError{setting: setting + ": project", rule: validate.PathSegmentDot}
 	}
 	if isDotSegment(environment) {
-		return &configError{setting: "WithScope: environment", rule: validate.PathSegmentDot}
+		return &configError{setting: setting + ": environment", rule: validate.PathSegmentDot}
 	}
 	return nil
 }
@@ -356,6 +401,43 @@ func WithLogger(logger *slog.Logger) Option {
 	}}
 }
 
+// WithTLSConfig sets the TLS configuration of the client's own *http.Client, which it uses for
+// each connection over https, to the Permit API and to the PDP: the certificate authorities that
+// it trusts, its client certificates and its TLS versions. Use it to trust a private certificate
+// authority, such as that of a proxy in front of the Permit API or of a PDP that serves https:
+// set RootCAs to a pool that holds it, such as the pool of [crypto/x509.SystemCertPool] with the
+// authority added. Without the option, the client uses the system's TLS settings, which trust the
+// system's certificate authorities. A URL that uses http opens no TLS connection.
+//
+// New keeps a copy of config, made with [tls.Config.Clone], so a later change to config does not
+// change the client. Everything else of the client's own *http.Client stays as [WithHTTPClient]
+// describes it, HTTP/2 included, and [Client.Close] closes its idle connections.
+//
+// New returns an error that matches [ErrInvalidConfig] for a nil config; for a config whose
+// InsecureSkipVerify is true, which would accept any certificate of any host, also with a
+// VerifyPeerCertificate of its own; with WithHTTPClient, whose *http.Client the client uses as it
+// is: set the TLS configuration on its transport instead; and when [http.DefaultTransport] is not
+// an *http.Transport, as when a test replaced it, so that the client has no transport of its own
+// to set it on.
+func WithTLSConfig(config *tls.Config) Option {
+	shown := "nil"
+	if config != nil {
+		shown = fmt.Sprintf("%p", config)
+	}
+	return Option{name: "WithTLSConfig", shown: shown, apply: func(s *settings) error {
+		if config == nil {
+			return &configError{setting: "WithTLSConfig", rule: validate.TLSConfigNil}
+		}
+		if config.InsecureSkipVerify {
+			return &configError{
+				setting: "WithTLSConfig", rule: validate.TLSConfigInsecureSkipVerify,
+			}
+		}
+		s.tlsConfig = config.Clone()
+		return nil
+	}}
+}
+
 // String returns the call that builds the option, such as permit.WithTimeout(10s), with a marker
 // in place of the API key, of a URL that New rejects, which can hold a credential, and of a
 // Permit API key in a URL. The zero Option is permit.Option{}.
@@ -383,9 +465,14 @@ func (o Option) LogValue() slog.Value { return slog.StringValue(o.String()) }
 func (c *Client) LogValue() slog.Value { return slog.StringValue(c.String()) }
 
 // resolve fills in each setting that no option gave: from its environment variable when the
-// variable is set and not empty, and else from its default. It returns the error of a missing
-// API key, or of a URL in a variable that New rejects.
+// variable is set and not empty, and else from its default; the timeouts of the calls to the API
+// and to the PDP from the timeout of WithTimeout. It returns the error of a TLS configuration that
+// the client cannot set on a transport of its own, of a missing API key, of a URL in a variable
+// that New rejects, and of WithWaitForSync without WithFactsViaPDP.
 func (s *settings) resolve() error {
+	if err := s.checkTLSConfig(); err != nil {
+		return err
+	}
 	if s.apiKey.Value() == "" {
 		apiKey := os.Getenv(envAPIKey)
 		if apiKey == "" {
@@ -403,8 +490,29 @@ func (s *settings) resolve() error {
 	if s.timeout == 0 {
 		s.timeout = defaultTimeout
 	}
+	s.apiTimeout = cmp.Or(s.apiTimeout, s.timeout)
+	s.pdpTimeout = cmp.Or(s.pdpTimeout, s.timeout)
+	if s.syncWait != nil && !s.factsViaPDP {
+		return &configError{setting: "WithWaitForSync", rule: validate.ConfigWaitForSyncFactsViaAPI}
+	}
 	if s.retry == nil {
 		s.retry = &transport.Policy{MaxRetries: defaultMaxRetries, MaxBackoff: defaultMaxBackoff}
+	}
+	return nil
+}
+
+// checkTLSConfig returns the error of a TLS configuration that the client cannot set on a
+// transport of its own: with an *http.Client from WithHTTPClient, which the client uses as it is,
+// or when http.DefaultTransport is not an *http.Transport to copy.
+func (s *settings) checkTLSConfig() error {
+	if s.tlsConfig == nil {
+		return nil
+	}
+	if s.httpClient != nil {
+		return &configError{setting: "WithTLSConfig", rule: validate.TLSConfigWithHTTPClient}
+	}
+	if _, ok := http.DefaultTransport.(*http.Transport); !ok {
+		return &configError{setting: "WithTLSConfig", rule: validate.TLSConfigDefaultTransport}
 	}
 	return nil
 }

@@ -856,17 +856,16 @@ func TestResourceInstancesWaitForSync(t *testing.T) {
 
 // TestResourceInstancesWaitForSyncMisuse checks the calls through a copy of WaitForSync that
 // cannot wait: List, All, ListDetailed, AllDetailed, Get and Delete, which the PDP container
-// answers without waiting; and Create and Update from a client that sends facts to the API, or
-// with a negative timeout. Each returns an error that matches ErrInvalidConfig and names the
-// operation and the rule, and sends no request, not even the lookup of the scope.
+// answers without waiting; and Create and Update from a client that sends facts to the API.
+// Each returns an error that matches ErrInvalidConfig and names the operation and the rule, and
+// sends no request, not even the lookup of the scope.
 func TestResourceInstancesWaitForSyncMisuse(t *testing.T) {
 	type misuse struct {
-		name    string
-		viaPDP  bool
-		timeout time.Duration
-		op      string
-		call    func(ctx context.Context, s *ResourceInstancesService) error
-		rule    validate.Rule
+		name   string
+		viaPDP bool
+		op     string
+		call   func(ctx context.Context, s *ResourceInstancesService) error
+		rule   validate.Rule
 	}
 	first := func(seq iter.Seq2[string, error]) error {
 		for _, err := range seq {
@@ -919,15 +918,10 @@ func TestResourceInstancesWaitForSyncMisuse(t *testing.T) {
 		cases[i].viaPDP, cases[i].rule = true, validate.WaitForSyncNotWaiting
 	}
 	for _, w := range instanceWrites {
-		cases = append(cases,
-			misuse{
-				name: w.op + " to the API", op: w.op, call: w.call,
-				rule: validate.WaitForSyncFactsViaAPI,
-			},
-			misuse{
-				name: w.op + " with a negative timeout", viaPDP: true, timeout: -time.Nanosecond,
-				op: w.op, call: w.call, rule: validate.WaitForSyncTimeoutNegative,
-			})
+		cases = append(cases, misuse{
+			name: w.op + " to the API", op: w.op, call: w.call,
+			rule: validate.WaitForSyncFactsViaAPI,
+		})
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -936,7 +930,7 @@ func TestResourceInstancesWaitForSyncMisuse(t *testing.T) {
 			if tc.viaPDP {
 				opts = append(opts, WithFactsViaPDP())
 			}
-			s := decisionClient(t, api, pdp, opts...).ResourceInstances.WaitForSync(tc.timeout)
+			s := decisionClient(t, api, pdp, opts...).ResourceInstances.WaitForSync(time.Second)
 			err := tc.call(t.Context(), s)
 			want := "permit: invalid configuration: " + tc.op + ": " + tc.rule.Message
 			if err == nil || err.Error() != want || !errors.Is(err, ErrInvalidConfig) {

@@ -97,19 +97,21 @@ type UserSyncResult struct {
 // ask the PDP container to wait for sync: to hold its answer until the change reaches its policy,
 // for at most timeout, so that a check made after the call returns sees it. A call through the copy
 // sends the headers X-Wait-Timeout, the timeout in decimal seconds, such as 0 for a timeout of 0 or
-// 0.5 for 500 milliseconds, and X-Timeout-Policy when opts give a policy with [WithSyncPolicy]. The
-// service that WaitForSync is called on, and its other copies, keep their own waits: the copy
-// shares no state with them.
+// 0.5 for 500 milliseconds, or -1 for a timeout less than zero, which makes the container wait
+// without a limit, as [WithWaitForSync] says; and X-Timeout-Policy when opts give a policy with
+// [WithSyncPolicy], or else the policy of WithWaitForSync, when it gives one. The copy's wait
+// replaces the wait of WithWaitForSync. The service that WaitForSync is called on, and its other
+// copies, keep their own waits: the copy shares no state with them.
 //
-// Only [UsersService.Create], [UsersService.Sync], [UsersService.Update],
-// [UsersService.AssignRole] and [UsersService.UnassignRole] wait for sync: of the routes that
-// UsersService calls, the PDP container waits on POST /facts/users, on PUT and PATCH
-// /facts/users/{user_id} and on POST and DELETE /facts/users/{user_id}/roles, and answers the
-// reads, the delete of a user and the bulk routes, under /facts/bulk/users, without waiting. A
-// call through the copy returns an error that matches [ErrInvalidConfig], and sends no request:
-// from a client without [WithFactsViaPDP], as only the PDP container waits; of any other method,
-// such as Get, Delete or BulkCreate, which the container answers without waiting; for a timeout
-// less than zero; and for a [SyncOption] that is not valid, in any place among opts.
+// Only [UsersService.Create], [UsersService.Sync], [UsersService.Update], [UsersService.AssignRole]
+// and [UsersService.UnassignRole] wait for sync: of the routes that UsersService calls, the PDP
+// container waits on POST /facts/users, on PUT and PATCH /facts/users/{user_id} and on POST and
+// DELETE /facts/users/{user_id}/roles, and answers the reads, the delete of a user and the bulk
+// routes, under /facts/bulk/users, without waiting. A call through the copy returns an error that
+// matches [ErrInvalidConfig], and sends no request: from a client without [WithFactsViaPDP], as
+// only the PDP container waits; of any other method, such as Get, Delete or BulkCreate, which the
+// container answers without waiting; and for a [SyncOption] that is not valid, in any place among
+// opts.
 func (s *UsersService) WaitForSync(timeout time.Duration, opts ...SyncOption) *UsersService {
 	return &UsersService{facts: s.facts.withWait(newSyncWait(timeout, opts))}
 }
@@ -208,13 +210,13 @@ func (s *UsersService) Get(ctx context.Context, userKey string) (*models.UserRea
 // the roles of its RoleAssignments, and returns it as the API stores it, with its ID.
 //
 // Create needs an environment-level API key, or higher, and the scope of an environment, as
-// [UsersService] says. Through a copy of [UsersService.WaitForSync], with [WithFactsViaPDP], it
-// waits for sync: the PDP container holds its answer until the new user reaches its policy, or
-// the timeout of the wait passes. It is sent again only after a 429, which the API did not act
-// on: after a 500, 502, 503 or 504 reply or a failed connection, the API may have created the
-// user, so Create returns that error, and [UsersService.Get] of the key tells whether the user
-// exists. [UsersService.Sync] creates a user that the environment does not have, and replaces
-// one that it has.
+// [UsersService] says. Through a copy of [UsersService.WaitForSync], or from a client with
+// [WithWaitForSync], and with [WithFactsViaPDP], it waits for sync: the PDP container holds its
+// answer until the new user reaches its policy, or the timeout of the wait passes. It is sent again
+// only after a 429, which the API did not act on: after a 500, 502, 503 or 504 reply or a failed
+// connection, the API may have created the user, so Create returns that error, and
+// [UsersService.Get] of the key tells whether the user exists. [UsersService.Sync] creates a user
+// that the environment does not have, and replaces one that it has.
 //
 // Create returns an error, and no user:
 //
@@ -249,15 +251,15 @@ func (s *UsersService) Create(ctx context.Context, user models.UserCreate,
 // and false for a 200.
 //
 // Sync needs an environment-level API key, or higher, and the scope of an environment, as
-// [UsersService] says. Through a copy of [UsersService.WaitForSync], with [WithFactsViaPDP], it
-// waits for sync: the PDP container holds its answer until the user reaches its policy, or the
-// timeout of the wait passes. Sending the same user twice stores the same user, so the call
-// sends its request again after a 500, 502, 503 or 504 reply or a failed connection, as after a
-// 429; when an earlier attempt created the user, the reply to the later one has the status 200,
-// and Created is false. Two syncs of a user that the environment does not have, sent at once, can
-// both find no user: the API then creates the user for one and answers the other with 409,
-// without a change, so the call sends its request again after a 409 too, which replaces the user
-// that the other created, and its Created is false.
+// [UsersService] says. Through a copy of [UsersService.WaitForSync], or from a client with
+// [WithWaitForSync], and with [WithFactsViaPDP], it waits for sync: the PDP container holds its
+// answer until the user reaches its policy, or the timeout of the wait passes. Sending the same
+// user twice stores the same user, so the call sends its request again after a 500, 502, 503 or 504
+// reply or a failed connection, as after a 429; when an earlier attempt created the user, the reply
+// to the later one has the status 200, and Created is false. Two syncs of a user that the
+// environment does not have, sent at once, can both find no user: the API then creates the user for
+// one and answers the other with 409, without a change, so the call sends its request again after a
+// 409 too, which replaces the user that the other created, and its Created is false.
 //
 // Sync returns an error, and no result:
 //
@@ -299,11 +301,11 @@ func (s *UsersService) Sync(ctx context.Context, user models.UserCreate,
 // user's attributes as a whole.
 //
 // Update needs an environment-level API key, or higher, and the scope of an environment, as
-// [UsersService] says. Through a copy of [UsersService.WaitForSync], with [WithFactsViaPDP], it
-// waits for sync: the PDP container holds its answer until the change reaches its policy, or the
-// timeout of the wait passes. Sending the same update twice sets the same fields, so the call
-// sends its request again after a 500, 502, 503 or 504 reply or a failed connection, as after a
-// 429.
+// [UsersService] says. Through a copy of [UsersService.WaitForSync], or from a client with
+// [WithWaitForSync], and with [WithFactsViaPDP], it waits for sync: the PDP container holds its
+// answer until the change reaches its policy, or the timeout of the wait passes. Sending the same
+// update twice sets the same fields, so the call sends its request again after a 500, 502, 503 or
+// 504 reply or a failed connection, as after a 429.
 //
 // Update returns an error, and no user:
 //
@@ -370,13 +372,13 @@ func (s *UsersService) Delete(ctx context.Context, userKey string) error {
 // request names a tenant.
 //
 // AssignRole needs an environment-level API key, or higher, and the scope of an environment, as
-// [UsersService] says. Through a copy of [UsersService.WaitForSync], with [WithFactsViaPDP], it
-// waits for sync: the PDP container holds its answer until the new role reaches its policy, or
-// the timeout of the wait passes. The API accepts the assignment of a role that the user has
-// already. The call is sent again only after a 429, which the API did not act on: after a 500,
-// 502, 503 or 504 reply or a failed connection, the API may have assigned the role, so
-// AssignRole returns that error, and the AssociatedTenants of [UsersService.Get] of the user tell
-// whether the user has the role.
+// [UsersService] says. Through a copy of [UsersService.WaitForSync], or from a client with
+// [WithWaitForSync], and with [WithFactsViaPDP], it waits for sync: the PDP container holds its
+// answer until the new role reaches its policy, or the timeout of the wait passes. The API accepts
+// the assignment of a role that the user has already. The call is sent again only after a 429,
+// which the API did not act on: after a 500, 502, 503 or 504 reply or a failed connection, the API
+// may have assigned the role, so AssignRole returns that error, and the AssociatedTenants of
+// [UsersService.Get] of the user tell whether the user has the role.
 //
 // AssignRole returns an error, and no role assignment:
 //
@@ -416,12 +418,12 @@ func (s *UsersService) AssignRole(ctx context.Context, userKey string, role mode
 // [ErrContainerPDPOnly] instead.
 //
 // UnassignRole needs an environment-level API key, or higher, and the scope of an environment, as
-// [UsersService] says. Through a copy of [UsersService.WaitForSync], with [WithFactsViaPDP], it
-// waits for sync: the PDP container holds its answer until the removal reaches its policy, or the
-// timeout of the wait passes. Removing a role twice leaves it removed, so the call sends its
-// request again after a 500, 502, 503 or 504 reply or a failed connection, as after a 429; when
-// an attempt that got no complete reply removed the role, the next attempt can get an error
-// status, such as a 404, which UnassignRole returns.
+// [UsersService] says. Through a copy of [UsersService.WaitForSync], or from a client with
+// [WithWaitForSync], and with [WithFactsViaPDP], it waits for sync: the PDP container holds its
+// answer until the removal reaches its policy, or the timeout of the wait passes. Removing a role
+// twice leaves it removed, so the call sends its request again after a 500, 502, 503 or 504 reply
+// or a failed connection, as after a 429; when an attempt that got no complete reply removed the
+// role, the next attempt can get an error status, such as a 404, which UnassignRole returns.
 //
 // UnassignRole returns an error:
 //

@@ -112,21 +112,22 @@ func tenantUsersRequest(tenantKey string, opts *TenantUsersListOptions) (request
 	return r, o.ListOptions
 }
 
-// WaitForSync returns a copy of the service whose Create asks the PDP container to wait for
-// sync: to hold its answer to the create until the new tenant reaches its policy, for at most
-// timeout, so that a check made after the create returns sees the tenant. A call through the
-// copy sends the headers X-Wait-Timeout, the timeout in decimal seconds, such as 0 for a timeout
-// of 0 or 0.5 for 500 milliseconds, and X-Timeout-Policy when opts give a policy with
-// [WithSyncPolicy]. The service that WaitForSync is called on, and its other copies, keep their
-// own waits: the copy shares no state with them.
+// WaitForSync returns a copy of the service whose Create asks the PDP container to wait for sync:
+// to hold its answer to the create until the new tenant reaches its policy, for at most timeout, so
+// that a check made after the create returns sees the tenant. A call through the copy sends the
+// headers X-Wait-Timeout, the timeout in decimal seconds, such as 0 for a timeout of 0 or 0.5 for
+// 500 milliseconds, or -1 for a timeout less than zero, which makes the container wait without a
+// limit, as [WithWaitForSync] says; and X-Timeout-Policy when opts give a policy with
+// [WithSyncPolicy], or else the policy of WithWaitForSync, when it gives one. The copy's wait
+// replaces the wait of WithWaitForSync. The service that WaitForSync is called on, and its other
+// copies, keep their own waits: the copy shares no state with them.
 //
 // Only [TenantsService.Create] waits for sync, as the PDP container waits on POST /facts/tenants
 // alone, and answers the other routes, the bulk routes under /facts/bulk/tenants too, without
 // waiting. A call through the copy returns an error that matches [ErrInvalidConfig], and sends no
-// request: from a client without [WithFactsViaPDP], as only the PDP container waits; of any
-// other method, such as AddUser, Update, Delete or BulkCreate, which the container answers
-// without waiting; for a timeout less than zero; and for a [SyncOption] that is not valid, in any
-// place among opts.
+// request: from a client without [WithFactsViaPDP], as only the PDP container waits; of any other
+// method, such as AddUser, Update, Delete or BulkCreate, which the container answers without
+// waiting; and for a [SyncOption] that is not valid, in any place among opts.
 func (s *TenantsService) WaitForSync(timeout time.Duration, opts ...SyncOption) *TenantsService {
 	return &TenantsService{facts: s.facts.withWait(newSyncWait(timeout, opts))}
 }
@@ -236,12 +237,12 @@ func (s *TenantsService) Get(ctx context.Context, tenantKey string) (*models.Ten
 // and returns it as the API stores it, with its ID.
 //
 // Create needs an environment-level API key, or higher, and the scope of an environment, as
-// [TenantsService] says. Through a copy of [TenantsService.WaitForSync], with [WithFactsViaPDP],
-// it waits for sync: the PDP container holds its answer until the new tenant reaches its policy,
-// or the timeout of the wait passes. It is sent again only after a 429, which the API did not act
-// on: after a 500, 502, 503 or 504 reply or a failed connection, the API may have created the
-// tenant, so Create returns that error, and [TenantsService.Get] of the key tells whether the
-// tenant exists.
+// [TenantsService] says. Through a copy of [TenantsService.WaitForSync], or from a client with
+// [WithWaitForSync], and with [WithFactsViaPDP], it waits for sync: the PDP container holds its
+// answer until the new tenant reaches its policy, or the timeout of the wait passes. It is sent
+// again only after a 429, which the API did not act on: after a 500, 502, 503 or 504 reply or a
+// failed connection, the API may have created the tenant, so Create returns that error, and
+// [TenantsService.Get] of the key tells whether the tenant exists.
 //
 // Create returns an error, and no tenant:
 //

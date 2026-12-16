@@ -14,9 +14,13 @@
 // change from Permit after the write returns. With [WithFactsViaPDP], the client sends these
 // calls to the PDP container under /facts/ instead, and the container sends each on to Permit.
 //
-// The PDP container can hold its answer to a write until the write reaches its policy, when the
-// request asks it to wait, so that a check made after the write returns sees it. It waits on
-// these routes only:
+// The PDP container holds its answer to a write until the write reaches its policy, so that a
+// check made after the write returns sees it, for at most the timeout of the wait that the
+// request asks for: a call through the copy of a service that its WaitForSync method returns,
+// such as [UsersService.WaitForSync], asks for a wait, and so does every write of a client with
+// [WithWaitForSync]. Without them the client sends no wait, and the container waits its own
+// default, 10 seconds unless its PDP_LOCAL_FACTS_WAIT_TIMEOUT sets another; WithWaitForSync(0)
+// makes it not wait. It waits on these routes only:
 //
 //	POST   /facts/relationship_tuples
 //	POST   /facts/resource_instances

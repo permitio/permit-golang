@@ -71,14 +71,47 @@ var (
 	// ScopeProjectEmpty rejects a scope whose project is empty.
 	ScopeProjectEmpty = Rule{
 		ID: "config.scope.project-empty",
-		Message: "the project is empty; give the key or ID of the project, or leave WithScope " +
-			"out to use the API key's scope",
+		Message: "the project is empty; give the key or ID of the project; a client that New " +
+			"builds without the option WithScope acts on the API key's scope",
 	}
 
 	// TimeoutNotPositive rejects a timeout of zero or less.
 	TimeoutNotPositive = Rule{
 		ID:      "config.timeout.not-positive",
 		Message: "the timeout must be more than zero, such as 30 * time.Second",
+	}
+
+	// TLSConfigDefaultTransport rejects a TLS configuration when http.DefaultTransport is not an
+	// *http.Transport, so that the client has no transport of its own to set it on.
+	TLSConfigDefaultTransport = Rule{
+		ID: "config.tls-config.default-transport",
+		Message: "http.DefaultTransport is not an *http.Transport, as when a test replaced it, " +
+			"so the client has no transport to set the TLS configuration on; pass " +
+			"WithHTTPClient with a transport that has it instead",
+	}
+
+	// TLSConfigInsecureSkipVerify rejects a TLS configuration that does not verify the server's
+	// certificate and host name.
+	TLSConfigInsecureSkipVerify = Rule{
+		ID: "config.tls-config.insecure-skip-verify",
+		Message: "InsecureSkipVerify is true, which accepts any certificate of any host; add the " +
+			"certificate authority of the server to RootCAs instead",
+	}
+
+	// TLSConfigNil rejects a nil *tls.Config.
+	TLSConfigNil = Rule{
+		ID: "config.tls-config.nil",
+		Message: "the *tls.Config is nil; pass a configuration, or leave the option out to use " +
+			"the system's TLS settings",
+	}
+
+	// TLSConfigWithHTTPClient rejects a TLS configuration with an *http.Client, which the client
+	// uses as it is.
+	TLSConfigWithHTTPClient = Rule{
+		ID: "config.tls-config.with-http-client",
+		Message: "WithHTTPClient is given too, and the client uses its *http.Client as it is; " +
+			"set the TLS configuration on the transport of that client, or leave WithHTTPClient " +
+			"out",
 	}
 
 	// URLEmpty rejects a URL that an option gives as the empty string.
@@ -125,6 +158,14 @@ var (
 		ID: "config.url.userinfo",
 		Message: "the URL has a user name or a password; give the API key with WithAPIKey or " +
 			"PERMIT_API_KEY instead",
+	}
+
+	// ConfigWaitForSyncFactsViaAPI rejects a wait for sync of every facts write of a client that
+	// sends facts to the Permit API, which does not wait: only the PDP container does.
+	ConfigWaitForSyncFactsViaAPI = Rule{
+		ID: "config.wait-for-sync.facts-via-api",
+		Message: "only the PDP container waits for sync, and the client sends facts to the API; " +
+			"pass WithFactsViaPDP too, or leave WithWaitForSync out",
 	}
 )
 
@@ -317,21 +358,23 @@ var (
 	// client's scope has no environment.
 	ScopeEnvironmentMissing = Rule{
 		ID: "scope.environment.missing",
-		Message: "the operation acts on an environment, and the client's scope has none; pass " +
-			"WithScope(project, environment) to New",
+		Message: "the operation acts on an environment, and the client's scope has none; give " +
+			"one with WithScope(project, environment), the option of New or the method of the " +
+			"client",
 	}
 
 	// ScopeProjectMissing rejects a call of an operation that acts on a project when the client's
 	// scope has no project.
 	ScopeProjectMissing = Rule{
 		ID: "scope.project.missing",
-		Message: "the operation acts on a project, and the client's scope has none; pass " +
-			"WithScope(project, environment) to New",
+		Message: "the operation acts on a project, and the client's scope has none; give one " +
+			"with WithScope(project, environment), the option of New or the method of the client",
 	}
 )
 
 // The rules of a facts call that waits for sync, which the SDK checks before it sends the
-// request. The error of such a rule names the operation before the message.
+// request. The error of such a rule names the operation before the message, or WithWaitForSync
+// for the policy of that option, which permit.New checks.
 var (
 	// WaitForSyncFactsViaAPI rejects a call that waits for sync from a client that sends facts
 	// to the Permit API, which does not wait: only the PDP container does.
@@ -358,12 +401,6 @@ var (
 			"SyncPolicyIgnore; pass one of them to WithSyncPolicy, or leave the option out to " +
 			"leave the policy to the PDP container",
 	}
-
-	// WaitForSyncTimeoutNegative rejects a wait for sync whose timeout is less than zero.
-	WaitForSyncTimeoutNegative = Rule{
-		ID:      "wait-for-sync.timeout-negative",
-		Message: "the timeout of the wait for sync is less than zero; give 0 or more",
-	}
 )
 
 // rules lists every rule, sorted by ID.
@@ -378,6 +415,10 @@ var rules = []Rule{
 	ScopeEnvironmentWithoutProject,
 	ScopeProjectEmpty,
 	TimeoutNotPositive,
+	TLSConfigDefaultTransport,
+	TLSConfigInsecureSkipVerify,
+	TLSConfigNil,
+	TLSConfigWithHTTPClient,
 	URLEmpty,
 	URLFragment,
 	URLHost,
@@ -385,6 +426,7 @@ var rules = []Rule{
 	URLQuery,
 	URLScheme,
 	URLUserinfo,
+	ConfigWaitForSyncFactsViaAPI,
 	DecisionFilterEmpty,
 	DecisionOptionNil,
 	DecisionOptionZero,
@@ -410,7 +452,6 @@ var rules = []Rule{
 	WaitForSyncFactsViaAPI,
 	WaitForSyncNotWaiting,
 	WaitForSyncPolicyUnknown,
-	WaitForSyncTimeoutNegative,
 }
 
 // Rules returns every rule, sorted by ID.

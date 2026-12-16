@@ -19,8 +19,8 @@ type TaskOptions struct {
 	// the call sends no request. The client sends a Wait above 60 seconds as it is: CopyAsync and
 	// CopyResult then wait 60 seconds at most.
 	//
-	// The wait counts toward the timeout of the call, [WithTimeout], 30 seconds by default, or
-	// the deadline of its context: give the call more time than the wait.
+	// The wait counts toward the timeout of the call, [WithAPITimeout], 30 seconds by default,
+	// or the deadline of its context: give the call more time than the wait.
 	Wait time.Duration
 }
 

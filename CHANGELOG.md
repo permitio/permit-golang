@@ -23,9 +23,9 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
 ### Client
 
 - `permit.New(opts ...permit.Option)` builds a `*permit.Client` from the options `WithAPIKey`,
-  `WithAPIURL`, `WithPDPURL`, `WithHTTPClient`, `WithTimeout`, `WithRetry`, `WithLogger`,
-  `WithScope` and `WithFactsViaPDP`, and returns an error when the configuration is not one the
-  SDK can use.
+  `WithAPIURL`, `WithPDPURL`, `WithHTTPClient`, `WithTimeout`, `WithAPITimeout`,
+  `WithPDPTimeout`, `WithRetry`, `WithLogger`, `WithTLSConfig`, `WithScope`, `WithFactsViaPDP`
+  and `WithWaitForSync`, and returns an error when the configuration is not one the SDK can use.
 - A setting that no option gives comes from the environment variables `PERMIT_API_KEY`,
   `PERMIT_API_URL` and `PERMIT_PDP_URL`, and else from its default: `https://api.permit.io` for
   the API, `http://localhost:7766` for the PDP and 30 seconds for the timeout. A variable that is
@@ -34,15 +34,22 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   option or the variable, when there is no API key; when an option gives an empty key or URL, a
   nil `*http.Client`, a timeout of zero or less, or a `MaxRetries` or `MaxBackoff` of less than
   zero; when a URL does not use `http` or `https` (in any case), has no host, or has a user name
-  or a password, a query or a fragment; and for the zero `Option`. A path after the host of a URL
-  is kept, and one slash at its end is removed.
+  or a password, a query or a fragment; for `WithWaitForSync` without `WithFactsViaPDP`, with the
+  rule `config.wait-for-sync.facts-via-api`, or with a `SyncOption` that is not valid; and for the
+  zero `Option`. A path after the host of a URL is kept, and one slash at its end is removed.
 - `WithTimeout` sets the longest that a call may take, across all the requests it sends. When the
   context of a call has a deadline, the deadline bounds the call instead. A call that runs out of
   time returns an error that matches `context.DeadlineExceeded`.
+- `WithAPITimeout` sets the timeout of the calls to the Permit API, and of the facts calls that
+  `WithFactsViaPDP` sends to the PDP container, which sends them on to the API; `WithPDPTimeout`
+  sets the timeout of the other calls to the PDP, such as `Check`. Each replaces the timeout of
+  `WithTimeout` for its calls, whatever the order of the options. A client prints both, as
+  `APITimeout` and `PDPTimeout`.
 - Each client has an `*http.Client` of its own, whose transport is a copy of
   `http.DefaultTransport`: it uses the proxy that the environment names and the default TLS
-  settings, and keeps up to 64 idle connections to each host. `WithHTTPClient` sends the requests
-  through the `*http.Client` given, and changes none of its fields.
+  settings, or those of `WithTLSConfig`, and keeps up to 64 idle connections to each host.
+  `WithHTTPClient` sends the requests through the `*http.Client` given, and changes none of its
+  fields.
 - `Client.Close` closes the idle connections of the client's own `*http.Client`, and not those of
   one that `WithHTTPClient` gave. It returns nil, also when called again, and a call that starts
   after it fails with an error that matches `ErrClosed` and sends no request. `Close` cuts short
@@ -50,6 +57,12 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   to its end and the call returns its result or its error, and a wait runs to its end before the
   call returns the error of its last attempt, with no other attempt. A client that is garbage
   collected without `Close` has the idle connections of its own `*http.Client` closed too.
+- `WithTLSConfig(config)` sets the TLS configuration of the client's own `*http.Client`, such as
+  `RootCAs` that hold a private certificate authority, for every connection over `https`, to the
+  Permit API and to the PDP. `New` keeps a copy of it, and the rest of that `*http.Client` stays
+  as it is: `Close` closes its connections. `New` returns an error that matches
+  `ErrInvalidConfig` for a nil configuration, one whose `InsecureSkipVerify` is true, the option
+  with `WithHTTPClient`, and the option when `http.DefaultTransport` is not an `*http.Transport`.
 - A `Client` and an `Option` print with `[REDACTED]` in place of the API key: `fmt` with every
   verb, `String`, `GoString` and the `LogValue` that `log/slog` calls.
 - `WithScope(project, environment)` sets the project and the environment that the client's calls
@@ -70,6 +83,13 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   that matches `ErrInvalidConfig`, names its operation and `WithScope`, and sends no request for
   the operation; without `WithScope`, the client may first look up the scope of its API key. A
   call that acts on the organization needs no scope, and sends no lookup.
+- `Client.WithScope(project, environment)` returns a client whose calls act on another project
+  and environment, and leaves the client it is called on as it is. The two share the connections,
+  the settings of `New`, the logger and the credentials that they replace in their errors and log
+  lines. It sends no request, and returns an error that matches `ErrInvalidConfig` for a scope
+  that `WithScope` rejects. `Close` of the client that `New` built closes the connections and ends
+  the calls of every client that `WithScope` returned from it; `Close` of such a client ends its
+  own calls only.
 
 ### Facts
 
@@ -87,6 +107,14 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
 - The package documentation lists the 11 routes on which the PDP container can hold its answer
   until a write reaches its policy, and says that it answers every other facts call without
   waiting. A test checks the list against the container's spec.
+- `WithWaitForSync(timeout, opts...)` makes every write of the client on these routes ask the PDP
+  container to wait for sync, with `X-Wait-Timeout` and, when `permit.WithSyncPolicy` gives one,
+  `X-Timeout-Policy`; the other facts calls carry neither, and do not fail. The copy that the
+  `WaitForSync` method of a service returns replaces it: its timeout, and its policy when it gives
+  one, as a copy without a policy sends the client's. It needs `WithFactsViaPDP`.
+- A timeout of a wait for sync less than zero, from `WaitForSync` or `WithWaitForSync`, is sent as
+  `X-Wait-Timeout: -1`, which makes the PDP container wait without a limit, until the call's
+  timeout, `WithAPITimeout`, ends it.
 
 ### Decisions
 
@@ -359,9 +387,9 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   `X-Wait-Timeout` as decimal seconds, such as `0.5`; `permit.WithSyncPolicy` sends
   `permit.SyncPolicyFail` or `permit.SyncPolicyIgnore` in `X-Timeout-Policy`. The copy shares no
   state with the service it came from. Only `Create` waits: any other call through the copy, a
-  call from a client without `WithFactsViaPDP`, a timeout less than zero and a `permit.SyncOption`
-  that is not valid, in any place among the options, are errors that match `ErrInvalidConfig`,
-  the last with the rule `wait-for-sync.policy.unknown`, and no request is sent.
+  call from a client without `WithFactsViaPDP` and a `permit.SyncOption` that is not valid, in any
+  place among the options, are errors that match `ErrInvalidConfig`, the last with the rule
+  `wait-for-sync.policy.unknown`, and no request is sent.
 - A key of a tenant, or of a user in it, is sent as one segment of the path, escaped; an empty
   key, `.` or `..` is an error that matches `ErrInvalidConfig`, and no request for the tenant is
   sent. `Delete` returns nil when the API answers 404, as the tenant is gone already, and

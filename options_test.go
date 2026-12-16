@@ -2,6 +2,8 @@ package permit
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -76,6 +78,10 @@ type optionEffect struct {
 	// unset are options of the same With function that leave the setting as it is without the
 	// option, such as a nil logger.
 	unset []Option
+
+	// needs are the options that New needs with option, such as WithFactsViaPDP for
+	// WithWaitForSync. The test gives them to every client it builds, the one without option too.
+	needs []Option
 }
 
 // effectHTTPClient is the *http.Client of the effect of WithHTTPClient.
@@ -83,6 +89,19 @@ var effectHTTPClient = &http.Client{}
 
 // effectLogHandler is the handler of the *slog.Logger of the effect of WithLogger.
 var effectLogHandler = slog.NewTextHandler(new(strings.Builder), nil)
+
+// effectRootCAs is the pool of the TLS configuration of the effect of WithTLSConfig.
+var effectRootCAs = x509.NewCertPool()
+
+// tlsRootCAs returns the RootCAs of the TLS configuration of the *http.Transport that c sends
+// through, or a nil pool when it has none.
+func tlsRootCAs(c *Client) any {
+	tr, ok := c.httpClient.Transport.(*http.Transport)
+	if !ok || tr.TLSClientConfig == nil {
+		return (*x509.CertPool)(nil)
+	}
+	return tr.TLSClientConfig.RootCAs
+}
 
 // optionEffects holds the effect of each exported option, by the name of its With function.
 // TestOptionsHaveEffect fails when an exported With function has no entry here, or an entry names
@@ -108,6 +127,11 @@ var optionEffects = map[string]optionEffect{
 		setting: func(c *Client) any { return c.httpClient },
 		want:    effectHTTPClient,
 	},
+	"WithTLSConfig": {
+		option:  WithTLSConfig(&tls.Config{RootCAs: effectRootCAs, MinVersion: tls.VersionTLS12}),
+		setting: tlsRootCAs,
+		want:    effectRootCAs,
+	},
 	"WithLogger": {
 		option:  WithLogger(slog.New(effectLogHandler)),
 		setting: func(c *Client) any { return c.logger.Output() },
@@ -128,8 +152,18 @@ var optionEffects = map[string]optionEffect{
 	},
 	"WithTimeout": {
 		option:  WithTimeout(7 * time.Second),
-		setting: func(c *Client) any { return c.timeout },
-		want:    7 * time.Second,
+		setting: timeouts,
+		want:    [2]time.Duration{7 * time.Second, 7 * time.Second},
+	},
+	"WithAPITimeout": {
+		option:  WithAPITimeout(7 * time.Second),
+		setting: timeouts,
+		want:    [2]time.Duration{7 * time.Second, 30 * time.Second},
+	},
+	"WithPDPTimeout": {
+		option:  WithPDPTimeout(7 * time.Second),
+		setting: timeouts,
+		want:    [2]time.Duration{30 * time.Second, 7 * time.Second},
 	},
 	"WithScope": {
 		option:  WithScope("effect-project", "effect-environment"),
@@ -141,6 +175,25 @@ var optionEffects = map[string]optionEffect{
 		setting: func(c *Client) any { return c.factsViaPDP },
 		want:    true,
 	},
+	"WithWaitForSync": {
+		option:  WithWaitForSync(2*time.Second, WithSyncPolicy(SyncPolicyFail)),
+		setting: clientWait,
+		want:    syncWait{timeout: 2 * time.Second, policy: SyncPolicyFail},
+		needs:   []Option{WithFactsViaPDP()},
+	},
+}
+
+// timeouts returns the timeouts of c: of its calls to the API, and of its calls to the PDP.
+func timeouts(c *Client) any {
+	return [2]time.Duration{c.apiTimeout, c.pdpTimeout}
+}
+
+// clientWait returns the wait for sync of c's facts writes, or nil when they do not wait.
+func clientWait(c *Client) any {
+	if c.syncWait == nil {
+		return nil
+	}
+	return *c.syncWait
 }
 
 // knownScope returns the scope that c has without a lookup, or the error of the lookup that it
@@ -196,7 +249,8 @@ func TestOptionsHaveEffect(t *testing.T) {
 			t.Setenv(envAPIKey, canary.Key("effectenv"))
 			t.Setenv(envAPIURL, envURL)
 			t.Setenv(envPDPURL, envURL)
-			without, with := mustNew(t), mustNew(t, effect.option)
+			without := mustNew(t, effect.needs...)
+			with := mustNew(t, append(slices.Clone(effect.needs), effect.option)...)
 			if got := effect.setting(with); got != effect.want {
 				t.Errorf("with %v, the setting is %v, want %v", effect.option, got, effect.want)
 			}
@@ -205,7 +259,8 @@ func TestOptionsHaveEffect(t *testing.T) {
 					"give the option another value", effect.option, got)
 			}
 			for _, option := range effect.unset {
-				got, want := effect.setting(mustNew(t, option)), effect.setting(without)
+				unset := mustNew(t, append(slices.Clone(effect.needs), option)...)
+				got, want := effect.setting(unset), effect.setting(without)
 				if got != want {
 					t.Errorf("with %v, the setting is %v, want %v as without the option",
 						option, got, want)
@@ -330,10 +385,61 @@ func TestURLPrecedence(t *testing.T) {
 	}
 }
 
-func TestDefaultTimeout(t *testing.T) {
+// TestTimeouts checks the timeouts of a client's calls to the API and to the PDP: 30 seconds
+// each by default; WithTimeout's for both; and WithAPITimeout's and WithPDPTimeout's for their
+// own calls, in place of WithTimeout's whatever the order of the options. When options give the
+// same timeout twice, the last one wins.
+func TestTimeouts(t *testing.T) {
 	clearEnv(t)
-	if c := mustNew(t, localOptions()...); c.timeout != 30*time.Second {
-		t.Errorf("the default timeout is %v, want 30s", c.timeout)
+	const short, mid, long = 2 * time.Second, 7 * time.Second, time.Minute
+	for _, tc := range []struct {
+		name     string
+		opts     []Option
+		api, pdp time.Duration
+	}{
+		{name: "the default", api: 30 * time.Second, pdp: 30 * time.Second},
+		{name: "WithTimeout", opts: []Option{WithTimeout(mid)}, api: mid, pdp: mid},
+		{
+			name: "WithAPITimeout", opts: []Option{WithAPITimeout(short)},
+			api: short, pdp: 30 * time.Second,
+		},
+		{
+			name: "WithPDPTimeout", opts: []Option{WithPDPTimeout(short)},
+			api: 30 * time.Second, pdp: short,
+		},
+		{
+			name: "WithAPITimeout after WithTimeout",
+			opts: []Option{WithTimeout(mid), WithAPITimeout(short)}, api: short, pdp: mid,
+		},
+		{
+			name: "WithAPITimeout before WithTimeout",
+			opts: []Option{WithAPITimeout(short), WithTimeout(mid)}, api: short, pdp: mid,
+		},
+		{
+			name: "WithPDPTimeout before WithTimeout",
+			opts: []Option{WithPDPTimeout(long), WithTimeout(mid)}, api: mid, pdp: long,
+		},
+		{
+			name: "all three",
+			opts: []Option{WithPDPTimeout(long), WithTimeout(mid), WithAPITimeout(short)},
+			api:  short, pdp: long,
+		},
+		{
+			name: "the last of each",
+			opts: []Option{
+				WithAPITimeout(long), WithPDPTimeout(long), WithAPITimeout(short),
+				WithPDPTimeout(mid),
+			},
+			api: short, pdp: mid,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := mustNew(t, append(localOptions(), tc.opts...)...)
+			if c.apiTimeout != tc.api || c.pdpTimeout != tc.pdp {
+				t.Errorf("the timeouts are %v to the API and %v to the PDP, want %v and %v",
+					c.apiTimeout, c.pdpTimeout, tc.api, tc.pdp)
+			}
+		})
 	}
 }
 
@@ -578,6 +684,41 @@ func TestInvalidConfiguration(t *testing.T) {
 			setting: "WithTimeout", rule: validate.TimeoutNotPositive,
 		},
 		{
+			name: "a zero API timeout", opts: []Option{WithAPITimeout(0)},
+			setting: "WithAPITimeout", rule: validate.TimeoutNotPositive,
+		},
+		{
+			name:    "a negative API timeout",
+			opts:    []Option{WithTimeout(time.Second), WithAPITimeout(-time.Second)},
+			setting: "WithAPITimeout", rule: validate.TimeoutNotPositive,
+		},
+		{
+			name: "a zero PDP timeout", opts: []Option{WithPDPTimeout(0)},
+			setting: "WithPDPTimeout", rule: validate.TimeoutNotPositive,
+		},
+		{
+			name: "a negative PDP timeout", opts: []Option{WithPDPTimeout(-time.Nanosecond)},
+			setting: "WithPDPTimeout", rule: validate.TimeoutNotPositive,
+		},
+		{
+			name:    "a wait for sync with facts sent to the API",
+			opts:    []Option{WithWaitForSync(time.Second, WithSyncPolicy(SyncPolicyFail))},
+			setting: "WithWaitForSync", rule: validate.ConfigWaitForSyncFactsViaAPI,
+		},
+		{
+			name:    "a wait for sync with the zero SyncOption",
+			opts:    []Option{WithFactsViaPDP(), WithWaitForSync(time.Second, SyncOption{})},
+			setting: "WithWaitForSync", rule: validate.WaitForSyncPolicyUnknown,
+		},
+		{
+			name: "a wait for sync with a policy that is not one before a valid one",
+			opts: []Option{
+				WithFactsViaPDP(),
+				WithWaitForSync(0, WithSyncPolicy("FAIL"), WithSyncPolicy(SyncPolicyIgnore)),
+			},
+			setting: "WithWaitForSync", rule: validate.WaitForSyncPolicyUnknown,
+		},
+		{
 			name:    "a negative MaxRetries",
 			opts:    []Option{WithRetry(RetryPolicy{MaxRetries: -1, MaxBackoff: time.Second})},
 			setting: "WithRetry", rule: validate.RetryMaxRetriesNegative,
@@ -595,6 +736,44 @@ func TestInvalidConfiguration(t *testing.T) {
 		{
 			name: "a nil http.Client", opts: []Option{WithHTTPClient(nil)},
 			setting: "WithHTTPClient", rule: validate.HTTPClientNil,
+		},
+		{
+			name: "a nil tls.Config", opts: []Option{WithTLSConfig(nil)},
+			setting: "WithTLSConfig", rule: validate.TLSConfigNil,
+		},
+		{
+			name: "a tls.Config that skips the verification",
+			opts: []Option{WithTLSConfig(&tls.Config{
+				InsecureSkipVerify: true,
+				MinVersion:         tls.VersionTLS12,
+			})},
+			setting: "WithTLSConfig", rule: validate.TLSConfigInsecureSkipVerify,
+		},
+		{
+			name: "a tls.Config that skips the verification for one of its own",
+			opts: []Option{WithTLSConfig(&tls.Config{
+				InsecureSkipVerify:    true,
+				VerifyPeerCertificate: func([][]byte, [][]*x509.Certificate) error { return nil },
+				RootCAs:               x509.NewCertPool(),
+				MinVersion:            tls.VersionTLS12,
+			})},
+			setting: "WithTLSConfig", rule: validate.TLSConfigInsecureSkipVerify,
+		},
+		{
+			name: "a tls.Config and then an http.Client",
+			opts: []Option{
+				WithTLSConfig(&tls.Config{MinVersion: tls.VersionTLS12}),
+				WithHTTPClient(&http.Client{}),
+			},
+			setting: "WithTLSConfig", rule: validate.TLSConfigWithHTTPClient,
+		},
+		{
+			name: "an http.Client and then a tls.Config",
+			opts: []Option{
+				WithHTTPClient(&http.Client{}),
+				WithTLSConfig(&tls.Config{MinVersion: tls.VersionTLS12}),
+			},
+			setting: "WithTLSConfig", rule: validate.TLSConfigWithHTTPClient,
 		},
 		{
 			name: "an environment without a project", opts: []Option{WithScope("", "production")},
@@ -666,6 +845,7 @@ func keyScanner(key string) *canary.Scanner {
 func TestOptionsPrintNoKey(t *testing.T) {
 	key := canary.Key("printoption")
 	mine := &http.Client{}
+	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12}
 	logger := slog.New(slog.DiscardHandler)
 	for _, tc := range []struct {
 		option Option
@@ -683,10 +863,30 @@ func TestOptionsPrintNoKey(t *testing.T) {
 		{WithPDPURL("http://127.0.0.1:1#" + key), "permit.WithPDPURL([REDACTED])"},
 		{WithHTTPClient(nil), "permit.WithHTTPClient(nil)"},
 		{WithHTTPClient(mine), fmt.Sprintf("permit.WithHTTPClient(%p)", mine)},
+		{WithTLSConfig(nil), "permit.WithTLSConfig(nil)"},
+		{WithTLSConfig(tlsConfig), fmt.Sprintf("permit.WithTLSConfig(%p)", tlsConfig)},
 		{WithLogger(nil), "permit.WithLogger(nil)"},
 		{WithLogger(logger), fmt.Sprintf("permit.WithLogger(%p)", logger)},
 		{WithTimeout(1500 * time.Millisecond), "permit.WithTimeout(1.5s)"},
 		{WithTimeout(-time.Second), "permit.WithTimeout(-1s)"},
+		{WithAPITimeout(1500 * time.Millisecond), "permit.WithAPITimeout(1.5s)"},
+		{WithAPITimeout(0), "permit.WithAPITimeout(0s)"},
+		{WithPDPTimeout(2 * time.Second), "permit.WithPDPTimeout(2s)"},
+		{WithPDPTimeout(-time.Second), "permit.WithPDPTimeout(-1s)"},
+		{WithWaitForSync(10 * time.Second), "permit.WithWaitForSync(10s)"},
+		{
+			WithWaitForSync(-time.Second, WithSyncPolicy(SyncPolicyFail)),
+			`permit.WithWaitForSync(-1s, permit.WithSyncPolicy("fail"))`,
+		},
+		{
+			WithWaitForSync(0, SyncOption{}, WithSyncPolicy(SyncPolicyIgnore)),
+			`permit.WithWaitForSync(0s, permit.WithSyncPolicy(""), ` +
+				`permit.WithSyncPolicy("ignore"))`,
+		},
+		{
+			WithWaitForSync(time.Second, WithSyncPolicy(SyncPolicy(key))),
+			`permit.WithWaitForSync(1s, permit.WithSyncPolicy("[REDACTED]"))`,
+		},
 		{
 			WithRetry(RetryPolicy{MaxRetries: 5, MaxBackoff: 1500 * time.Millisecond}),
 			"permit.WithRetry(permit.RetryPolicy{MaxRetries: 5, MaxBackoff: 1.5s})",

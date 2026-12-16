@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/permitio/permit-golang/v2/internal/redact"
 	"github.com/permitio/permit-golang/v2/internal/validate"
 )
 
@@ -44,6 +45,49 @@ func WithFactsViaPDP() Option {
 	}}
 }
 
+// WithWaitForSync makes every write of the facts API that the PDP container waits on ask it to
+// wait for sync, as a copy of the service that the WaitForSync method of a facts service returns
+// does, such as [TenantsService.WaitForSync]: to hold its answer until the write reaches its
+// policy, for at most timeout, so that a check made after the write returns sees it. Such a
+// write sends the headers X-Wait-Timeout, the timeout in decimal seconds, such as 0.5 for 500
+// milliseconds, and X-Timeout-Policy when opts give a policy with [WithSyncPolicy]; the section
+// Facts and wait-for-sync of the package documentation lists the routes that the container waits
+// on. The other calls of the facts API, such as the reads, the deletes and the bulk writes, send
+// neither, and the option makes none of them fail. Without the option the client sends neither
+// header, and the container waits its own default, 10 seconds unless its
+// PDP_LOCAL_FACTS_WAIT_TIMEOUT sets another; WithWaitForSync(0) makes it not wait.
+//
+// A timeout of 0 makes the container answer as soon as it has sent the write on, without waiting
+// for the write to reach its policy. A timeout less than zero, sent as -1, makes it wait without
+// a limit: until the write reaches its policy, or until the timeout of the call,
+// [WithAPITimeout], or the deadline of its context ends the call, which then returns an error
+// that matches [context.DeadlineExceeded] whether or not the container sent the write on.
+//
+// The wait of a copy of WaitForSync replaces the client's: its timeout, 0 and less than zero
+// too, and its policy when it gives one. A copy whose options give no policy sends the policy of
+// WithWaitForSync.
+//
+// The option needs [WithFactsViaPDP], as only the PDP container waits. [New] returns an error
+// that matches [ErrInvalidConfig] without WithFactsViaPDP, and for a [SyncOption] that is not
+// valid, in any place among opts. When options give WithWaitForSync more than once, the last one
+// wins.
+func WithWaitForSync(timeout time.Duration, opts ...SyncOption) Option {
+	var shown strings.Builder
+	shown.WriteString(timeout.String())
+	for _, o := range opts {
+		shown.WriteString(", permit.WithSyncPolicy(" +
+			strconv.Quote(redact.ScrubString(nil, string(o.policy))) + ")")
+	}
+	return Option{name: "WithWaitForSync", shown: shown.String(), apply: func(s *settings) error {
+		w := newSyncWait(timeout, opts)
+		if w.policyInvalid {
+			return &configError{setting: "WithWaitForSync", rule: validate.WaitForSyncPolicyUnknown}
+		}
+		s.syncWait = &w
+		return nil
+	}}
+}
+
 // isCloudPDP reports whether pdpURL, a URL that baseURL normalized, names the cloud PDP: its host
 // is cloudPDPHost in any case, with or without a dot at its end.
 func isCloudPDP(pdpURL string) bool {
@@ -68,9 +112,10 @@ const (
 )
 
 // SyncOption is an option of a wait for sync, which the WaitForSync method of a facts service
-// takes, such as [TenantsService.WaitForSync]. Build one with [WithSyncPolicy]. The zero
-// SyncOption is not valid: each call through the copy of the service that gets it, in any place
-// among its options, returns an error that matches [ErrInvalidConfig] and sends no request.
+// takes, such as [TenantsService.WaitForSync], and so does [WithWaitForSync]. Build one with
+// [WithSyncPolicy]. The zero SyncOption is not valid: each call through the copy of the service
+// that gets it, in any place among its options, returns an error that matches [ErrInvalidConfig]
+// and sends no request, and [New] returns such an error for WithWaitForSync that gets it.
 type SyncOption struct {
 	// policy is the policy that the option gives the wait.
 	policy SyncPolicy
@@ -78,11 +123,13 @@ type SyncOption struct {
 
 // WithSyncPolicy makes the calls that wait for sync send policy as the header X-Timeout-Policy,
 // so that the PDP container does what policy says when a write does not reach its policy within
-// the timeout of the wait. Without the option, a call sends no X-Timeout-Policy, and the
-// container decides. A policy other than [SyncPolicyFail] and [SyncPolicyIgnore] is not valid:
-// each call through the copy of the service that gets it, in any place among its options,
-// returns an error that matches [ErrInvalidConfig] and sends no request. When a wait gets the
-// option more than once, each with a valid policy, the last one wins.
+// the timeout of the wait. Without the option, a call sends the policy of [WithWaitForSync], or,
+// when that gives none, no X-Timeout-Policy, and the container decides. A policy other than
+// [SyncPolicyFail] and [SyncPolicyIgnore] is not valid: each call through the copy of the
+// service that gets it, in any place among its options, returns an error that matches
+// [ErrInvalidConfig] and sends no request, and [New] returns such an error for WithWaitForSync
+// that gets it. When a wait gets the option more than once, each with a valid policy, the last
+// one wins.
 func WithSyncPolicy(policy SyncPolicy) SyncOption {
 	return SyncOption{policy: policy}
 }
@@ -91,7 +138,8 @@ func WithSyncPolicy(policy SyncPolicy) SyncOption {
 // until the call's write reaches its policy, and what it does when the time runs out.
 type syncWait struct {
 	// timeout is the longest that the container waits. Zero is a wait of zero, which the
-	// container gets as X-Wait-Timeout: 0, not a wait left out.
+	// container gets as X-Wait-Timeout: 0, not a wait left out, and less than zero a wait without
+	// a limit, which it gets as X-Wait-Timeout: -1.
 	timeout time.Duration
 
 	// policy is what the container does when the timeout passes, or empty to send no
@@ -104,8 +152,9 @@ type syncWait struct {
 }
 
 // newSyncWait returns the wait of timeout and opts, the arguments of the WaitForSync method of a
-// facts service: the policy of the last of opts, when there is one. It checks each of opts, and
-// records whether any of them gave a policy that is not valid, for checkWait to reject.
+// facts service or of WithWaitForSync: the policy of the last of opts, when there is one. It
+// checks each of opts, and records whether any of them gave a policy that is not valid, for
+// checkWait, or WithWaitForSync, to reject.
 func newSyncWait(timeout time.Duration, opts []SyncOption) syncWait {
 	w := syncWait{timeout: timeout}
 	for _, o := range opts {
@@ -117,9 +166,18 @@ func newSyncWait(timeout time.Duration, opts []SyncOption) syncWait {
 	return w
 }
 
+// over returns w, the wait of a copy of a facts service, with the policy of the client's wait,
+// def, when w has none and def is not nil.
+func (w syncWait) over(def *syncWait) syncWait {
+	if w.policy == "" && def != nil {
+		w.policy = def.policy
+	}
+	return w
+}
+
 // header returns the headers that ask the PDP container for w: X-Wait-Timeout, the timeout in
-// decimal seconds, and X-Timeout-Policy when w has a policy. It returns a new map on each call,
-// so that no two requests share one.
+// decimal seconds as waitSeconds writes it, and X-Timeout-Policy when w has a policy. It returns a
+// new map on each call, so that no two requests share one.
 func (w syncWait) header() http.Header {
 	h := http.Header{}
 	h.Set(headerWaitTimeout, waitSeconds(w.timeout))
@@ -129,9 +187,13 @@ func (w syncWait) header() http.Header {
 	return h
 }
 
-// waitSeconds returns d, which is not negative, as a decimal number of seconds with every digit
-// of its nanoseconds and without trailing zeros: 0, 0.5, 1.5 or 10.
+// waitSeconds returns d as a decimal number of seconds with every digit of its nanoseconds and
+// without trailing zeros: 0, 0.5, 1.5 or 10; or -1 when d is less than zero, which the PDP
+// container reads as a wait without a limit.
 func waitSeconds(d time.Duration) string {
+	if d < 0 {
+		return "-1"
+	}
 	seconds := strconv.FormatInt(int64(d/time.Second), 10)
 	fraction := d % time.Second
 	if fraction == 0 {
@@ -169,16 +231,19 @@ func (f facts) prepare(ctx context.Context, r request) (request, error) {
 }
 
 // direct returns r, a call of a Facts operation, with the server that it goes to and the headers
-// of f's wait, if f has one. With [WithFactsViaPDP], the call goes to the PDP container under
-// /facts, which needs no scope; else it goes to the API, under the project and the environment
-// of the client's scope, which prepare, or allInScope for the pages of a list, puts in.
+// of its wait: f's wait, if f has one, with the policy of the client's wait when f's has none; or
+// else the client's wait, [WithWaitForSync], for an operation that is WaitsForSync. With
+// [WithFactsViaPDP], the call goes to the PDP container under /facts, which needs no scope; else
+// it goes to the API, under the project and the environment of the client's scope, which
+// prepare, or allInScope for the pages of a list, puts in.
 //
 // Before it sends anything, it returns ErrClosed after Close. Then it returns an error for an
 // operation that the client's registry does not hold or that is not a Facts operation; and an
-// error that matches ErrInvalidConfig and names the operation for a wait of a client without
-// WithFactsViaPDP, as only the PDP container waits; for a wait of an operation that the
-// container does not wait on, one that is not WaitsForSync; for a wait whose timeout is less than
-// zero; and for a wait whose SyncOptions gave a policy that is not valid.
+// error that matches ErrInvalidConfig and names the operation for a wait of f of a client
+// without WithFactsViaPDP, as only the PDP container waits; for a wait of f of an operation that
+// the container does not wait on, one that is not WaitsForSync; and for a wait of f whose
+// SyncOptions gave a policy that is not valid. The client's wait makes no call fail: New checked
+// it.
 func (f facts) direct(r request) (request, error) {
 	c := f.client
 	if err := c.checkOpen(); err != nil {
@@ -197,7 +262,9 @@ func (f facts) direct(r request) (request, error) {
 		if err := checkWait(op.ID, *f.wait, c.factsViaPDP, op.WaitsForSync); err != nil {
 			return request{}, err
 		}
-		r.header = f.wait.header()
+		r.header = f.wait.over(c.syncWait).header()
+	} else if c.syncWait != nil && op.WaitsForSync {
+		r.header = c.syncWait.header()
 	}
 	r.target = apiTarget
 	if c.factsViaPDP {
@@ -237,17 +304,14 @@ func factsAll[T any](ctx context.Context, f facts, r request, shape listShape,
 
 // checkWait returns the error of w, the wait for sync of a call of the operation id, when the
 // call cannot wait: when the client does not send facts to the PDP container, viaPDP, or the
-// container does not wait on the operation, waits, or the timeout is less than zero, or a
-// SyncOption of the wait gave a policy other than SyncPolicyFail and SyncPolicyIgnore.
+// container does not wait on the operation, waits, or a SyncOption of the wait gave a policy
+// other than SyncPolicyFail and SyncPolicyIgnore.
 func checkWait(id string, w syncWait, viaPDP, waits bool) error {
 	if !viaPDP {
 		return &configError{setting: id, rule: validate.WaitForSyncFactsViaAPI}
 	}
 	if !waits {
 		return &configError{setting: id, rule: validate.WaitForSyncNotWaiting}
-	}
-	if w.timeout < 0 {
-		return &configError{setting: id, rule: validate.WaitForSyncTimeoutNegative}
 	}
 	if w.policyInvalid {
 		return &configError{setting: id, rule: validate.WaitForSyncPolicyUnknown}

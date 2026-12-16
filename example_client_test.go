@@ -32,7 +32,8 @@ func ExampleNew() {
 	// permit.Client{APIKey: "[REDACTED]"
 	// APIURL: "https://permit.example.com/api"
 	// PDPURL: "http://localhost:7766"
-	// Timeout: 10s}
+	// APITimeout: 10s
+	// PDPTimeout: 10s}
 }
 
 // New checks the configuration before it returns, and sends no request: a URL without a scheme

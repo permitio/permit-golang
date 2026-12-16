@@ -1180,19 +1180,23 @@ permit: const Version = "2.0.0"
 permit: func AttributeEquals[T string | bool | int | int64 | float64](name string, value T) AttributeFilter
 permit: func New(opts ...Option) (*Client, error)
 permit: func WithAPIKey(apiKey string) Option
+permit: func WithAPITimeout(timeout time.Duration) Option
 permit: func WithAPIURL(apiURL string) Option
 permit: func WithDecisionContext(decisionContext map[string]any) CheckOption
 permit: func WithFactsViaPDP() Option
 permit: func WithHTTPClient(httpClient *http.Client) Option
 permit: func WithLogger(logger *slog.Logger) Option
+permit: func WithPDPTimeout(timeout time.Duration) Option
 permit: func WithPDPURL(pdpURL string) Option
 permit: func WithResourceTypes(resourceTypes ...string) PermissionsOption
 permit: func WithResources(resources ...string) PermissionsOption
 permit: func WithRetry(policy RetryPolicy) Option
 permit: func WithScope(project string, environment string) Option
 permit: func WithSyncPolicy(policy SyncPolicy) SyncOption
+permit: func WithTLSConfig(config *tls.Config) Option
 permit: func WithTenants(tenants ...string) PermissionsOption
 permit: func WithTimeout(timeout time.Duration) Option
+permit: func WithWaitForSync(timeout time.Duration, opts ...SyncOption) Option
 permit: method (*APIKeysService) All(ctx context.Context, opts *APIKeysListOptions) iter.Seq2[models.APIKeyRead, error]
 permit: method (*APIKeysService) Create(ctx context.Context, key models.APIKeyCreate) (*models.APIKeyRead, error)
 permit: method (*APIKeysService) Delete(ctx context.Context, apiKeyID string) error
@@ -1219,6 +1223,7 @@ permit: method (*Client) Scope(ctx context.Context) (Scope, error)
 permit: method (*Client) String() string
 permit: method (*Client) UserPermissions(ctx context.Context, user User, opts ...PermissionsOption) (map[string]ObjectPermissions, error)
 permit: method (*Client) UserTenants(ctx context.Context, user User, opts ...CheckOption) ([]TenantDetails, error)
+permit: method (*Client) WithScope(project string, environment string) (*Client, error)
 permit: method (*ConditionSetRulesService) All(ctx context.Context, opts *ConditionSetRulesListOptions) iter.Seq2[models.ConditionSetRuleRead, error]
 permit: method (*ConditionSetRulesService) Create(ctx context.Context, rule models.ConditionSetRuleCreate) ([]models.ConditionSetRuleRead, error)
 permit: method (*ConditionSetRulesService) Delete(ctx context.Context, rule models.ConditionSetRuleRemove) error

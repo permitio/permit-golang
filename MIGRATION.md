@@ -241,6 +241,11 @@ such as `Timeout`; `Client.Close` leaves its connections open. Without the optio
 an `*http.Client` of its own, with a copy of `http.DefaultTransport` that keeps up to 64 idle
 connections to each host, and `Client.Close` closes them.
 
+If you passed an `*http.Client` only to trust a private certificate authority, give the client's
+own `*http.Client` a TLS configuration with `permit.WithTLSConfig` instead, as the
+[README](README.md#trusted-certificates) shows. `permit.New` returns an error for the two options
+together, and for a configuration whose `InsecureSkipVerify` is true.
+
 <a id="M-client-8"></a>
 ### M-client-8: WithTimeout bounds a whole call
 
@@ -249,9 +254,13 @@ connections to each host, and `Client.Close` closes them.
 - v2: `permit.WithTimeout`
 
 `permit.WithTimeout` sets the longest that a call may take, across all the requests it sends. v1's
-default was 5 seconds for each request; v2's is 30 seconds for the whole call. The client keeps the
-timeout to itself, and does not set the `Timeout` of the `*http.Client` that
-`permit.WithHTTPClient` gives. A timeout of zero or less is an error.
+default was 5 seconds for each request; v2's is 30 seconds for the whole call.
+`permit.WithAPITimeout` and `permit.WithPDPTimeout` set the timeout of the calls to the Permit API
+and of those to the PDP in its place, whatever the order of the options; the facts calls that
+`permit.WithFactsViaPDP` sends to the PDP container take the timeout of the API. When the context
+of a call has a deadline, the deadline bounds the call instead. The client keeps its timeouts to
+itself, and does not set the `Timeout` of the `*http.Client` that `permit.WithHTTPClient` gives. A
+timeout of zero or less is an error.
 
 <a id="M-client-9"></a>
 ### M-client-9: permit.Client is the one client
@@ -296,7 +305,7 @@ client: `permit.New` builds what the client needs from its options.
 - v1: `config.PermitContext`
 - v1: `config.PermitContext.SetPermitContext`
 - v1: `config.PermitContextInterface`
-- v2: `permit.WithScope`
+- v2: `permit.WithScope`, or `permit.Client.WithScope` for another scope of a built client
 
 Give the project and the environment that the client's calls act on to `permit.New` with
 `permit.WithScope`, each by its key or its ID, instead of calling `SetContext` on the client or
@@ -312,9 +321,15 @@ client, err := permit.New(
 `permit.New` checks the scope and returns an error that matches `permit.ErrInvalidConfig` for an
 environment without a project, an empty project, and a project or an environment that is `.` or
 `..`; v1's `SetContext` returned no error. An empty environment gives a client that acts on a
-project only. The scope is fixed for the life of the client: build a client for each scope.
-Without `permit.WithScope`, the client acts on the scope of its API key, as
+project only. Without `permit.WithScope`, the client acts on the scope of its API key, as
 [M-scope-2](#M-scope-2) says.
+
+The scope of a client is fixed for its life. Where v1's `SetContext` changed the scope of the
+client for every goroutine that used it, call `Client.WithScope(project, environment)`: it returns
+a client for that scope, which shares the connections and the settings of the client it is called
+on, and leaves that client as it is. It checks the scope as `permit.WithScope` does.
+`Client.Close` of the client that `permit.New` built closes the connections, and ends the calls of
+every client that `Client.WithScope` returned from it.
 
 <a id="M-scope-2"></a>
 ### M-scope-2: GetContext becomes Client.Scope
@@ -378,9 +393,9 @@ the PDP container, as [M-facts-2](#M-facts-2) says.
 
 Pass `permit.WithSyncPolicy(policy)` to the `WaitForSync` method of a service, such as
 `client.Tenants.WaitForSync(10*time.Second, permit.WithSyncPolicy(permit.SyncPolicyFail))`, in
-place of `api.WaitForSyncOptions{Policy: policy}`. Without the option, the call sends no
-`X-Timeout-Policy`, and the PDP container decides; v1 sent the policy of the configuration then,
-when it had one. A policy other than `permit.SyncPolicyFail` and `permit.SyncPolicyIgnore`, and the
+place of `api.WaitForSyncOptions{Policy: policy}`. Without the option, the call sends the policy
+of `permit.WithWaitForSync`, as v1 sent the policy of the configuration, and without one there, no
+`X-Timeout-Policy`, so the PDP container decides. A policy other than `permit.SyncPolicyFail` and `permit.SyncPolicyIgnore`, and the
 zero `permit.SyncOption`, in any place among the options, are errors that match
 `permit.ErrInvalidConfig` when a call is made through the copy, and no request is sent.
 
@@ -397,19 +412,28 @@ place of `config.FactsSyncTimeoutPolicyFail` and `config.FactsSyncTimeoutPolicyI
 the same values, `fail` and `ignore`.
 
 <a id="M-facts-5"></a>
-### M-facts-5: The configuration has no wait for sync
+### M-facts-5: WithFactsSyncTimeout becomes WithWaitForSync
 
 - v1: `config.DefaultFactsSyncTimeout`
 - v1: `config.PermitConfig.WithFactsSyncTimeout`
 - v1: `config.PermitConfig.GetFactsSyncTimeout`
 - v1: `config.PermitConfig.GetFactsSyncTimeoutPolicy`
-- v2: not exposed in v2
+- v2: `permit.WithWaitForSync`
 
 v1 kept a timeout and a policy of the wait for sync in its configuration, a timeout of 10 seconds
 in one that `config.NewConfigBuilder` built, which `WaitForSync` used when it got no timeout or no
-policy. v2 has no such setting: give the timeout, and the policy when you want one, to each
-`WaitForSync` call, such as `client.Tenants.WaitForSync(10*time.Second)` for the timeout of v1's
-builder.
+policy. Pass `permit.WithWaitForSync(timeout, opts...)` to `permit.New`, with
+`permit.WithFactsViaPDP()`, such as `permit.WithWaitForSync(10*time.Second)` for the timeout of
+v1's builder: each write of the facts API that the PDP container waits on then asks it to wait, and
+the other facts calls carry no wait. Without the option the client sends neither header, and the
+container waits its own default, 10 seconds unless its `PDP_LOCAL_FACTS_WAIT_TIMEOUT` sets another;
+`permit.WithWaitForSync(0)` makes it not wait. The copy that the `WaitForSync` method of a service
+returns replaces the wait of `permit.WithWaitForSync`: its timeout and, when it gives one, its
+policy. A timeout less than zero makes the container wait without a limit, until the call's
+timeout, `permit.WithAPITimeout`, ends it. `permit.WithWaitForSync` without
+`permit.WithFactsViaPDP`, and a `permit.SyncOption` that is not valid, are errors that match
+`permit.ErrInvalidConfig` from `permit.New`. v2 has no getter and no constant: the client keeps its
+configuration to itself, as [M-client-3](#M-client-3) says.
 
 <a id="M-facts-6"></a>
 ### M-facts-6: The base type of the facts APIs has no counterpart
@@ -911,7 +935,8 @@ Write a map as JSON with `encoding/json`. The SDK writes the maps of a check to 
 - v2: `permit.WithTimeout`
 
 v1's `DefaultTimeout`, 30, set no timeout of its own. A call of v2, a decision too, takes at most
-the timeout of `permit.WithTimeout`, 30 seconds by default.
+the timeout of `permit.WithTimeout`, 30 seconds by default; `permit.WithPDPTimeout` sets the
+timeout of the decisions, and of the other calls to the PDP, in its place.
 
 <a id="M-checks-13"></a>
 ### M-checks-13: Decisions go to the PDP only
@@ -4396,8 +4421,10 @@ A call through the copy that the `WaitForSync` method of a service returns sends
 the PDP container in `X-Wait-Timeout`, in seconds. v1.2.8 and earlier cut the timeout to whole
 seconds, so a timeout under one second was sent as `0`, and 1.5 seconds as `1`. v1.3.0 sends
 decimal seconds, and so does v2, with every digit of the `time.Duration`, such as `0.5`, `1.5` or
-`10`. In v2, a negative timeout is an error that matches `permit.ErrInvalidConfig` when a call is
-made through the copy, and no request is sent.
+`10`. v2 sends a timeout less than zero as `-1`, which makes the container wait without a limit,
+until the call's timeout, `permit.WithAPITimeout`, ends it; v1 sent it as a negative number of
+seconds, such as `-1.5`, which the container reads the same way. `permit.WithWaitForSync` sends its
+timeout in the same form.
 
 <a id="M-checks-14"></a>
 ### M-checks-14: BulkCheck sends one request for all its checks

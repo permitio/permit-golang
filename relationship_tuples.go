@@ -103,21 +103,23 @@ func relationshipTuplesRequest(op string, opts *RelationshipTuplesListOptions,
 }
 
 // WaitForSync returns a copy of the service whose Create asks the PDP container to wait for sync:
-// to hold its answer until the new relationship tuple reaches its policy, for at most timeout,
-// so that a check made after the call returns sees it. A call through the copy sends the headers
+// to hold its answer until the new relationship tuple reaches its policy, for at most timeout, so
+// that a check made after the call returns sees it. A call through the copy sends the headers
 // X-Wait-Timeout, the timeout in decimal seconds, such as 0 for a timeout of 0 or 0.5 for 500
-// milliseconds, and X-Timeout-Policy when opts give a policy with [WithSyncPolicy]. The service
-// that WaitForSync is called on, and its other copies, keep their own waits: the copy shares no
-// state with them.
+// milliseconds, or -1 for a timeout less than zero, which makes the container wait without a limit,
+// as [WithWaitForSync] says; and X-Timeout-Policy when opts give a policy with [WithSyncPolicy], or
+// else the policy of WithWaitForSync, when it gives one. The copy's wait replaces the wait of
+// WithWaitForSync. The service that WaitForSync is called on, and its other copies, keep their own
+// waits: the copy shares no state with them.
 //
 // Only [RelationshipTuplesService.Create] waits for sync: of the routes that
 // RelationshipTuplesService calls, the PDP container waits on POST /facts/relationship_tuples
-// alone, and answers the delete, the lists and the bulk routes without waiting. A call through
-// the copy returns an error that matches [ErrInvalidConfig], and sends no request: from a client
+// alone, and answers the delete, the lists and the bulk routes without waiting. A call through the
+// copy returns an error that matches [ErrInvalidConfig], and sends no request: from a client
 // without [WithFactsViaPDP], as only the PDP container waits; of any other method, such as
 // [RelationshipTuplesService.Delete], List or [RelationshipTuplesService.BulkCreate], which the
-// container answers without waiting; for a timeout less than zero; and for a [SyncOption] that is
-// not valid, in any place among opts.
+// container answers without waiting; and for a [SyncOption] that is not valid, in any place among
+// opts.
 func (s *RelationshipTuplesService) WaitForSync(timeout time.Duration, opts ...SyncOption,
 ) *RelationshipTuplesService {
 	return &RelationshipTuplesService{facts: s.facts.withWait(newSyncWait(timeout, opts))}
@@ -261,13 +263,13 @@ func (s *RelationshipTuplesService) AllDetailed(ctx context.Context,
 // says: an empty Tenant is left out of the request, not sent as an empty string.
 //
 // Create needs an environment-level API key, or higher, and the scope of an environment, as
-// [RelationshipTuplesService] says. Through a copy of [RelationshipTuplesService.WaitForSync],
-// with [WithFactsViaPDP], it waits for sync: the PDP container holds its answer until the new
-// relationship tuple reaches its policy, or the timeout of the wait passes, so that a check made
-// after Create returns sees the relation. It is sent again only after a 429, which the API did
-// not act on: after a 500, 502, 503 or 504 reply or a failed connection, the API may have
-// created the relationship tuple, so Create returns that error, and a List with the subject, the
-// relation and the object of the tuple tells whether it exists.
+// [RelationshipTuplesService] says. Through a copy of [RelationshipTuplesService.WaitForSync], or
+// from a client with [WithWaitForSync], and with [WithFactsViaPDP], it waits for sync: the PDP
+// container holds its answer until the new relationship tuple reaches its policy, or the timeout of
+// the wait passes, so that a check made after Create returns sees the relation. It is sent again
+// only after a 429, which the API did not act on: after a 500, 502, 503 or 504 reply or a failed
+// connection, the API may have created the relationship tuple, so Create returns that error, and a
+// List with the subject, the relation and the object of the tuple tells whether it exists.
 //
 // Create returns an error, and no relationship tuple:
 //

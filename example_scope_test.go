@@ -72,3 +72,37 @@ func ExampleWithScope() {
 	// my-project production
 	// true
 }
+
+// Act on another project or environment with the same API key: WithScope returns a client for
+// that scope and leaves the client it is called on as it is. The two share their connections,
+// which Close of the client that New built closes.
+func ExampleClient_WithScope() {
+	client, err := permit.New(
+		permit.WithAPIKey(exampleAPIKey),
+		permit.WithAPIURL(exampleAPIURL),
+		permit.WithPDPURL(examplePDPURL),
+		permit.WithScope("my-project", "production"),
+	)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer client.Close()
+
+	staging, err := client.WithScope("my-project", "staging")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	for _, c := range []*permit.Client{client, staging} {
+		scope, err := c.Scope(context.Background())
+		if err != nil {
+			fmt.Println(err)
+			return
+		}
+		fmt.Println(scope.Project, scope.Environment)
+	}
+	// Output:
+	// my-project production
+	// my-project staging
+}

@@ -1,6 +1,7 @@
 package permit
 
 import (
+	"crypto/tls"
 	"fmt"
 	"io"
 	"net/http"
@@ -26,7 +27,8 @@ const maxIdleConnsPerHost = 64
 
 // Client is a client of the Permit API and of the policy decision point (PDP). Build one with
 // [New]; the zero Client is not valid. A Client is safe for concurrent use. Call [Client.Close]
-// when you are done with it.
+// when you are done with it. [Client.WithScope] returns a Client for another project or
+// environment that shares the connections of the Client it is called on.
 //
 // A Client prints its settings with a marker in place of its API key: [Client.String],
 // [Client.GoString], [Client.Format] with every verb and [Client.LogValue] all give the same
@@ -146,10 +148,18 @@ type Client struct {
 	// of the environment of the client's scope. Its routes are in early access.
 	ElementsConfigs *ElementsConfigsService `json:"-"`
 
-	apiKey  redact.Secret
-	apiURL  string
-	pdpURL  string
-	timeout time.Duration
+	apiKey redact.Secret
+	apiURL string
+	pdpURL string
+
+	// apiTimeout bounds a call to the API, and a call of the facts API through the PDP container,
+	// as WithAPITimeout says; pdpTimeout bounds any other call to the PDP, as WithPDPTimeout says.
+	apiTimeout time.Duration
+	pdpTimeout time.Duration
+
+	// syncWait is the wait for sync of the facts writes that the PDP container waits on, which
+	// WithWaitForSync gives, or nil when only a copy of WaitForSync makes them wait.
+	syncWait *syncWait
 
 	// secrets holds the API key when it has at least 16 bytes, and each credential of at least 8
 	// bytes that the client's calls send in the secret of a proxy config or in the bearer token of
@@ -164,8 +174,13 @@ type Client struct {
 	httpClient *http.Client
 
 	// transport is the transport of httpClient when New created it, which Close closes, and nil
-	// when the http.Client came from WithHTTPClient.
+	// when the http.Client came from WithHTTPClient, or in a client that WithScope returned.
 	transport *http.Transport
+
+	// owner is the client that New built and whose httpClient a client that WithScope returned
+	// shares, at any depth: its Close ends the calls of this client too. It is nil in a client
+	// that New built.
+	owner *Client
 
 	// sender sends each attempt of a request through httpClient, with the API key.
 	sender *transport.Sender
@@ -198,12 +213,16 @@ type Client struct {
 //   - the API URL, [WithAPIURL], from PERMIT_API_URL, by default https://api.permit.io;
 //   - the PDP URL, [WithPDPURL], from PERMIT_PDP_URL, by default http://localhost:7766;
 //   - the *http.Client, [WithHTTPClient], by default one of the Client's own;
-//   - the timeout of a call, [WithTimeout], by default 30 seconds;
+//   - the timeout of a call, [WithTimeout], by default 30 seconds, which [WithAPITimeout] and
+//     [WithPDPTimeout] replace for the calls to the API and for those to the PDP;
 //   - the retries of a call, [WithRetry], by default up to 3;
 //   - the logger, [WithLogger], by default none: the client logs nothing;
+//   - the TLS configuration of the Client's own *http.Client, [WithTLSConfig], by default the
+//     system's TLS settings;
 //   - the scope, [WithScope], by default the scope of the API key, which the client looks up
 //     once, as [Client.Scope] describes;
-//   - where the calls of the facts API go, [WithFactsViaPDP], by default to the Permit API.
+//   - where the calls of the facts API go, [WithFactsViaPDP], by default to the Permit API;
+//   - the wait for sync of the facts writes, [WithWaitForSync], by default none.
 //
 // New sends no request. It returns an error that matches [ErrInvalidConfig], and no Client, when
 // the configuration breaks a rule that an option's documentation states, such as a URL without
@@ -231,39 +250,15 @@ func New(opts ...Option) (*Client, error) {
 		apiKey:     s.apiKey,
 		apiURL:     s.apiURL,
 		pdpURL:     s.pdpURL,
-		timeout:    s.timeout,
+		apiTimeout: s.apiTimeout,
+		pdpTimeout: s.pdpTimeout,
+		syncWait:   s.syncWait,
 		retry:      *s.retry,
 		secrets:    redact.NewSet(s.apiKey.Value()),
 		httpClient: s.httpClient,
 		registry:   rest.Default(),
 	}
-	c.APIKeys = &APIKeysService{client: c}
-	c.Projects = &ProjectsService{client: c}
-	c.PolicyGuards = &PolicyGuardsService{client: c}
-	c.Environments = &EnvironmentsService{client: c}
-	c.Resources = &ResourcesService{client: c}
-	c.Tenants = &TenantsService{facts: facts{client: c}}
-	c.ResourceActions = &ResourceActionsService{client: c}
-	c.ResourceActionGroups = &ResourceActionGroupsService{client: c}
-	c.ResourceAttributes = &ResourceAttributesService{client: c}
-	c.ResourceRelations = &ResourceRelationsService{client: c}
-	c.Roles = &RolesService{client: c}
-	c.ResourceRoles = &ResourceRolesService{client: c}
-	c.ImplicitGrants = &ImplicitGrantsService{client: c}
-	c.UserAttributes = &UserAttributesService{client: c}
-	c.ConditionSets = &ConditionSetsService{client: c}
-	c.ConditionSetRules = &ConditionSetRulesService{client: c}
-	c.Users = &UsersService{facts: facts{client: c}}
-	c.RoleAssignments = &RoleAssignmentsService{facts: facts{client: c}}
-	c.ResourceInstances = &ResourceInstancesService{facts: facts{client: c}}
-	c.RelationshipTuples = &RelationshipTuplesService{facts: facts{client: c}}
-	c.ProxyConfigs = &ProxyConfigsService{client: c}
-	c.Groups = &GroupsService{client: c}
-	c.PDPs = &PDPsService{client: c}
-	c.AuditLogs = &AuditLogsService{client: c}
-	c.UserInvites = &UserInvitesService{client: c}
-	c.Elements = &ElementsService{client: c}
-	c.ElementsConfigs = &ElementsConfigsService{client: c}
+	c.attachServices()
 	c.factsViaPDP = s.factsViaPDP
 	if s.scope != nil {
 		c.scope = scope.Known(*s.scope)
@@ -278,7 +273,7 @@ func New(opts ...Option) (*Client, error) {
 		c.logger.FactsViaCloudPDP(c.pdpURL)
 	}
 	if c.httpClient == nil {
-		c.httpClient, c.transport = ownHTTPClient()
+		c.httpClient, c.transport = ownHTTPClient(s.tlsConfig)
 	}
 	c.sender = transport.New(c.httpClient, c.apiKey, Version)
 	if c.transport != nil {
@@ -307,17 +302,53 @@ func plainHTTPToRemote(apiURL string) bool {
 }
 
 // ownHTTPClient returns an http.Client for one Client, and its transport: a copy of
-// http.DefaultTransport that keeps maxIdleConnsPerHost idle connections to each host. When
-// http.DefaultTransport is not an *http.Transport, as when a test replaced it, the http.Client
-// sends through it, and the transport is nil.
-func ownHTTPClient() (*http.Client, *http.Transport) {
+// http.DefaultTransport that keeps maxIdleConnsPerHost idle connections to each host, with
+// tlsConfig, the copy of the configuration of WithTLSConfig, in place of its TLS configuration
+// when it is not nil. When http.DefaultTransport is not an *http.Transport, as when a test
+// replaced it, the http.Client sends through it, and the transport is nil; New rejects
+// WithTLSConfig then.
+func ownHTTPClient(tlsConfig *tls.Config) (*http.Client, *http.Transport) {
 	base, ok := http.DefaultTransport.(*http.Transport)
 	if !ok {
 		return &http.Client{Transport: http.DefaultTransport}, nil
 	}
 	own := base.Clone()
 	own.MaxIdleConnsPerHost = maxIdleConnsPerHost
+	if tlsConfig != nil {
+		own.TLSClientConfig = tlsConfig
+	}
 	return &http.Client{Transport: own}, own
+}
+
+// attachServices sets the services of c, each of which sends its calls through c.
+func (c *Client) attachServices() {
+	c.APIKeys = &APIKeysService{client: c}
+	c.Projects = &ProjectsService{client: c}
+	c.PolicyGuards = &PolicyGuardsService{client: c}
+	c.Environments = &EnvironmentsService{client: c}
+	c.Resources = &ResourcesService{client: c}
+	c.Tenants = &TenantsService{facts: facts{client: c}}
+	c.ResourceActions = &ResourceActionsService{client: c}
+	c.ResourceActionGroups = &ResourceActionGroupsService{client: c}
+	c.ResourceAttributes = &ResourceAttributesService{client: c}
+	c.ResourceRelations = &ResourceRelationsService{client: c}
+	c.Roles = &RolesService{client: c}
+	c.ResourceRoles = &ResourceRolesService{client: c}
+	c.ImplicitGrants = &ImplicitGrantsService{client: c}
+	c.UserAttributes = &UserAttributesService{client: c}
+	c.ConditionSets = &ConditionSetsService{client: c}
+	c.ConditionSetRules = &ConditionSetRulesService{client: c}
+	c.Users = &UsersService{facts: facts{client: c}}
+	c.RoleAssignments = &RoleAssignmentsService{facts: facts{client: c}}
+	c.ResourceInstances = &ResourceInstancesService{facts: facts{client: c}}
+	c.RelationshipTuples = &RelationshipTuplesService{facts: facts{client: c}}
+	c.ProxyConfigs = &ProxyConfigsService{client: c}
+	c.Groups = &GroupsService{client: c}
+	c.PDPs = &PDPsService{client: c}
+	c.AuditLogs = &AuditLogsService{client: c}
+	c.UserInvites = &UserInvitesService{client: c}
+	c.Elements = &ElementsService{client: c}
+	c.ElementsConfigs = &ElementsConfigsService{client: c}
 }
 
 // Close closes the idle connections of the client's own *http.Client, and leaves those of an
@@ -331,6 +362,11 @@ func ownHTTPClient() (*http.Client, *http.Transport) {
 // error that matches ErrClosed. Close always returns nil, also when it is called again, and is safe
 // to call from many goroutines. A Client that is garbage collected without Close has the idle
 // connections of its own *http.Client closed too.
+//
+// Close of the Client that New built also ends the calls of every Client that [Client.WithScope]
+// returned from it, at any depth, which then fail with an error that matches ErrClosed. Close of
+// a Client that WithScope returned ends its own calls only, and leaves the connections, which it
+// shares, open.
 func (c *Client) Close() error {
 	if c == nil || !c.closed.CompareAndSwap(false, true) {
 		return nil
@@ -344,18 +380,19 @@ func (c *Client) Close() error {
 	return nil
 }
 
-// checkOpen returns ErrClosed once Close was called, and else nil. A call checks it before it
-// sends a request.
+// checkOpen returns ErrClosed once Close of c, or of the client that owns its connections, was
+// called, and else nil. A call checks it before it sends a request.
 func (c *Client) checkOpen() error {
-	if c.closed.Load() {
+	if c.closed.Load() || (c.owner != nil && c.owner.closed.Load()) {
 		return ErrClosed
 	}
 	return nil
 }
 
-// String returns the client's settings on one line: its API URL, its PDP URL and its timeout,
-// with a marker in place of its API key, and in place of the key in a URL when the key has at
-// least 16 bytes or is a Permit API key; the Example of [New] shows one. A nil *Client is <nil>.
+// String returns the client's settings on one line: its API URL, its PDP URL and the timeouts of
+// its calls to each, with a marker in place of its API key, and in place of the key in a URL when
+// the key has at least 16 bytes or is a Permit API key; the Example of [New] shows one. A nil
+// *Client is <nil>.
 func (c *Client) String() string {
 	if c == nil {
 		return "<nil>"
@@ -363,7 +400,7 @@ func (c *Client) String() string {
 	return "permit.Client{APIKey: " + strconv.Quote(c.apiKey.String()) +
 		", APIURL: " + strconv.Quote(redact.ScrubString(c.secrets, c.apiURL)) +
 		", PDPURL: " + strconv.Quote(redact.ScrubString(c.secrets, c.pdpURL)) +
-		", Timeout: " + c.timeout.String() + "}"
+		", APITimeout: " + c.apiTimeout.String() + ", PDPTimeout: " + c.pdpTimeout.String() + "}"
 }
 
 // GoString returns what [Client.String] returns, for the %#v verb.

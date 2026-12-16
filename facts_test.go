@@ -272,8 +272,9 @@ func waitHeaders(h http.Header) string {
 }
 
 // TestWaitForSyncHeaders checks the headers of a call that waits for sync: the timeout in
-// decimal seconds, also 0, and the policy when the wait has one. The calls of the facts that the
-// wait was copied from carry neither, before and after the call that waits.
+// decimal seconds, also 0, or -1 for a timeout less than zero, a wait without a limit, and the
+// policy when the wait has one. The calls of the facts that the wait was copied from carry
+// neither, before and after the call that waits.
 func TestWaitForSyncHeaders(t *testing.T) {
 	for _, tc := range []struct {
 		wait syncWait
@@ -284,6 +285,8 @@ func TestWaitForSyncHeaders(t *testing.T) {
 		{syncWait{timeout: 1500 * time.Millisecond}, "1.5 -"},
 		{syncWait{timeout: 10 * time.Second, policy: SyncPolicyFail}, "10 fail"},
 		{syncWait{timeout: 250 * time.Millisecond, policy: SyncPolicyIgnore}, "0.25 ignore"},
+		{syncWait{timeout: -time.Nanosecond}, "-1 -"},
+		{syncWait{timeout: -time.Hour, policy: SyncPolicyFail}, "-1 fail"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
@@ -309,17 +312,20 @@ func TestWaitForSyncHeaders(t *testing.T) {
 
 func TestWaitSeconds(t *testing.T) {
 	for d, want := range map[time.Duration]string{
-		0:                       "0",
-		time.Nanosecond:         "0.000000001",
-		time.Microsecond:        "0.000001",
-		120 * time.Millisecond:  "0.12",
-		500 * time.Millisecond:  "0.5",
-		time.Second:             "1",
-		1118 * time.Millisecond: "1.118",
-		1500 * time.Millisecond: "1.5",
-		10 * time.Second:        "10",
-		time.Minute:             "60",
-		math.MaxInt64:           "9223372036.854775807",
+		0:                        "0",
+		time.Nanosecond:          "0.000000001",
+		time.Microsecond:         "0.000001",
+		120 * time.Millisecond:   "0.12",
+		500 * time.Millisecond:   "0.5",
+		time.Second:              "1",
+		1118 * time.Millisecond:  "1.118",
+		1500 * time.Millisecond:  "1.5",
+		10 * time.Second:         "10",
+		time.Minute:              "60",
+		math.MaxInt64:            "9223372036.854775807",
+		-time.Nanosecond:         "-1",
+		-1500 * time.Millisecond: "-1",
+		math.MinInt64:            "-1",
 	} {
 		if got := waitSeconds(d); got != want {
 			t.Errorf("waitSeconds(%v) = %q, want %q", d, got, want)
@@ -347,9 +353,9 @@ func TestWithWaitReturnsACopy(t *testing.T) {
 }
 
 // TestWaitForSyncMisuse checks the waits that cannot work: from a client that sends facts to the
-// API, on an operation that the PDP container does not wait on, and with a negative timeout.
-// Each returns an error that matches ErrInvalidConfig and names the operation and the rule, and
-// no call sends a request, not even a lookup of the scope.
+// API, and on an operation that the PDP container does not wait on. Each returns an error that
+// matches ErrInvalidConfig and names the operation and the rule, and no call sends a request, not
+// even a lookup of the scope.
 func TestWaitForSyncMisuse(t *testing.T) {
 	wait := syncWait{timeout: time.Second, policy: SyncPolicyFail}
 	for _, tc := range []struct {
@@ -382,14 +388,6 @@ func TestWaitForSyncMisuse(t *testing.T) {
 			},
 			rule: validate.WaitForSyncNotWaiting,
 		},
-		{
-			name: "a negative timeout", viaPDP: true, wait: syncWait{timeout: -time.Nanosecond},
-			op: opFactsUpdate.ID, call: func(ctx context.Context, f facts) error {
-				_, err := update(ctx, f, "a")
-				return err
-			},
-			rule: validate.WaitForSyncTimeoutNegative,
-		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
@@ -406,6 +404,95 @@ func TestWaitForSyncMisuse(t *testing.T) {
 			}
 			api.AssertUntouched()
 			pdp.AssertUntouched()
+		})
+	}
+}
+
+// TestClientWaitForSync checks the wait for sync that WithWaitForSync gives every facts write of a
+// client: a write that the PDP container waits on carries its timeout, -1 for one less than zero,
+// and its policy, and a call that the container answers without waiting carries neither and
+// returns no error. The wait of a copy, as the WaitForSync method of a service makes it, replaces
+// the client's timeout, also with 0 or with a timeout less than zero, and its policy when the
+// copy gives one; without one, the copy sends the client's policy.
+func TestClientWaitForSync(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		client Option
+		// call is the wait of the copy that makes the write, or nil for the client's facts.
+		call *syncWait
+		want string
+	}{
+		{
+			name:   "the client's wait",
+			client: WithWaitForSync(2*time.Second, WithSyncPolicy(SyncPolicyFail)),
+			want:   "2 fail",
+		},
+		{
+			name:   "the client's wait without a policy",
+			client: WithWaitForSync(1500 * time.Millisecond), want: "1.5 -",
+		},
+		{
+			name:   "the client's wait of 0",
+			client: WithWaitForSync(0, WithSyncPolicy(SyncPolicyIgnore)), want: "0 ignore",
+		},
+		{
+			name: "the client's wait of 0 without a policy", client: WithWaitForSync(0),
+			want: "0 -",
+		},
+		{
+			name: "the client's wait without a limit", client: WithWaitForSync(-time.Nanosecond),
+			want: "-1 -",
+		},
+		{
+			name:   "the copy's timeout and the client's policy",
+			client: WithWaitForSync(2*time.Second, WithSyncPolicy(SyncPolicyFail)),
+			call:   &syncWait{timeout: 500 * time.Millisecond}, want: "0.5 fail",
+		},
+		{
+			name:   "the copy's timeout and policy",
+			client: WithWaitForSync(2*time.Second, WithSyncPolicy(SyncPolicyFail)),
+			call:   &syncWait{timeout: time.Second, policy: SyncPolicyIgnore}, want: "1 ignore",
+		},
+		{
+			name: "the copy's wait of 0", client: WithWaitForSync(2 * time.Second),
+			call: &syncWait{timeout: 0}, want: "0 -",
+		},
+		{
+			name:   "the copy's wait without a limit",
+			client: WithWaitForSync(time.Second, WithSyncPolicy(SyncPolicyIgnore)),
+			call:   &syncWait{timeout: -time.Second}, want: "-1 ignore",
+		},
+		{
+			name:   "the copy's wait over a client's wait without a limit",
+			client: WithWaitForSync(-time.Second), call: &syncWait{timeout: 3 * time.Second},
+			want: "3 -",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
+			reply := mockpermit.Reply{Body: `{"key":"a"}`}
+			pdp.Handle(pdpUpdateRoute, reply)
+			pdp.Handle("DELETE /__test/facts/objects/{object_id}",
+				mockpermit.Reply{Status: http.StatusNoContent})
+			f := facts{client: factsClient(t, api, pdp, WithFactsViaPDP(), tc.client)}
+			if err := deleteObject(t.Context(), f, "a"); err != nil {
+				t.Fatalf("the call that does not wait returned %v", err)
+			}
+			if tc.call != nil {
+				f = f.withWait(*tc.call)
+			}
+			if _, err := update(t.Context(), f, "a"); err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, r := range pdp.Requests() {
+				got = append(got, waitHeaders(r.Header))
+			}
+			if diff := cmp.Diff([]string{"- -", tc.want}, got); diff != "" {
+				t.Errorf("the wait headers of the delete and the write differ (-want +got):\n%s",
+					diff)
+			}
+			api.AssertUntouched()
 		})
 	}
 }

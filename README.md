@@ -90,12 +90,16 @@ setting twice, the last one wins.
 | `WithAPIKey(key)` | `PERMIT_API_KEY` | None: `New` fails without a key. |
 | `WithAPIURL(url)` | `PERMIT_API_URL` | `https://api.permit.io` |
 | `WithPDPURL(url)` | `PERMIT_PDP_URL` | `http://localhost:7766` |
-| `WithTimeout(d)` | | 30 seconds for a whole call, its retries included. |
+| `WithTimeout(d)` | | 30 seconds for a whole call, its retries included, as [Timeouts](#timeouts) says. |
+| `WithAPITimeout(d)` | | The timeout of `WithTimeout`, for the calls to the Permit API and the facts through the PDP container. |
+| `WithPDPTimeout(d)` | | The timeout of `WithTimeout`, for the other calls to the PDP, such as `Check`. |
 | `WithRetry(policy)` | | Up to 3 retries, as [Retries](#retries) says. |
 | `WithHTTPClient(c)` | | An `*http.Client` of the client's own. |
 | `WithLogger(logger)` | | None: the client logs nothing. |
+| `WithTLSConfig(config)` | | The system's TLS settings, as [Trusted certificates](#trusted-certificates) says. |
 | `WithScope(project, environment)` | | The scope of the API key, as [API key levels](#api-key-levels) says. |
 | `WithFactsViaPDP()` | | Facts go to the Permit API, as [Facts through the PDP container](#facts-through-the-pdp-container) says. |
+| `WithWaitForSync(d, opts...)` | | None: the container waits its own default, as [Facts through the PDP container](#facts-through-the-pdp-container) says. |
 
 A URL uses `http` or `https` and has a host, and has no user name or password, query or fragment.
 A path after the host, such as `/permit` in `https://proxy.example.com/permit`, is kept and
@@ -188,6 +192,59 @@ documentation of each method on
 
 <!-- end table -->
 
+## Trusted certificates
+
+The client checks the certificate of each server that it connects to over `https`, the Permit API
+and the PDP, against the certificate authorities that the system trusts. To trust another
+authority, such as the private authority of a proxy in front of the Permit API or of a PDP that
+serves `https`, give `WithTLSConfig` a `*tls.Config` whose `RootCAs` holds it. The configuration
+applies to every connection of the client, and `New` keeps a copy of it. The rest of the client's
+own `*http.Client` stays as the [configuration](#configuration) describes it: it attempts HTTP/2,
+uses the proxy that the environment names, and `client.Close` closes its connections.
+
+<!-- compile -->
+```go
+package main
+
+import (
+	"crypto/tls"
+	"crypto/x509"
+	"log"
+	"os"
+
+	"github.com/permitio/permit-golang/v2"
+)
+
+func main() {
+	pem, err := os.ReadFile("private-ca.pem")
+	if err != nil {
+		log.Fatal(err)
+	}
+	roots, err := x509.SystemCertPool()
+	if err != nil {
+		log.Fatal(err)
+	}
+	if !roots.AppendCertsFromPEM(pem) {
+		log.Fatal("private-ca.pem holds no certificate")
+	}
+	client, err := permit.New(
+		permit.WithAPIKey("permit_key_..."),
+		permit.WithPDPURL("https://pdp.example.com:7766"),
+		permit.WithTLSConfig(&tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer client.Close()
+}
+```
+
+`New` returns an error that matches `permit.ErrInvalidConfig` for a configuration whose
+`InsecureSkipVerify` is true, which would accept the certificate of any server: add the authority
+to `RootCAs` instead. It does the same with `WithHTTPClient`, whose `*http.Client` the client uses
+as it is: set the TLS configuration on the transport of that `*http.Client` instead. A URL that
+uses `http://`, such as the default PDP URL, opens no TLS connection.
+
 ## The PDP container and the cloud PDP
 
 The PDP decides with the policy and the facts of one environment, which it syncs from Permit. It
@@ -265,6 +322,17 @@ the write. The container waits on these calls only:
 
 Any other call through a copy that waits, and a wait from a client without `WithFactsViaPDP`,
 returns an error that matches `permit.ErrInvalidConfig` and sends no request.
+
+`permit.WithWaitForSync(timeout, opts...)` asks for the wait on each of these calls of the client,
+with its timeout and its policy, and leaves every other facts call as it is: such a call carries no
+wait and does not fail. Without the option the client sends neither header, and the container waits
+its own default, 10 seconds unless its `PDP_LOCAL_FACTS_WAIT_TIMEOUT` sets another;
+`WithWaitForSync(0)` makes it not wait. The wait of a `WaitForSync` copy replaces the client's: its
+timeout, and its policy when it gives one, as a copy without a policy sends the client's. A timeout
+of 0 makes the container answer without waiting for the policy, and a timeout less than zero, sent
+as `-1`, makes it wait without a limit, until the write reaches its policy or the call's timeout,
+`WithAPITimeout`, or the deadline of its context ends the call. `New` returns an error that matches
+`permit.ErrInvalidConfig` for `WithWaitForSync` without `WithFactsViaPDP`.
 
 <!-- compile -->
 ```go
@@ -346,7 +414,58 @@ operation, and returns an error that matches `permit.ErrInvalidConfig` and names
 such as this one of `client.Users.List` with a project-level key:
 
 ```text
-permit: invalid configuration: list_users: the operation acts on an environment, and the client's scope has none; pass WithScope(project, environment) to New
+permit: invalid configuration: list_users: the operation acts on an environment, and the client's scope has none; give one with WithScope(project, environment), the option of New or the method of the client
+```
+
+To act on another project or environment with the same API key, call
+`client.WithScope(project, environment)`. It returns a client for that scope, and leaves `client`
+as it is, so other goroutines may go on with their calls of `client`. The two share their
+connections, the settings of `New` and the credentials that they replace in their errors and log
+lines. `client.WithScope` checks the scope as `WithScope` does, and sends no request: a call
+outside the scope of the API key returns the API's error, such as one that matches
+`permit.ErrForbidden`. `client.Close` closes the connections and ends the calls of every client
+that `client.WithScope` returned, which then return an error that matches `permit.ErrClosed`;
+`Close` of a client that `client.WithScope` returned ends its own calls only.
+
+<!-- compile -->
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"github.com/permitio/permit-golang/v2"
+)
+
+func main() {
+	if err := run(context.Background()); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run(ctx context.Context) error {
+	client, err := permit.New(
+		permit.WithAPIKey("permit_key_..."),
+		permit.WithScope("my-project", "production"),
+	)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
+	staging, err := client.WithScope("my-project", "staging")
+	if err != nil {
+		return err
+	}
+	roles, err := staging.Roles.List(ctx, nil)
+	if err != nil {
+		return err
+	}
+	fmt.Println("roles in staging:", len(roles.Data))
+	return nil
+}
 ```
 
 Without `WithScope`, call `client.Scope` after `New` to look up the scope of the API key, and so
@@ -391,6 +510,53 @@ func run(ctx context.Context) error {
 }
 ```
 
+## Timeouts
+
+A call takes at most its timeout, from its start to its result, across every request it sends and
+every wait before a retry: 30 seconds by default. `WithTimeout` sets the timeout of every call.
+`WithAPITimeout` and `WithPDPTimeout` set it for the calls to one server, in place of
+`WithTimeout`, whatever the order of the options:
+
+| Calls | Timeout |
+| --- | --- |
+| The calls to the Permit API, such as `client.Users.Get`, and the lookup of the scope of the API key | `WithAPITimeout` |
+| The facts calls that `WithFactsViaPDP` sends to the PDP container, which sends them on to the API, a wait for sync included | `WithAPITimeout` |
+| The other calls to the PDP: the decisions, such as `client.Check`, and `client.LocalRoleAssignments` | `WithPDPTimeout` |
+
+When the context of a call has a deadline, the deadline bounds the call instead of its timeout,
+whether it comes sooner or later. A call that runs out of time returns an error that matches
+`context.DeadlineExceeded`. A timeout of zero or less is an error that matches
+`permit.ErrInvalidConfig`. The client keeps its timeouts to itself: it does not change the
+`Timeout` of an `*http.Client` that `WithHTTPClient` gives.
+
+<!-- compile -->
+```go
+package main
+
+import (
+	"fmt"
+	"log"
+	"time"
+
+	"github.com/permitio/permit-golang/v2"
+)
+
+func main() {
+	// A decision gets half a second, and any other call 10 seconds.
+	client, err := permit.New(
+		permit.WithAPIKey("permit_key_..."),
+		permit.WithTimeout(10*time.Second),
+		permit.WithPDPTimeout(500*time.Millisecond),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer client.Close()
+
+	fmt.Println(client)
+}
+```
+
 ## Retries
 
 A call sends its request again after an attempt that failed, up to 3 times by default:
@@ -408,9 +574,9 @@ Any other status, such as 400, 401, 404 or a 409 to another call, ends the call,
 200-299. Before a retry, the call waits as the reply's `Retry-After` header asks, in seconds or as a
 date. Without the header, it waits a random time from 0 to 200 milliseconds before the first retry,
 and from 0 to twice the limit of the previous wait before each later one, up to 5 seconds. The waits
-count toward the timeout of the call, `WithTimeout`, or the deadline of its context: a call never
-waits past it, nor for a `Retry-After` of more than 60 seconds, and returns the error of its last
-attempt instead.
+count toward the timeout of the call, as [Timeouts](#timeouts) says, or the deadline of its
+context: a call never waits past it, nor for a `Retry-After` of more than 60 seconds, and returns
+the error of its last attempt instead.
 
 `WithRetry(permit.RetryPolicy{MaxRetries: 5, MaxBackoff: 2 * time.Second})` sets the number of
 retries and the longest wait without a `Retry-After`, and `WithRetry(permit.RetryPolicy{})` sends

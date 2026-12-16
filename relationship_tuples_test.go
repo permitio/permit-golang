@@ -815,17 +815,16 @@ func TestRelationshipTuplesWaitForSync(t *testing.T) {
 // TestRelationshipTuplesWaitForSyncMisuse checks the calls through a copy of WaitForSync that
 // cannot wait: List, All, ListDetailed, AllDetailed, Delete, BulkCreate and BulkDelete, which the
 // PDP container answers without waiting, from a client that sends facts to the PDP container and
-// from one that sends them to the API; and Create from a client that sends facts to the API, or
-// with a negative timeout. Each returns an error that matches ErrInvalidConfig and names the
-// operation and the rule, and sends no request, not even the lookup of the scope.
+// from one that sends them to the API; and Create from a client that sends facts to the API.
+// Each returns an error that matches ErrInvalidConfig and names the operation and the rule, and
+// sends no request, not even the lookup of the scope.
 func TestRelationshipTuplesWaitForSyncMisuse(t *testing.T) {
 	type misuse struct {
-		name    string
-		viaPDP  bool
-		timeout time.Duration
-		op      string
-		call    func(ctx context.Context, s *RelationshipTuplesService) error
-		rule    validate.Rule
+		name   string
+		viaPDP bool
+		op     string
+		call   func(ctx context.Context, s *RelationshipTuplesService) error
+		rule   validate.Rule
 	}
 	calls := []misuse{
 		{
@@ -870,11 +869,6 @@ func TestRelationshipTuplesWaitForSyncMisuse(t *testing.T) {
 			name: "Create to the API", op: opCreateRelationshipTuple, call: createTuple,
 			rule: validate.WaitForSyncFactsViaAPI,
 		},
-		{
-			name: "Create with a negative timeout", viaPDP: true, timeout: -time.Nanosecond,
-			op: opCreateRelationshipTuple, call: createTuple,
-			rule: validate.WaitForSyncTimeoutNegative,
-		},
 	}
 	for _, c := range calls {
 		viaPDP, viaAPI := c, c
@@ -890,7 +884,7 @@ func TestRelationshipTuplesWaitForSyncMisuse(t *testing.T) {
 			if tc.viaPDP {
 				opts = append(opts, WithFactsViaPDP())
 			}
-			s := decisionClient(t, api, pdp, opts...).RelationshipTuples.WaitForSync(tc.timeout)
+			s := decisionClient(t, api, pdp, opts...).RelationshipTuples.WaitForSync(time.Second)
 			err := tc.call(t.Context(), s)
 			want := "permit: invalid configuration: " + tc.op + ": " + tc.rule.Message
 			if err == nil || err.Error() != want || !errors.Is(err, ErrInvalidConfig) {

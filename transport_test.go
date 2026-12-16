@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -740,6 +741,86 @@ func TestContextDeadlineReplacesTheTimeout(t *testing.T) {
 		context.DeadlineExceeded) {
 		t.Errorf("a call with a deadline before the reply returned %v, want a deadline error",
 			err)
+	}
+}
+
+// TestTimeoutOfEachServer checks which timeout bounds a call whose context has no deadline: that
+// of WithAPITimeout for a call to the API and for a facts call that WithFactsViaPDP sends through
+// the PDP container, and that of WithPDPTimeout for any other call to the PDP; each is that of
+// WithTimeout when its own option is left out. A call whose timeout comes before the reply returns
+// an error that matches context.DeadlineExceeded, and one whose timeout comes after it returns
+// the reply.
+func TestTimeoutOfEachServer(t *testing.T) {
+	const short, long = 50 * time.Millisecond, time.Minute
+	srv := blockingServer(t, 300*time.Millisecond)
+	toAPI := func(ctx context.Context, c *Client) error {
+		_, err := do[testObject](ctx, c, get("a"))
+		return err
+	}
+	toPDP := func(ctx context.Context, c *Client) error {
+		r := request{op: opGet.ID, target: pdpTarget, params: []string{"a"}}
+		_, err := do[testObject](ctx, c, r)
+		return err
+	}
+	factsToPDP := func(ctx context.Context, c *Client) error {
+		_, err := update(ctx, facts{client: c}, "a")
+		return err
+	}
+	for _, tc := range []struct {
+		name     string
+		opts     []Option
+		call     func(ctx context.Context, c *Client) error
+		timedOut bool
+	}{
+		{
+			name: "the API with a short API timeout", call: toAPI, timedOut: true,
+			opts: []Option{WithAPITimeout(short), WithPDPTimeout(long)},
+		},
+		{
+			name: "the API with a short PDP timeout", call: toAPI,
+			opts: []Option{WithAPITimeout(long), WithPDPTimeout(short)},
+		},
+		{
+			name: "the PDP with a short PDP timeout", call: toPDP, timedOut: true,
+			opts: []Option{WithAPITimeout(long), WithPDPTimeout(short)},
+		},
+		{
+			name: "the PDP with a short API timeout", call: toPDP,
+			opts: []Option{WithAPITimeout(short), WithPDPTimeout(long)},
+		},
+		{
+			name: "facts through the PDP with a short API timeout", call: factsToPDP,
+			timedOut: true, opts: []Option{WithAPITimeout(short), WithPDPTimeout(long)},
+		},
+		{
+			name: "facts through the PDP with a short PDP timeout", call: factsToPDP,
+			opts: []Option{WithAPITimeout(long), WithPDPTimeout(short)},
+		},
+		{
+			name: "the PDP with WithTimeout's short timeout", call: toPDP, timedOut: true,
+			opts: []Option{WithTimeout(short), WithAPITimeout(long)},
+		},
+		{
+			name: "the API with WithTimeout's short timeout", call: toAPI, timedOut: true,
+			opts: []Option{WithPDPTimeout(long), WithTimeout(short)},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clearEnv(t)
+			opts := append([]Option{
+				WithAPIKey(canary.Key("servers")), WithAPIURL(srv.URL), WithPDPURL(srv.URL),
+				WithScope("p", "e"), WithFactsViaPDP(),
+			}, tc.opts...)
+			c := newTestClient(t, opts, append(slices.Clone(testOps), opFactsUpdate)...)
+			err := tc.call(t.Context(), c)
+			if got := errors.Is(err, context.DeadlineExceeded); got != tc.timedOut {
+				t.Errorf("the call returned %v; errors.Is(err, context.DeadlineExceeded) = %t, "+
+					"want %t", err, got, tc.timedOut)
+			}
+			if !tc.timedOut && err != nil {
+				t.Errorf("the call returned %v, want the reply", err)
+			}
+		})
 	}
 }
 

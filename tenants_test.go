@@ -783,8 +783,9 @@ func TestTenantsAfterClose(t *testing.T) {
 }
 
 // TestTenantsWaitForSync checks the creates of a copy of WaitForSync through the PDP container:
-// each carries the timeout in decimal seconds, 0 too, and the policy of the last WithSyncPolicy,
-// and the calls of the service that WaitForSync was called on carry neither, before and after.
+// each carries the timeout in decimal seconds, 0 too, or -1 for a timeout less than zero, a wait
+// without a limit, and the policy of the last WithSyncPolicy, and the calls of the service that
+// WaitForSync was called on carry neither, before and after.
 func TestTenantsWaitForSync(t *testing.T) {
 	for _, tc := range []struct {
 		timeout time.Duration
@@ -798,6 +799,8 @@ func TestTenantsWaitForSync(t *testing.T) {
 			[]SyncOption{WithSyncPolicy(SyncPolicyIgnore), WithSyncPolicy(SyncPolicyFail)},
 			"1.5 fail",
 		},
+		{-time.Nanosecond, nil, "-1 -"},
+		{-time.Minute, []SyncOption{WithSyncPolicy(SyncPolicyFail)}, "-1 fail"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
@@ -823,11 +826,43 @@ func TestTenantsWaitForSync(t *testing.T) {
 	}
 }
 
+// TestTenantsClientWaitForSync checks a client with WithWaitForSync through the PDP container:
+// its Create carries the client's timeout and policy, its Update, which the container answers
+// without waiting, carries neither and returns no error, and the Create of a copy of
+// WaitForSync carries the copy's timeout and, as the copy gives none, the client's policy.
+func TestTenantsClientWaitForSync(t *testing.T) {
+	api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
+	reply := mockpermit.Reply{Body: tenantBody}
+	pdp.Handle(pdpCreateTenantRoute, reply, reply)
+	pdp.Handle("PATCH /facts/tenants/{tenant_id}", reply)
+	s := decisionClient(t, api, pdp, WithFactsViaPDP(),
+		WithWaitForSync(5*time.Second, WithSyncPolicy(SyncPolicyFail))).Tenants
+	tenant := models.TenantCreate{Key: "k", Name: "n"}
+	if _, err := s.Create(t.Context(), tenant); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Update(t.Context(), "k", models.TenantUpdate{Name: "m"}); err != nil {
+		t.Fatalf("Update, which does not wait, returned %v", err)
+	}
+	if _, err := s.WaitForSync(0).Create(t.Context(), tenant); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, r := range pdp.Requests() {
+		got = append(got, r.Method+" "+waitHeaders(r.Header))
+	}
+	want := []string{"POST 5 fail", "PATCH - -", "POST 0 fail"}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("the wait headers of the three calls differ (-want +got):\n%s", diff)
+	}
+	api.AssertUntouched()
+}
+
 // TestTenantsWaitForSyncMisuse checks the calls through a copy of WaitForSync that cannot wait:
 // every method but Create, those of the users in a tenant too, such as AddUser, which the PDP
 // container answers without waiting; Create from a client that sends facts to the API; and
-// Create with a negative timeout, with the zero SyncOption or with a policy that is not one,
-// after or before a valid SyncOption. Each returns an error that matches ErrInvalidConfig and
+// Create with the zero SyncOption or with a policy that is not one, after or before a valid
+// SyncOption. Each returns an error that matches ErrInvalidConfig and
 // names the operation and the rule, and sends no request, not even the lookup of the scope.
 func TestTenantsWaitForSyncMisuse(t *testing.T) {
 	create := func(s *TenantsService) error {
@@ -893,10 +928,6 @@ func TestTenantsWaitForSyncMisuse(t *testing.T) {
 		misuse{
 			name: "facts sent to the API", timeout: time.Second, op: opCreateTenant, call: create,
 			rule: validate.WaitForSyncFactsViaAPI,
-		},
-		misuse{
-			name: "a negative timeout", viaPDP: true, timeout: -time.Nanosecond,
-			op: opCreateTenant, call: create, rule: validate.WaitForSyncTimeoutNegative,
 		},
 		misuse{
 			name: "the zero SyncOption", viaPDP: true, opts: []SyncOption{{}},

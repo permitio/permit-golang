@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/permitio/permit-golang/v2/internal/logging"
 	"github.com/permitio/permit-golang/v2/internal/rest"
@@ -141,8 +142,8 @@ func doList[T any](ctx context.Context, c *Client, r request, shape listShape) (
 // rest.Op.ViaPDP gives, which exchange returns and its errors name. Before it sends anything, it
 // returns ErrClosed after Close, and an error that matches ErrInvalidConfig for a path parameter
 // that is empty, . or .., naming its placeholder, and for a body that cannot be JSON. It bounds
-// the call, every attempt and every wait between them, by the client's timeout when ctx has no
-// deadline, and writes one Debug line for each attempt.
+// the call, every attempt and every wait between them, by its timeout, as timeoutOf gives it,
+// when ctx has no deadline, and writes one Debug line for each attempt.
 //
 // The reply's credentials, the values that redact.Set.AddFields finds in a body it reads under
 // one of the operation's ReplyCredentials, join the client's Set. No other value of a reply
@@ -175,7 +176,7 @@ func (c *Client) exchange(ctx context.Context, r request, readBody bool) (rest.O
 	}
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, c.timeout)
+		ctx, cancel = context.WithTimeout(ctx, c.timeoutOf(op, r.target))
 		defer cancel()
 	}
 	reply, err := c.sendWithRetries(ctx, op, attempt)
@@ -186,6 +187,17 @@ func (c *Client) exchange(ctx context.Context, r request, readBody bool) (rest.O
 		c.secrets.AddFields(reply.Body, op.ReplyCredentials...)
 	}
 	return op, reply, nil
+}
+
+// timeoutOf returns the timeout of a call of op to target: the PDP timeout for a call to the PDP
+// of an operation that is not one of facts, such as a decision, and the API timeout for any other
+// call, a call of the facts API through the PDP container too, which the container sends on to
+// the API.
+func (c *Client) timeoutOf(op rest.Op, to target) time.Duration {
+	if to == pdpTarget && !op.Facts {
+		return c.pdpTimeout
+	}
+	return c.apiTimeout
 }
 
 // sendWithRetries sends r, the request of a call of op, and sends it again after each attempt

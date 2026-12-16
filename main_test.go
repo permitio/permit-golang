@@ -289,6 +289,9 @@ func TestMain(m *testing.M) {
 		mockpermit.Reply{Body: replyFixture("update_elements_config.200.json")})
 	servers.API.Handle("DELETE /v2/elements/{proj_id}/{env_id}/{elements_config_id}",
 		mockpermit.Reply{Status: http.StatusNoContent})
+	servers.API.HandleAs(mockpermit.ElementsToken,
+		"GET "+elementsConfigs+"/{elements_config_id}/access_requests",
+		mockpermit.Reply{Body: replyFixture("list_access_requests.200.json")})
 	const accessRequests = "/v2/facts/{proj_id}/{env_id}/access_requests/" +
 		"{elements_config_id}/user/{user_id}/tenant/{tenant_id}"
 	servers.API.Handle("POST "+accessRequests,

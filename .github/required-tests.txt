@@ -1559,6 +1559,7 @@ github.com/permitio/permit-golang/v2 TestElementsLoginAsRetries
 github.com/permitio/permit-golang/v2 TestMalformedElementsLoginReplies
 github.com/permitio/permit-golang/v2 TestElementsLoginAsAfterClose
 github.com/permitio/permit-golang/v2 ExampleElementsService
+github.com/permitio/permit-golang/v2 ExampleElementsService_session
 github.com/permitio/permit-golang/v2 TestElementsConfigsAllReadsEveryPage
 github.com/permitio/permit-golang/v2 TestElementsConfigsAllReadsTheOptionsOnce
 github.com/permitio/permit-golang/v2 TestElementsConfigsAllYieldsAnErrorOnce

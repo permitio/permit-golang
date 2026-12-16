@@ -2,6 +2,7 @@ package permit_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/permitio/permit-golang/v2"
@@ -46,4 +47,53 @@ func ExampleElementsService() {
 	// bearer token: [REDACTED]
 	// redirect URL: [REDACTED]
 	// has a redirect URL: true
+}
+
+// Log in to Permit Elements as carol, a user of the tenant acme whose role lets her review access
+// requests, and act as her with the ElementsSession built from the reply: list the access
+// requests through the config access-requests, of the type approval_flow. The API does not limit
+// the list to the tenant of the login, so the call keeps the requests of acme with the Tenant
+// filter. The calls of an ElementsSession act on the environment of the client's scope: WithScope
+// gives it here, and without it, the client looks up the scope of its environment-level API key.
+// Their routes are in early access.
+func ExampleElementsService_session() {
+	client, err := permit.New(
+		permit.WithAPIKey(exampleAPIKey),
+		permit.WithAPIURL(exampleAPIURL),
+		permit.WithPDPURL(examplePDPURL),
+		permit.WithScope("my-project", "production"),
+	)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer client.Close()
+
+	ctx := context.Background()
+	login, err := client.Elements.LoginAs(ctx, models.UserLoginRequestInput{
+		UserID: "carol", TenantID: "acme",
+	})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	session := permit.ElementsSession{
+		ElementsConfigKey: "access-requests", Token: login.ElementBearerToken,
+	}
+	page, err := client.Elements.ListAccessRequests(ctx, session,
+		&permit.ElementsAccessRequestsListOptions{Tenant: "acme"})
+	if errors.Is(err, permit.ErrForbidden) {
+		fmt.Println("carol's level in the config does not let her see access requests")
+		return
+	}
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	for _, request := range page.Data {
+		fmt.Println("request", request.ID, request.Status, "of", request.RequestingUserEmail)
+	}
+	// Output:
+	// request 00000000-0000-4000-8000-000000000811 pending of alice@example.com
+	// request 00000000-0000-4000-8000-000000000812 approved of bob@example.com
 }

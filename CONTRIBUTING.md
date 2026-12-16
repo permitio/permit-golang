@@ -49,7 +49,7 @@ identifier has a doc comment.
 
 The hooks in `.pre-commit-config.yaml` run with [prek](https://prek.j178.dev). Install the
 version that `tools/binaries.lock` pins as `bin/prek`, then install the hooks from your main clone
-(a git worktree shares its hooks directory with the main clone) and run them once on every file:
+(a git worktree runs the hooks that the main clone installed) and run them once on every file:
 
 ```sh
 .github/scripts/fetch-tool.sh prek

@@ -116,7 +116,8 @@ type ElementsConfigCreate struct {
 	ElementsType ElementsType `json:"elements_type"`
 
 	// Settings are the options of the component, such as its primary color: a map from each
-	// option's name to its value, a string, a number or a boolean.
+	// option's name to its value, a string, an integer, a boolean or nil, which sends null. The
+	// API answers a number with a fraction, such as 1.5, with 422.
 	Settings map[string]any `json:"settings"`
 
 	// EmailNotifications says whether the component sends email notifications to its users with
@@ -143,8 +144,10 @@ type ElementsConfigUpdate struct {
 	// out.
 	ElementsType ElementsType `json:"elements_type,omitzero"`
 
-	// Settings are the new options of the component, which replace its options as a whole. Nil
-	// leaves them out; an empty map that is not nil sends {}.
+	// Settings are the new options of the component, which replace its options as a whole: a map
+	// from each option's name to its value, a string, an integer, a boolean or nil, as the
+	// Settings of [ElementsConfigCreate] are. Nil leaves them out; an empty map that is not nil
+	// sends {}.
 	Settings map[string]any `json:"settings,omitzero"`
 
 	// EmailNotifications says whether the component sends email notifications. Nil leaves it

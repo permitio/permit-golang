@@ -137,6 +137,11 @@ func TestAuthZENBodies(t *testing.T) {
 		Context: map[string]any{"now": int64(1730000000)},
 		Page:    &AuthZENPageRequest{NextToken: "page-2", Size: 50},
 	}
+	emptySubjectSearch := zenSubjectSearch
+	emptySubjectSearch.Subject.Properties = map[string]any{}
+	emptySubjectSearch.Resource.Properties = map[string]any{}
+	emptySubjectSearch.Action.Properties = map[string]any{}
+	emptySubjectSearch.Context = map[string]any{}
 	everyResourceSearch := AuthZENResourceSearchRequest{
 		Subject: AuthZENSubject{
 			Type: "user", ID: "alice", Properties: map[string]any{"email": "alice@example.com"},
@@ -211,6 +216,14 @@ func TestAuthZENBodies(t *testing.T) {
 			"search_subject_handler.every-field.golden",
 			func(ctx context.Context, c *Client) error {
 				_, err := c.AuthZEN.SearchSubjects(ctx, everySubjectSearch)
+				return err
+			},
+		},
+		{
+			"a subject search with empty maps", authzenSubjectsRoute, `{"results":[]}`,
+			"search_subject_handler.required.golden",
+			func(ctx context.Context, c *Client) error {
+				_, err := c.AuthZEN.SearchSubjects(ctx, emptySubjectSearch)
 				return err
 			},
 		},

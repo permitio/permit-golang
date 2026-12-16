@@ -1,4 +1,4 @@
-# Every check of this repository. The ci job at the end, named CI, is the one check the ruleset
+# Every check of this repository. The ci job at the end, named CI, is a check the ruleset
 # requires: it fails unless every job it needs succeeded or was not selected for the run.
 # CONTRIBUTING.md describes the jobs and how to run each check locally.
 name: CI
@@ -1696,7 +1696,7 @@ jobs:
   # On a push to master, in the mode e2e and in a release: the end-to-end scenarios of tools/e2e
   # against Permit, at PERMIT_E2E_API_URL, with the container PDP pinned by digest. The mode e2e
   # runs from a manual run, and from e2e-pr.yml, which calls CI with it on a pull request from a
-  # branch of this repository. The job runs in the integration environment. It reads the
+  # branch of this repository. The job reads the
   # organization secret PERMITIO_SDK_CI_PROJECT_API_KEY, a project-level API key of the CI
   # project, as PERMIT_E2E_PROJECT_KEY; the scripts read the project from the key's scope. Only
   # the steps that call the Permit API get the key, and a workflow that calls CI passes it, as a
@@ -1717,9 +1717,7 @@ jobs:
   # the job do not wait for each other: each works in an environment of its own, and the daily
   # sweep, scratch-env-sweep.yml, picks only environments older than 6 hours. A failure on a push
   # to master or in a release fails CI: notify-gate-failure
-  # posts it on master, and the notify-failure job of release.yml in a release. The environment
-  # deploys from master, pull requests and release/* branches only: a manual run from another
-  # branch fails before its first step.
+  # posts it on master, and the notify-failure job of release.yml in a release.
   e2e:
     name: e2e (pinned PDP)
     if: >-
@@ -1727,7 +1725,6 @@ jobs:
       || inputs.mode == 'release'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    environment: integration
     permissions:
       contents: read
     env:
@@ -1843,9 +1840,7 @@ jobs:
   # tools/specs/pdp-container.json, the snapshot of the pinned image: a difference is reported
   # and does not fail the job, and shows what moving the pin must change; a check that did not
   # run fails it. The request record is uploaded as the artifact e2e-record-latest. The job is in
-  # ADVISORY_JOBS, so CI only warns when it fails, and its environment sets deployment: false, so
-  # that it makes no deployment: a pull request into master needs a successful deployment to
-  # integration, which the e2e job makes.
+  # ADVISORY_JOBS, so CI only warns when it fails.
   e2e-latest:
     name: e2e (candidate PDP)
     if: >-
@@ -1853,9 +1848,6 @@ jobs:
       || inputs.mode == 'release'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    environment:
-      name: integration
-      deployment: false
     permissions:
       contents: read
     env:
@@ -1962,9 +1954,6 @@ jobs:
       || inputs.mode == 'release'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    environment:
-      name: integration
-      deployment: false
     permissions:
       contents: read
     env:
@@ -2015,7 +2004,7 @@ jobs:
           trap - EXIT
           "$RUNNER_TEMP/scratchenvs" delete -leg "$LEG" -summary "$GITHUB_STEP_SUMMARY"
 
-  # The one check to require. It runs whatever happened to the jobs it needs, since GitHub counts
+  # The check to require. It runs whatever happened to the jobs it needs, since GitHub counts
   # a skipped required check as passing. ci-aggregate.sh says how it decides; in short, each job
   # must succeed in the runs that select it: the pull request checks on pull_request, push and
   # the pr and release modes, and each job in SCHEDULED_JOBS (job:mode) on its cron or mode only.
@@ -2024,8 +2013,7 @@ jobs:
   # other than notify-gate-failure, which runs after CI, EXPECTED_JOBS is not the number of jobs
   # in needs, or a job's if: is not the one its list calls for. e2e-pr.yml, the pull request lane
   # of the end-to-end jobs, calls this workflow in the mode e2e, so that its CI decides that
-  # lane. The lane is outside the check the ruleset requires, but a pull request into master
-  # also needs the successful deployment to the integration environment that the lane makes.
+  # lane: the ruleset requires that check too, as e2e / CI.
   ci:
     name: CI
     if: always()

@@ -14,7 +14,7 @@
 // Without a -print flag, cicheck checks these rules and prints each problem with its file and
 // line:
 //
-//   - One workflow has a job with the id ci and the name CI, the check the ruleset requires. Its
+//   - One workflow has a job with the id ci and the name CI, a check the ruleset requires. Its
 //     if: is always(), its needs lists every other job of that workflow but the jobs that need
 //     CI, and a step's env sets EXPECTED_JOBS to the number of jobs it needs. PULL_REQUEST_JOBS,
 //     E2E_JOBS and ADVISORY_JOBS name only jobs CI needs, as does SCHEDULED_JOBS, whose entries
@@ -27,9 +27,8 @@
 //     needs.ci.result != 'success', and CI does not need it.
 //   - A job in E2E_JOBS, an end-to-end job, has the if: (!inputs.mode && github.event_name ==
 //     'push') || inputs.mode == 'e2e' || inputs.mode == 'release', which no pull request of the
-//     CI workflow matches, and every job of that workflow that runs in the integration
-//     environment is in E2E_JOBS. Its env: sets LEG to its leg, one of pinned, latest and
-//     cloudpdp, and no other end-to-end job sets the same leg, as e2e-env.sh names the job's
+//     CI workflow matches. Its env: sets LEG to its leg, one of pinned, latest and cloudpdp,
+//     and no other end-to-end job sets the same leg, as e2e-env.sh names the job's
 //     scratch environment by it; e2e, the job with the pinned PDP, sets pinned. A command line of
 //     a step of it runs go test on ./e2e and passes, in its last -e2e.leg, "$LEG", ${LEG} or the
 //     leg itself, and that step's PERMIT_PDP_URL, its own, its job's or its workflow's, is the
@@ -50,12 +49,10 @@
 //     ${{ env.NAME }} in it is replaced with the job's or the workflow's value. A job of the leg
 //     cloudpdp runs no pdp-up.sh up, and uploads no artifact, so that its request record stays
 //     out of the API coverage: its one request to POST /allowed_url gets a 404 from a PDP that
-//     does not serve that route. A job that ADVISORY_JOBS names uses its environment with
-//     deployment: false, so that it makes no deployment: a pull request into master needs a
-//     successful deployment to the integration environment, which a job that may fail must not
-//     decide. When a job runs pdp-up.sh up, a step after the first such step runs specsnap
-//     -check-pdp with the if: !cancelled() && steps.<id>.outcome == 'success', where <id> is the
-//     id: of the step that starts the PDP, so the PDP's spec is checked whatever the tests did.
+//     does not serve that route. When a job runs pdp-up.sh up, a step after the first such step
+//     runs specsnap -check-pdp with the if: !cancelled() && steps.<id>.outcome == 'success',
+//     where <id> is the id: of the step that starts the PDP, so the PDP's spec is checked
+//     whatever the tests did.
 //     On a leg other than latest, that command passes -image and has no shell operator, such as
 //     ||, so that a difference from the snapshot fails the job. The leg latest may report a
 //     difference and pass, as the snapshot is of the pinned image.
@@ -85,8 +82,8 @@
 //     and no .github/ in its run:, whose bash is the same in every job that posts, and whose env
 //     sets SECRET_NAME to one of the organization's two Slack webhooks and WEBHOOK, as the post
 //     sets the variable of that name, to ${{ secrets.<SECRET_NAME> }}.
-//   - Only a job in the integration environment that E2E_JOBS of the CI workflow names, an
-//     end-to-end job, and the job sweep of scratch-env-sweep.yml read the organization secret
+//   - Only a job that E2E_JOBS of the CI workflow names, an end-to-end job, and the job sweep of
+//     scratch-env-sweep.yml read the organization secret
 //     PERMITIO_SDK_CI_PROJECT_API_KEY, the project-level API key of the CI project, and only in
 //     the env: of a step, so that only the steps that call the Permit API get it; such a job
 //     reads no other secret: an organization secret reaches every job of the repository. The
@@ -101,12 +98,14 @@
 //     workflow gets only the secrets that its caller passes. A call of another workflow does not
 //     pass the key.
 //   - A workflow other than the CI one runs on pull_request only when pullRequestLanes lists
-//     it, as it is outside the check the ruleset requires: e2e-pr.yml, the pull request lane of
-//     the end-to-end tests. Each of its jobs that calls a workflow, runs in an environment or
-//     reads a secret has the if: github.event.pull_request.head.repo.full_name ==
-//     github.repository && github.actor != 'dependabot[bot]', as GitHub gives a pull request
-//     from a fork, or a run that Dependabot triggered, no secrets; and each that calls a
-//     workflow passes it mode: e2e.
+//     it, as it is outside the check CI: e2e-pr.yml, the pull request lane of the end-to-end
+//     tests. Once the CI workflow has end-to-end jobs, that lane has a job with the id e2e,
+//     which a name: does not change: the ruleset requires the check e2e / CI, which GitHub
+//     names after that job and the CI job that it calls. Each of the lane's jobs that calls a
+//     workflow, runs in an environment or reads a secret has the if:
+//     github.event.pull_request.head.repo.full_name == github.repository && github.actor !=
+//     'dependabot[bot]', as GitHub gives a pull request from a fork, or a run that Dependabot
+//     triggered, no secrets; and each that calls a workflow passes it mode: e2e.
 //   - A job that calls a workflow of this repository, uses: ./.github/workflows/<file>, grants
 //     every permission that a job of that workflow asks for, with its own permissions: or its
 //     workflow's: GitHub refuses to start the call otherwise, whatever the called job's if:.
@@ -257,7 +256,7 @@ const (
 )
 
 const (
-	// ciJob is the id of the aggregate job, and ciName its name: the check the ruleset requires.
+	// ciJob is the id of the aggregate job, and ciName its name: a check the ruleset requires.
 	ciJob  = "ci"
 	ciName = "CI"
 	// runner is the runner image every job that runs steps uses.
@@ -280,13 +279,17 @@ const (
 	// e2e and in a release, and never on a pull request of the CI workflow.
 	e2eIf = "(!inputs.mode && github.event_name == 'push') || inputs.mode == 'e2e' || " +
 		"inputs.mode == 'release'"
-	// e2eEnvironment is the GitHub environment of the end-to-end jobs, whose deployment branch
-	// policies decide which runs start them, and e2eKey the name of the organization secret that
-	// they read, the project-level API key of the CI project.
-	e2eEnvironment = "integration"
-	e2eKey         = "PERMITIO_SDK_CI_PROJECT_API_KEY"
+	// e2eKey is the name of the organization secret that the end-to-end jobs read, the
+	// project-level API key of the CI project.
+	e2eKey = "PERMITIO_SDK_CI_PROJECT_API_KEY"
+	// laneYAML is the pull request lane of the end-to-end tests, and laneJob its job that calls
+	// the CI workflow. GitHub names the check of the CI job of that call laneCheck, which the
+	// ruleset requires too.
+	laneYAML  = ".github/workflows/e2e-pr.yml"
+	laneJob   = "e2e"
+	laneCheck = laneJob + " / " + ciName
 	// sweepYAML is the workflow that sweeps up the scratch environments that CI left behind,
-	// and sweepJob its job, the one job outside the integration environment that reads e2eKey.
+	// and sweepJob its job, the one job beside the end-to-end jobs that reads e2eKey.
 	sweepYAML = ".github/workflows/scratch-env-sweep.yml"
 	sweepJob  = "sweep"
 	// sweepDelete is the DELETE of the step that runs scratchenvs sweep, which it passes to
@@ -460,11 +463,11 @@ var inJobPosts = []workflowStep{
 }
 
 // pullRequestLanes are the workflows that run on pull requests outside the CI workflow, so
-// outside the check the ruleset requires, by path, with what each is. Their jobs that read
-// secrets run only on a pull request from a branch of this repository.
+// outside the check CI, by path, with what each is. Their jobs that read secrets run only on a
+// pull request from a branch of this repository.
 var pullRequestLanes = map[string]string{
-	".github/workflows/e2e-pr.yml": "the pull request lane of the end-to-end tests, whose " +
-		"deployment to the integration environment pull requests into master need",
+	laneYAML: "the pull request lane of the end-to-end tests, whose check " + laneCheck +
+		" the ruleset requires",
 }
 
 // retiredSettings are the secrets and variables that no workflow may read, by name, with why, or
@@ -894,10 +897,10 @@ type checker struct {
 	prefixes []groupPrefix
 	// cloudPDP is the URL of the cloud PDP, which the clients of the leg cloudpdp call.
 	cloudPDP string
-	// keyReads holds the reads of e2eKey in jobs of the integration environment, and e2eJobs
-	// the jobs that E2E_JOBS of the CI workflow names, by workflow and job.
-	keyReads []keyRead
-	e2eJobs  map[workflowJob]bool
+	// secretReads holds the reads of secrets in jobs other than sweepJob, and e2eJobs the
+	// jobs that E2E_JOBS of the CI workflow names, by workflow and job.
+	secretReads []secretRead
+	e2eJobs     map[workflowJob]bool
 	// runFailed is the first "Post that the run failed" step, whose bash every other copy has.
 	runFailed runFailedCopy
 }
@@ -908,10 +911,10 @@ type runFailedCopy struct{ bash, where string }
 // workflowJob is a job of a workflow, by the workflow's path and the job's id.
 type workflowJob struct{ path, job string }
 
-// keyRead is a read of e2eKey by a job, at a line.
-type keyRead struct {
+// secretRead is a read of a secret by a job.
+type secretRead struct {
 	workflowJob
-	line int
+	setting
 }
 
 // groupPrefix is the literal start of a concurrency group.
@@ -953,7 +956,8 @@ func check(output io.Writer, workflows []workflow, scripts, files map[string]str
 	}
 	c.checkCalls(workflows)
 	c.checkInJobEntries(workflows)
-	c.checkKeyReads()
+	c.checkSecretReads()
+	c.checkLaneCheck(workflows)
 	for _, w := range workflows {
 		if w.path == sweepYAML {
 			c.checkSweep(w)
@@ -1066,9 +1070,9 @@ func runsOnPullRequest(w workflow) bool {
 // repository, in a run that Dependabot did not trigger; and each call passes mode: e2e.
 func (c *checker) checkPullRequestLane(w workflow, jobs []pair) {
 	if _, ok := pullRequestLanes[w.path]; !ok {
-		c.add(w.path, 0, "runs on pull_request outside the CI workflow, so outside the check the "+
-			"ruleset requires; check pull requests in the CI workflow, or list this workflow in "+
-			"cicheck's pullRequestLanes")
+		c.add(w.path, 0, "runs on pull_request outside the CI workflow, so outside the check %s, "+
+			"which the ruleset requires; check pull requests in the CI workflow, or list this "+
+			"workflow in cicheck's pullRequestLanes", ciName)
 		return
 	}
 	for _, job := range jobs {
@@ -1089,6 +1093,30 @@ func (c *checker) checkPullRequestLane(w workflow, jobs []pair) {
 				"pass mode: e2e, so that the called run is the end-to-end jobs", job.key, uses,
 				mode)
 		}
+	}
+}
+
+// checkLaneCheck checks that laneYAML reports laneCheck once the CI workflow has end-to-end jobs:
+// a pull request waits forever for a check that the ruleset requires and no job reports.
+func (c *checker) checkLaneCheck(workflows []workflow) {
+	if len(c.e2eJobs) == 0 {
+		return
+	}
+	var job *yaml.Node
+	for _, w := range workflows {
+		if w.path == laneYAML {
+			job = field(field(w.doc, "jobs"), laneJob)
+		}
+	}
+	const why = "the ruleset requires the check " + laneCheck + ", which GitHub names after the " +
+		"job " + laneJob + " here and the job " + ciName + " that it calls, so every pull " +
+		"request would wait for it forever; keep the name, or change the ruleset first"
+	if job == nil {
+		c.add(laneYAML, 0, "has no job %s: %s", laneJob, why)
+		return
+	}
+	if name := field(job, "name"); name != nil && name.Value != laneJob {
+		c.add(laneYAML, name.Line, "job %s is named %q: %s", laneJob, name.Value, why)
 	}
 }
 
@@ -1221,15 +1249,19 @@ func readsOnlyKey(value string) bool {
 	return inner != text && m != nil && m[0] == inner && isKeyRead(newSetting(m, 0))
 }
 
-// checkKeyReads checks that each job of the integration environment that reads e2eKey is an
-// end-to-end job, one that E2E_JOBS of the CI workflow names.
-func (c *checker) checkKeyReads() {
-	for _, read := range c.keyReads {
-		if !c.e2eJobs[read.workflowJob] {
+// checkSecretReads checks that each job that reads e2eKey, other than sweepJob, is an end-to-end
+// job, one that E2E_JOBS of the CI workflow names, and that such a job reads no other secret.
+func (c *checker) checkSecretReads() {
+	for _, read := range c.secretReads {
+		switch key, e2e := read.name == e2eKey, c.e2eJobs[read.workflowJob]; {
+		case key && !e2e:
 			c.add(read.path, read.line, "job %s reads the secret %s, but it is not an end-to-end "+
 				"job, one that E2E_JOBS of the CI workflow names; an organization secret reaches "+
 				"every job of the repository, so only the end-to-end jobs may read it", read.job,
 				e2eKey)
+		case !key && e2e:
+			c.add(read.path, read.line, "job %s is an end-to-end job and reads the secret %s; "+
+				"read only the secret %s there", read.job, read.name, e2eKey)
 		}
 	}
 }
@@ -1334,13 +1366,12 @@ func jobReads(job *yaml.Node) []jobRead {
 }
 
 // checkSettings checks the secrets and variables that a job reads: their names
-// (checkSettingName), e2eKey only in the integration environment, or in sweepJob of
-// sweepYAML, and only in the env: of a step, where it records the read for checkKeyReads,
-// and no other secret in that environment or that job. A job that calls a workflow passes e2eKey
-// under secrets:, not as an input; what it passes there reaches only the called workflow, whose
-// jobs read it, so checkCalls checks it instead.
+// (checkSettingName), e2eKey only in the env: of a step, and no other secret in sweepJob of
+// sweepYAML. It records the reads of the other jobs for checkSecretReads, which runs once the
+// end-to-end jobs are known. A job that calls a workflow passes e2eKey under secrets:, not as an
+// input; what it passes there reaches only the called workflow, whose jobs read it, so checkCalls
+// checks it instead.
 func (c *checker) checkSettings(path string, job pair) {
-	env := environment(job.value)
 	_, calls := scalar(field(job.value, "uses"))
 	sweep := path == sweepYAML && job.key == sweepJob
 	for _, read := range jobReads(job.value) {
@@ -1349,29 +1380,25 @@ func (c *checker) checkSettings(path string, job pair) {
 			read.passed {
 			continue
 		}
-		switch key := ref.name == e2eKey; {
-		case key && calls:
+		key := ref.name == e2eKey
+		if key && calls {
 			c.add(path, ref.line, "job %s reads the secret %s in %s; pass %s under secrets:, not "+
 				"as an input", job.key, ref.name, read.where, e2eKey)
-		case key && env != e2eEnvironment && !sweep:
-			c.add(path, ref.line, "job %s reads the secret %s outside the %s environment; give "+
-				"it environment: %s, so that only the runs that environment allows get it",
-				job.key, ref.name, e2eEnvironment, e2eEnvironment)
-		case key && !read.stepEnv:
+			continue
+		}
+		if key && !read.stepEnv {
 			c.add(path, ref.line, "job %s reads the secret %s in %s; read it only in the env: of "+
 				"a step that calls the Permit API, so that only that step gets it", job.key,
 				ref.name, read.where)
-		case key && sweep:
-		case key:
-			c.keyReads = append(c.keyReads, keyRead{
-				workflowJob: workflowJob{path: path, job: job.key}, line: ref.line,
+		}
+		switch {
+		case !sweep:
+			c.secretReads = append(c.secretReads, secretRead{
+				workflowJob: workflowJob{path: path, job: job.key}, setting: ref,
 			})
-		case sweep:
+		case !key:
 			c.add(path, ref.line, "job %s sweeps the scratch environments and reads the secret "+
 				"%s; read only the secret %s there", job.key, ref.name, e2eKey)
-		case env == e2eEnvironment:
-			c.add(path, ref.line, "job %s runs in the %s environment and reads the secret %s; "+
-				"read only the secret %s there", job.key, e2eEnvironment, ref.name, e2eKey)
 		}
 	}
 }
@@ -1387,8 +1414,8 @@ func (c *checker) checkWorkflowSettings(w workflow) {
 			}
 			if isKeyRead(ref) {
 				c.add(w.path, ref.line, "%s reads the secret %s, which would reach every job of "+
-					"the workflow; read it in the env of a step of a job in the %s environment",
-					reader, ref.name, e2eEnvironment)
+					"the workflow; read it in the env of a step of an end-to-end job", reader,
+					ref.name)
 			}
 		}
 	}
@@ -1886,8 +1913,9 @@ func (c *checker) checkCI(w workflow, jobs []pair, env map[string]envVar) {
 	}
 	conds := c.jobConds(w.path, jobs, after)
 	if name, _ := scalar(field(ci.value, "name")); name != ciName {
-		c.add(w.path, ci.line, "job %s is named %q; name it %s, the check the ruleset requires",
-			ciJob, name, ciName)
+		c.add(w.path, ci.line, "job %s is named %q; name it %s: the ruleset requires the checks "+
+			"%s and %s, and every pull request would wait for them forever", ciJob, name, ciName,
+			ciName, laneCheck)
 	}
 	if cond, _ := scalar(field(ci.value, "if")); expression(cond) != "always()" {
 		c.add(w.path, ci.line, "job %s needs if: always(), so it reports when a job it needs "+
@@ -1975,10 +2003,6 @@ func (c *checker) checkCI(w workflow, jobs []pair, env map[string]envVar) {
 			default:
 				legJobs[leg] = job.key
 			}
-		case environment(job.value) == e2eEnvironment:
-			c.add(w.path, job.line, "job %s runs in the %s environment, so list it in E2E_JOBS, "+
-				"whose if: keeps it off this workflow's pull requests, which may come from forks",
-				job.key, e2eEnvironment)
 		default:
 			c.checkGateIf(w.path, job, conds[job.key], pullRequest[job.key])
 		}
@@ -2029,8 +2053,7 @@ func (c *checker) jobConds(path string, jobs []pair, after map[string]bool) map[
 // create, its last step deletes it with scratchenvs delete, as checkDeleteStep checks;
 // each step that starts the PDP with pdp-up.sh up gives it a release by its tag, pinned by digest,
 // and a later step checks the PDP's spec; the job of the leg cloudpdp starts no PDP and uploads no
-// artifact; the jobs of the legs latest and cloudpdp are advisory; and an advisory job makes no
-// deployment.
+// artifact; and the jobs of the legs latest and cloudpdp are advisory.
 func (c *checker) checkE2EJob(path string, job pair, env map[string]envVar, advisory bool) string {
 	leg, _ := scalar(field(field(job.value, "env"), "LEG"))
 	knownLeg := slices.Contains(e2eLegs, leg)
@@ -2104,9 +2127,6 @@ func (c *checker) checkE2EJob(path string, job pair, env map[string]envVar, advi
 		c.add(path, job.line, "job %s runs the leg %s, against a PDP other than the pinned one, "+
 			"so ADVISORY_JOBS names it: the candidate release of the PDP, or a change of the "+
 			"cloud PDP, must not fail CI", job.key, leg)
-	}
-	if advisory {
-		c.checkNoDeployment(path, job)
 	}
 	c.checkPDPSpec(path, job, leg)
 	return leg
@@ -2322,18 +2342,6 @@ func legRequiredTests(leg string) string {
 		return cloudRequiredTests
 	}
 	return containerRequiredTests
-}
-
-// checkNoDeployment checks that an advisory job in E2E_JOBS uses its environment with
-// deployment: false: a pull request into master needs a successful deployment to the integration
-// environment, which a job that may fail must not decide.
-func (c *checker) checkNoDeployment(path string, job pair) {
-	if value, _ := scalar(field(field(job.value, "environment"), "deployment")); value != "false" {
-		c.add(path, job.line, "job %s is in ADVISORY_JOBS, so it uses the %s environment with "+
-			"deployment: false and makes no deployment: a pull request into master needs a "+
-			"successful deployment to that environment, which a job that may fail must not "+
-			"decide", job.key, e2eEnvironment)
-	}
 }
 
 // stepRuns reports whether a command line of the run: of step matches.

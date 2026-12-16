@@ -666,7 +666,7 @@ so a changed clause can hide the SDK's documentation.
 
 ## CI
 
-`.github/workflows/ci.yml` runs every check. Its last job, `CI`, is the one check the ruleset
+`.github/workflows/ci.yml` runs every check. Its last job, `CI`, is a check the ruleset
 requires: it fails unless every job it needs succeeded, or was not selected for the run.
 
 | Job | What it does |
@@ -716,9 +716,8 @@ Which jobs a run selects depends on its mode:
   `release`, which runs the pull request checks and the end-to-end jobs.
 - `.github/workflows/e2e-pr.yml`, the pull request lane of the end-to-end tests, calls CI with
   the mode `e2e` on a pull request from a branch of this repository; see
-  [Against Permit](#against-permit). That run's `CI` decides the lane, and is not the check the
-  ruleset requires; a pull request into `master` needs the lane's deployment to `integration`
-  instead.
+  [Against Permit](#against-permit). That run's `CI` decides the lane, and the ruleset requires
+  it too, as the check `e2e / CI`.
 - Two crons start the periodic modes: `SECURITY_CRON` twice a week and `WEEKLY_CRON` once a week.
   Each cron is listed in `on.schedule` and set once more in the workflow's `env`, as
   `<MODE>_CRON`, which cicheck and ci-aggregate.sh read.
@@ -770,7 +769,7 @@ that, and when no pull request runs it, add it to `PULL_REQUEST_CHECKS`. Give th
   not fail CI on `master`;
 - a job in `E2E_JOBS`:
   `(!inputs.mode && github.event_name == 'push') || inputs.mode == 'e2e' || inputs.mode == 'release'`.
-  A job of `ci.yml` in the `integration` environment must be in `E2E_JOBS`, so that no pull
+  A job of `ci.yml` that reads the key of the CI project must be in `E2E_JOBS`, so that no pull
   request of `ci.yml`, which may come from a fork, runs it;
 - a job that posts to Slack the result of the job it needs, such as `mutation-weekly-notify`:
   `always() && (<if>)`, where `<if>` is the `if:` of that job, so that it posts in the runs that
@@ -785,20 +784,20 @@ failed scheduled run is red in Actions; `release.yml` posts the failure of a rel
 
 When you add or remove a git hook, change `EXPECTED_HOOKS`.
 
-cicheck checks these rules and the workflows' hardening: every action pinned to a commit SHA with
-a version comment, `persist-credentials: false`, `cache: false` and an exact Go version on every
+cicheck checks these rules and the workflows' hardening: every action pinned to a commit SHA with a
+version comment, `persist-credentials: false`, `cache: false` and an exact Go version on every
 `setup-go`, a pinned runner and a timeout on every job, no `${{` in a `run:`, the key of the
-end-to-end jobs read only by them, in the `integration` environment and in the `env:` of a step, and
-passed by name to a called workflow, never with `secrets: inherit`, no Slack or webhook secret but
-the organization's two, whatever the case of the names, an end-to-end job that sets its leg
-as `LEG`, runs the tests of that leg, checks the list of required tests of that leg, deletes its
-environment under `if: always()` and, when required, starts a PDP pinned by digest (the rules of
-each leg are in [The advisory legs](#the-advisory-legs)), `e2e-pr.yml` as the one workflow
-outside CI that runs on pull requests, only for those from a branch of this repository and in the
-mode `e2e`, a call of a workflow that grants every permission the called jobs ask for, and the
-rest that `go -C tools doc ./cmd/cicheck` lists. Tool output must not be able to issue workflow
-commands, so a `run:` that does more than call scripts in `.github/scripts` starts with these
-three lines, after any blank and comment lines, with one variable name in all three:
+end-to-end jobs read only by them, in the `env:` of a step, and passed by name to a called workflow,
+never with `secrets: inherit`, no Slack or webhook secret but the organization's two, whatever the
+case of the names, an end-to-end job that sets its leg as `LEG`, runs the tests of that leg, checks
+the list of required tests of that leg, deletes its environment under `if: always()` and, when
+required, starts a PDP pinned by digest (the rules of each leg are in
+[The advisory legs](#the-advisory-legs)), `e2e-pr.yml` as the one workflow outside CI that runs on
+pull requests, only for those from a branch of this repository and in the mode `e2e`, a call of a workflow that
+grants every permission the called jobs ask for, and the rest that `go -C tools doc ./cmd/cicheck`
+lists. Tool output must not be able to issue workflow commands, so a `run:` that does more than call
+scripts in `.github/scripts` starts with these three lines, after any blank and comment lines, with
+one variable name in all three:
 
 ```sh
 token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
@@ -1221,9 +1220,9 @@ The scan needs these settings, which a maintainer makes before its first run on 
   `dependabot-alerts` does not run and the Slack message has no part for it; without the list of
   digests, the Slack message counts every finding as new.
 
-The other settings of the workflows are the `integration` environment and the organization
-secret `PERMITIO_SDK_CI_PROJECT_API_KEY` of the end-to-end jobs (see
-[Against Permit](#against-permit)), and the `release` environment of a release (see
+The other settings of the workflows are the organization secret
+`PERMITIO_SDK_CI_PROJECT_API_KEY` of the end-to-end jobs (see
+[Against Permit](#against-permit)) and the `release` environment of a release (see
 [Releases](#releases)).
 
 ### Newer releases
@@ -1884,13 +1883,14 @@ advisory legs, the jobs `e2e-latest` and `e2e-cloudpdp` described [below](#the-a
 run with it and never fail CI. `.github/workflows/e2e-pr.yml` runs the same jobs
 on a pull request from a branch of this repository, in a run that Dependabot did not trigger, by
 calling `ci.yml` with the mode `e2e`; a newer push to the pull request cancels its older run.
-That lane is outside the check the ruleset requires, but required through the deployment rule:
-a pull request into `master` needs a successful deployment to the `integration` environment,
-which the lane makes, so a failing lane blocks the merge. A pull request from a fork, or a run
-that Dependabot triggered, gets no secrets, so the lane skips it with a notice; a maintainer
-merges such a pull request once the lane has run on a branch of this repository that holds its
-commits. An outside contributor runs the offline tests and the end-to-end dry run, which CI
-runs on their pull request too.
+The ruleset requires the lane's check, `e2e / CI`, so a failing lane blocks the merge. GitHub names
+that check after the job `e2e` of `e2e-pr.yml` and the job `CI` of `ci.yml`: cicheck fails when
+either is renamed, as every pull request would then wait for a check that nothing reports. To
+rename one, change the ruleset first. A pull request from a fork, or a run that Dependabot
+triggered, gets no secrets, so the lane skips it with a notice and `e2e / CI` does not report; a
+maintainer merges such a pull request once the lane has run on a branch of this repository that
+holds its commits. An outside contributor runs the offline tests and the end-to-end dry run, which
+CI runs on their pull request too.
 
 The job runs these steps for its leg, `pinned`. `tools/scripts` tests the scripts offline against
 a fake of the Permit API and a stub `docker`, and `tools/cmd/scratchenvs` tests itself against a
@@ -1932,11 +1932,7 @@ the daily sweep picks only environments older than 6 hours. A failure of `e2e` o
 `master` or in a release fails `CI`, which is posted to Slack: on `master` by
 `notify-gate-failure`; in a release by the `notify` job of `release.yml`.
 
-The job runs in the GitHub environment `integration`, which deploys from `master`, from pull
-requests (`refs/pull/*/merge`) and from `release/*` branches: a manual run from another branch fails
-before its first step. It has no required reviewers, no wait timer and no custom protection rule:
-every job that reads the key in it runs unattended, the daily sweep of `scratch-env-sweep.yml`
-included, and with one of those rules each would wait for an approval or fail. The jobs read the key
+The job runs in no GitHub environment, so a manual run works from any branch. The jobs read the key
 from the organization secret `PERMITIO_SDK_CI_PROJECT_API_KEY`, which the organization shares with
 this repository, as `PERMIT_E2E_PROJECT_KEY`: a project-level API key of the CI project, one that
 can create, read and delete the project's environments and read their API keys. An environment-level
@@ -1949,14 +1945,12 @@ A called workflow gets only the secrets that its caller passes, whatever their l
 `e2e-pr.yml` and the `gates` job of `release.yml` each pass `ci.yml` that one secret by name,
 `PERMITIO_SDK_CI_PROJECT_API_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}`. `ci.yml`
 declares it under `on.workflow_call.secrets`, with the other secrets that it reads, which no call
-passes: actionlint types the secrets of the whole workflow, its own runs too, from that list. A
-secret of the same name in the `integration` environment would take precedence over the
-organization's, so the environment holds no secret of that name.
+passes: actionlint types the secrets of the whole workflow, its own runs too, from that list.
 
 An organization secret reaches every job of the repository, so cicheck checks that only an
-end-to-end job, in the `integration` environment, and the job `sweep` of `scratch-env-sweep.yml`
-read `PERMITIO_SDK_CI_PROJECT_API_KEY`, and only in the `env:` of a step, so that only the steps
-that call the API get it; that such a job reads no other secret; that a call of `ci.yml` passes only
+end-to-end job and the job `sweep` of `scratch-env-sweep.yml` read
+`PERMITIO_SDK_CI_PROJECT_API_KEY`, and only in the `env:` of a step, so that only the steps that
+call the API get it; that such a job reads no other secret; that a call of `ci.yml` passes only
 that secret, by name, in the modes `e2e` and `release`, and that no call passes `secrets: inherit`;
 and that no workflow reads a retired setting: `PERMIT_API_KEY` or `PERMIT_ENV`, the v1 lane's, the
 secret `PERMIT_E2E_PROJECT_KEY`, the variable `PERMIT_PROJECT`, or the webhooks `SLACK_WEBHOOK_URL`
@@ -2011,10 +2005,6 @@ and the same allowed skips, each in a scratch environment of its own,
 
 Both are in `ADVISORY_JOBS`, so a candidate release of the PDP or a change of the cloud PDP that
 fails them makes `CI` warn and never fails it, on `master`, in a release or on a pull request.
-Each uses the `integration` environment with `deployment: false`: it gets the key, under the
-environment's branch policies, but makes no deployment, so that a failure of it cannot stand in
-the way of the successful deployment to `integration` that a pull request into `master` needs,
-which the `e2e` job makes.
 
 cicheck checks the rules of the legs. Each end-to-end job sets its own leg in its `env` as `LEG`,
 one of `pinned`, `latest` and `cloudpdp`, and `e2e` sets `pinned`, as `e2e-env.sh` names the scratch
@@ -2023,9 +2013,9 @@ of its leg's PDP: `http://127.0.0.1:7766`, the container that `pdp-up.sh` starts
 `cloudpdp` the origin of the URL of the `pdp-cloud` entry of `tools/specs/lock.json`. It checks the
 list of required tests of its leg, deletes its environment in its last step with
 `scratchenvs delete -leg "$LEG"`, under `if: always()`, with `continue-on-error: true` and a
-`timeout-minutes` of at least 4, reads the key only in `integration`, and checks the spec of the PDP
-container that it starts; only on the leg `latest` may that check pass on a difference. The legs
-`latest` and `cloudpdp` are in `ADVISORY_JOBS`, and an advisory leg sets `deployment: false`; every leg that starts the PDP container starts a release by its tag, pinned by
+`timeout-minutes` of at least 4, and checks the spec of the PDP container that it starts; only on
+the leg `latest` may that check pass on a difference. The legs `latest` and `cloudpdp` are in
+`ADVISORY_JOBS`; every leg that starts the PDP container starts a release by its tag, pinned by
 digest, `<image>:<tag>@sha256:<digest>`, with a tag other than `latest`; and the leg `cloudpdp`
 starts no container and uploads no artifact.
 
@@ -2170,8 +2160,8 @@ committed, until `go -C tools/upgrade mod tidy` is run and its change pushed.
 | --- | --- | --- | --- | --- |
 | Offline | Every pull request and push to `master` | The tests of both modules, the end-to-end dry run, the dry run of the upgrade test and the tests of the migration skill's scanner, with no network | Yes: `CI` | The pull request's `CI` check |
 | Local full stack | Before a release | A maintainer-run local full-stack suite | For a [release](#releases) | The release's harness evidence, which the release workflow checks |
-| Production scratch | A push to `master`, a manual run with the mode `e2e`, a release, and a pull request from a branch of this repository | The `e2e` job above, in a scratch environment of Permit's production API | Yes on `master`, in a release and in a manual run; on a pull request into `master`, through the deployment rule | On `master`, `notify-gate-failure`; in a release, the `notify` job of `release.yml`; on a pull request, the lane's `CI` check and its `integration` deployment |
-| Production scratch, advisory | Whenever the `e2e` job runs | The [advisory legs](#the-advisory-legs): the scenarios with the candidate release of the container PDP, `e2e-latest`, and against the cloud PDP, `e2e-cloudpdp`, each in a scratch environment of its own | No: they never fail `CI`, and make no deployment | A warning of `CI`, and the failed job in the run |
+| Production scratch | A push to `master`, a manual run with the mode `e2e`, a release, and a pull request from a branch of this repository | The `e2e` job above, in a scratch environment of Permit's production API | Yes on `master`, in a release and in a manual run; on a pull request, through the check `e2e / CI` | On `master`, `notify-gate-failure`; in a release, the `notify` job of `release.yml`; on a pull request, the lane's `e2e / CI` check |
+| Production scratch, advisory | Whenever the `e2e` job runs | The [advisory legs](#the-advisory-legs): the scenarios with the candidate release of the container PDP, `e2e-latest`, and against the cloud PDP, `e2e-cloudpdp`, each in a scratch environment of its own | No: they never fail `CI` | A warning of `CI`, and the failed job in the run |
 
 The code owners, whom `.github/CODEOWNERS` names, own the tiers.
 
@@ -2621,11 +2611,11 @@ The workflow reads these settings by name: the `release` environment, which depl
 branch `master`, so `draft` and `publish` run from no other ref, and whose reviewers, the team that
 `.github/CODEOWNERS` names, approve both, with no bypass for administrators; it holds the variable
 `RELEASE_APP_CLIENT_ID` and the secret `RELEASE_APP_PRIVATE_KEY` of the release GitHub App, and
-nothing else; the `integration` environment of the end-to-end jobs and the organization secret
-`PERMITIO_SDK_CI_PROJECT_API_KEY`, which `gates` passes to the CI it calls; and the organization
-secret `PERMITIO_RND_SLACK_WEBHOOK_URL`. Without the App's settings, `publish` fails before it asks
-for a token, and the draft stays a draft. A run that fails before `publish` leaves at most a draft,
-which only maintainers see: delete it, fix the cause in a pull request, and run the workflow again.
+nothing else; the organization secret `PERMITIO_SDK_CI_PROJECT_API_KEY`, which `gates` passes to the
+CI it calls; and the organization secret `PERMITIO_RND_SLACK_WEBHOOK_URL`. Without the App's
+settings, `publish` fails before it asks for a token, and the draft stays a draft. A run that fails
+before `publish` leaves at most a draft, which only maintainers see: delete it, fix the cause in a
+pull request, and run the workflow again.
 
 ### Checking a release
 
@@ -2862,10 +2852,9 @@ branch stays protected. On those branches:
   and every review thread resolved. The approval must cover the latest push, so after a push that
   follows an approval, someone other than the one who pushed approves again. A pull request that
   Copilot opens on its own, not for a person, needs one approval more.
-- The `CI` check, from GitHub Actions, passes on the pull request's head, which must be up to date
-  with its base; see [CI](#ci).
-- A pull request into `master` has a successful deployment to the `integration` environment,
-  which the end-to-end lane makes; see [Against Permit](#against-permit).
+- The checks `CI` and `e2e / CI`, from GitHub Actions, pass on the pull request's head, which must
+  be up to date with its base; see [CI](#ci) and, for `e2e / CI`, the check of the end-to-end lane,
+  [Against Permit](#against-permit).
 - CodeQL reports no new alert of high or critical security severity, or of the severity error,
   and GitHub's code quality analysis no new finding of the severity error.
 - No commit of the pull request introduced a secret scanning alert for a provider's pattern that

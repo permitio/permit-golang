@@ -67,8 +67,8 @@ func withSweep(t *testing.T, from, to string) []change {
 // TestCheckSweep checks the rules of scratch-env-sweep.yml: it runs on a schedule and on a
 // manual run whose input delete defaults to false; its one sweep call passes -delete="$DELETE"
 // and an age of at least 6 hours; DELETE is true only when the repository variable
-// SCRATCH_ENV_SWEEP is delete; only its job sweep may read the key of the CI project outside
-// the integration environment, with no other secret; and one job posts the sweep's result to
+// SCRATCH_ENV_SWEEP is delete; only its job sweep reads the key of the CI project, as only the
+// end-to-end jobs do elsewhere, with no other secret; and one job posts the sweep's result to
 // Slack, after sweep alone, on every manual run and on a scheduled run that found a leftover or
 // did not pass.
 func TestCheckSweep(t *testing.T) {
@@ -248,8 +248,8 @@ func TestCheckSweep(t *testing.T) {
 			wantExit: exitFailed,
 			wantStdout: []string{
 				at + "1: the sweep runs scratchenvs sweep 1 times, in the jobs [\"clean\"]",
-				at + "26: job clean reads the secret PERMITIO_SDK_CI_PROJECT_API_KEY outside " +
-					"the integration environment",
+				at + "26: job clean reads the secret PERMITIO_SDK_CI_PROJECT_API_KEY, " +
+					"but it is not an end-to-end job",
 			},
 		},
 		{
@@ -280,8 +280,8 @@ func TestCheckSweep(t *testing.T) {
 				"      - env:\n  "+keyRead+"        run: .github/scripts/wrap.sh\n"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				at + "23: job peek reads the secret PERMITIO_SDK_CI_PROJECT_API_KEY outside " +
-					"the integration environment",
+				at + "23: job peek reads the secret PERMITIO_SDK_CI_PROJECT_API_KEY, " +
+					"but it is not an end-to-end job",
 			},
 		},
 		{
@@ -297,7 +297,7 @@ func TestCheckSweep(t *testing.T) {
 			wantExit: exitFailed,
 			wantStdout: []string{
 				"cicheck: .github/workflows/other-sweep.yml:26: job sweep reads the secret " +
-					"PERMITIO_SDK_CI_PROJECT_API_KEY outside the integration environment",
+					"PERMITIO_SDK_CI_PROJECT_API_KEY, but it is not an end-to-end job",
 			},
 		},
 		{

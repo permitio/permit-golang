@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ci-aggregate.sh decides the result of the CI job, the one check the ruleset requires, from the
+# ci-aggregate.sh decides the result of the CI job, the check the ruleset requires, from the
 # results of the jobs it needs. The CI job in .github/workflows/ci.yml runs it with:
 #   NEEDS              toJSON(needs): the id and result of each job CI needs
 #   EXPECTED_JOBS      the number of jobs CI needs

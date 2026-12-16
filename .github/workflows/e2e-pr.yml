@@ -1,15 +1,16 @@
 # The pull request lane of the end-to-end tests. On a pull request from a branch of this
 # repository, in a run that Dependabot did not trigger, it calls ci.yml in the mode e2e, which
-# runs the end-to-end jobs against Permit in the integration environment, whose deployment
-# branch policies allow pull requests, and the CI job of that run decides the lane. A called
-# workflow gets only the secrets that its caller passes, so the lane passes the one the jobs need,
-# the organization secret PERMITIO_SDK_CI_PROJECT_API_KEY, by name, and no other. Without that key
-# the e2e job fails, as e2e-env.sh passes no run without it. The lane is
-# outside the check the ruleset requires, CI of ci.yml's own pull request run, and cicheck lists
-# it in pullRequestLanes; but a pull request into master also needs a successful deployment to
-# the integration environment, which this lane makes, so a failing lane blocks the merge. A
-# pull request from a fork, or a run that Dependabot triggered, gets no secrets, so the lane
-# skips it with a notice; a maintainer merges such a pull request once the lane has run on a
+# runs the end-to-end jobs against Permit, and the CI job of that run decides the lane. The
+# ruleset requires that job's check, e2e / CI, beside the check CI of ci.yml's own pull request
+# run, so a failing lane blocks the merge. GitHub names the check after the job e2e below and the
+# job CI that it calls: cicheck fails when either is renamed, as every pull request would then
+# wait for a check that nothing reports.
+#
+# A called workflow gets only the secrets that its caller passes, so the lane passes the one the
+# jobs need, the organization secret PERMITIO_SDK_CI_PROJECT_API_KEY, by name, and no other.
+# Without that key the e2e job fails, as e2e-env.sh passes no run without it. A pull request from
+# a fork, or a run that Dependabot triggered, gets no secrets, so the lane skips it with a notice
+# and e2e / CI does not report; a maintainer merges such a pull request once the lane has run on a
 # branch of this repository that holds its commits. CONTRIBUTING.md describes the lane.
 name: e2e (pull request)
 

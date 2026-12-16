@@ -651,6 +651,11 @@ func TestCIAggregateAdvisoryE2ELegs(t *testing.T) {
 			want: []string{"Jobs that did not succeed in mode push: e2e failure"},
 		},
 		{
+			name: "a push on which the pinned job is cancelled", event: "push",
+			needs: needs("success", "cancelled", "success", "success"), wantExit: 1,
+			want: []string{"Jobs that did not succeed in mode push: e2e cancelled"},
+		},
+		{
 			name: "a push that skipped an advisory leg", event: "push",
 			needs: needs("success", "success", "success", "skipped"), wantExit: 1,
 			want: []string{"e2e-cloudpdp skipped, although mode push selects it"},
@@ -679,6 +684,17 @@ func TestCIAggregateAdvisoryE2ELegs(t *testing.T) {
 			name: "the pull request lane on which the pinned job fails", event: "pull_request",
 			mode: "e2e", needs: needs("skipped", "failure", "success", "success"), wantExit: 1,
 			want: []string{"Jobs that did not succeed in mode e2e: e2e failure"},
+		},
+		{
+			name:  "the pull request lane on which the pinned job is cancelled",
+			event: "pull_request", mode: "e2e",
+			needs: needs("skipped", "cancelled", "success", "success"), wantExit: 1,
+			want: []string{"Jobs that did not succeed in mode e2e: e2e cancelled"},
+		},
+		{
+			name: "the pull request lane that skipped the pinned job", event: "pull_request",
+			mode: "e2e", needs: needs("skipped", "skipped", "success", "success"), wantExit: 1,
+			want: []string{"e2e skipped, although mode e2e selects it"},
 		},
 		{
 			name: "a release on which the advisory legs fail", event: "workflow_dispatch",

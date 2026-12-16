@@ -42,10 +42,6 @@ jobs:
     name: scratch-env-sweep
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    # The key is read in the integration environment, as the end-to-end jobs of ci.yml read it.
-    environment:
-      name: integration
-      deployment: false
     permissions:
       contents: read
     outputs:

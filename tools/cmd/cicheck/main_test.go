@@ -292,10 +292,12 @@ func TestCheck(t *testing.T) {
 			wantStdout: []string{"2 steps of job ci set EXPECTED_JOBS; keep one"},
 		},
 		{
-			name:       "the CI job under another name",
-			changes:    []change{inCI("    name: CI\n", "    name: Aggregate\n")},
-			wantExit:   exitFailed,
-			wantStdout: []string{"job ci is named \"Aggregate\"; name it CI"},
+			name:     "the CI job under another name",
+			changes:  []change{inCI("    name: CI\n", "    name: Aggregate\n")},
+			wantExit: exitFailed,
+			wantStdout: []string{"job ci is named \"Aggregate\"; name it CI: the ruleset " +
+				"requires the checks CI and e2e / CI, and every pull request would wait for " +
+				"them forever\n"},
 		},
 		{
 			name:       "the CI job without if: always()",

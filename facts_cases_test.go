@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/permitio/permit-golang/v2"
 	"github.com/permitio/permit-golang/v2/internal/rest"
 	"github.com/permitio/permit-golang/v2/internal/testkit/mockpermit"
@@ -72,9 +74,7 @@ func TestFactsWaitForSync(t *testing.T) {
 			}
 			s := serveCase(t, c, mode, c.Reply)
 			client := s.client(t, mode, permit.WithWaitForSync(factsWait, fail))
-			if _, err := c.Call(t.Context(), client); err != nil {
-				t.Errorf("the call of a client that waits returned %v", err)
-			}
+			checkFactsResult(t, c, client)
 			if got := waitsSent(s.to); !slices.Equal(got, []string{want}) {
 				t.Errorf(
 					"the call of a client that waits sent the waits %q, want %q once",
@@ -83,6 +83,15 @@ func TestFactsWaitForSync(t *testing.T) {
 				)
 			}
 		})
+	}
+}
+
+// checkFactsResult checks that the call of c through client returns the result of its reply.
+func checkFactsResult(t *testing.T, c wireCase, client *permit.Client) {
+	t.Helper()
+	got, err := c.Call(t.Context(), client)
+	if diff := cmp.Diff(c.WantResult, got); err != nil || diff != "" {
+		t.Errorf("the call returned %v and a result that differs (-want +got):\n%s", err, diff)
 	}
 }
 
@@ -95,14 +104,10 @@ func checkWaitOfACopy(t *testing.T, c wireCase, want string, policies ...permit.
 	tenants, users, assignments := client.Tenants, client.Users, client.RoleAssignments
 	instances, tuples := client.ResourceInstances, client.RelationshipTuples
 	waitForSync(client, factsWait, policies...)
-	if _, err := c.Call(t.Context(), client); err != nil {
-		t.Errorf("the call of the copy returned %v", err)
-	}
+	checkFactsResult(t, c, client)
 	client.Tenants, client.Users, client.RoleAssignments = tenants, users, assignments
 	client.ResourceInstances, client.RelationshipTuples = instances, tuples
-	if _, err := c.Call(t.Context(), client); err != nil {
-		t.Errorf("the call of the service returned %v", err)
-	}
+	checkFactsResult(t, c, client)
 	if got := waitsSent(s.to); !slices.Equal(got, []string{want, ""}) {
 		t.Errorf("the calls of the copy and of its service sent the waits %q, want %q and none",
 			got, want)

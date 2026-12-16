@@ -77,6 +77,7 @@ func ExampleEnvironmentsService_Update() {
 			Description: models.Null[string](),
 			JWKS: models.Some(models.JwksConfig{
 				Audience: models.Some(models.OneString("app")), TTL: 600,
+				URL: "https://issuer.example.com/jwks.json",
 			}),
 			Settings: models.Some(models.Attributes{"limit": 10}),
 		})
@@ -86,11 +87,12 @@ func ExampleEnvironmentsService_Update() {
 	}
 	fmt.Println(environment.Name, environment.Settings["limit"])
 	if environment.JWKS != nil {
-		fmt.Println("key sets kept for", environment.JWKS.TTL, "seconds")
+		fmt.Printf("key sets read from %s, kept for %d seconds\n", environment.JWKS.URL,
+			environment.JWKS.TTL)
 	}
 	// Output:
 	// Live 10
-	// key sets kept for 600 seconds
+	// key sets read from https://issuer.example.com/jwks.json, kept for 600 seconds
 }
 
 // Read the statistics of an environment and the configurations of its PDPs. The client secret

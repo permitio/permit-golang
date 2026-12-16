@@ -217,14 +217,15 @@ func environmentCases() []wireCase {
 					Description: models.Null[string](),
 					JWKS: models.Some(models.JwksConfig{
 						Audience: models.Some(models.OneString("app")), TTL: 600,
+						URL: "https://issuer.example.com/jwks.json",
 					}),
 					Settings: models.Some(models.Attributes{"limit": 10}),
 				})
 			},
 			Request: wireRequest{
 				RawPath: "/v2/projects/.hidden/envs/50%7C%C3%A9",
-				Body: `{"name":"Live","description":null,"jwks":{"audience":"app","ttl":600},` +
-					`"settings":{"limit":10}}`,
+				Body: `{"name":"Live","description":null,"jwks":{"audience":"app","ttl":600,` +
+					`"url":"https://issuer.example.com/jwks.json"},"settings":{"limit":10}}`,
 			},
 			Reply:      mockpermit.Reply{Body: replyFixture("update_environment.200.json")},
 			WantResult: updatedEnvironment(),
@@ -517,7 +518,10 @@ func updatedEnvironment() *models.EnvironmentRead {
 		Key: "production", ID: exampleEnvironmentID, OrganizationID: exampleOrganizationID,
 		ProjectID: exampleProjectID, CreatedAt: at("2026-10-14T09:30:00Z"),
 		UpdatedAt: at("2026-10-15T12:00:00Z"), Name: "Live",
-		JWKS:     &models.JwksConfig{Audience: models.Some(models.OneString("app")), TTL: 600},
+		JWKS: &models.JwksConfig{
+			Audience: models.Some(models.OneString("app")), TTL: 600,
+			URL: "https://issuer.example.com/jwks.json",
+		},
 		Settings: models.Attributes{"limit": json.Number("10")},
 	}
 }

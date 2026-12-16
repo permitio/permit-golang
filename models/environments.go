@@ -108,7 +108,9 @@ type EnvironmentUpdate struct {
 	// JWKS is the environment's new configuration of its JSON Web Key Sets: unset leaves it out,
 	// and the environment keeps its configuration; [Null] sends null, and [Some] sends the
 	// configuration with the fields that it sets. A configuration that leaves out the audience,
-	// the issuer or the claim of the user key keeps the stored one, and null clears it.
+	// the issuer or the claim of the user key keeps the stored one, and null clears it. Its URL,
+	// JWKS and TTL replace the stored ones, so a configuration needs a URL or a key in JWKS even
+	// to change only the TTL: the API answers one with neither with 422.
 	JWKS Optional[JwksConfig] `json:"jwks,omitzero"`
 
 	// Settings are the environment's new settings: unset leaves them out, and the environment

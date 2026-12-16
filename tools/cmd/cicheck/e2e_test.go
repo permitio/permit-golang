@@ -32,8 +32,9 @@ const (
 func withE2E(changes ...change) []change {
 	return append([]change{
 		{file: ciYML, to: validWorkflow + e2eJobs},
-		inCI("needs: [test, weekly]", "needs: [test, weekly, e2e, e2e-latest, e2e-cloudpdp]"),
-		inCI("EXPECTED_JOBS: 2", "EXPECTED_JOBS: 5"),
+		inCI("needs: [format, test, weekly]",
+			"needs: [format, test, weekly, e2e, e2e-latest, e2e-cloudpdp]"),
+		inCI("EXPECTED_JOBS: 3", "EXPECTED_JOBS: 6"),
 		inCI(`ADVISORY_JOBS: ""`, "E2E_JOBS: e2e e2e-latest e2e-cloudpdp\n"+
 			"          ADVISORY_JOBS: e2e-latest e2e-cloudpdp"),
 		inCI(checks, checks+" e2e:test e2e-latest:test e2e-cloudpdp:test"),

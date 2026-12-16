@@ -276,7 +276,7 @@ func TestCheckCounts(t *testing.T) {
 	exit, stdout, stderr := runCicheck(t, "-workflows", writeRepository(t, validFiles()))
 
 	want := "cicheck: checked 2 Go modules and 3 Dependabot entries\n" +
-		"cicheck: checked 1 workflows, 3 jobs, 6 steps and 2 scripts\ncicheck: PASS\n"
+		"cicheck: checked 1 workflows, 4 jobs, 7 steps and 2 scripts\ncicheck: PASS\n"
 	if exit != exitPassed || stdout != want || stderr != "" {
 		t.Errorf("exit = %d, stderr = %q, stdout:\n%s\nwant exit 0, stdout:\n%s", exit, stderr,
 			stdout, want)
@@ -333,14 +333,14 @@ func TestCheck(t *testing.T) {
 		{
 			name: "a job that CI does not need",
 			changes: []change{
-				inCI("needs: [test, weekly]", "needs: test"),
+				inCI("needs: [format, test, weekly]", "needs: [format, test]"),
 			},
 			findings: []wantFinding{
 				{"  weekly:", "CI's needs does not list job weekly, so CI would pass whatever " +
 					"it does"},
 				{"  weekly:", "job weekly's if: depends on the schedule; list it in " +
 					"SCHEDULED_JOBS as weekly:<mode>"},
-				{expected, "EXPECTED_JOBS is \"2\", but CI needs 1 jobs"},
+				{expected, "EXPECTED_JOBS is \"3\", but CI needs 2 jobs"},
 				{expected, "SCHEDULED_JOBS names weekly, which CI does not need"},
 				{expected, "PULL_REQUEST_CHECKS names weekly, which is in neither"},
 			},
@@ -348,13 +348,14 @@ func TestCheck(t *testing.T) {
 		{
 			name: "CI's needs with a job twice, a job that does not exist and CI itself",
 			changes: []change{
-				inCI("needs: [test, weekly]", "needs: [test, weekly, test, lint, ci]"),
+				inCI("needs: [format, test, weekly]",
+					"needs: [format, test, weekly, test, lint, ci]"),
 			},
 			findings: []wantFinding{
 				{"    needs: ", "CI's needs lists test twice"},
 				{"    needs: ", "CI's needs lists lint, which is not another job of this workflow"},
 				{"    needs: ", "CI's needs lists ci, which is not another job of this workflow"},
-				{expected, "EXPECTED_JOBS is \"2\", but CI needs 4 jobs"},
+				{expected, "EXPECTED_JOBS is \"3\", but CI needs 5 jobs"},
 			},
 		},
 		{
@@ -1053,9 +1054,9 @@ func TestPrintPins(t *testing.T) {
 
 	exit, stdout, _ := runCicheck(t, "-workflows", workflows, "-print-pins")
 
-	want := "action actions/checkout v7.0.1 " + checkoutSHA + " .github/workflows/ci.yml:33\n" +
-		"action actions/setup-go v7.0.0 " + setupGoSHA + " .github/workflows/ci.yml:36\n" +
-		"action actions/setup-go v7.0.0 " + setupGoSHA + " .github/workflows/ci.yml:53\n" +
+	want := "action actions/checkout v7.0.1 " + checkoutSHA + " .github/workflows/ci.yml:34\n" +
+		"action actions/setup-go v7.0.0 " + setupGoSHA + " .github/workflows/ci.yml:37\n" +
+		"action actions/setup-go v7.0.0 " + setupGoSHA + " .github/workflows/ci.yml:54\n" +
 		"action octo/repo/.github/workflows/w.yml v1.0.0 " + checkoutSHA +
 		" .github/workflows/other.yml:4\n" +
 		"action octo/tools/setup v2.0.0 " + setupGoSHA + " .github/workflows/other.yml:10\n" +

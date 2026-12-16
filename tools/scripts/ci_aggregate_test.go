@@ -5,10 +5,12 @@ import (
 	"testing"
 )
 
-// aggregateJobs are the jobs of the aggregate tests, one of each kind that ci.yml has: a pull
-// request check, a job of pull requests only, the pinned and an advisory end-to-end job, and a
-// job of each other periodic mode.
-var aggregateJobs = []string{"prek", "dco", "e2e", "e2e-latest", "scan", "prek-upstream"}
+// aggregateJobs are the jobs of the aggregate tests, one of each kind that ci.yml has: a job of
+// the first stage, a job of pull requests only, the pinned and an advisory end-to-end job, a job
+// of each other periodic mode, and a pull request check that waits for the first stage.
+var aggregateJobs = []string{
+	"prek", "dco", "e2e", "e2e-latest", "scan", "prek-upstream", "test",
+}
 
 // aggregateNeeds returns toJSON(needs) with the results of aggregateJobs, separated by commas.
 func aggregateNeeds(results string) string {
@@ -26,8 +28,10 @@ func runAggregate(t *testing.T, vars map[string]string, args ...string) scriptRe
 	root := t.TempDir()
 	linkScripts(t, root, "ci-aggregate.sh")
 	return runLinked(t, root, environ(map[string]string{
-		"EVENT": "pull_request", "INPUT_MODE": "", "SCHEDULE": "", "EXPECTED_JOBS": "6",
-		"NEEDS":             aggregateNeeds("success,success,skipped,skipped,skipped,skipped"),
+		"EVENT": "pull_request", "INPUT_MODE": "", "SCHEDULE": "", "EXPECTED_JOBS": "7",
+		"NEEDS": aggregateNeeds("success,success,skipped,skipped,skipped,skipped," +
+			"success"),
+		"FIRST_STAGE_JOBS":  "prek",
 		"PULL_REQUEST_JOBS": "dco", "E2E_JOBS": "e2e e2e-latest", "ADVISORY_JOBS": "e2e-latest",
 		"SCHEDULED_JOBS": "scan:security prek-upstream:weekly",
 		"SECURITY_CRON":  "23 4 * * 1,4", "WEEKLY_CRON": "41 6 * * 1",
@@ -35,7 +39,8 @@ func runAggregate(t *testing.T, vars map[string]string, args ...string) scriptRe
 }
 
 // TestCIAggregate checks which jobs each run selects, by a run that skipped every job: the jobs
-// that its mode selects fail CI, and each other one gets a notice.
+// that its mode selects fail CI, those that wait for the first stage named apart from it, and
+// each other one gets a notice.
 func TestCIAggregate(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -44,20 +49,20 @@ func TestCIAggregate(t *testing.T) {
 	}{
 		{
 			name: "a pull request", event: "pull_request",
-			mode: "pull_request", selected: "prek dco",
+			mode: "pull_request", selected: "prek dco test",
 		},
-		{name: "a push", event: "push", mode: "push", selected: "prek e2e e2e-latest"},
+		{name: "a push", event: "push", mode: "push", selected: "prek e2e e2e-latest test"},
 		{
 			name: "the mode pr", event: "workflow_dispatch", input: "pr", mode: "pr",
-			selected: "prek",
+			selected: "prek test",
 		},
 		{
 			name: "a release, which calls CI with the event of its caller", event: "push",
-			input: "release", mode: "release", selected: "prek e2e e2e-latest",
+			input: "release", mode: "release", selected: "prek e2e e2e-latest test",
 		},
 		{
 			name: "the pull request lane, which calls CI in the mode e2e", event: "pull_request",
-			input: "e2e", mode: "e2e", selected: "e2e e2e-latest",
+			input: "e2e", mode: "e2e", selected: "prek e2e e2e-latest",
 		},
 		{
 			name: "the mode security", event: "workflow_dispatch", input: "security",
@@ -77,25 +82,31 @@ func TestCIAggregate(t *testing.T) {
 
 			run := runAggregate(t, map[string]string{
 				"EVENT": tt.event, "INPUT_MODE": tt.input, "SCHEDULE": tt.schedule,
-				"NEEDS": aggregateNeeds("skipped,skipped,skipped,skipped,skipped,skipped"),
+				"NEEDS": aggregateNeeds("skipped,skipped,skipped,skipped,skipped,skipped," +
+					"skipped"),
 			})
 
 			run.check(t, 1)
 			_, after := splitStopped(t, run.stdout)
 			var notices strings.Builder
-			var problems []string
+			var selected []string
 			for _, job := range aggregateJobs {
 				if strings.Contains(" "+tt.selected+" ", " "+job+" ") {
-					problem := job + " skipped, although mode " + tt.mode + " selects it"
-					problems = append(problems, problem)
+					selected = append(selected, job)
 				} else {
 					notices.WriteString("::notice title=CI::" + job + " was not selected in mode " +
 						tt.mode + "\n")
 				}
 			}
-			want := "ci-aggregate: mode " + tt.mode + ": 6 job results\n" + notices.String() +
+			// The periodic modes have one job each, and no first stage.
+			problems := selected[0] + " skipped, although mode " + tt.mode + " selects it"
+			if len(selected) > 1 {
+				problems += "; jobs that did not run, as they wait for the first stage: " +
+					strings.Join(selected[1:], ", ")
+			}
+			want := "ci-aggregate: mode " + tt.mode + ": 7 job results\n" + notices.String() +
 				"::error title=CI::Jobs that did not succeed in mode " + tt.mode + ": " +
-				strings.Join(problems, ", ") + "\n"
+				problems + "\n"
 			if after != want {
 				t.Errorf("printed:\n%s\nwant:\n%s", after, want)
 			}
@@ -110,23 +121,42 @@ func TestCIAggregateResults(t *testing.T) {
 	const failed = "::error title=CI::Jobs that did not succeed in mode push: "
 	for _, tt := range []struct {
 		name string
-		// needs are the results of aggregateJobs, of which dco and scan are not selected.
+		// needs are the results of aggregateJobs, of which dco, scan and prek-upstream are not
+		// selected.
 		needs string
 		exit  int
 		want  []string
 	}{
 		{
 			name:  "every selected job succeeded",
-			needs: "success,skipped,success,success,skipped,skipped",
+			needs: "success,skipped,success,success,skipped,skipped,success",
 			want:  []string{"ci-aggregate: every job that mode push selects succeeded\n"},
 		},
 		{
 			name: "a failed and a cancelled job", exit: 1,
-			needs: "failure,skipped,cancelled,success,skipped,skipped",
-			want:  []string{failed + "prek failure, e2e cancelled\n"},
+			needs: "success,skipped,cancelled,success,skipped,skipped,failure",
+			want:  []string{failed + "e2e cancelled, test failure\n"},
 		},
 		{
-			name: "a failed advisory job", needs: "success,skipped,success,failure,skipped,skipped",
+			name: "a first stage that failed, so that no other job ran", exit: 1,
+			needs: "failure,skipped,skipped,skipped,skipped,skipped,skipped",
+			want: []string{failed + "prek failure; jobs that did not run, as they wait for the " +
+				"first stage: e2e, e2e-latest, test\n"},
+		},
+		{
+			name: "a first stage that was cancelled, and a job that a newer run cancelled", exit: 1,
+			needs: "cancelled,skipped,cancelled,skipped,skipped,skipped,skipped",
+			want: []string{failed + "prek cancelled, e2e cancelled; jobs that did not run, as " +
+				"they wait for the first stage: e2e-latest, test\n"},
+		},
+		{
+			name: "a job that did not run after a first stage that passed", exit: 1,
+			needs: "success,skipped,success,success,skipped,skipped,skipped",
+			want:  []string{failed + "test skipped, although mode push selects it\n"},
+		},
+		{
+			name:  "a failed advisory job",
+			needs: "success,skipped,success,failure,skipped,skipped,success",
 			want: []string{
 				"::warning title=CI::e2e-latest failure; it is advisory, so CI does not fail\n",
 				"ci-aggregate: every job that mode push selects succeeded\n",
@@ -134,12 +164,12 @@ func TestCIAggregateResults(t *testing.T) {
 		},
 		{
 			name:  "a cancelled advisory job",
-			needs: "success,skipped,success,cancelled,skipped,skipped",
+			needs: "success,skipped,success,cancelled,skipped,skipped,success",
 			want:  []string{"::warning title=CI::e2e-latest cancelled; it is advisory"},
 		},
 		{
 			name: "a failed job that the push does not select", exit: 1,
-			needs: "success,skipped,success,success,skipped,failure",
+			needs: "success,skipped,success,success,skipped,failure,success",
 			want:  []string{failed + "prek-upstream failure\n"},
 		},
 	} {
@@ -182,7 +212,7 @@ func TestCIAggregateDidNotRun(t *testing.T) {
 		{
 			name: "a job that EXPECTED_JOBS does not count",
 			vars: map[string]string{"EXPECTED_JOBS": "5"},
-			want: "6 job results, but EXPECTED_JOBS is 5; CI did not check every job\n",
+			want: "7 job results, but EXPECTED_JOBS is 5; CI did not check every job\n",
 		},
 		{
 			name: "EXPECTED_JOBS that is not a number",
@@ -199,12 +229,13 @@ func TestCIAggregateDidNotRun(t *testing.T) {
 		},
 		{
 			name: "no NEEDS", vars: map[string]string{"NEEDS": ""},
-			want: "0 job results, but EXPECTED_JOBS is 6",
+			want: "0 job results, but EXPECTED_JOBS is 7",
 		},
 		{
 			name: "a result that CI does not know",
 			vars: map[string]string{
-				"NEEDS": aggregateNeeds("neutral,success,skipped,skipped,skipped,skipped"),
+				"NEEDS": aggregateNeeds("neutral,success,skipped,skipped,skipped,skipped," +
+					"success"),
 			},
 			want: `job prek has the result "neutral", which CI does not know`,
 		},
@@ -244,6 +275,11 @@ func TestCIAggregateDidNotRun(t *testing.T) {
 				"EVENT": "schedule", "SCHEDULE": "41 6 * * 1", "E2E_CRON": "41 6 * * 1",
 			},
 			want: `two <MODE>_CRON variables are "41 6 * * 1"`,
+		},
+		{
+			name: "FIRST_STAGE_JOBS with a job that CI does not need",
+			vars: map[string]string{"FIRST_STAGE_JOBS": "lint"},
+			want: "FIRST_STAGE_JOBS names lint, which CI does not need\n",
 		},
 		{
 			name: "PULL_REQUEST_JOBS with a job that CI does not need",

@@ -6,6 +6,10 @@
 # job CI that it calls: cicheck fails when either is renamed, as every pull request would then
 # wait for a check that nothing reports.
 #
+# A job cannot wait for a job of another run, so the mode e2e runs the first stage of ci.yml,
+# formatting and linting, a second time, without a secret. When it fails, no end-to-end job
+# starts, and e2e / CI fails.
+#
 # A called workflow gets only the secrets that its caller passes, so the lane passes the one the
 # jobs need, the organization secret PERMITIO_SDK_CI_PROJECT_API_KEY, by name, and no other.
 # Without that key the e2e job fails, as e2e-env.sh passes no run without it. A pull request from

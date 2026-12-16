@@ -97,7 +97,7 @@ go -C tools build -o ../bin/ ./cmd/... \
 | A file that applications download | Commit, then `bin/zipcheck`, which reads committed files only | [The module zip](#the-module-zip) |
 | `go.mod` | `.github/scripts/vuln.sh` and `go -C consumer test -count=1 ./...` | [Dependency updates](#dependency-updates) |
 | A workflow or a script in `.github` | `bin/cicheck` and, after `.github/scripts/fetch-tool.sh gitleaks`, `go -C tools test ./scripts` | [CI](#ci) |
-| A TypeScript file in `.github/scripts` | The commands of the `slack-scripts` job | [Slack messages](#slack-messages) |
+| A TypeScript file in `.github/scripts` | The commands of the `slack-lint` and `slack-scripts` jobs | [Slack messages](#slack-messages) |
 | The decision calls | The benchmarks, before and after | [Benchmarks](#benchmarks) |
 
 ## Tests
@@ -444,6 +444,11 @@ last job, `CI`, fails unless every job that the run selects succeeded, and only 
 advisory one, such as `e2e-latest`. A maintainer can start a run by hand, in the mode `pr`, `e2e`,
 `security` or `weekly`.
 
+Formatting and linting run first: the jobs `prek` and `slack-lint`. Every other job of a pull
+request, a push to `master` or a release waits for both. When one of the two fails, no other job
+starts and `CI` fails, so run the hooks before you push. The end-to-end lane is a run of its own,
+which runs the two jobs again before its tests.
+
 A merge needs two checks: `CI`, and `e2e / CI` of the [end-to-end lane](#end-to-end-tests), which
 GitHub names after the job `e2e` of `e2e-pr.yml` and the job `CI` that it calls. After a rename of
 either, every pull request would wait for a check that nothing reports, so change the ruleset first;
@@ -467,9 +472,9 @@ and programs of `gitleaks-history.yml` and `scratch-env-sweep.yml`.
 When you add a job:
 
 1. Add it to the `needs` of `CI` and raise `EXPECTED_JOBS`.
-2. Copy the `if:` of a job of the same kind, and add the job to the list of its kind beside
-   `EXPECTED_JOBS`: pull requests only, scheduled, end-to-end or advisory. When no pull request runs
-   it, add it to `PULL_REQUEST_CHECKS` too.
+2. Copy the `needs:` and the `if:` of a job of the same kind, and add the job to the list of its
+   kind beside `EXPECTED_JOBS`: first stage, pull requests only, scheduled, end-to-end or advisory.
+   When no pull request runs it, add it to `PULL_REQUEST_CHECKS` too.
 3. Start each `run:` that does more than call a script with the lines that stop workflow commands,
    as the other jobs do. Move longer logic to a script in `.github/scripts`, with a test in
    `tools/scripts`.
@@ -538,8 +543,9 @@ gh secret set GITLEAKS_HISTORY_ACCEPT_SHA256 --env security-scan -R permitio/per
 ### Slack messages
 
 The scripts `.github/scripts/*-slack.ts` word and post the messages of the jobs, and the header of
-`slack.ts` lists them. After you change one, run the commands of the `slack-scripts` job, which no
-git hook runs, in `.github/scripts`, with the Node version of `engines.node` in its `package.json`:
+`slack.ts` lists them. After you change one, run the commands of the jobs `slack-lint` and
+`slack-scripts`, which no git hook runs, in `.github/scripts`, with the Node version of
+`engines.node` in its `package.json`:
 
 ```sh
 corepack enable pnpm && pnpm install --frozen-lockfile

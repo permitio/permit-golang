@@ -7,7 +7,9 @@
 #   INPUT_MODE         inputs.mode: empty, or pr, release, e2e, security or weekly
 #   SCHEDULE           github.event.schedule: the cron that started a scheduled run
 #   <MODE>_CRON        the crons of the workflow env, such as WEEKLY_CRON for mode weekly
-#   PULL_REQUEST_JOBS  the jobs that run on pull requests only (space separated)
+#   FIRST_STAGE_JOBS   the jobs that check formatting and linting (space separated), which the
+#                      pull request checks and the end-to-end jobs wait for
+#   PULL_REQUEST_JOBS  the jobs that run on pull requests only
 #   SCHEDULED_JOBS     the periodic jobs, as job:mode, each selected in its mode only
 #   E2E_JOBS           the end-to-end jobs, selected on a push, in mode e2e and in a release
 #   ADVISORY_JOBS      the jobs that may fail or be cancelled without failing CI
@@ -16,9 +18,12 @@
 # SCHEDULE on a scheduled run, and the event, pull_request or push, on any other run. The modes
 # pull_request, push, pr and release select the pull request checks: every job in no list, or in
 # ADVISORY_JOBS only. A job in PULL_REQUEST_JOBS is selected in mode pull_request only, a job in
-# SCHEDULED_JOBS in its own mode only, and a job in E2E_JOBS in the modes push, e2e and release
-# only. A job the mode does not select may be skipped. Every other result than success fails CI,
-# except that a job in ADVISORY_JOBS may fail or be cancelled; that is printed as a warning.
+# SCHEDULED_JOBS in its own mode only, a job in E2E_JOBS in the modes push, e2e and release only,
+# and a job in FIRST_STAGE_JOBS with any of the jobs that wait for it: in the modes of the pull
+# request checks and in mode e2e. A job the mode does not select may be skipped. Every other
+# result than success fails CI, except that a job in ADVISORY_JOBS may fail or be cancelled; that
+# is printed as a warning. When a job of the first stage does not succeed, GitHub skips the jobs
+# that wait for it, and the error names them apart from it.
 #
 # Exit codes: 0 when every needed job succeeded or was not selected; 1 when a job failed, was
 # cancelled, or was skipped in a run that selects it; 2 when the check did not run: the script
@@ -45,12 +50,14 @@ expected=${EXPECTED_JOBS:-}
 event=${EVENT:-}
 input_mode=${INPUT_MODE:-}
 schedule=${SCHEDULE:-}
+first_stage_jobs=${FIRST_STAGE_JOBS:-}
 pull_request_jobs=${PULL_REQUEST_JOBS:-}
 scheduled_jobs=${SCHEDULED_JOBS:-}
 e2e_jobs=${E2E_JOBS:-}
 advisory_jobs=${ADVISORY_JOBS:-}
 gate_modes='pull_request push pr release'
 e2e_modes='push e2e release'
+first_stage_modes="$gate_modes e2e"
 periodic_modes='e2e security weekly'
 mode_re='^[a-z0-9_-]+$'
 
@@ -105,6 +112,7 @@ check_needed() {
     contains "$jobs" "$job" || fail "$1 names $job, which CI does not need"
   done
 }
+check_needed FIRST_STAGE_JOBS "$first_stage_jobs"
 check_needed PULL_REQUEST_JOBS "$pull_request_jobs"
 check_needed E2E_JOBS "$e2e_jobs"
 check_needed ADVISORY_JOBS "$advisory_jobs"
@@ -124,6 +132,10 @@ selected() {
       return
     fi
   done
+  if contains "$first_stage_jobs" "$1"; then
+    contains "$first_stage_modes" "$mode"
+    return
+  fi
   if contains "$pull_request_jobs" "$1"; then
     [[ $mode == pull_request ]]
     return
@@ -135,7 +147,17 @@ selected() {
   contains "$gate_modes" "$mode"
 }
 
+# stopped is true when a job of the first stage did not succeed, so that GitHub skipped the jobs
+# that wait for it.
+stopped=false
+while IFS=$'\t' read -r job result; do
+  if contains "$first_stage_jobs" "$job" && selected "$job" && [[ $result != success ]]; then
+    stopped=true
+  fi
+done <<<"$results"
+
 problems=''
+waiting=''
 notices=''
 warnings=''
 while IFS=$'\t' read -r job result; do
@@ -143,10 +165,12 @@ while IFS=$'\t' read -r job result; do
   case $result in
   success) ;;
   skipped)
-    if selected "$job"; then
-      problems+=", $job skipped, although mode $mode selects it"
-    else
+    if ! selected "$job"; then
       notices+="$job was not selected in mode $mode"$'\n'
+    elif $stopped && ! contains "$first_stage_jobs" "$job"; then
+      waiting+=", $job"
+    else
+      problems+=", $job skipped, although mode $mode selects it"
     fi
     ;;
   failure | cancelled)
@@ -172,6 +196,9 @@ done <<<"$notices"
 while IFS= read -r line; do
   [[ -z $line ]] || echo "::warning title=CI::$line"
 done <<<"$warnings"
+if [[ -n $waiting ]]; then
+  problems+="; jobs that did not run, as they wait for the first stage: ${waiting#, }"
+fi
 if [[ -n $problems ]]; then
   echo "::error title=CI::Jobs that did not succeed in mode $mode: ${problems#, }"
   exit 1

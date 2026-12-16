@@ -32,10 +32,10 @@ func TestCheckJobAfterCI(t *testing.T) {
 		{
 			name: "CI needs a job that needs CI",
 			changes: withNotify(
-				inCI("needs: [test, weekly]", "needs: [test, weekly, notify]"),
-				inCI("EXPECTED_JOBS: 2", "EXPECTED_JOBS: 3")),
+				inCI("needs: [format, test, weekly]", "needs: [format, test, weekly, notify]"),
+				inCI("EXPECTED_JOBS: 3", "EXPECTED_JOBS: 4")),
 			findings: []wantFinding{
-				{"    needs: [test, weekly", "CI's needs lists notify, which needs CI; a job " +
+				{"    needs: [format, test", "CI's needs lists notify, which needs CI; a job " +
 					"that runs after CI cannot be one CI waits for"},
 			},
 		},

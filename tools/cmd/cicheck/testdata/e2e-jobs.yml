@@ -2,6 +2,7 @@
   # values from the job's and the workflow's env, flags joined with = and go run, and a step that
   # reports a difference of the PDP's spec and passes, as that leg may.
   e2e:
+    needs: format
     if: >-
       (!inputs.mode && github.event_name == 'push') || inputs.mode == 'e2e'
       || inputs.mode == 'release'
@@ -46,6 +47,7 @@
           trap 'echo "::$token::"' EXIT
           "$RUNNER_TEMP/scratchenvs" delete -leg "$LEG"
   e2e-latest:
+    needs: [format]
     if: >-
       (!inputs.mode && github.event_name == 'push') || inputs.mode == 'e2e'
       || inputs.mode == 'release'
@@ -96,6 +98,7 @@
           trap 'echo "::$token::"' EXIT
           go -C tools run ./cmd/scratchenvs delete -leg=latest -summary s
   e2e-cloudpdp:
+    needs: format
     if: >-
       (!inputs.mode && github.event_name == 'push') || inputs.mode == 'e2e'
       || inputs.mode == 'release'

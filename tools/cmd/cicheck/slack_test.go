@@ -174,8 +174,8 @@ func TestCheckSlackResultJob(t *testing.T) {
 	withResultJob := func(lines, scheduled string) []change {
 		return withSlackJob(
 			inCI(slackNeeds, lines),
-			inCI("needs: [test, weekly]", "needs: [test, weekly, notify]"),
-			inCI("EXPECTED_JOBS: 2", "EXPECTED_JOBS: 3"),
+			inCI("needs: [format, test, weekly]", "needs: [format, test, weekly, notify]"),
+			inCI("EXPECTED_JOBS: 3", "EXPECTED_JOBS: 4"),
 			inCI("SCHEDULED_JOBS: weekly:weekly", "SCHEDULED_JOBS: "+scheduled),
 			inCI(checks, "PULL_REQUEST_CHECKS: "+strings.ReplaceAll(scheduled, ":weekly", ":test")),
 		)
@@ -240,8 +240,9 @@ func TestCheckInJobPosts(t *testing.T) {
 		return append([]change{
 			{file: ciYML, to: validWorkflow + scanJob + notify},
 			{file: scanScript, to: "process.exitCode = 0;\n"},
-			inCI("needs: [test, weekly]", "needs: [test, weekly, security-scan, notify]"),
-			inCI("EXPECTED_JOBS: 2", "EXPECTED_JOBS: 4"),
+			inCI("needs: [format, test, weekly]",
+				"needs: [format, test, weekly, security-scan, notify]"),
+			inCI("EXPECTED_JOBS: 3", "EXPECTED_JOBS: 5"),
 			inCI("SCHEDULED_JOBS: weekly:weekly",
 				"SCHEDULED_JOBS: weekly:weekly security-scan:weekly notify:weekly"),
 			inCI(checks, checks+" security-scan:test notify:test"),

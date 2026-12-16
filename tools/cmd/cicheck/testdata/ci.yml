@@ -19,6 +19,7 @@ env:
   WEEKLY_CRON: "0 1 * * 1"
 jobs:
   test:
+    needs: format
     if: >-
       (!inputs.mode && (github.event_name == 'pull_request' || github.event_name == 'push'))
       || inputs.mode == 'pr' || inputs.mode == 'release'
@@ -58,16 +59,25 @@ jobs:
           # A comment line.
           .github/scripts/wrap.sh \
             --flag
+  format:
+    if: >-
+      (!inputs.mode && (github.event_name == 'pull_request' || github.event_name == 'push'))
+      || inputs.mode == 'pr' || inputs.mode == 'release' || inputs.mode == 'e2e'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: ./.github/actions/format
   ci:
     name: CI
     if: always()
-    needs: [test, weekly]
+    needs: [format, test, weekly]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Check the needed jobs
         env:
-          EXPECTED_JOBS: 2
+          EXPECTED_JOBS: 3
+          FIRST_STAGE_JOBS: format
           SCHEDULED_JOBS: weekly:weekly
           PULL_REQUEST_CHECKS: weekly:test
           PULL_REQUEST_JOBS: ""

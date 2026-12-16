@@ -22,6 +22,16 @@
 //     and E2E_JOBS, which no pull request of this workflow runs, and for no other job: check is
 //     a job that pull requests run, which checks the same, does a dry run of it or runs its
 //     tests, so that a change that breaks the job shows before the merge.
+//   - The jobs in FIRST_STAGE_JOBS, at least one, check formatting and linting before any other
+//     job starts. Each has the if: (!inputs.mode && (github.event_name == 'pull_request' ||
+//     github.event_name == 'push')) || inputs.mode == 'pr' || inputs.mode == 'release' ||
+//     inputs.mode == 'e2e', so it runs in every run in which a job waits for it, needs no job,
+//     and is not in ADVISORY_JOBS. Every other job that CI needs has each of them in its needs,
+//     but two kinds. A job in SCHEDULED_JOBS needs none of them: its mode does not run them, and
+//     GitHub skips a job when a job it needs was skipped. A job that posts to Slack with a
+//     script posts whatever came before. As the rules below fix the if: of each job that waits,
+//     none has a status function, such as !cancelled(), with which GitHub would run it after a
+//     first stage that failed or was cancelled.
 //   - A job that needs CI runs after it, to post when CI did not pass on a push, the run
 //     cancelled included: its if: is always() && !inputs.mode && github.event_name == 'push' &&
 //     needs.ci.result != 'success', and CI does not need it.
@@ -113,7 +123,8 @@
 //     (!inputs.mode && github.event.schedule == '<cron>') || inputs.mode == '<mode>', where the
 //     workflow's env declares <cron> as <MODE>_CRON. A called run sees its caller's schedule;
 //     !inputs.mode keeps the cron from selecting the job in a run that has a mode.
-//   - Every other job of that workflow but CI has the if: of the pull request checks, exactly as
+//   - Every other job of that workflow but CI and the first stage, those outside SCHEDULED_JOBS
+//     and E2E_JOBS, has the if: of the pull request checks, exactly as
 //     ci.yml writes it: (!inputs.mode && (github.event_name == 'pull_request' ||
 //     github.event_name == 'push')) || inputs.mode == 'pr' || inputs.mode == 'release'. A job in
 //     PULL_REQUEST_JOBS has !inputs.mode && github.event_name == 'pull_request' instead.
@@ -261,10 +272,13 @@ const (
 	// lockFile is the lock of the release binaries that scripts download.
 	lockFile = "tools/binaries.lock"
 	// gateIf is the if: of the pull request checks, the jobs of the CI workflow outside
-	// SCHEDULED_JOBS and PULL_REQUEST_JOBS: they run on pull_request and push, and in the modes
-	// pr and release.
+	// FIRST_STAGE_JOBS, SCHEDULED_JOBS, PULL_REQUEST_JOBS and E2E_JOBS: they run on pull_request
+	// and push, and in the modes pr and release.
 	gateIf = "(!inputs.mode && (github.event_name == 'pull_request' || " +
 		"github.event_name == 'push')) || inputs.mode == 'pr' || inputs.mode == 'release'"
+	// firstStageIf is the if: of a job in FIRST_STAGE_JOBS, which the pull request checks and
+	// the end-to-end jobs wait for: it runs in every run that selects one of them.
+	firstStageIf = gateIf + " || inputs.mode == 'e2e'"
 	// pullRequestIf is the if: of a job in PULL_REQUEST_JOBS, which runs on pull_request only.
 	pullRequestIf = "!inputs.mode && github.event_name == 'pull_request'"
 	// afterCIIf is the if: of a job that needs CI: it runs when CI did not pass on a push, the
@@ -1968,11 +1982,15 @@ func (c *checker) checkCI(w workflow, jobs []pair, env map[string]envVar) {
 		}
 	}
 	c.checkPullRequestChecks(position{w.path, line}, stepEnv, needs, scheduled, e2e)
+	first := c.listedJobs(w.path, line, stepEnv, "FIRST_STAGE_JOBS", needs)
+	c.checkFirstStage(position{w.path, line}, jobs, stageLists{
+		first: first, scheduled: scheduled, advisory: advisory, after: after,
+	})
 	// legJobs holds the end-to-end job of each leg.
 	legJobs := map[string]string{}
 	for _, job := range jobs {
 		switch {
-		case job.key == ciJob || scheduled[job.key]:
+		case job.key == ciJob || first[job.key] || scheduled[job.key]:
 		case after[job.key]:
 			if cond, _ := scalar(field(job.value, "if")); expression(cond) != afterCIIf {
 				c.add(w.path, job.line, "job %s needs CI, so it runs after CI to report a "+
@@ -2661,6 +2679,66 @@ func (c *checker) checkPullRequestChecks(at position, env *yaml.Node,
 			c.add(at.path, at.line, "job %s does not run on pull requests, so %s must name the "+
 				"job that checks the same on a pull request, does a dry run of it or runs its "+
 				"tests, as %s:<job>", name, list, name)
+		}
+	}
+}
+
+// stageLists are the jobs that checkFirstStage tells apart: those of FIRST_STAGE_JOBS,
+// SCHEDULED_JOBS and ADVISORY_JOBS, and those that need CI.
+type stageLists struct{ first, scheduled, advisory, after map[string]bool }
+
+// checkFirstStage checks that formatting and linting come first: the jobs in FIRST_STAGE_JOBS
+// need no job and run in every run that selects a job that waits for them, and every other job
+// needs them all, but CI, a job that needs CI, a periodic job, whose mode does not run them, and a
+// job that posts to Slack, which posts whatever came before. checkCI checks the if: of each job.
+func (c *checker) checkFirstStage(at position, jobs []pair, lists stageLists) {
+	const list = "FIRST_STAGE_JOBS"
+	if len(lists.first) == 0 {
+		c.add(at.path, at.line, "%s names no job; list the jobs that check formatting and "+
+			"linting, which every other job of a pull request waits for", list)
+		return
+	}
+	first := slices.Sorted(maps.Keys(lists.first))
+	for _, name := range first {
+		if lists.advisory[name] {
+			c.add(at.path, at.line, "ADVISORY_JOBS names %s, a job in %s, which every other job "+
+				"of a pull request waits for", name, list)
+		}
+	}
+	for _, job := range jobs {
+		needs := map[string]bool{}
+		for _, need := range items(field(job.value, "needs")) {
+			needs[need.Value] = true
+		}
+		cond, _ := scalar(field(job.value, "if"))
+		switch {
+		case job.key == ciJob || lists.after[job.key]:
+		case lists.first[job.key]:
+			if expression(cond) != firstStageIf {
+				c.add(at.path, job.line, "job %s is in %s, so its if: must be %s", job.key, list,
+					firstStageIf)
+			}
+			if len(needs) > 0 {
+				c.add(at.path, job.line, "job %s is in %s, so it must need no job", job.key, list)
+			}
+		case lists.scheduled[job.key]:
+			for _, name := range first {
+				if needs[name] {
+					c.add(at.path, job.line, "job %s is in SCHEDULED_JOBS and needs %s, a job in "+
+						"%s, which its mode does not run, so it would never run", job.key, name,
+						list)
+				}
+			}
+		case refersToSchedule.MatchString(cond) ||
+			len(slackPosts(items(field(job.value, "steps")))) > 0:
+			// checkGateIf reports a job that depends on the schedule outside SCHEDULED_JOBS.
+		default:
+			for _, name := range first {
+				if !needs[name] {
+					c.add(at.path, job.line, "job %s must need %s, a job in %s, so that it does "+
+						"not run when formatting or linting fails", job.key, name, list)
+				}
+			}
 		}
 	}
 }

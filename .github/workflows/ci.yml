@@ -8,8 +8,10 @@ name: CI
 # and workflow_call take a mode: pr runs the pull request checks, release (which release.yml
 # passes) runs them and the end-to-end jobs for a release, e2e runs the end-to-end jobs, which
 # a push to master runs too and e2e-pr.yml calls on a pull request, and security and weekly run
-# the periodic jobs. Each cron in on.schedule is declared once more as <MODE>_CRON in env, which
-# cicheck and ci-aggregate.sh read; GitHub does not allow expressions in on:.
+# the periodic jobs. Formatting and linting come first: in every run but the periodic ones, the
+# other jobs wait for the first stage, prek and slack-lint, and none starts when one of the two
+# fails. Each cron in on.schedule is declared once more as <MODE>_CRON in env, which cicheck and
+# ci-aggregate.sh read; GitHub does not allow expressions in on:.
 on:
   pull_request:
   push:
@@ -99,6 +101,10 @@ env:
   PERMIT_E2E_API_URL: https://api.permit.io
 
 jobs:
+  # The first stage, with slack-lint: every other job of a pull request, a push, a release and the
+  # mode e2e needs both. GitHub skips them all when one of the two fails or is cancelled, and CI
+  # then fails. The periodic jobs need neither, as GitHub skips a job that needs a skipped one.
+  #
   # Checks the workflows with cicheck, runs every hook in .pre-commit-config.yaml on every file,
   # and on a pull request checks the message of each of its commits. A pull request runs the hooks
   # once more with the upstream hooks, as the weekly prek-upstream job does. setup-go installs the
@@ -108,7 +114,7 @@ jobs:
     name: prek
     if: >-
       (!inputs.mode && (github.event_name == 'pull_request' || github.event_name == 'push'))
-      || inputs.mode == 'pr' || inputs.mode == 'release'
+      || inputs.mode == 'pr' || inputs.mode == 'release' || inputs.mode == 'e2e'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -152,6 +158,57 @@ jobs:
           RANGE_HEAD: ${{ github.event.pull_request.head.sha }}
         run: .github/scripts/commits-check.sh "$RANGE_BASE" "$RANGE_HEAD"
 
+  # The rest of the first stage: the type check, the format check and the linter of the Slack
+  # scripts, .github/scripts/*.ts, which no git hook runs, as they need Node. TypeScript, the types
+  # of Node, oxfmt and oxlint come from .github/scripts/pnpm-lock.yaml, installed with a frozen
+  # lockfile and no install scripts (.github/scripts/pnpm-workspace.yaml), and corepack runs the
+  # pnpm that package.json pins, checked against its hash.
+  slack-lint:
+    name: Slack Script Lint
+    if: >-
+      (!inputs.mode && (github.event_name == 'pull_request' || github.event_name == 'push'))
+      || inputs.mode == 'pr' || inputs.mode == 'release' || inputs.mode == 'e2e'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: .github/scripts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version-file: .github/scripts/package.json
+          package-manager-cache: false
+      - name: Install the packages of the checks
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          corepack enable pnpm
+          pnpm install --frozen-lockfile
+      - name: Check the types
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          pnpm exec tsc -p .
+      - name: Check the format
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          pnpm exec oxfmt --check ./*.ts
+      - name: Lint
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          pnpm exec oxlint --deny-warnings ./*.ts
+
   # The tests of both modules on the minimum Go release and the newest patch of each supported
   # release. The floor legs use go.mod and go.sum as committed; the ceiling legs first move every
   # dependency to its newest version in the runner's copy, as an application that requires newer
@@ -167,6 +224,7 @@ jobs:
   # times each, so that each compiles and runs.
   test:
     name: test (${{ matrix.go }}, ${{ matrix.deps }} tree)
+    needs: [prek, slack-lint]
     if: >-
       (!inputs.mode && (github.event_name == 'pull_request' || github.event_name == 'push'))
       || inputs.mode == 'pr' || inputs.mode == 'release'
@@ -210,6 +268,7 @@ jobs:
   # Compiles the SDK for every platform that applications commonly build for.
   crossbuild:
     name: crossbuild (${{ matrix.goos }}/${{ matrix.goarch }})
+    needs: [prek, slack-lint]
     if: >-
       (!inputs.mode && (github.event_name == 'pull_request' || github.event_name == 'push'))
       || inputs.mode == 'pr' || inputs.mode == 'release'
@@ -252,6 +311,7 @@ jobs:
   # A second step builds and runs the zapslog example of WithLogger's documentation.
   consumer:
     name: consumer
+    needs: [prek, slack-lint]
     if: >-
       (!inputs.mode && (github.event_name == 'pull_request' || github.event_name == 'push'))
       || inputs.mode == 'pr' || inputs.mode == 'release'
@@ -291,6 +351,7 @@ jobs:
   # then runs offline.
   zipcheck:
     name: zipcheck
+    needs: [prek, slack-lint]
     if: >-
       (!inputs.mode && (github.event_name == 'pull_request' || github.event_name == 'push'))
       || inputs.mode == 'pr' || inputs.mode == 'release'
@@ -327,6 +388,7 @@ jobs:
   # hold, and 2 when a record is incomplete or an input is malformed.
   api-coverage:
     name: api-coverage
+    needs: [prek, slack-lint]
     if: >-
       (!inputs.mode && (github.event_name == 'pull_request' || github.event_name == 'push'))
       || inputs.mode == 'pr' || inputs.mode == 'release'
@@ -354,6 +416,7 @@ jobs:
   # fork's token is read-only, so secreport skips the comment there with a notice.
   vuln:
     name: vuln
+    needs: [prek, slack-lint]
     if: >-
       (!inputs.mode && (github.event_name == 'pull_request' || github.event_name == 'push'))
       || inputs.mode == 'pr' || inputs.mode == 'release'
@@ -393,6 +456,7 @@ jobs:
   #     fails the scan; fetch-depth: 0 fetches the tags too.
   secrets:
     name: secrets
+    needs: [prek, slack-lint]
     if: >-
       (!inputs.mode && (github.event_name == 'pull_request' || github.event_name == 'push'))
       || inputs.mode == 'pr' || inputs.mode == 'release'
@@ -427,16 +491,14 @@ jobs:
         if: inputs.mode == 'release'
         run: .github/scripts/gitleaks-range.sh --since-last-tag HEAD
 
-  # The type check, the format check, the linter and the tests of the Slack scripts,
-  # .github/scripts/*.ts, which word and post the Slack messages of the workflows, and
-  # slack-format.test.ts, which renders each message in every case and checks that Slack takes it
-  # as it is. The workflows run the scripts with Node alone; TypeScript, the types of Node, oxfmt
-  # and oxlint come from .github/scripts/pnpm-lock.yaml, installed with a frozen lockfile and no
-  # install scripts (.github/scripts/pnpm-workspace.yaml), and corepack runs the pnpm that
-  # package.json pins, checked against its hash. run-failed-step.test.ts runs the last step of
-  # each job that posts with the bash, jq and yq of the runner, and a stand-in curl.
+  # The tests of the Slack scripts, .github/scripts/*.ts, which word and post the Slack messages of
+  # the workflows, and slack-format.test.ts, which renders each message in every case and checks
+  # that Slack takes it as it is. They run with Node alone, as the workflows run the scripts.
+  # run-failed-step.test.ts runs the last step of each job that posts with the bash, jq and yq of
+  # the runner, and a stand-in curl. slack-lint checks their types, format and lint.
   slack-scripts:
     name: Slack Script Tests
+    needs: [prek, slack-lint]
     if: >-
       (!inputs.mode && (github.event_name == 'pull_request' || github.event_name == 'push'))
       || inputs.mode == 'pr' || inputs.mode == 'release'
@@ -455,31 +517,6 @@ jobs:
         with:
           node-version-file: .github/scripts/package.json
           package-manager-cache: false
-      - name: Install the packages of the checks
-        run: |
-          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-          echo "::stop-commands::$token"
-          trap 'echo "::$token::"' EXIT
-          corepack enable pnpm
-          pnpm install --frozen-lockfile
-      - name: Check the types
-        run: |
-          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-          echo "::stop-commands::$token"
-          trap 'echo "::$token::"' EXIT
-          pnpm exec tsc -p .
-      - name: Check the format
-        run: |
-          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-          echo "::stop-commands::$token"
-          trap 'echo "::$token::"' EXIT
-          pnpm exec oxfmt --check ./*.ts
-      - name: Lint
-        run: |
-          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-          echo "::stop-commands::$token"
-          trap 'echo "::$token::"' EXIT
-          pnpm exec oxlint --deny-warnings ./*.ts
       - name: Run the tests
         run: |
           token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
@@ -501,6 +538,7 @@ jobs:
   # the tests that read files outside their module, which fail in the module copies gremlins
   # tests mutants in. The report is in the job summary.
   mutation:
+    needs: [prek, slack-lint]
     if: >-
       !inputs.mode && github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
@@ -562,6 +600,7 @@ jobs:
   # It reads no configuration file from the checkout, and checks out nothing.
   dependency-review:
     name: dependency-review
+    needs: [prek, slack-lint]
     if: >-
       !inputs.mode && github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
@@ -590,6 +629,7 @@ jobs:
   # dependencies.
   api-surface:
     name: api-surface
+    needs: [prek, slack-lint]
     if: >-
       !inputs.mode && github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
@@ -652,6 +692,7 @@ jobs:
   # tools are built first, and the dry run then runs offline.
   release-dryrun:
     name: release-dryrun
+    needs: [prek, slack-lint]
     if: >-
       !inputs.mode && github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
@@ -1012,6 +1053,7 @@ jobs:
   # clone with LOCATIONS_FILE set.
   security-scan-pr:
     name: security-scan (pull request)
+    needs: [prek, slack-lint]
     if: >-
       !inputs.mode && github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
@@ -1320,6 +1362,7 @@ jobs:
   # job.
   spec-drift-pr:
     name: spec-drift (pull request)
+    needs: [prek, slack-lint]
     if: >-
       !inputs.mode && github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
@@ -1503,6 +1546,7 @@ jobs:
   # posts it on master, and the notify-failure job of release.yml in a release.
   e2e:
     name: e2e (pinned PDP)
+    needs: [prek, slack-lint]
     if: >-
       (!inputs.mode && github.event_name == 'push') || inputs.mode == 'e2e'
       || inputs.mode == 'release'
@@ -1626,6 +1670,7 @@ jobs:
   # ADVISORY_JOBS, so CI only warns when it fails.
   e2e-latest:
     name: e2e (candidate PDP)
+    needs: [prek, slack-lint]
     if: >-
       (!inputs.mode && github.event_name == 'push') || inputs.mode == 'e2e'
       || inputs.mode == 'release'
@@ -1732,6 +1777,7 @@ jobs:
   # not serve that route, which is no end-to-end check of it.
   e2e-cloudpdp:
     name: e2e (cloud PDP)
+    needs: [prek, slack-lint]
     if: >-
       (!inputs.mode && github.event_name == 'push') || inputs.mode == 'e2e'
       || inputs.mode == 'release'
@@ -1792,16 +1838,19 @@ jobs:
   # must succeed in the runs that select it: the pull request checks on pull_request, push and
   # the pr and release modes, and each job in SCHEDULED_JOBS (job:mode) on its cron or mode only.
   # PULL_REQUEST_JOBS run on pull requests only, E2E_JOBS on a push and in the modes e2e and
-  # release only, and a job in ADVISORY_JOBS may fail. cicheck fails when needs leaves out a job
-  # other than notify-gate-failure, which runs after CI, EXPECTED_JOBS is not the number of jobs
-  # in needs, or a job's if: is not the one its list calls for. e2e-pr.yml, the pull request lane
-  # of the end-to-end jobs, calls this workflow in the mode e2e, so that its CI decides that
-  # lane: the ruleset requires that check too, as e2e / CI.
+  # release only, FIRST_STAGE_JOBS in each of those runs, and a job in ADVISORY_JOBS may fail. A
+  # job that was skipped because the first stage did not pass fails CI too. cicheck fails when
+  # needs leaves out a job other than notify-gate-failure, which runs after CI, EXPECTED_JOBS is
+  # not the number of jobs in needs, a job's if: is not the one its list calls for, or a job does
+  # not wait for the first stage. e2e-pr.yml, the pull request lane of the end-to-end jobs, calls
+  # this workflow in the mode e2e, so that its CI decides that lane: the ruleset requires that
+  # check too, as e2e / CI.
   ci:
     name: CI
     if: always()
     needs:
       - prek
+      - slack-lint
       - test
       - crossbuild
       - consumer
@@ -1841,7 +1890,8 @@ jobs:
           EVENT: ${{ github.event_name }}
           INPUT_MODE: ${{ inputs.mode }}
           SCHEDULE: ${{ github.event.schedule }}
-          EXPECTED_JOBS: 26
+          EXPECTED_JOBS: 27
+          FIRST_STAGE_JOBS: prek slack-lint
           PULL_REQUEST_JOBS: >-
             mutation dependency-review api-surface release-dryrun security-scan-pr spec-drift-pr
           SCHEDULED_JOBS: >-

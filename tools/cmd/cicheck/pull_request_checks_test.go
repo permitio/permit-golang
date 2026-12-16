@@ -13,7 +13,7 @@ func TestCheckPullRequestChecks(t *testing.T) {
 		list      = "PULL_REQUEST_CHECKS: "
 		at        = "EXPECTED_JOBS: "
 		missing   = " does not run on pull requests, so PULL_REQUEST_CHECKS must name the job that"
-		reportJob = "  weekly-report:\n" +
+		reportJob = "  weekly-report:\n    needs: format\n" +
 			"    if: \"!inputs.mode && github.event_name == 'pull_request'\"\n" +
 			"    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n" +
 			"      - run: .github/scripts/wrap.sh\n"
@@ -26,8 +26,9 @@ func TestCheckPullRequestChecks(t *testing.T) {
 					file: ciYML,
 					to:   strings.Replace(validWorkflow, "  ci:\n", reportJob+"  ci:\n", 1),
 				},
-				inCI("needs: [test, weekly]", "needs: [test, weekly, weekly-report]"),
-				inCI("EXPECTED_JOBS: 2", "EXPECTED_JOBS: 3"),
+				inCI("needs: [format, test, weekly]",
+					"needs: [format, test, weekly, weekly-report]"),
+				inCI("EXPECTED_JOBS: 3", "EXPECTED_JOBS: 4"),
 				inCI(`PULL_REQUEST_JOBS: ""`, "PULL_REQUEST_JOBS: weekly-report"),
 				inCI(checks, list+"weekly:weekly-report"),
 			},

@@ -2677,6 +2677,6 @@ This repository is public.
   `.gitignore` covers the usual file names (`.env*` except `.env.example`, `*.pem`, `*.key`,
   `*.p12`, `*.pfx`, `*.tfstate*`, `credentials*`). Tests, examples and docs use fake values: API
   keys that look like `permit_key_FAKE...`, and `example.com` for hosts and email addresses.
-- Commit messages, code, comments, tests and pull request text refer to internal work only by
-  ticket ID (`PER-<id>`), and name no internal hostnames, private repository names, customers or
-  paths on your machine.
+- Branch names, commit messages, code, comments, tests, workflow and job names and pull request
+  text refer to internal work only by ticket ID (`PER-<id>`), and name no internal hostnames,
+  private repository names, customers or paths on your machine.

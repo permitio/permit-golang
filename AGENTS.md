@@ -69,8 +69,8 @@ over the branch's new commits:
 
 ## Public text
 
-This repository is public. These rules apply to commit messages, code, comments, tests, docs,
-pull request text and test evidence:
+This repository is public. These rules apply to branch names, commit messages, code, comments,
+tests, docs, workflow and job names, pull request text and test evidence:
 
 - Refer to internal work only by ticket ID (`PER-<id>`).
 - No `Claude-Session` trailer, no claude.ai links and no local paths (`/Users/`, `/private/tmp/`).

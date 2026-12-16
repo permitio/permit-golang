@@ -10,8 +10,8 @@ import (
 )
 
 // The error bodies of the Permit API in the wire cases of the bulk operations: a user that the
-// environment has already, a role of an inline role assignment that it does not have, keys that name
-// no object, and a field that the API rejects.
+// environment has already, a role of an inline role assignment that it does not have, keys that
+// name no object, and a field that the API rejects.
 const (
 	bulkConflictBody = `{"error_code":"DUPLICATE_ENTITY","title":"Conflict",` +
 		`"message":"the user a/b exists already","id":"req-21"}`

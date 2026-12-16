@@ -8,8 +8,8 @@ import (
 	"github.com/permitio/permit-golang/v2/models"
 )
 
-// TestResourceRoleBodies checks the bodies of the calls of the roles of a resource byte for byte, as
-// TestRoleBodies does for the roles of an environment.
+// TestResourceRoleBodies checks the bodies of the calls of the roles of a resource byte for byte,
+// as TestRoleBodies does for the roles of an environment.
 func TestResourceRoleBodies(t *testing.T) {
 	const description = "<a>&" + fixtures.LineSeparator + "b"
 	create := func(role models.ResourceRoleCreate) goldenCall {

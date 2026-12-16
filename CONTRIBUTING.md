@@ -1189,9 +1189,8 @@ The scan needs these settings, which a maintainer makes before its first run on 
 - the organization secrets `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` and
   `PERMITIO_RND_SLACK_WEBHOOK_URL`, the incoming webhooks of the security channel and of the
   channel for releases, failures, the weekly mutation report, spec drift and benchmark
-  regressions, which the organization shares with this repository. The steps that post with
-  notify read them as `SECURITY_SLACK_WEBHOOK_URL` and `SLACK_WEBHOOK_URL`, the names that notify
-  reads, and the Slack scripts read them by their own names;
+  regressions, which the organization shares with this repository. The Slack scripts read them
+  by these names;
 - the environment `security-scan`, which deploys only from `master`, with two secrets:
   `DEPENDABOT_ALERTS_TOKEN`, a fine-grained token that can read this repository's Dependabot
   alerts and nothing else, and `GITLEAKS_HISTORY_ACCEPT_SHA256`, once the secrets of the findings
@@ -1225,19 +1224,6 @@ report=$(mktemp)
 NEWER_RELEASES=$report GH_TOKEN="$(gh auth token)" .github/scripts/newer-releases.sh
 jq . "$report"
 ```
-
-### Posting a notice
-
-```sh
-go -C tools build -o ../bin/notify ./cmd/notify
-SLACK_WEBHOOK_URL=... bin/notify -channel ops -repo permitio/permit-golang -check CI \
-  -result FAIL -details "what happened" -run-url "https://github.com/..."
-```
-
-`-channel security` posts to `SECURITY_SLACK_WEBHOOK_URL` and `-channel ops` to
-`SLACK_WEBHOOK_URL`; `-body <file>` adds a report that its writer escaped for Slack. notify exits
-0 when Slack accepted the post or the webhook is not set, 1 when the post failed, and 2 when its
-command line or body is wrong. `go -C tools doc ./cmd/notify` describes it.
 
 ### Slack messages
 

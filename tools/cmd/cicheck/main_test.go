@@ -38,8 +38,8 @@ done <<<"$listed"
 `
 
 // alwaysCleanupStep is a step under always() that removes a scratch environment, and
-// alwaysSlackStep one that posts its result to Slack with the Go notify tool, each with the
-// stop-commands lines.
+// alwaysSlackStep one that posts its result to Slack with a binary, not a Slack script, each
+// with the stop-commands lines.
 const (
 	alwaysCleanupStep = "      - name: Remove the scratch environment\n" +
 		"        if: always()\n        run: |\n" +

@@ -1,6 +1,6 @@
 # Changelog
 
-## v2.0.0 (unreleased)
+## v2.0.0 (2026-12-17)
 
 v2 is the module `github.com/permitio/permit-golang/v2`, with a new client: the packages, the
 identifiers and some requests change. [MIGRATION.md](MIGRATION.md) lists each part of the API of

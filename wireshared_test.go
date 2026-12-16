@@ -721,26 +721,26 @@ func TestEveryMethodRetries(t *testing.T) {
 	}
 }
 
-// TestEveryMethodOfAMissingObject checks a 404, with a body and without one. A method that deletes
-// the object that its path names returns nil, as the object is gone already. Any other returns an
-// error that matches ErrNotFound, also one that removes what its body names, as a 404 can mean a
-// mistyped key. A 404 without a body to a route that only the PDP container serves matches
-// ErrContainerPDPOnly, also for a delete, as the cloud PDP answers so. No method sends another
-// request.
+// TestEveryMethodOfAMissingObject checks a 404 with a body, with none and with a line end alone. A
+// method that deletes the object that its path names returns nil, as the object is gone already.
+// Any other returns an error that matches ErrNotFound, also one that removes what its body names,
+// as a 404 can mean a mistyped key. A 404 without a body to a route that only the PDP container
+// serves matches ErrContainerPDPOnly, also for a delete, as the cloud PDP answers so. No method
+// sends another request.
 func TestEveryMethodOfAMissingObject(t *testing.T) {
 	for c, mode := range wireCaseModes(t) {
 		t.Run(c.Method+"/"+string(mode), func(t *testing.T) {
 			deletes := strings.HasPrefix(c.Route, "DELETE ") && strings.HasSuffix(c.Route, "}") &&
 				c.Op != opRemoveGroupUser
 			containerOnly := mode == factsViaPDPMode || slices.Contains(containerRoutes, c.Route)
-			for _, body := range []string{noBody, ""} {
+			for _, body := range []string{noBody, "", "\n"} {
 				reply := mockpermit.Reply{Status: http.StatusNotFound, Body: body}
 				s := serveCase(t, c, mode, reply)
 				got, err := c.Call(t.Context(), s.client(t, mode, wireScope(c.Route)...))
 				if n := len(s.to.Requests()); n != 1 {
 					t.Errorf("the call sent %d requests for a 404, want 1", n)
 				}
-				if deletes && (body != "" || !containerOnly) {
+				if deletes && (body == noBody || !containerOnly) {
 					if err != nil {
 						t.Errorf("a 404 with the body %q returned %v, want nil", body, err)
 					}
@@ -748,7 +748,7 @@ func TestEveryMethodOfAMissingObject(t *testing.T) {
 				}
 				checkReplyError(t, c, s.route, http.StatusNotFound, got, err)
 				want, other := permit.ErrNotFound, permit.ErrContainerPDPOnly
-				if containerOnly && body == "" {
+				if containerOnly && body != noBody {
 					want, other = other, want
 				}
 				if !errors.Is(err, want) || errors.Is(err, other) {
@@ -1046,6 +1046,51 @@ func TestEveryListReadsItsPages(t *testing.T) {
 				if diff := cmp.Diff(want[:2], l.texts(t, o.items)); diff != "" || o.errs != nil {
 					t.Errorf("the loop over a page that repeats yielded the errors %v and items "+
 						"that differ (-want +got):\n%s", o.errs, diff)
+				}
+			}
+		})
+	}
+}
+
+// largePages are the largest per_page of the lists that accept more than 100 items on a page.
+var largePages = map[string]int{
+	"list_role_assignments": 1000, "list_role_assignments_detailed": 1000,
+}
+
+// TestEveryListAsksForTheLargestPage checks that the All method of nil options asks for the
+// largest number of items that the route accepts, and that a second loop over its iterator reads
+// the list again from the first page.
+func TestEveryListAsksForTheLargestPage(t *testing.T) {
+	for l, mode := range wireListModes(t) {
+		t.Run(l.all.Method+"/"+string(mode), func(t *testing.T) {
+			perPage, ok := largePages[l.all.Op]
+			if !ok {
+				perPage = 100
+			}
+			for _, paged := range l.forms() {
+				loop := []mockpermit.Reply{listReply(paged, []string{l.item(t, 1)}, 1)}
+				if !paged {
+					loop = append(loop, listReply(paged, nil, 0))
+				}
+				s := serveCase(t, l.all.wireCase, mode, slices.Concat(loop, loop)...)
+				fn, _ := l.all.bind(t, s.client(t, mode, inWireScope))
+				seq := fn.Call(l.all.args(t, fn))[0]
+				var want []string
+				for range 2 {
+					if o := drain(t, seq); len(o.items) != 1 || o.errs != nil {
+						t.Errorf("a loop over paged replies (%t) yielded %d items and the errors "+
+							"%v, want 1 item", paged, len(o.items), o.errs)
+					}
+					for i := range loop {
+						want = append(want, fmt.Sprintf("page=%d&per_page=%d", i+1, perPage))
+					}
+				}
+				var got []string
+				for _, r := range s.to.Requests() {
+					got = append(got, r.RawQuery)
+				}
+				if diff := cmp.Diff(want, got); diff != "" {
+					t.Errorf("the queries of two loops differ (-want +got):\n%s", diff)
 				}
 			}
 		})

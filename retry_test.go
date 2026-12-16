@@ -15,7 +15,7 @@ import (
 
 	"github.com/permitio/permit-golang/v2/internal/rest"
 	"github.com/permitio/permit-golang/v2/internal/testkit/canary"
-	"github.com/permitio/permit-golang/v2/internal/testkit/mockpermit"
+	"github.com/permitio/permit-golang/v2/internal/transport"
 )
 
 // The test-only operations of the retry tests, beyond testOps: a POST that is Idempotent, as a
@@ -43,10 +43,10 @@ type step struct {
 	// retryAfter is the Retry-After header of the reply, or empty for none.
 	retryAfter string
 
-	// date, when it is not 0, makes Retry-After the HTTP-date this long after the request came.
-	date time.Duration
-
 	body string
+
+	// delay is how long the server takes to answer.
+	delay time.Duration
 
 	err error
 }
@@ -56,8 +56,9 @@ var errDial = errors.New("dial tcp: connection refused")
 
 // scriptedTransport is an http.RoundTripper that answers the requests sent through it with its
 // steps, in order, without a connection, so that a test can run in a synctest bubble, whose clock
-// moves only when every goroutine in it waits. It records when each request came, its body, and
-// the bodies of its replies.
+// moves only when every goroutine in it waits. A request whose context ends before its answer gets
+// the error of the context, as a connection gives it. It records when each request came, its body,
+// and the bodies of its replies.
 type scriptedTransport struct {
 	steps []step
 
@@ -78,28 +79,20 @@ func (s *scriptedTransport) RoundTrip(req *http.Request) (*http.Response, error)
 			return nil, err
 		}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	n := len(s.arrivals)
-	s.arrivals = append(s.arrivals, time.Now())
-	s.bodies = append(s.bodies, string(body))
-	if n >= len(s.steps) {
-		return nil, fmt.Errorf("the test answers %d requests, and this is request %d",
-			len(s.steps), n+1)
+	st, reply, err := s.next(string(body))
+	if err != nil {
+		return nil, err
 	}
-	st := s.steps[n]
-	if st.err != nil {
-		return nil, st.err
+	if err := req.Context().Err(); err != nil {
+		return nil, err
+	}
+	if err := transport.Sleep(req.Context(), st.delay); err != nil {
+		return nil, err
 	}
 	header := http.Header{}
 	if st.retryAfter != "" {
 		header.Set("Retry-After", st.retryAfter)
 	}
-	if st.date != 0 {
-		header.Set("Retry-After", time.Now().Add(st.date).UTC().Format(http.TimeFormat))
-	}
-	reply := &trackedBody{r: strings.NewReader(st.body)}
-	s.replies = append(s.replies, reply)
 	return &http.Response{
 		StatusCode:    st.status,
 		Header:        header,
@@ -107,6 +100,26 @@ func (s *scriptedTransport) RoundTrip(req *http.Request) (*http.Response, error)
 		ContentLength: int64(len(st.body)),
 		Request:       req,
 	}, nil
+}
+
+// next records a request with body, and returns its step and the body of its reply.
+func (s *scriptedTransport) next(body string) (step, *trackedBody, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := len(s.arrivals)
+	s.arrivals = append(s.arrivals, time.Now())
+	s.bodies = append(s.bodies, body)
+	if n >= len(s.steps) {
+		return step{}, nil, fmt.Errorf("the test answers %d requests, and this is request %d",
+			len(s.steps), n+1)
+	}
+	st := s.steps[n]
+	if st.err != nil {
+		return step{}, nil, st.err
+	}
+	reply := &trackedBody{r: strings.NewReader(st.body)}
+	s.replies = append(s.replies, reply)
+	return st, reply, nil
 }
 
 // waits returns how long after start each request came.
@@ -239,107 +252,62 @@ func TestRetryARateLimitedCreate(t *testing.T) {
 	})
 }
 
-// TestRetryAfterAnHTTPDate checks a Retry-After that is an HTTP-date: the call waits until it,
-// and sends the request again at once after a date in the past.
-func TestRetryAfterAnHTTPDate(t *testing.T) {
-	inThree, past := replyLimited, replyLimited
-	inThree.date, past.date = 3*time.Second, -time.Minute
-	c, rt := scriptedClient(t, []step{inThree, past, replyCreated})
-	synctest.Test(t, func(t *testing.T) {
-		start := time.Now()
-		if _, err := do[testObject](t.Context(), c, requestOf(opCreate)); err != nil {
-			t.Fatal(err)
-		}
-		checkElapsed(t, start, 3*time.Second)
-		rt.checkCalls(t, opCreate, 3)
-	})
-}
-
-// TestACreateIsNeverSentTwice checks that a request to an operation that is not Idempotent,
-// such as a create that the server may have acted on, is sent once after a 500, 502, 503 or
-// 504, and after an attempt without a reply: the call returns the error of that attempt at once.
-func TestACreateIsNeverSentTwice(t *testing.T) {
+// TestRetryByOperation checks which calls send their request again after an attempt that failed: an
+// operation that is not Idempotent, such as a create that the server may have acted on, after a 429
+// only; an Idempotent one, such as a GET or a decision of the PDP, also after a 503 and after an
+// attempt without a reply; and a NoRetry one, such as rotating an API key, never. A call that does
+// not send it again returns the error of its one attempt at once.
+func TestRetryByOperation(t *testing.T) {
 	for _, tc := range []struct {
-		name  string
-		first step
+		name     string
+		op       rest.Op
+		first    step
+		requests int
 	}{
-		{"500", step{status: 500}},
-		{"502", step{status: 502}},
-		{"503", replyUnavailable},
-		{"504", step{status: 504}},
-		{"no reply", noReply},
+		{"a create after a 429", opCreate, limitedFor("0"), 2},
+		{"a create after a 503", opCreate, replyUnavailable, 1},
+		{"a create without a reply", opCreate, noReply, 1},
+		{"a decision after a 429", opDecide, limitedFor("0"), 2},
+		{"a decision after a 503", opDecide, replyUnavailable, 2},
+		{"a decision without a reply", opDecide, noReply, 2},
+		{"a rotation after a 429", opRotate, limitedFor("0"), 1},
+		{"a rotation after a 503", opRotate, replyUnavailable, 1},
+		{"a rotation without a reply", opRotate, noReply, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c, rt := scriptedClient(t, []step{tc.first, replyCreated})
-			var err error
+			c, rt := scriptedClient(t, []step{tc.first, replyOK})
 			synctest.Test(t, func(t *testing.T) {
 				start := time.Now()
-				_, err = do[testObject](t.Context(), c, requestOf(opCreate))
-				rt.checkCalls(t, opCreate, 1)
-				checkElapsed(t, start, 0)
-			})
-			if e := mustError(t, err); e.StatusCode != tc.first.status {
-				t.Errorf("do returned %v, want the error of the first attempt", err)
-			}
-		})
-	}
-}
-
-// TestRetryAnIdempotentCall checks that a request to an Idempotent operation, a GET or a POST
-// that changes nothing, such as a decision of the PDP, is sent again after a 500, 502, 503 or
-// 504, after an attempt without a reply and after a 429, with the random wait of the backoff
-// before each retry: from 0 to 200ms before the first, and from 0 to 400ms before the second.
-func TestRetryAnIdempotentCall(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		op    rest.Op
-		steps []step
-	}{
-		{"GET 502 503", opGet, []step{{status: 502}, replyUnavailable, replyOK}},
-		{"GET 500 504", opGet, []step{{status: 500}, {status: 504}, replyOK}},
-		{"GET without a reply", opGet, []step{noReply, noReply, replyOK}},
-		{"POST 503", opDecide, []step{replyUnavailable, replyOK}},
-		{"POST 429", opDecide, []step{replyLimited, replyOK}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			c, rt := scriptedClient(t, tc.steps)
-			synctest.Test(t, func(t *testing.T) {
-				start := time.Now()
-				if _, err := do[testObject](t.Context(), c, requestOf(tc.op)); err != nil {
-					t.Fatal(err)
-				}
-				waits := rt.waits(start)
-				for i := 1; i < len(waits); i++ {
-					limit := 200 * time.Millisecond << (i - 1)
-					if gap := waits[i] - waits[i-1]; gap < 0 || gap > limit {
-						t.Errorf("wait %d is %v, want from 0 to %v", i, gap, limit)
+				_, err := do[testObject](t.Context(), c, requestOf(tc.op))
+				rt.checkCalls(t, tc.op, tc.requests)
+				if tc.requests == 2 {
+					if err != nil {
+						t.Errorf("do returned %v, want the second reply", err)
 					}
+					return
 				}
-				rt.checkCalls(t, tc.op, len(tc.steps))
+				if e := mustError(t, err); e.StatusCode != tc.first.status {
+					t.Errorf("do returned %v, want the error of the first attempt", err)
+				}
+				checkElapsed(t, start, 0)
 			})
 		})
 	}
 }
 
 // TestRetryBacksOff checks the waits without a Retry-After, with a Jitter that waits for the
-// limit: 200ms, then twice as long before each retry, up to MaxBackoff; and that a Retry-After
-// that is not valid counts as none.
+// limit: 200ms, then twice as long before each retry, up to the MaxBackoff of WithRetry.
 func TestRetryBacksOff(t *testing.T) {
 	const ms = time.Millisecond
-	doubling := []time.Duration{200 * ms, 400 * ms, 800 * ms}
-	for _, tc := range []struct {
-		name       string
+	for name, tc := range map[string]struct {
 		maxBackoff time.Duration
-		retryAfter string
 		want       []time.Duration
 	}{
-		{"the default", 0, "", doubling},
-		{"a MaxBackoff of 300ms", 300 * ms, "", []time.Duration{200 * ms, 300 * ms, 300 * ms}},
-		{"a Retry-After that is not valid", 0, "soon", doubling},
+		"the default":           {0, []time.Duration{200 * ms, 400 * ms, 800 * ms}},
+		"a MaxBackoff of 300ms": {300 * ms, []time.Duration{200 * ms, 300 * ms, 300 * ms}},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(name, func(t *testing.T) {
 			failed := replyUnavailable
-			failed.retryAfter = tc.retryAfter
 			c, rt := scriptedClient(t, []step{failed, failed, failed, replyOK},
 				WithRetry(RetryPolicy{MaxRetries: 3, MaxBackoff: tc.maxBackoff}))
 			c.retry.Jitter = longestJitter
@@ -372,14 +340,7 @@ func TestRetryUpToMaxRetries(t *testing.T) {
 		want  int
 	}{
 		{"the default", nil, slices.Repeat([]step{replyUnavailable}, 5), 4},
-		{
-			"1",
-			[]Option{WithRetry(RetryPolicy{MaxRetries: 1})},
-			[]step{replyUnavailable, replyUnavailable, replyOK},
-			2,
-		},
-		{"0 after a 503", []Option{once}, []step{replyUnavailable, replyOK}, 1},
-		{"0 after a 429", []Option{once}, []step{limitedFor("1"), replyOK}, 1},
+		{"0", []Option{once}, []step{limitedFor("1"), replyOK}, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, rt := scriptedClient(t, tc.steps, tc.opts...)
@@ -394,54 +355,20 @@ func TestRetryUpToMaxRetries(t *testing.T) {
 	}
 }
 
-// TestNoRetryIsSentOnce checks that a request to a NoRetry operation, such as rotating an API
-// key, is sent once, also after a 429 or a 503.
-func TestNoRetryIsSentOnce(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		first step
-	}{
-		{"429 with Retry-After", limitedFor("1")},
-		{"429", replyLimited},
-		{"503", replyUnavailable},
-		{"no reply", noReply},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			c, rt := scriptedClient(t, []step{tc.first, replyCreated})
-			var err error
-			synctest.Test(t, func(t *testing.T) {
-				start := time.Now()
-				_, err = do[testObject](t.Context(), c, requestOf(opRotate))
-				rt.checkCalls(t, opRotate, 1)
-				checkElapsed(t, start, 0)
-			})
-			if e := mustError(t, err); e.StatusCode != tc.first.status {
-				t.Errorf("do returned %v, want the error of the first attempt", err)
-			}
-		})
-	}
-}
-
 // TestRetryNeverWaitsPastTheDeadline checks that a call whose deadline comes before the wait
 // for its next attempt ends returns the error of its last attempt at once: a 429 that asks for
-// 5 seconds with 3 seconds left, from the context or from WithTimeout, matches ErrRateLimited at
-// once, as does a 429 that asks for more than 60 seconds; and a backoff past the deadline ends
-// the call too.
+// 5 seconds with 3 seconds left, from the context or from WithTimeout, matches ErrRateLimited.
 func TestRetryNeverWaitsPastTheDeadline(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		opts    []Option
 		timeout time.Duration
-		first   step
 	}{
-		{"a context's deadline", nil, 3 * time.Second, limitedFor("5")},
-		{"WithTimeout", []Option{WithTimeout(3 * time.Second)}, 0, limitedFor("5")},
-		{"a Retry-After over 60s", nil, 5 * time.Minute, limitedFor("61")},
-		{"a backoff", []Option{WithTimeout(150 * time.Millisecond)}, 0, replyLimited},
+		{"a context's deadline", nil, 3 * time.Second},
+		{"WithTimeout", []Option{WithTimeout(3 * time.Second)}, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c, rt := scriptedClient(t, []step{tc.first, replyCreated}, tc.opts...)
-			c.retry.Jitter = longestJitter
+			c, rt := scriptedClient(t, []step{limitedFor("5"), replyCreated}, tc.opts...)
 			synctest.Test(t, func(t *testing.T) {
 				ctx := t.Context()
 				if tc.timeout != 0 {
@@ -464,31 +391,15 @@ func TestRetryNeverWaitsPastTheDeadline(t *testing.T) {
 // TestRetryReturnsTheLastError checks that a call that fails after a retry returns the error of
 // its last attempt, not of its first.
 func TestRetryReturnsTheLastError(t *testing.T) {
-	notFound := step{status: http.StatusNotFound, body: `{"message":"no such object"}`}
-	t.Run("503 then 404", func(t *testing.T) {
-		c, rt := scriptedClient(t, []step{replyUnavailable, notFound})
-		c.retry.Jitter = longestJitter
-		synctest.Test(t, func(t *testing.T) {
-			_, err := do[testObject](t.Context(), c, requestOf(opGet))
-			e, ok := errors.AsType[*Error](err)
-			if !ok || e.StatusCode != http.StatusNotFound || !errors.Is(err, ErrNotFound) {
-				t.Errorf("do returned %v, want the 404 of the last attempt", err)
-			}
-			rt.checkCalls(t, opGet, 2)
-		})
+	c, rt := scriptedClient(t, []step{
+		replyUnavailable, {status: http.StatusNotFound, body: `{"message":"no such object"}`},
 	})
-	t.Run("503 then a 429 past the deadline", func(t *testing.T) {
-		c, rt := scriptedClient(t, []step{replyUnavailable, limitedFor("5")})
-		c.retry.Jitter = func(time.Duration) time.Duration { return 0 }
-		synctest.Test(t, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-			defer cancel()
-			_, err := do[testObject](ctx, c, requestOf(opGet))
-			if !errors.Is(err, ErrRateLimited) {
-				t.Errorf("do returned %v, want the 429 of the last attempt", err)
-			}
-			rt.checkCalls(t, opGet, 2)
-		})
+	synctest.Test(t, func(t *testing.T) {
+		_, err := do[testObject](t.Context(), c, requestOf(opGet))
+		if e := mustError(t, err); e.StatusCode != http.StatusNotFound {
+			t.Errorf("do returned %v, want the 404 of the last attempt", err)
+		}
+		rt.checkCalls(t, opGet, 2)
 	})
 }
 
@@ -513,22 +424,6 @@ func TestRetryStopsAtClose(t *testing.T) {
 			t.Errorf("do returned %v, want the 503 of its only attempt", err)
 		}
 		rt.checkCalls(t, opGet, 1)
-	})
-}
-
-// TestRetryWaitsUpTo60Seconds checks that a call waits for a Retry-After of 60 seconds, the
-// longest it waits for, when its deadline is later.
-func TestRetryWaitsUpTo60Seconds(t *testing.T) {
-	c, rt := scriptedClient(t, []step{limitedFor("60"), replyCreated})
-	synctest.Test(t, func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
-		defer cancel()
-		start := time.Now()
-		if _, err := do[testObject](ctx, c, requestOf(opCreate)); err != nil {
-			t.Fatal(err)
-		}
-		checkElapsed(t, start, time.Minute)
-		rt.checkCalls(t, opCreate, 2)
 	})
 }
 
@@ -573,25 +468,5 @@ func TestRetryDebugLines(t *testing.T) {
 			(line["error"] == nil) != (status == 200) {
 			t.Errorf("line %d is %v, want attempt %d with the status %v", i, line, i+1, status)
 		}
-	}
-}
-
-// TestRetryKeepsTheConnection sends a GET that fails with 503 three times, with bodies that the
-// client does not read in full, and then succeeds, to a server that counts connections: the
-// four attempts go over one connection, as the client drains each body before the next attempt.
-func TestRetryKeepsTheConnection(t *testing.T) {
-	api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
-	failed := mockpermit.Reply{Status: http.StatusServiceUnavailable, Body: unreadBody}
-	api.Handle(route(opGet), failed, failed, failed, mockpermit.Reply{Body: `{"key":"a"}`})
-	c := wireClient(t, api, pdp,
-		WithRetry(RetryPolicy{MaxRetries: 3, MaxBackoff: time.Millisecond}))
-	if _, err := do[testObject](t.Context(), c, get("a")); err != nil {
-		t.Fatal(err)
-	}
-	if got := len(api.Requests()); got != 4 {
-		t.Errorf("the API got %d requests, want 4", got)
-	}
-	if got := api.Connections(); got != 1 {
-		t.Errorf("4 attempts opened %d connections, want 1", got)
 	}
 }

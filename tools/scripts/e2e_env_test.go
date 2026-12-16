@@ -265,8 +265,8 @@ func TestE2EEnvCreate(t *testing.T) {
 	}
 	wantEnv := keyLine + "PERMIT_E2E_ENV_API_KEY=" + fakeEnvKey + "\nPERMIT_E2E_ENV_ID=env-id-1\n" +
 		"PERMIT_E2E_PROJECT_ID=project-id-1\n"
-	if run.githubEnv != wantEnv || run.githubOutput != "created=true\n" {
-		t.Errorf("GITHUB_ENV = %q, GITHUB_OUTPUT = %q; want %q and created=true", run.githubEnv,
+	if run.githubEnv != wantEnv || run.githubOutput != "" {
+		t.Errorf("GITHUB_ENV = %q, GITHUB_OUTPUT = %q; want %q and nothing", run.githubEnv,
 			run.githubOutput, wantEnv)
 	}
 	mask := strings.Index(run.stdout, "::add-mask::"+fakeEnvKey+"\n")
@@ -614,38 +614,40 @@ func TestE2EEnvFollowsNoRedirect(t *testing.T) {
 	}
 }
 
-// TestE2EEnvWithoutTheSecret checks the rule for a run without PERMIT_E2E_PROJECT_KEY on every
-// trigger of the e2e jobs: only a manual run of the mode e2e from a ref other than master passes
-// with a notice; a pull request, a push to master, a release and a manual run from master fail.
+// TestE2EEnvWithoutTheSecret checks that create fails without PERMIT_E2E_PROJECT_KEY on every
+// trigger of the e2e jobs, so that no run passes them without the tests.
 func TestE2EEnvWithoutTheSecret(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name, event, ref, mode string
-		wantExit               int
 	}{
-		{name: "a pull request", event: "pull_request", ref: "refs/pull/7/merge", wantExit: 2},
+		{name: "a pull request", event: "pull_request", ref: "refs/pull/7/merge"},
 		{
 			name: "the pull request lane, which calls CI in the mode e2e", event: "pull_request",
-			ref: "refs/pull/7/merge", mode: "e2e", wantExit: 2,
+			ref: "refs/pull/7/merge", mode: "e2e",
 		},
 		{
 			name: "a manual run from another branch", event: "workflow_dispatch",
-			ref: "refs/heads/feature", mode: "e2e", wantExit: 0,
+			ref: "refs/heads/feature", mode: "e2e",
 		},
-		{name: "a push to master", event: "push", ref: "refs/heads/master", wantExit: 2},
+		{
+			name: "a manual run from a release branch", event: "workflow_dispatch",
+			ref: "refs/heads/release/v2.1", mode: "e2e",
+		},
+		{name: "a push to master", event: "push", ref: "refs/heads/master"},
 		{
 			name: "a manual run from master", event: "workflow_dispatch", ref: "refs/heads/master",
-			mode: "e2e", wantExit: 2,
+			mode: "e2e",
 		},
 		{
 			name: "a release", event: "workflow_dispatch", ref: "refs/heads/master",
-			mode: "release", wantExit: 2,
+			mode: "release",
 		},
 		{
 			name: "a release from another branch", event: "workflow_dispatch",
-			ref: "refs/heads/feature", mode: "release", wantExit: 2,
+			ref: "refs/heads/feature", mode: "release",
 		},
-		{name: "a scheduled run", event: "schedule", ref: "refs/heads/master", wantExit: 2},
+		{name: "a scheduled run", event: "schedule", ref: "refs/heads/master"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -657,22 +659,16 @@ func TestE2EEnvWithoutTheSecret(t *testing.T) {
 				"MODE": tt.mode,
 			}, "create", "pinned")
 
-			if run.exit != tt.wantExit {
-				t.Errorf("exit = %d, want %d; stdout:\n%s", run.exit, tt.wantExit, run.stdout)
+			if run.exit != 2 {
+				t.Errorf("exit = %d, want 2; stdout:\n%s", run.exit, run.stdout)
 			}
-			want := "::error title=e2e environment::PERMIT_E2E_PROJECT_KEY is not set: a pull " +
-				"request, a push to master, a release and a manual run from master must run " +
-				"the end-to-end tests; the jobs read it from the organization secret " +
-				"PERMITIO_SDK_CI_PROJECT_API_KEY, which a workflow that calls CI passes"
-			wantOutput := ""
-			if tt.wantExit == 0 {
-				want = "::notice title=e2e::PERMIT_E2E_PROJECT_KEY is not set, so the pinned leg " +
-					"does not run the end-to-end tests"
-				wantOutput = "created=false\n"
-			}
-			if !strings.Contains(run.stdout, want) || run.githubOutput != wantOutput {
-				t.Errorf("stdout does not have %q, or GITHUB_OUTPUT = %q, want %q; stdout:\n%s",
-					want, run.githubOutput, wantOutput, run.stdout)
+			want := "::error title=e2e environment::PERMIT_E2E_PROJECT_KEY is not set, and no " +
+				"run passes the end-to-end jobs without the tests; the jobs read it from the " +
+				"organization secret PERMITIO_SDK_CI_PROJECT_API_KEY, which a workflow that " +
+				"calls CI passes\n"
+			if !strings.Contains(run.stdout, want) || run.githubOutput != "" {
+				t.Errorf("stdout does not have %q, or GITHUB_OUTPUT = %q, want nothing; "+
+					"stdout:\n%s", want, run.githubOutput, run.stdout)
 			}
 			if got := fake.received(); len(got) != 0 || run.githubEnv != "" {
 				t.Errorf("without the key, the script sent %q and exported %q", got, run.githubEnv)

@@ -1186,11 +1186,10 @@ jobs:
   # scratch environment to GITHUB_ENV, for the step that deletes it, then creates that
   # environment,
   # gosdk-ci-<run>-<attempt>-pinned (e2e-env.sh create), and exports its API key once it is
-  # masked. Without the secret, only a manual run from a ref other than master, such as a
-  # release/* branch, passes with a notice; a pull request, a push to master, a release and a
-  # manual run from master fail. pdp-up.sh starts the PDP as a step with the environment's key, on
-  # 127.0.0.1:7766, and waits up to 300 seconds for /healthy. The tests run in that environment,
-  # and checkgotest checks their output against tools/e2e/required.txt and
+  # masked. Without the secret the job fails, on every trigger. pdp-up.sh starts the PDP as a
+  # step with the environment's key, on 127.0.0.1:7766, and waits up to 300 seconds for
+  # /healthy. The tests run in that environment, and checkgotest checks their output against
+  # tools/e2e/required.txt and
   # tools/e2e/allowed-skips.txt; their request record is uploaded as the artifact
   # e2e-record-pinned. Then the upgrade test of tools/upgrade runs in the same environment, and
   # checkgotest checks it against tools/upgrade/required.txt. specsnap -check-pdp checks that
@@ -1225,20 +1224,16 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: Create the scratch environment
-        id: env
         env:
           PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
-          MODE: ${{ inputs.mode }}
         run: .github/scripts/e2e-env.sh create "$LEG"
       - name: Start the PDP
         id: pdp
-        if: steps.env.outputs.created == 'true'
         env:
           PDP_IMAGE: ${{ env.PDP_IMAGE_PINNED_TAG }}@${{ env.PDP_IMAGE_PINNED_DIGEST }}
         run: .github/scripts/pdp-up.sh up
       - name: Run the end-to-end tests
         id: tests
-        if: steps.env.outputs.created == 'true'
         env:
           PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
           PERMIT_PDP_URL: http://127.0.0.1:7766
@@ -1263,7 +1258,6 @@ jobs:
       # checkgotest checks its output against tools/upgrade/required.txt. The job's timeout
       # covers the create, the PDP's start, and the 20 and 5 minutes of the two test steps.
       - name: Run the upgrade test
-        if: steps.env.outputs.created == 'true'
         run: |
           token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
           echo "::stop-commands::$token"
@@ -1357,20 +1351,16 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: Create the scratch environment
-        id: env
         env:
           PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
-          MODE: ${{ inputs.mode }}
         run: .github/scripts/e2e-env.sh create "$LEG"
       - name: Start the PDP
         id: pdp
-        if: steps.env.outputs.created == 'true'
         env:
           PDP_IMAGE: ${{ env.PDP_IMAGE_CANDIDATE_TAG }}@${{ env.PDP_IMAGE_CANDIDATE_DIGEST }}
         run: .github/scripts/pdp-up.sh up
       - name: Run the end-to-end tests
         id: tests
-        if: steps.env.outputs.created == 'true'
         env:
           PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
           PERMIT_PDP_URL: http://127.0.0.1:7766
@@ -1457,13 +1447,10 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: Create the scratch environment
-        id: env
         env:
           PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
-          MODE: ${{ inputs.mode }}
         run: .github/scripts/e2e-env.sh create "$LEG"
       - name: Run the end-to-end tests
-        if: steps.env.outputs.created == 'true'
         env:
           PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
           PERMIT_PDP_URL: https://cloudpdp.api.permit.io

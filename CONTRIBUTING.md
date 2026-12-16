@@ -1830,9 +1830,7 @@ fake of the API with a fake clock.
   such as an environment-level or an organization-level key; creates the leg's scratch
   environment in that project, reads its API key, masks it with `::add-mask::` before anything
   else, and then exports it with the environment's ID and its project's ID. Without
-  `PERMIT_E2E_PROJECT_KEY`, only a manual run from a ref other than `master` passes with a
-  notice; a pull request, a push to `master`, a release and a manual run from `master` fail, so
-  that they never pass without the tests.
+  `PERMIT_E2E_PROJECT_KEY` it fails on every trigger, so that no run passes without the tests.
 - `.github/scripts/pdp-up.sh up`: starts the container PDP as a step, with the environment's API
   key, on `127.0.0.1:7766`, and waits up to 300 seconds of elapsed time for `/healthy`. A
   service container would start before any step, when no key of the run exists yet. `pdp-up.sh
@@ -1863,14 +1861,14 @@ the daily sweep picks only environments older than 6 hours. A failure of `e2e` o
 
 The job runs in the GitHub environment `integration`, which deploys from `master`, from pull
 requests (`refs/pull/*/merge`) and from `release/*` branches: a manual run from another branch fails
-before its first step, and one from a `release/*` branch passes with a notice while the key is
-missing. The jobs read the key from the organization secret `PERMITIO_SDK_CI_PROJECT_API_KEY`, which
-the organization shares with this repository, as `PERMIT_E2E_PROJECT_KEY`: a project-level API key
-of the CI project, one that can create, read and delete the project's environments and read their
-API keys. An environment-level key cannot; `e2e-env.sh` names the key level that is missing when the
-API answers 401 or 403. The lane has no organization-level key (`tools/e2e/keys.yaml`). The scripts
-read the project from the key's scope, so no setting names it. They and the tests read the URL of
-the API from `PERMIT_E2E_API_URL`, which `ci.yml` sets in its `env`, and have no default.
+before its first step. The jobs read the key from the organization secret
+`PERMITIO_SDK_CI_PROJECT_API_KEY`, which the organization shares with this repository, as
+`PERMIT_E2E_PROJECT_KEY`: a project-level API key of the CI project, one that can create, read and
+delete the project's environments and read their API keys. An environment-level key cannot;
+`e2e-env.sh` names the key level that is missing when the API answers 401 or 403. The lane has no
+organization-level key (`tools/e2e/keys.yaml`). The scripts read the project from the key's scope,
+so no setting names it. They and the tests read the URL of the API from `PERMIT_E2E_API_URL`, which
+`ci.yml` sets in its `env`, and have no default.
 
 A called workflow gets only the secrets that its caller passes, whatever their level, so
 `e2e-pr.yml` and the `gates` job of `release.yml` each pass `ci.yml` that one secret by name,

@@ -156,8 +156,8 @@ func checkKeyBytes(op string, names, values []string) error {
 	return nil
 }
 
-// call makes the call of op as user, with the extra params and the body, in the environment of
-// the client's scope, and returns the access request of its reply, a T.
+// accessRequestCall makes the call of op as user, with the extra params and the body, in the
+// environment of the client's scope, and returns the access request of its reply, a T.
 func accessRequestCall[T any](ctx context.Context, s *AccessRequestsService, op string,
 	user ElementsUser, body any, extra ...string,
 ) (*T, error) {

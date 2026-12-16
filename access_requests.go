@@ -268,13 +268,18 @@ func (s *AccessRequestsService) List(ctx context.Context, user ElementsUser,
 // [WithScope], as List is; each loop gets the scope as List does before its first page. Each
 // page is a call of its own, with its own timeout and retries. When user, the scope or a page
 // fails, with one of the errors that List returns, the iterator yields its error once, with the
-// zero AccessRequestList, and stops.
+// zero AccessRequestList, and stops. After [Client.Close], it yields an error that matches
+// [ErrClosed] and sends no request.
 func (s *AccessRequestsService) All(ctx context.Context, user ElementsUser,
 	opts *AccessRequestsListOptions,
 ) iter.Seq2[models.AccessRequestList, error] {
-	r, page, err := accessRequestsListRequest(user, opts)
-	if err != nil {
+	r, page, built := accessRequestsListRequest(user, opts)
+	if built != nil {
 		return func(yield func(models.AccessRequestList, error) bool) {
+			err := s.client.checkOpen()
+			if err == nil {
+				err = built
+			}
 			yield(models.AccessRequestList{}, err)
 		}
 	}

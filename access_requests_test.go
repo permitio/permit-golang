@@ -886,11 +886,14 @@ func TestAccessRequestsAfterClose(t *testing.T) {
 		errs = append(errs, m.call(t.Context(), c, accessRequestUser, accessRequestTestID),
 			m.call(t.Context(), c, ElementsUser{UserKey: "a/b"}, "a/b"))
 	}
-	_, allErrs := collect(t, c.AccessRequests.All(t.Context(), accessRequestUser, nil))
-	if len(allErrs) != 1 {
-		t.Errorf("All after Close yielded %v, want ErrClosed once", allErrs)
+	for _, user := range []ElementsUser{accessRequestUser, {UserKey: "a/b"}} {
+		_, allErrs := collect(t, c.AccessRequests.All(t.Context(), user, nil))
+		if len(allErrs) != 1 {
+			t.Errorf("All of %+v after Close yielded %v, want ErrClosed once", user, allErrs)
+		}
+		errs = append(errs, allErrs...)
 	}
-	for i, err := range append(errs, allErrs...) {
+	for i, err := range errs {
 		if !errors.Is(err, ErrClosed) {
 			t.Errorf("call %d after Close returned %v, want ErrClosed", i, err)
 		}

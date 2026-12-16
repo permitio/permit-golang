@@ -5,6 +5,7 @@ package e2e
 import (
 	"context"
 	"errors"
+	"iter"
 	"maps"
 	"slices"
 	"testing"
@@ -14,243 +15,333 @@ import (
 	"github.com/permitio/permit-golang/v2/tools/e2e/framework/seed"
 )
 
-// accessRequestKeys are the keys of the objects of accessRequestLifecycle, each of which starts
-// with the run's prefix: a tenant, the role of the reviewers, two roles that a user may ask for,
-// the user who asks, the user who reviews, and the config of Permit Elements of approval_flow.
+// accessRequestKeys are the keys of the objects of a scenario of the access requests, each of
+// which starts with the run's prefix: a tenant, the role of the reviewers, the role of the
+// members, two roles that a user may ask for, the user who asks, the user who reviews, and the
+// config of Permit Elements of approval_flow.
 type accessRequestKeys struct {
-	tenant, reviewers, auditor, billing, requester, reviewer, config string
+	tenant, reviewers, members, auditor, billing, requester, reviewer, config string
+}
+
+// accessRequests is what the two scenarios of the access requests share. The calls of each name
+// the user who makes them with a C: the permit.ElementsUser of a call with an API key, or the
+// permit.ElementsSession of a login of the user.
+type accessRequests[C any] struct {
+	s *suite
+	c *permit.Client
+	k accessRequestKeys
+
+	asRequester, asReviewer C
+
+	// requesterID is the ID of the requester.
+	requesterID string
+
+	create func(context.Context, C, models.AccessRequestUserCreate) (
+		*models.AccessRequestRead, error)
+	get     func(context.Context, C, string) (*models.AccessRequestRead, error)
+	approve func(context.Context, C, string, models.AccessRequestReview) (
+		*models.AccessRequestApproved, error)
+	deny func(context.Context, C, string, models.AccessRequestReviewDeny) (
+		*models.AccessRequestDenied, error)
+	cancel func(context.Context, C, string) (*models.AccessRequestCanceled, error)
+	update func(context.Context, C, string, models.AccessRequestReview) (
+		*models.AccessRequestRead, error)
 }
 
 // accessRequestLifecycle checks the calls of the access requests, which are in early access, with
-// the environment-level API key of the scratch environment, and no WithScope. Its seed is a tenant,
-// a role of reviewers, two roles to ask for, auditor and billing, and two users, the requester
-// and the reviewer, who each have the role of reviewers in the tenant, so that the reviewer may
-// review and the requester may cancel. It creates a config of Permit Elements of approval_flow,
-// which it registers with the ledger before it creates it, that gives the reviewers LEVEL_1 and
-// the other roles LEVEL_3. As the requester, it files a request for auditor; as the reviewer, it
-// lists the pending requests, which hold that one alone, and gets it. The requester may not
-// approve the request, which matches ErrForbidden; the reviewer approves it with a comment, which
-// assigns auditor to the requester in the tenant, a role assignment that the scenario registers
-// with the ledger before the approval. It files two requests for billing, which the reviewer
-// denies and the requester cancels; neither assigns billing, and List with the role billing lists
-// those two. All lists the three requests with their statuses. Last, it files a request for
-// billing, which the reviewer moves to auditor with UpdateReviewer, and which the requester
-// cancels: the API refuses UpdateReviewer with 403 for now, so the scenario takes ErrForbidden,
-// logs it, and checks that the request did not change.
+// the environment-level API key of the scratch environment, and no WithScope. Both the requester
+// and the reviewer have the role of reviewers, so that the reviewer may review and the requester
+// may cancel. As the requester, it files a request for auditor; as the reviewer, it lists the
+// pending requests, which hold that one alone, and approves it, as approval says. It files two
+// requests for billing, which the reviewer denies and the requester cancels; List with the role
+// billing lists those two, and All lists the three requests with their statuses. Last, the
+// reviewer moves a request to another role, as move says: the API refuses UpdateReviewer with 403
+// for now, so the scenario takes ErrForbidden, and logs it.
 func accessRequestLifecycle(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
-		k := accessRequestKeys{
-			tenant: s.cfg.prefix.Key("sdk-ar-tenant"), config: s.cfg.prefix.Key("sdk-ar-config"),
-			reviewers: s.cfg.prefix.Key("sdk-ar-reviewers"),
-			auditor:   s.cfg.prefix.Key("sdk-ar-auditor"),
-			billing:   s.cfg.prefix.Key("sdk-ar-billing"),
-			requester: s.cfg.prefix.Key("sdk-ar-requester"),
-			reviewer:  s.cfg.prefix.Key("sdk-ar-reviewer"),
-		}
-		s.seed(t, world{
-			roles:   []seed.Role{{Key: k.reviewers}, {Key: k.auditor}, {Key: k.billing}},
-			tenants: []string{k.tenant}, users: []string{k.requester, k.reviewer},
-			assignments: []seed.RoleAssignment{
-				{User: k.requester, Role: k.reviewers, Tenant: k.tenant},
-				{User: k.reviewer, Role: k.reviewers, Tenant: k.tenant},
-			},
-		})
 		c := s.client(t, s.env.APIKey())
 		ctx := s.ctx(t)
-		s.registerElementsConfig(k.config)
-		if _, err := c.ElementsConfigs.Create(ctx, models.ElementsConfigCreate{
-			Key: k.config, Name: k.config, ElementsType: models.ElementsTypeApprovalFlow,
-			Settings: map[string]any{},
-			RolesToLevels: map[models.ElementsPermissionLevel][]string{
-				models.ElementsPermissionLevel1: {k.reviewers},
-				models.ElementsPermissionLevel3: {k.auditor, k.billing},
-			},
-		}); err != nil {
-			t.Fatalf("Create of the Elements config %s: %v", k.config, err)
+		k := s.accessRequestKeys("sdk-ar-")
+		requesterID := s.seedAccessRequests(t, c, k, k.reviewers)
+		as := func(user string) permit.ElementsUser {
+			return permit.ElementsUser{
+				ElementsConfigKey: k.config, UserKey: user, TenantKey: k.tenant,
+			}
 		}
-		requester, err := c.Users.Get(ctx, k.requester)
+		r := accessRequests[permit.ElementsUser]{
+			s: s, c: c, k: k, requesterID: requesterID,
+			asRequester: as(k.requester), asReviewer: as(k.reviewer),
+			create: c.AccessRequests.Create, get: c.AccessRequests.Get,
+			approve: c.AccessRequests.Approve, deny: c.AccessRequests.Deny,
+			cancel: c.AccessRequests.Cancel, update: c.AccessRequests.UpdateReviewer,
+		}
+		filed := r.file(ctx, t, k.auditor)
+		pending, err := c.AccessRequests.List(ctx, r.asReviewer,
+			&permit.AccessRequestsListOptions{Status: models.RequestStatusPending})
+		checkPending(t, pending, err, filed.ID)
+		r.approval(ctx, t, filed)
+		denied, canceled := r.denyAndCancel(ctx, t)
+		page, err := c.AccessRequests.List(ctx, r.asReviewer,
+			&permit.AccessRequestsListOptions{Role: k.billing})
 		if err != nil {
-			t.Fatalf("Get of the user %s: %v", k.requester, err)
+			t.Fatalf("List of the access requests for %s: %v", k.billing, err)
 		}
-		filed := fileAndApprove(ctx, t, s, c, k, requester.ID)
-		denied, canceled := denyAndCancel(ctx, t, c, k)
-		listAccessRequests(ctx, t, c, k, map[string]models.RequestStatus{
-			filed: models.RequestStatusApproved, denied: models.RequestStatusDenied,
-			canceled: models.RequestStatusCanceled,
-		})
-		reviewAndCancel(ctx, t, c, k)
+		billed := sortedKeys(page.Data, func(r models.AccessRequestList) string { return r.ID })
+		if want := slices.Sorted(slices.Values([]string{denied, canceled})); !slices.Equal(billed,
+			want) {
+			t.Errorf("List with the role %s listed %v, want %v", k.billing, billed, want)
+		}
+		checkStatuses(t, c.AccessRequests.All(ctx, r.asReviewer, nil),
+			map[string]models.RequestStatus{
+				filed.ID: models.RequestStatusApproved, denied: models.RequestStatusDenied,
+				canceled: models.RequestStatusCanceled,
+			})
+		if err := r.move(ctx, t); errors.Is(err, permit.ErrForbidden) {
+			t.Logf("the API refused UpdateReviewer: %v", err)
+		} else if err != nil {
+			t.Errorf("UpdateReviewer: %v", err)
+		}
 	}
 }
 
-// actingAs returns the ElementsUser of a call of the access requests of k as user.
-func (k accessRequestKeys) actingAs(user string) permit.ElementsUser {
-	return permit.ElementsUser{ElementsConfigKey: k.config, UserKey: user, TenantKey: k.tenant}
-}
-
-// askingFor returns the body of a request of the access requests of k for role.
-func (k accessRequestKeys) askingFor(role string) models.AccessRequestUserCreate {
-	return models.AccessRequestUserCreate{
-		Details: models.AccessRequestCreateDetails{Tenant: k.tenant, Role: role},
-		Reason:  "SDK e2e: " + role,
+// elementsSessionAccessRequests checks the calls of the access requests of a login of Permit
+// Elements, which are in early access: each sends the bearer token of a login of LoginAs, which
+// the environment-level API key of the scratch environment asks for. The requester has the role
+// of members, and the reviewer the role of reviewers. As the requester, it files a request for
+// auditor; as the reviewer, it lists the pending requests for auditor in the tenant, which hold
+// that one alone, while the requester lists the requester's own, and approves it, as approval
+// says. It files two requests for billing, which the reviewer denies and the requester cancels;
+// All with the role billing lists those two with their statuses. Last, the reviewer moves a
+// request to another role, as move says.
+func elementsSessionAccessRequests(s *suite) func(t *testing.T) {
+	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
+		c := s.client(t, s.env.APIKey())
+		ctx := s.ctx(t)
+		k := s.accessRequestKeys("sdk-sar-")
+		requesterID := s.seedAccessRequests(t, c, k, k.members)
+		r := accessRequests[permit.ElementsSession]{
+			s: s, c: c, k: k, requesterID: requesterID,
+			asRequester: s.loginSession(ctx, t, c, k.requester, k.tenant, k.config),
+			asReviewer:  s.loginSession(ctx, t, c, k.reviewer, k.tenant, k.config),
+			create:      c.Elements.CreateAccessRequest, get: c.Elements.GetAccessRequest,
+			approve: c.Elements.ApproveAccessRequest, deny: c.Elements.DenyAccessRequest,
+			cancel: c.Elements.CancelAccessRequest,
+			update: c.Elements.UpdateAccessRequestReviewer,
+		}
+		filed := r.file(ctx, t, k.auditor)
+		pending, err := c.Elements.ListAccessRequests(ctx, r.asReviewer,
+			&permit.ElementsAccessRequestsListOptions{
+				Status: models.RequestStatusPending, Role: k.auditor, Tenant: k.tenant,
+			})
+		checkPending(t, pending, err, filed.ID)
+		own, err := c.Elements.ListAccessRequests(ctx, r.asRequester, nil)
+		if err != nil || len(own.Data) == 0 || slices.ContainsFunc(own.Data,
+			func(r models.AccessRequestList) bool {
+				return r.RequestingUserID != requesterID
+			}) {
+			t.Errorf("ListAccessRequests as the requester returned %+v, %v; want the requester's "+
+				"own requests alone", own, err)
+		}
+		r.approval(ctx, t, filed)
+		denied, canceled := r.denyAndCancel(ctx, t)
+		checkStatuses(t, c.Elements.AllAccessRequests(ctx, r.asReviewer,
+			&permit.ElementsAccessRequestsListOptions{Role: k.billing, Tenant: k.tenant}),
+			map[string]models.RequestStatus{
+				denied: models.RequestStatusDenied, canceled: models.RequestStatusCanceled,
+			})
+		if err := r.move(ctx, t); err != nil {
+			t.Errorf("UpdateAccessRequestReviewer: %v", err)
+		}
 	}
 }
 
-// fileAndApprove files a request of the requester of k, whose ID is requesterID, for auditor;
-// checks that the reviewer lists it alone among the pending requests and gets it, that the
-// requester may not approve it, and that the reviewer's approval assigns auditor to the
-// requester; and returns the ID of the request.
-func fileAndApprove(ctx context.Context, t *testing.T, s *suite, c *permit.Client,
-	k accessRequestKeys, requesterID string,
+// accessRequestKeys returns the keys of a scenario whose keys start with prefix, after the run's
+// prefix.
+func (s *suite) accessRequestKeys(prefix string) accessRequestKeys {
+	key := func(name string) string { return s.cfg.prefix.Key(prefix + name) }
+	return accessRequestKeys{
+		tenant: key("tenant"), reviewers: key("reviewers"), members: key("members"),
+		auditor: key("auditor"), billing: key("billing"), requester: key("requester"),
+		reviewer: key("reviewer"), config: key("config"),
+	}
+}
+
+// seedAccessRequests creates the objects of k: the requester has requesterRole in the tenant, and
+// the reviewer the role of reviewers; and a config of Permit Elements of approval_flow, which it
+// registers with the ledger before it creates it with c, gives the reviewers LEVEL_1 and the
+// other roles LEVEL_3. It returns the ID of the requester.
+func (s *suite) seedAccessRequests(t *testing.T, c *permit.Client, k accessRequestKeys,
+	requesterRole string,
 ) string {
 	t.Helper()
-	asRequester, asReviewer := k.actingAs(k.requester), k.actingAs(k.reviewer)
-	filed, err := c.AccessRequests.Create(ctx, asRequester, k.askingFor(k.auditor))
+	keys := slices.Compact([]string{k.reviewers, requesterRole, k.auditor, k.billing})
+	roles := make([]seed.Role, len(keys))
+	for i, key := range keys {
+		roles[i] = seed.Role{Key: key}
+	}
+	s.seed(t, world{
+		roles: roles, tenants: []string{k.tenant}, users: []string{k.requester, k.reviewer},
+		assignments: []seed.RoleAssignment{
+			{User: k.requester, Role: requesterRole, Tenant: k.tenant},
+			{User: k.reviewer, Role: k.reviewers, Tenant: k.tenant},
+		},
+	})
+	ctx := s.ctx(t)
+	s.registerElementsConfig(k.config)
+	if _, err := c.ElementsConfigs.Create(ctx, models.ElementsConfigCreate{
+		Key: k.config, Name: k.config, ElementsType: models.ElementsTypeApprovalFlow,
+		Settings: map[string]any{},
+		RolesToLevels: map[models.ElementsPermissionLevel][]string{
+			models.ElementsPermissionLevel1: keys[:1], models.ElementsPermissionLevel3: keys[1:],
+		},
+	}); err != nil {
+		t.Fatalf("Create of the Elements config %s: %v", k.config, err)
+	}
+	requester, err := c.Users.Get(ctx, k.requester)
 	if err != nil {
-		t.Fatalf("Create of an access request for %s: %v", k.auditor, err)
+		t.Fatalf("Get of the user %s: %v", k.requester, err)
+	}
+	return requester.ID
+}
+
+// file files a request of the requester for role, and returns it: pending, of the requester, and
+// with the reason of the create.
+func (r accessRequests[C]) file(ctx context.Context, t *testing.T, role string,
+) *models.AccessRequestRead {
+	t.Helper()
+	reason := "SDK e2e: " + role
+	filed, err := r.create(ctx, r.asRequester, models.AccessRequestUserCreate{
+		Details: models.AccessRequestCreateDetails{Tenant: r.k.tenant, Role: role},
+		Reason:  reason,
+	})
+	if err != nil {
+		t.Fatalf("the create of an access request for %s: %v", role, err)
 	}
 	if filed.ID == "" || filed.Status != models.RequestStatusPending ||
-		filed.RequestingUserID != requesterID || filed.Reason != "SDK e2e: "+k.auditor {
-		t.Fatalf("Create returned %+v, want a pending request of the user %s with its reason",
-			filed, requesterID)
+		filed.RequestingUserID != r.requesterID || filed.Reason != reason {
+		t.Fatalf("the create returned %+v, want a pending request of the user %s with its reason",
+			filed, r.requesterID)
 	}
-	pending, err := c.AccessRequests.List(ctx, asReviewer, &permit.AccessRequestsListOptions{
-		Status: models.RequestStatusPending,
-	})
-	if err != nil || len(pending.Data) != 1 || pending.Data[0].ID != filed.ID ||
-		pending.TotalCount == nil || *pending.TotalCount != 1 {
-		t.Errorf("List of the pending requests returned %+v, %v; want the request %s alone",
-			pending, err, filed.ID)
-	}
-	got, err := c.AccessRequests.Get(ctx, asReviewer, filed.ID)
+	return filed
+}
+
+// approval checks that the reviewer gets filed, a pending request for auditor; that the requester
+// may not approve it, which matches ErrForbidden; and that the approval of the reviewer, with a
+// comment, assigns auditor to the requester in the tenant, a role assignment that it registers
+// with the ledger before the approval.
+func (r accessRequests[C]) approval(ctx context.Context, t *testing.T,
+	filed *models.AccessRequestRead,
+) {
+	t.Helper()
+	got, err := r.get(ctx, r.asReviewer, filed.ID)
 	if err != nil || got.ID != filed.ID || got.Status != models.RequestStatusPending {
-		t.Errorf("Get of the request %s returned %+v, %v; want it pending", filed.ID, got, err)
+		t.Errorf("the get of the request %s returned %+v, %v; want it pending", filed.ID, got, err)
 	}
-	_, err = c.AccessRequests.Approve(ctx, asRequester, filed.ID, models.AccessRequestReview{})
+	_, err = r.approve(ctx, r.asRequester, filed.ID, models.AccessRequestReview{})
 	if !errors.Is(err, permit.ErrForbidden) {
-		t.Errorf("Approve by the requester of the requester's own request returned %v, want an "+
-			"error that matches ErrForbidden", err)
+		t.Errorf("the approval by the requester of the requester's own request returned %v, want "+
+			"an error that matches ErrForbidden", err)
 	}
-	granted := seed.RoleAssignment{User: k.requester, Role: k.auditor, Tenant: k.tenant}
-	if err = seed.New(s.api, s.ledger, s.env).RegisterRoleAssignment(granted); err != nil {
+	granted := seed.RoleAssignment{User: r.k.requester, Role: r.k.auditor, Tenant: r.k.tenant}
+	if err = seed.New(r.s.api, r.s.ledger, r.s.env).RegisterRoleAssignment(granted); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
-	approved, err := c.AccessRequests.Approve(ctx, asReviewer, filed.ID,
+	approved, err := r.approve(ctx, r.asReviewer, filed.ID,
 		models.AccessRequestReview{ReviewerComment: "Welcome"})
 	if err != nil {
-		t.Fatalf("Approve of the request %s: %v", filed.ID, err)
+		t.Fatalf("the approval of the request %s: %v", filed.ID, err)
 	}
 	if approved.ID != filed.ID || approved.Status != models.RequestStatusApproved ||
 		approved.ReviewerComment != "Welcome" {
-		t.Errorf("Approve returned %+v, want the request %s approved with the comment Welcome",
-			approved, filed.ID)
+		t.Errorf("the approval returned %+v, want the request %s approved with the comment "+
+			"Welcome", approved, filed.ID)
 	}
-	if !hasTenantRole(ctx, t, c, k.requester, k.auditor, k.tenant) {
+	if !hasTenantRole(ctx, t, r.c, r.k.requester, r.k.auditor, r.k.tenant) {
 		t.Errorf("after the approval, the user %s does not have the role %s in the tenant %s",
-			k.requester, k.auditor, k.tenant)
+			r.k.requester, r.k.auditor, r.k.tenant)
 	}
-	return filed.ID
 }
 
-// denyAndCancel files two requests of the requester of k for billing, which the reviewer denies
-// and the requester cancels, checks that neither assigns billing and that List with the role
-// billing lists those two, the only requests for billing, and returns their IDs.
-func denyAndCancel(ctx context.Context, t *testing.T, c *permit.Client, k accessRequestKeys,
-) (string, string) {
+// denyAndCancel files two requests for billing, which the reviewer denies with a comment and the
+// requester cancels, checks that neither assigns billing, and returns their IDs.
+func (r accessRequests[C]) denyAndCancel(ctx context.Context, t *testing.T) (string, string) {
 	t.Helper()
-	asRequester, asReviewer := k.actingAs(k.requester), k.actingAs(k.reviewer)
-	toDeny, err := c.AccessRequests.Create(ctx, asRequester, k.askingFor(k.billing))
-	if err != nil {
-		t.Fatalf("Create of an access request for %s: %v", k.billing, err)
-	}
-	denied, err := c.AccessRequests.Deny(ctx, asReviewer, toDeny.ID,
+	toDeny := r.file(ctx, t, r.k.billing)
+	denied, err := r.deny(ctx, r.asReviewer, toDeny.ID,
 		models.AccessRequestReviewDeny{ReviewerComment: "Ask your manager"})
 	if err != nil || denied.Status != models.RequestStatusDenied ||
 		denied.ReviewerComment != "Ask your manager" {
-		t.Errorf("Deny of the request %s returned %+v, %v; want it denied with its comment",
+		t.Errorf("the denial of the request %s returned %+v, %v; want it denied with its comment",
 			toDeny.ID, denied, err)
 	}
-	toCancel, err := c.AccessRequests.Create(ctx, asRequester, k.askingFor(k.billing))
-	if err != nil {
-		t.Fatalf("Create of an access request for %s: %v", k.billing, err)
-	}
-	canceled, err := c.AccessRequests.Cancel(ctx, asRequester, toCancel.ID)
-	if err != nil || canceled.Status != models.RequestStatusCanceled {
-		t.Errorf("Cancel of the request %s returned %+v, %v; want it canceled", toCancel.ID,
-			canceled, err)
-	}
-	if hasTenantRole(ctx, t, c, k.requester, k.billing, k.tenant) {
+	toCancel := r.file(ctx, t, r.k.billing)
+	r.canceled(ctx, t, toCancel.ID)
+	if hasTenantRole(ctx, t, r.c, r.k.requester, r.k.billing, r.k.tenant) {
 		t.Errorf("after a denial and a cancel, the user %s has the role %s in the tenant %s",
-			k.requester, k.billing, k.tenant)
-	}
-	page, err := c.AccessRequests.List(ctx, asReviewer,
-		&permit.AccessRequestsListOptions{Role: k.billing})
-	if err != nil {
-		t.Fatalf("List of the access requests for %s: %v", k.billing, err)
-	}
-	var billed []string
-	for _, request := range page.Data {
-		billed = append(billed, request.ID)
-	}
-	want := []string{toDeny.ID, toCancel.ID}
-	slices.Sort(billed)
-	slices.Sort(want)
-	if !slices.Equal(billed, want) {
-		t.Errorf("List with the role %s listed %v, want %v", k.billing, billed, want)
+			r.k.requester, r.k.billing, r.k.tenant)
 	}
 	return toDeny.ID, toCancel.ID
 }
 
-// listAccessRequests checks that All, as the reviewer of k, lists the requests of want with
-// their statuses, and no other.
-func listAccessRequests(ctx context.Context, t *testing.T, c *permit.Client, k accessRequestKeys,
+// move files a request for billing, which the reviewer moves to auditor with a comment, and which
+// the requester then cancels. When the API refuses the move with an error, it checks that the
+// request is unchanged, and returns the error.
+func (r accessRequests[C]) move(ctx context.Context, t *testing.T) error {
+	t.Helper()
+	filed := r.file(ctx, t, r.k.billing)
+	moved, refused := r.update(ctx, r.asReviewer, filed.ID,
+		models.AccessRequestReview{Role: r.k.auditor, ReviewerComment: "Auditor fits"})
+	if refused != nil {
+		got, err := r.get(ctx, r.asReviewer, filed.ID)
+		if err != nil || got.Status != models.RequestStatusPending ||
+			got.Details.Role != filed.Details.Role || got.ReviewerComment != "" {
+			t.Errorf("after a refused move, the get returned %+v, %v; want the request %+v "+
+				"unchanged", got, err, filed)
+		}
+	} else if moved.Status != models.RequestStatusPending ||
+		moved.Details.Role == filed.Details.Role || moved.ReviewerComment != "Auditor fits" {
+		t.Errorf("the move returned %+v, want the request pending, for another role than %s, "+
+			"with the comment Auditor fits", moved, filed.Details.Role)
+	}
+	r.canceled(ctx, t, filed.ID)
+	return refused
+}
+
+// canceled checks that the requester cancels the request whose ID is id.
+func (r accessRequests[C]) canceled(ctx context.Context, t *testing.T, id string) {
+	t.Helper()
+	got, err := r.cancel(ctx, r.asRequester, id)
+	if err != nil || got.Status != models.RequestStatusCanceled {
+		t.Errorf("the cancel of the request %s returned %+v, %v; want it canceled", id, got, err)
+	}
+}
+
+// checkPending checks that page, a list of the pending requests that returned err, holds the
+// request whose ID is id alone.
+func checkPending(t *testing.T, page *permit.Page[models.AccessRequestList], err error, id string) {
+	t.Helper()
+	if err != nil || len(page.Data) != 1 || page.Data[0].ID != id ||
+		page.TotalCount == nil || *page.TotalCount != 1 {
+		t.Errorf("the list of the pending requests returned %+v, %v; want the request %s alone",
+			page, err, id)
+	}
+}
+
+// checkStatuses checks that all, an iterator of the access requests, yields the requests of want
+// with their statuses, and no other.
+func checkStatuses(t *testing.T, all iter.Seq2[models.AccessRequestList, error],
 	want map[string]models.RequestStatus,
 ) {
 	t.Helper()
 	got := map[string]models.RequestStatus{}
-	for request, err := range c.AccessRequests.All(ctx, k.actingAs(k.reviewer), nil) {
+	for request, err := range all {
 		if err != nil {
-			t.Fatalf("All of the access requests: %v", err)
+			t.Fatalf("the iterator of the access requests: %v", err)
 		}
 		got[request.ID] = request.Status
 	}
 	if !maps.Equal(got, want) {
-		t.Errorf("All listed the requests %v, want %v", got, want)
-	}
-}
-
-// reviewAndCancel files a request of the requester of k for billing, which the reviewer moves to
-// auditor with a comment with UpdateReviewer, and which the requester then cancels. The API
-// refuses UpdateReviewer with 403 for now: on an error that matches ErrForbidden, it logs the
-// refusal and checks that the request is unchanged.
-func reviewAndCancel(ctx context.Context, t *testing.T, c *permit.Client, k accessRequestKeys) {
-	t.Helper()
-	asRequester, asReviewer := k.actingAs(k.requester), k.actingAs(k.reviewer)
-	filed, err := c.AccessRequests.Create(ctx, asRequester, k.askingFor(k.billing))
-	if err != nil {
-		t.Fatalf("Create of an access request for %s: %v", k.billing, err)
-	}
-	updated, err := c.AccessRequests.UpdateReviewer(ctx, asReviewer, filed.ID,
-		models.AccessRequestReview{Role: k.auditor, ReviewerComment: "Auditor fits"})
-	switch {
-	case errors.Is(err, permit.ErrForbidden):
-		t.Logf("the API refused UpdateReviewer of the request %s: %v", filed.ID, err)
-		got, getErr := c.AccessRequests.Get(ctx, asReviewer, filed.ID)
-		if getErr != nil || got.Status != models.RequestStatusPending ||
-			got.Details.Role != filed.Details.Role || got.ReviewerComment != "" {
-			t.Errorf("after the refused UpdateReviewer, Get returned %+v, %v; want the request "+
-				"%+v unchanged", got, getErr, filed)
-		}
-	case err != nil:
-		t.Errorf("UpdateReviewer of the request %s: %v", filed.ID, err)
-	case updated.Status != models.RequestStatusPending ||
-		updated.Details.Role == filed.Details.Role || updated.ReviewerComment != "Auditor fits":
-		t.Errorf("UpdateReviewer returned %+v, want the request pending, for another role than "+
-			"%s, with the comment Auditor fits", updated, filed.Details.Role)
-	}
-	canceled, err := c.AccessRequests.Cancel(ctx, asRequester, filed.ID)
-	if err != nil || canceled.Status != models.RequestStatusCanceled {
-		t.Errorf("Cancel of the request %s returned %+v, %v; want it canceled", filed.ID,
-			canceled, err)
+		t.Errorf("the iterator yielded the requests %v, want %v", got, want)
 	}
 }
 

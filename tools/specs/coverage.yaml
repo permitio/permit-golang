@@ -39,7 +39,7 @@ reasons:
   dashboard-only: "Setup forms and helpers of the dashboard: email configurations and templates, and the check of a JWKS URL."
   deprecated: "Deprecated in the spec; the SDK uses the route that replaces it, where there is one."
   eap: "In early access (EAP); the SDK adds an EAP feature once it is generally available."
-  elements-session: "Routes of Permit Elements that need the session of an Elements user; an API key cannot call them."
+  elements-session: "Routes that the embedded pages of Permit Elements call with the session of a logged-in user, such as for their user management, audit log and runtime config. The SDK sends only the access requests and the operation approvals of a session, with an ElementsSession; an application manages users, roles and invites, and reads audit logs, with its API key."
   integration: "Routes that an API gateway or a database integration calls directly (Kong, nginx, Trino), not an application."
   operator: "Routes for whoever runs a PDP: its configuration and keys, callbacks, reloads, connectivity and health checks; an application does not call them."
   project-setup: "One-time setup of a project: policy Git repositories and the OPAL scope configuration, which the CLI and Terraform cover."

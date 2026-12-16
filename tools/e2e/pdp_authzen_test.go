@@ -4,7 +4,6 @@ package e2e
 
 import (
 	"context"
-	"iter"
 	"slices"
 	"strings"
 	"testing"
@@ -18,18 +17,6 @@ var authzenMethods = []string{
 	"AuthZENService.SearchSubjects", "AuthZENService.SearchSubjectsAll",
 	"AuthZENService.SearchResources", "AuthZENService.SearchResourcesAll",
 	"AuthZENService.SearchActions", "AuthZENService.SearchActionsAll",
-}
-
-// allOf returns the items that seq yields, or its first error.
-func allOf[T any](seq iter.Seq2[T, error]) ([]T, error) {
-	var items []T
-	for item, err := range seq {
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	return items, nil
 }
 
 // authzen checks the AuthZEN API of the PDP container on the reports of tenantA, for a reader of
@@ -160,31 +147,18 @@ func authzenSearches(t *testing.T, s *suite, c *permit.Client, owner permit.Auth
 
 // subjectIDs returns the IDs of subjects, sorted.
 func subjectIDs(subjects []permit.AuthZENSubject) []string {
-	ids := []string{}
-	for _, subject := range subjects {
-		ids = append(ids, subject.ID)
-	}
-	slices.Sort(ids)
-	return ids
+	return sortedKeys(subjects, func(s permit.AuthZENSubject) string { return s.ID })
 }
 
 // resourceIDs returns the IDs of resources, sorted.
 func resourceIDs(resources []permit.AuthZENResource) []string {
-	ids := []string{}
-	for _, r := range resources {
-		ids = append(ids, r.ID)
-	}
-	slices.Sort(ids)
-	return ids
+	return sortedKeys(resources, func(r permit.AuthZENResource) string { return r.ID })
 }
 
 // actionNames returns the names of actions, each without the prefix <resourceType>:, with which
 // the PDP container and the cloud PDP name them, sorted and each once.
 func actionNames(actions []permit.AuthZENAction, resourceType string) []string {
-	names := []string{}
-	for _, a := range actions {
-		names = append(names, strings.TrimPrefix(a.Name, resourceType+":"))
-	}
-	slices.Sort(names)
-	return slices.Compact(names)
+	return slices.Compact(sortedKeys(actions, func(a permit.AuthZENAction) string {
+		return strings.TrimPrefix(a.Name, resourceType+":")
+	}))
 }

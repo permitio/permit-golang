@@ -6,14 +6,12 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"testing"
 
 	permit "github.com/permitio/permit-golang/v2"
 	"github.com/permitio/permit-golang/v2/models"
-	"github.com/permitio/permit-golang/v2/tools/e2e/framework"
 )
 
 // containerOnlyMethods are the public methods of the routes that only the PDP container serves,
@@ -85,11 +83,11 @@ func tenantsAndLocalRoleAssignments(s *suite) func(t *testing.T) {
 		var page *permit.Page[permit.LocalRoleAssignment]
 		await(t, s, "the role assignments of LocalRoleAssignments", want,
 			func(ctx context.Context) ([]localAssignment, error) {
-				var err error
-				page, err = c.LocalRoleAssignments(ctx,
+				var listErr error
+				page, listErr = c.LocalRoleAssignments(ctx,
 					&permit.LocalRoleAssignmentsOptions{User: reportMember})
-				if err != nil {
-					return nil, err
+				if listErr != nil {
+					return nil, listErr
 				}
 				return localAssignments(page.Data), nil
 			})
@@ -99,20 +97,14 @@ func tenantsAndLocalRoleAssignments(s *suite) func(t *testing.T) {
 			t.Errorf("LocalRoleAssignments without a PerPage returned the PerPage %d and sent %v, "+
 				"want per_page=100", page.PerPage, listed)
 		}
-		var all []permit.LocalRoleAssignment
 		opts := &permit.LocalRoleAssignmentsOptions{
 			ListOptions: permit.ListOptions{PerPage: 1}, User: reportMember,
 		}
 		before := len(log.to("/local/role_assignments"))
-		for a, err := range c.LocalRoleAssignmentsAll(ctx, opts) {
-			if err != nil {
-				t.Fatalf("LocalRoleAssignmentsAll of the user, one on a page: %v", err)
-			}
-			all = append(all, a)
-		}
-		if got := localAssignments(all); !slices.Equal(got, want) {
-			t.Errorf("LocalRoleAssignmentsAll of the user, one on a page, = %+v; want %+v", got,
-				want)
+		all, err := allOf(c.LocalRoleAssignmentsAll(ctx, opts))
+		if got := localAssignments(all); err != nil || !slices.Equal(got, want) {
+			t.Errorf("LocalRoleAssignmentsAll of the user, one on a page, = %+v, %v; want %+v", got,
+				err, want)
 		}
 		var pages []string
 		for _, r := range log.to("/local/role_assignments")[before:] {
@@ -135,10 +127,7 @@ func urlCheck(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		s.seedReports(t)
 		key := s.cfg.prefix.Key("sdk-url-proxy")
-		self := "/v2/facts/" + url.PathEscape(s.env.ProjectID) + "/" + url.PathEscape(s.env.ID) +
-			"/proxy_configs/" + url.PathEscape(key)
-		s.ledger.Register("proxy config "+key, s.api.Remover(self),
-			s.api.Absence(self, framework.AbsenceTimeout))
+		s.register("facts", "proxy_configs", key)
 		token := s.cfg.prefix.Key("proxy-url-token")
 		s.secrets = append(s.secrets, token)
 		c := s.client(t, s.env.APIKey())

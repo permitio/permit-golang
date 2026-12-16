@@ -3,16 +3,11 @@
 package e2e
 
 import (
-	"cmp"
 	"context"
-	"errors"
-	"net/url"
-	"slices"
 	"testing"
 
 	permit "github.com/permitio/permit-golang/v2"
 	"github.com/permitio/permit-golang/v2/models"
-	"github.com/permitio/permit-golang/v2/tools/e2e/framework"
 	"github.com/permitio/permit-golang/v2/tools/e2e/framework/seed"
 )
 
@@ -23,11 +18,9 @@ import (
 // it creates it, creates it with an attribute, gets it as <resource>:<key> and by its ID,
 // replaces its attributes and then removes them with {}, finds it in a page of List that filters
 // by its resource, its tenant and a search for its key, and with All, and in a page of
-// ListDetailed and with AllDetailed, each with a list of relationships, deletes it, waits until a
-// get of its ID matches ErrNotFound, and deletes it again, which returns nil. The lists never
-// hold an instance of its seed of the same resource in another tenant, whose key holds its key,
-// so that only the filter of its tenant leaves that one out. The ledger removes and checks the
-// instance by its ID once Create returned one, and as <resource>:<key> only when Create failed.
+// ListDetailed and with AllDetailed, each with a list of relationships, and deletes it, as
+// deleteTwice says. The lists never hold an instance of its seed of the same resource in another
+// tenant, whose key holds its key, so that only the filter of its tenant leaves that one out.
 func resourceInstanceLifecycle(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		resource := s.cfg.prefix.Key("sdk-instance-resource")
@@ -43,16 +36,7 @@ func resourceInstanceLifecycle(s *suite) func(t *testing.T) {
 			instances: []seed.Instance{other},
 		})
 		name := resource + ":" + key
-		var createdID string
-		self := func() string {
-			return "/v2/facts/" + url.PathEscape(s.env.ProjectID) + "/" + url.PathEscape(s.env.ID) +
-				"/resource_instances/" + url.PathEscape(cmp.Or(createdID, name))
-		}
-		s.ledger.Register("resource instance "+name,
-			func(ctx context.Context) error { return s.api.Remover(self())(ctx) },
-			func(ctx context.Context) error {
-				return s.api.Absence(self(), framework.AbsenceTimeout)(ctx)
-			})
+		s.register("facts", "resource_instances", name)
 		c := s.client(t, s.env.APIKey())
 		ctx := s.ctx(t)
 		created, err := c.ResourceInstances.Create(ctx, models.ResourceInstanceCreate{
@@ -62,7 +46,6 @@ func resourceInstanceLifecycle(s *suite) func(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Create of the instance %s: %v", name, err)
 		}
-		createdID = created.ID
 		if created.Key != key || created.Resource != resource || created.Tenant != tenant ||
 			created.ID == "" || created.EnvironmentID != s.env.ID ||
 			created.Attributes["run"] != key {
@@ -88,24 +71,12 @@ func resourceInstanceLifecycle(s *suite) func(t *testing.T) {
 			Search: []string{key},
 		}
 		listInstance(ctx, t, c, filters, created.ID, other.Key)
-		if err := c.ResourceInstances.Delete(ctx, name); err != nil {
-			t.Fatalf("Delete of the instance %s: %v", name, err)
-		}
-		gone := framework.Poll(ctx, framework.AbsenceTimeout, s.cfg.syncInterval,
-			func(ctx context.Context) (bool, error) {
+		s.deleteTwice(ctx, t, "the instance "+name,
+			func(ctx context.Context) error { return c.ResourceInstances.Delete(ctx, name) },
+			func(ctx context.Context) error {
 				_, err := c.ResourceInstances.Get(ctx, created.ID)
-				if errors.Is(err, permit.ErrNotFound) {
-					return true, nil
-				}
-				return false, err
+				return err
 			})
-		if gone != nil {
-			t.Fatalf("Get of the deleted instance %s: %v", created.ID, gone)
-		}
-		if err := c.ResourceInstances.Delete(ctx, created.ID); err != nil {
-			t.Errorf("Delete of the instance %s that is gone returned %v, want nil", created.ID,
-				err)
-		}
 	}
 }
 
@@ -127,59 +98,44 @@ func updateInstanceAttributes(ctx context.Context, t *testing.T, c *permit.Clien
 	}
 }
 
-// listInstance checks that the pages of List and ListDetailed with opts, filters that the
-// instance whose ID is id matches, hold the instance, the second with a list of relationships,
-// and that All and AllDetailed with opts yield it once each; and that none of them holds the
-// instance whose key is excluded, which the filters leave out.
+// listInstance checks that the page of List and that of ListDetailed with opts, filters that the
+// instance whose ID is id matches, and All and AllDetailed with opts, each hold the instance
+// alone, the detailed ones with a list of relationships, and so not the instance whose key is
+// excluded, which the filters leave out.
 func listInstance(ctx context.Context, t *testing.T, c *permit.Client,
 	opts *permit.ResourceInstancesListOptions, id, excluded string,
 ) {
 	t.Helper()
 	page, err := c.ResourceInstances.List(ctx, opts)
-	if err != nil || !slices.ContainsFunc(page.Data, func(i models.ResourceInstanceRead) bool {
-		return i.ID == id
-	}) || slices.ContainsFunc(page.Data, func(i models.ResourceInstanceRead) bool {
-		return i.Key == excluded
-	}) {
-		t.Errorf("List with the filters %+v returned %+v, %v; want a page with the instance %s "+
-			"and without %s", opts, page, err, id, excluded)
+	if err != nil {
+		t.Fatalf("List with the filters %+v: %v", opts, err)
 	}
-	detailed, err := c.ResourceInstances.ListDetailed(ctx, opts)
-	if err != nil || !slices.ContainsFunc(detailed.Data,
-		func(i models.ResourceInstanceDetailedRead) bool {
-			return i.ID == id && i.Relationships != nil
-		}) || slices.ContainsFunc(detailed.Data, func(i models.ResourceInstanceDetailedRead) bool {
-		return i.Key == excluded
-	}) {
-		t.Errorf("ListDetailed with the filters %+v returned %+v, %v; want a page with the "+
-			"instance %s and its relationships, and without %s", opts, detailed, err, id,
-			excluded)
+	all, err := allOf(c.ResourceInstances.All(ctx, opts))
+	if err != nil {
+		t.Fatalf("All with the filters %+v: %v", opts, err)
 	}
-	found, left := 0, 0
-	for instance, allErr := range c.ResourceInstances.All(ctx, opts) {
-		if allErr != nil {
-			t.Fatalf("All of the instances: %v", allErr)
-		}
-		if instance.ID == id {
-			found++
-		}
-		if instance.Key == excluded {
-			left++
+	for call, got := range map[string][]models.ResourceInstanceRead{
+		"List": page.Data, "All": all,
+	} {
+		if len(got) != 1 || got[0].ID != id {
+			t.Errorf("%s with the filters %+v returned %+v, want the instance %s alone, and not %s",
+				call, opts, got, id, excluded)
 		}
 	}
-	for instance, allErr := range c.ResourceInstances.AllDetailed(ctx, opts) {
-		if allErr != nil {
-			t.Fatalf("AllDetailed of the instances: %v", allErr)
-		}
-		if instance.ID == id && instance.Relationships != nil {
-			found++
-		}
-		if instance.Key == excluded {
-			left++
-		}
+	detailedPage, err := c.ResourceInstances.ListDetailed(ctx, opts)
+	if err != nil {
+		t.Fatalf("ListDetailed with the filters %+v: %v", opts, err)
 	}
-	if found != 2 || left != 0 {
-		t.Errorf("All and AllDetailed with the filters %+v yielded the instance %s %d times, "+
-			"want once each, and %s %d times, want never", opts, id, found, excluded, left)
+	allDetailed, err := allOf(c.ResourceInstances.AllDetailed(ctx, opts))
+	if err != nil {
+		t.Fatalf("AllDetailed with the filters %+v: %v", opts, err)
+	}
+	for call, got := range map[string][]models.ResourceInstanceDetailedRead{
+		"ListDetailed": detailedPage.Data, "AllDetailed": allDetailed,
+	} {
+		if len(got) != 1 || got[0].ID != id || got[0].Relationships == nil {
+			t.Errorf("%s with the filters %+v returned %+v, want the instance %s alone, with its "+
+				"relationships, and not %s", call, opts, got, id, excluded)
+		}
 	}
 }

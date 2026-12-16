@@ -4,14 +4,11 @@ package e2e
 
 import (
 	"context"
-	"errors"
-	"net/url"
 	"slices"
 	"testing"
 
 	permit "github.com/permitio/permit-golang/v2"
 	"github.com/permitio/permit-golang/v2/models"
-	"github.com/permitio/permit-golang/v2/tools/e2e/framework"
 )
 
 // headerSecret returns the secret of a proxy config of one header, X-Api-Key, whose value is
@@ -35,16 +32,12 @@ func headerValue(config *models.ProxyConfigRead) string {
 // auth mechanism, which the SDK sends as Headers, the mechanism of the secret, gets it by its key
 // and by its ID with the value of its header, lists a page of one config, finds it with All,
 // updates its name and its secret, which an update always sends, with another value of the
-// header and again no auth mechanism, deletes it, waits until a get matches ErrNotFound, and
-// deletes it again, which returns nil. The values of the header join the secrets that no Debug
-// log of the run may hold.
+// header and again no auth mechanism, and deletes it, as deleteTwice says. The values of the
+// header join the secrets that no Debug log of the run may hold.
 func proxyConfigLifecycle(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		key := s.cfg.prefix.Key("sdk-proxy")
-		self := "/v2/facts/" + url.PathEscape(s.env.ProjectID) + "/" + url.PathEscape(s.env.ID) +
-			"/proxy_configs/" + url.PathEscape(key)
-		s.ledger.Register("proxy config "+key, s.api.Remover(self),
-			s.api.Absence(self, framework.AbsenceTimeout))
+		s.register("facts", "proxy_configs", key)
 		first := s.cfg.prefix.Key("proxy-header-first")
 		second := s.cfg.prefix.Key("proxy-header-second")
 		s.secrets = append(s.secrets, first, second)
@@ -79,8 +72,12 @@ func proxyConfigLifecycle(s *suite) func(t *testing.T) {
 			t.Errorf("List of a page of one proxy config returned %+v, %v; want one config",
 				page, err)
 		}
-		if !listedProxyConfig(ctx, t, c, created.ID) {
-			t.Errorf("All did not list the proxy config %s", created.ID)
+		all, err := allOf(c.ProxyConfigs.All(ctx, nil))
+		if err != nil || !slices.ContainsFunc(all, func(p models.ProxyConfigRead) bool {
+			return p.ID == created.ID
+		}) {
+			t.Errorf("All listed %d proxy configs, %v; want %s among them", len(all), err,
+				created.ID)
 		}
 		updated, err := c.ProxyConfigs.Update(ctx, key, models.ProxyConfigUpdate{
 			Name: key + "-renamed", Secret: headerSecret(second),
@@ -94,36 +91,11 @@ func proxyConfigLifecycle(s *suite) func(t *testing.T) {
 				"%s-renamed, Headers and the header that it sent", updated.Name,
 				updated.AuthMechanism, updated.Secret, key)
 		}
-		if err := c.ProxyConfigs.Delete(ctx, key); err != nil {
-			t.Fatalf("Delete of the proxy config %s: %v", key, err)
-		}
-		gone := framework.Poll(ctx, framework.AbsenceTimeout, s.cfg.syncInterval,
-			func(ctx context.Context) (bool, error) {
+		s.deleteTwice(ctx, t, "the proxy config "+key,
+			func(ctx context.Context) error { return c.ProxyConfigs.Delete(ctx, key) },
+			func(ctx context.Context) error {
 				_, err := c.ProxyConfigs.Get(ctx, created.ID)
-				if errors.Is(err, permit.ErrNotFound) {
-					return true, nil
-				}
-				return false, err
+				return err
 			})
-		if gone != nil {
-			t.Fatalf("Get of the deleted proxy config %s: %v", created.ID, gone)
-		}
-		if err := c.ProxyConfigs.Delete(ctx, key); err != nil {
-			t.Errorf("Delete of the proxy config %s that is gone returned %v, want nil", key, err)
-		}
 	}
-}
-
-// listedProxyConfig reports whether All of c lists the proxy config whose ID is id, and fails t
-// when the iterator yields an error.
-func listedProxyConfig(ctx context.Context, t *testing.T, c *permit.Client, id string) bool {
-	t.Helper()
-	var ids []string
-	for config, err := range c.ProxyConfigs.All(ctx, nil) {
-		if err != nil {
-			t.Fatalf("All of the proxy configs: %v", err)
-		}
-		ids = append(ids, config.ID)
-	}
-	return slices.Contains(ids, id)
 }

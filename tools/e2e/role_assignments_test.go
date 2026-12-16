@@ -195,19 +195,13 @@ func listAssignments(ctx context.Context, t *testing.T, c *permit.Client,
 	if err != nil {
 		t.Fatalf("ListDetailed with %+v: %v", *opts, err)
 	}
-	var all []models.RoleAssignmentRead
-	for a, err := range c.RoleAssignments.All(ctx, opts) {
-		if err != nil {
-			t.Fatalf("All with %+v: %v", *opts, err)
-		}
-		all = append(all, a)
+	all, err := allOf(c.RoleAssignments.All(ctx, opts))
+	if err != nil {
+		t.Fatalf("All with %+v: %v", *opts, err)
 	}
-	var allDetailed []models.RoleAssignmentDetailedRead
-	for a, err := range c.RoleAssignments.AllDetailed(ctx, opts) {
-		if err != nil {
-			t.Fatalf("AllDetailed with %+v: %v", *opts, err)
-		}
-		allDetailed = append(allDetailed, a)
+	allDetailed, err := allOf(c.RoleAssignments.AllDetailed(ctx, opts))
+	if err != nil {
+		t.Fatalf("AllDetailed with %+v: %v", *opts, err)
 	}
 	for name, got := range map[string][]assigned{
 		"List":         sortedAssignments(page.Data, plainAssigned),

@@ -4,7 +4,6 @@ package e2e
 
 import (
 	"context"
-	"errors"
 	"iter"
 	"net/url"
 	"slices"
@@ -30,8 +29,8 @@ const (
 // and a second group in another tenant of its seed, gets the first, finds it alone in a page of
 // List and in All with the filter of its tenant, assigns it the users of its seed, reads them all
 // through AllUsers, groupPerPage users to a page, and through a first page of ListUsers, removes
-// one, which AllUsers then no longer yields, deletes the group, waits until a get of it matches
-// ErrNotFound, and deletes it again, which returns nil. The ledger deletes the second group.
+// one, which AllUsers then no longer yields, and deletes the group, as deleteTwice says. The
+// ledger deletes the second group.
 func groupLifecycle(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		key, tenant := s.cfg.prefix.Key("sdk-group"), s.cfg.prefix.Key("sdk-group-tenant")
@@ -67,23 +66,12 @@ func groupLifecycle(s *suite) func(t *testing.T) {
 			t.Fatalf("RemoveUser of the user %s from the group %s: %v", users[0], key, err)
 		}
 		checkGroupMembers(ctx, t, c, key, users[1:])
-		if err := c.Groups.Delete(ctx, key); err != nil {
-			t.Fatalf("Delete of the group %s: %v", key, err)
-		}
-		gone := framework.Poll(ctx, framework.AbsenceTimeout, s.cfg.syncInterval,
-			func(ctx context.Context) (bool, error) {
+		s.deleteTwice(ctx, t, "the group "+key,
+			func(ctx context.Context) error { return c.Groups.Delete(ctx, key) },
+			func(ctx context.Context) error {
 				_, err := c.Groups.Get(ctx, key)
-				if errors.Is(err, permit.ErrNotFound) {
-					return true, nil
-				}
-				return false, err
+				return err
 			})
-		if gone != nil {
-			t.Fatalf("Get of the deleted group %s: %v", key, gone)
-		}
-		if err := c.Groups.Delete(ctx, key); err != nil {
-			t.Errorf("Delete of the group %s that is gone returned %v, want nil", key, err)
-		}
 	}
 }
 
@@ -98,15 +86,10 @@ func checkListedGroup(ctx context.Context, t *testing.T, c *permit.Client, tenan
 		t.Errorf("List with the filter tenant=%s returned %+v, %v; want the group %s alone",
 			tenant, page, err, id)
 	}
-	var all []string
-	for g, err := range c.Groups.All(ctx, opts) {
-		if err != nil {
-			t.Fatalf("All with the filter tenant=%s: %v", tenant, err)
-		}
-		all = append(all, g.ID)
-	}
-	if len(all) != 1 || all[0] != id {
-		t.Errorf("All with the filter tenant=%s yielded %q, want %s alone", tenant, all, id)
+	all, err := allOf(c.Groups.All(ctx, opts))
+	if err != nil || len(all) != 1 || all[0].ID != id {
+		t.Errorf("All with the filter tenant=%s yielded %+v, %v; want %s alone", tenant, all, err,
+			id)
 	}
 }
 
@@ -119,16 +102,10 @@ func checkGroupMembers(ctx context.Context, t *testing.T, c *permit.Client, key 
 ) {
 	t.Helper()
 	opts := &permit.ListOptions{PerPage: groupPerPage}
-	var got []string
-	for user, err := range c.Groups.AllUsers(ctx, key, opts) {
-		if err != nil {
-			t.Fatalf("AllUsers of the group %s: %v", key, err)
-		}
-		got = append(got, user.Key)
-	}
-	if !slices.Equal(slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(want))) {
-		t.Errorf("AllUsers of the group %s yielded %d users %q, want the %d users %q", key,
-			len(got), got, len(want), want)
+	all, err := allOf(c.Groups.AllUsers(ctx, key, opts))
+	got := sortedKeys(all, func(u models.GroupUserReadSchema) string { return u.Key })
+	if err != nil || !slices.Equal(got, slices.Sorted(slices.Values(want))) {
+		t.Errorf("AllUsers of the group %s yielded the users %q, %v; want %q", key, got, err, want)
 	}
 	page, err := c.Groups.ListUsers(ctx, key, opts)
 	if err != nil || len(page.Data) != groupPerPage ||
@@ -287,14 +264,9 @@ func checkGroupList(t *testing.T, what string, seq iter.Seq2[models.GroupReadSch
 	want []string,
 ) {
 	t.Helper()
-	var got []string
-	for g, err := range seq {
-		if err != nil {
-			t.Fatalf("%s: %v", what, err)
-		}
-		got = append(got, g.GroupInstanceKey)
-	}
-	if !slices.Equal(slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(want))) {
-		t.Errorf("%s yielded the groups %q, want %q", what, got, want)
+	all, err := allOf(seq)
+	got := sortedKeys(all, func(g models.GroupReadSchema) string { return g.GroupInstanceKey })
+	if err != nil || !slices.Equal(got, slices.Sorted(slices.Values(want))) {
+		t.Errorf("%s yielded the groups %q, %v; want %q", what, got, err, want)
 	}
 }

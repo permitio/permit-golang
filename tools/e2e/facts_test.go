@@ -109,13 +109,13 @@ func factsThroughTheContainer(s *suite) func(t *testing.T) {
 		}
 		c := s.client(t, s.env.APIKey(), permit.WithFactsViaPDP())
 		ctx := s.ctx(t)
-		s.registerFact("tenants", tenant)
+		s.register("facts", "tenants", tenant)
 		created, err := c.Tenants.Create(ctx, models.TenantCreate{Key: tenant, Name: tenant})
 		if err != nil || created.Key != tenant {
 			t.Fatalf("Create of the tenant %s through the PDP container returned %+v, %v", tenant,
 				created, err)
 		}
-		s.registerUser(user, func() string { return "" })
+		s.register("facts", "users", user)
 		made, err := c.Users.Create(ctx, models.UserCreate{Key: user, Email: user + "@example.com"})
 		if err != nil || made.Key != user {
 			t.Fatalf("Create of the user %s through the PDP container returned %+v, %v", user,
@@ -129,7 +129,7 @@ func factsThroughTheContainer(s *suite) func(t *testing.T) {
 				"last name Lovelace", user, updated, err)
 		}
 		assignAndUnassign(ctx, t, c, user, models.UserRoleCreate{Role: role, Tenant: tenant})
-		s.registerUser(synced, func() string { return "" })
+		s.register("facts", "users", synced)
 		result, err := c.Users.Sync(ctx, models.UserCreate{Key: synced})
 		if err != nil || result.User.Key != synced {
 			t.Errorf("Sync of the new user %s through the PDP container returned %+v, %v", synced,
@@ -151,7 +151,7 @@ func factsInstancesAndTuple(ctx context.Context, t *testing.T, s *suite, c *perm
 	t.Helper()
 	for _, name := range []string{tuple.Subject, tuple.Object} {
 		resource, key, _ := strings.Cut(name, ":")
-		s.registerFact("resource_instances", name)
+		s.register("facts", "resource_instances", name)
 		got, err := c.ResourceInstances.Create(ctx, models.ResourceInstanceCreate{
 			Key: key, Resource: resource, Tenant: tuple.Tenant,
 		})

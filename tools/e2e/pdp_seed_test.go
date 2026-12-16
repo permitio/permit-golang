@@ -321,14 +321,3 @@ func (l *requestLog) to(path string) []sent {
 	}
 	return list
 }
-
-// sortedKeys returns the keys of tenants, sorted, as the PDP lists tenants in an order of its
-// own.
-func sortedKeys[T any](tenants []T, key func(T) string) []string {
-	keys := make([]string, len(tenants))
-	for i, tenant := range tenants {
-		keys[i] = key(tenant)
-	}
-	slices.Sort(keys)
-	return keys
-}

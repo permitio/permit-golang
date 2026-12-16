@@ -3,10 +3,7 @@
 package e2e
 
 import (
-	"cmp"
 	"context"
-	"errors"
-	"net/url"
 	"slices"
 	"strconv"
 	"sync/atomic"
@@ -16,24 +13,8 @@ import (
 	permit "github.com/permitio/permit-golang/v2"
 	"github.com/permitio/permit-golang/v2/internal/testkit/concurrent"
 	"github.com/permitio/permit-golang/v2/models"
-	"github.com/permitio/permit-golang/v2/tools/e2e/framework"
 	"github.com/permitio/permit-golang/v2/tools/e2e/framework/seed"
 )
-
-// registerUser registers the teardown of the user key with the suite's ledger, before the
-// request that creates it: a deletion of the user by the ID that id returns once it holds one,
-// and else by its key, and the check that the user is gone.
-func (s *suite) registerUser(key string, id func() string) {
-	self := func() string {
-		return "/v2/facts/" + url.PathEscape(s.env.ProjectID) + "/" + url.PathEscape(s.env.ID) +
-			"/users/" + url.PathEscape(cmp.Or(id(), key))
-	}
-	s.ledger.Register("user "+key,
-		func(ctx context.Context) error { return s.api.Remover(self())(ctx) },
-		func(ctx context.Context) error {
-			return s.api.Absence(self(), framework.AbsenceTimeout)(ctx)
-		})
-}
 
 // userLifecycle checks the calls of the users with the environment-level API key of the scratch
 // environment, and no WithScope, so that the client acts on the environment of its key, on users
@@ -42,10 +23,7 @@ func (s *suite) registerUser(key string, id func() string) {
 // key and by its ID, finds it in a page of List that searches for its email and filters by its
 // role, and with All, changes it with Update, which removes its first name with null, assigns
 // it a second role of its seed in the tenant and removes that role again, as assignAndUnassign
-// says, deletes it, waits until a get of its ID matches ErrNotFound, and deletes it again, which
-// returns nil. It syncs a second user twice: the first sync creates it, and the second, which
-// leaves its first name and its attributes out, replaces it, so that a get returns the user
-// without them.
+// says, and deletes it, as deleteTwice says. It syncs a second user twice, as syncTwice says.
 func userLifecycle(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		key, synced := s.cfg.prefix.Key("sdk-user"), s.cfg.prefix.Key("sdk-synced-user")
@@ -54,9 +32,8 @@ func userLifecycle(s *suite) func(t *testing.T) {
 		s.seed(t, world{
 			roles: []seed.Role{{Key: role}, {Key: assigned}}, tenants: []string{tenant},
 		})
-		var createdID string
-		s.registerUser(key, func() string { return createdID })
-		s.registerUser(synced, func() string { return "" })
+		s.register("facts", "users", key)
+		s.register("facts", "users", synced)
 		c := s.client(t, s.env.APIKey())
 		ctx := s.ctx(t)
 		email := key + "@example.com"
@@ -68,7 +45,6 @@ func userLifecycle(s *suite) func(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Create of the user %s: %v", key, err)
 		}
-		createdID = created.ID
 		if created.Key != key || created.ID == "" || created.EnvironmentID != s.env.ID ||
 			created.Attributes["run"] != key {
 			t.Fatalf("Create returned the user %q (ID %q) of the environment %q with the "+
@@ -98,23 +74,12 @@ func userLifecycle(s *suite) func(t *testing.T) {
 		}
 		assignAndUnassign(ctx, t, c, key, models.UserRoleCreate{Role: assigned, Tenant: tenant})
 		syncTwice(ctx, t, c, synced)
-		if err := c.Users.Delete(ctx, key); err != nil {
-			t.Fatalf("Delete of the user %s: %v", key, err)
-		}
-		gone := framework.Poll(ctx, framework.AbsenceTimeout, s.cfg.syncInterval,
-			func(ctx context.Context) (bool, error) {
+		s.deleteTwice(ctx, t, "the user "+key,
+			func(ctx context.Context) error { return c.Users.Delete(ctx, key) },
+			func(ctx context.Context) error {
 				_, err := c.Users.Get(ctx, created.ID)
-				if errors.Is(err, permit.ErrNotFound) {
-					return true, nil
-				}
-				return false, err
+				return err
 			})
-		if gone != nil {
-			t.Fatalf("Get of the deleted user %s: %v", created.ID, gone)
-		}
-		if err := c.Users.Delete(ctx, created.ID); err != nil {
-			t.Errorf("Delete of the user %s that is gone returned %v, want nil", created.ID, err)
-		}
 	}
 }
 
@@ -124,24 +89,16 @@ func listUser(ctx context.Context, t *testing.T, c *permit.Client, opts *permit.
 	id string,
 ) {
 	t.Helper()
+	isUser := func(u models.UserRead) bool { return u.ID == id }
 	page, err := c.Users.List(ctx, opts)
-	if err != nil || !slices.ContainsFunc(page.Data, func(u models.UserRead) bool {
-		return u.ID == id
-	}) {
+	if err != nil || !slices.ContainsFunc(page.Data, isUser) {
 		t.Errorf("List with the search %q and the role %q returned %+v, %v; want a page with "+
 			"the user %s", opts.Search, opts.Role, page, err, id)
 	}
-	found := 0
-	for user, allErr := range c.Users.All(ctx, nil) {
-		if allErr != nil {
-			t.Fatalf("All of the users: %v", allErr)
-		}
-		if user.ID == id {
-			found++
-		}
-	}
-	if found != 1 {
-		t.Errorf("All yielded the user %s %d times, want once", id, found)
+	all, err := allOf(c.Users.All(ctx, nil))
+	found := slices.DeleteFunc(all, func(u models.UserRead) bool { return !isUser(u) })
+	if err != nil || len(found) != 1 {
+		t.Errorf("All yielded the user %s %d times, %v; want once", id, len(found), err)
 	}
 }
 
@@ -231,7 +188,7 @@ const concurrentSyncs = 10
 func concurrentSyncOfANewUser(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		key := s.cfg.prefix.Key("sdk-concurrent-user")
-		s.registerUser(key, func() string { return "" })
+		s.register("facts", "users", key)
 		c := s.client(t, s.env.APIKey())
 		ctx := s.ctx(t)
 		var created atomic.Int32

@@ -1,6 +1,8 @@
 package permit_test
 
 import (
+	"context"
+	"net"
 	"net/http"
 	"os"
 	"testing"
@@ -23,12 +25,37 @@ var (
 	exampleAPIKey string
 )
 
+// resetConnectionsOnClose makes a client reset its connections when it closes them. Each test has
+// servers of its own, so a connection that closes in order would keep its port busy for some time
+// after the test, and a few runs of the package would leave the machine without a free port. The
+// transport of each client is a copy of http.DefaultTransport.
+func resetConnectionsOnClose() {
+	transport, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		panic("http.DefaultTransport is not an *http.Transport")
+	}
+	dial := transport.DialContext
+	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		conn, err := dial(ctx, network, address)
+		if err != nil {
+			return nil, err
+		}
+		if tcp, ok := conn.(*net.TCPConn); ok {
+			if err := tcp.SetLinger(0); err != nil {
+				return nil, err
+			}
+		}
+		return conn, nil
+	}
+}
+
 // TestMain starts the mockpermit servers of the Examples and runs the tests. When the
 // environment variable PERMIT_API_COVERAGE_RECORD names a file, it also writes the record of the
 // requests that the tests send to the mockpermit servers there, with the session trailer, for
 // tools/cmd/apicoverage; CONTRIBUTING.md ("API coverage") says how to run it. The servers of the
 // Examples do not write to the record.
 func TestMain(m *testing.M) {
+	resetConnectionsOnClose()
 	servers := mockpermit.StartExample()
 	exampleAPIURL, examplePDPURL = servers.API.URL, servers.PDP.URL
 	exampleAPIKey = mockpermit.APIKey

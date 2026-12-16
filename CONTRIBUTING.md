@@ -369,14 +369,15 @@ required are breaking changes. When you intend one, describe it in `CHANGELOG.md
 ### API reference
 
 The API reference is the documentation on
-[pkg.go.dev](https://pkg.go.dev/github.com/permitio/permit-golang/v2). `doc_test.go` fails on an
-exported identifier without a doc comment, on a doc link such as `[Client.Users]` that does not
-resolve, and on a service type or a decision method without an Example. Link a package outside the
-module and the standard library with a URL.
+[pkg.go.dev](https://pkg.go.dev/github.com/permitio/permit-golang/v2). golangci-lint fails on an
+exported type, function or method without a doc comment. `doc_test.go` fails on a struct field or
+an interface method without one, on a deprecation, on a doc link such as `[Client.Users]` that does
+not resolve, and on a service type or a decision method without an Example. Link a package outside
+the module and the standard library with a URL.
 
-`readme_test.go` compiles each Go block of `README.md` that follows a `<!-- compile -->` line, and
-fails on one that drops an error. Mark every block that shows a whole program. It also checks the
-tables, the Go versions and the error that `README.md` quotes.
+`readme_test.go` type-checks each Go block of `README.md` and `MIGRATION.md`, and fails on a whole
+program that drops an error. It also checks the tables, the Go versions and the error that
+`README.md` quotes.
 
 ### Spec snapshots
 

@@ -27,7 +27,6 @@ This program creates the user alice in the environment of the API key, or replac
 exists, asks the PDP whether she may read the document doc-1 in the tenant tenant-a, and closes
 the client:
 
-<!-- compile -->
 ```go
 package main
 
@@ -114,7 +113,6 @@ when the configuration breaks a rule, such as a URL without `http://` or `https:
 names the option or the environment variable, and never holds the API key. A client prints its
 settings with `[REDACTED]` in place of the key:
 
-<!-- compile -->
 ```go
 package main
 
@@ -208,7 +206,6 @@ applies to every connection of the client, and `New` keeps a copy of it. The res
 own `*http.Client` stays as the [configuration](#configuration) describes it: it attempts HTTP/2,
 uses the proxy that the environment names, and `client.Close` closes its connections.
 
-<!-- compile -->
 ```go
 package main
 
@@ -368,7 +365,6 @@ before the request reaches them has the body of its other routes. A reply in 200
 not hold what the call reads is an error that matches `permit.ErrMalformedDecision`, as for the
 other decisions.
 
-<!-- compile -->
 ```go
 package main
 
@@ -476,7 +472,6 @@ as `-1`, makes it wait without a limit, until the write reaches its policy or th
 `WithAPITimeout`, or the deadline of its context ends the call. `New` returns an error that matches
 `permit.ErrInvalidConfig` for `WithWaitForSync` without `WithFactsViaPDP`.
 
-<!-- compile -->
 ```go
 package main
 
@@ -575,7 +570,6 @@ it. `client.Close` closes the connections and ends the calls of every client tha
 `client.WithScope` returned, which then return an error that matches `permit.ErrClosed`; `Close` of
 a client that `client.WithScope` returned ends its own calls only.
 
-<!-- compile -->
 ```go
 package main
 
@@ -620,7 +614,6 @@ Without `WithScope`, call `client.Scope` after `New` to look up the scope of the
 check the key, at once rather than with the first call that needs them. With `WithScope`,
 `client.Scope` returns what the option gives and sends no request.
 
-<!-- compile -->
 ```go
 package main
 
@@ -677,7 +670,6 @@ whether it comes sooner or later. A call that runs out of time returns an error 
 `permit.ErrInvalidConfig`. The client keeps its timeouts to itself: it does not change the
 `Timeout` of an `*http.Client` that `WithHTTPClient` gives.
 
-<!-- compile -->
 ```go
 package main
 
@@ -761,7 +753,6 @@ key answers; a 501 of the cloud PDP, which does not decide on ABAC or ReBAC poli
 check that the PDP answers with no decisions, as a PDP container older than 0.9.0 does before its
 policy has loaded.
 
-<!-- compile -->
 ```go
 package main
 
@@ -826,7 +817,6 @@ iterator reads on past it. It never stops because a page holds fewer items than 
 The searches of `client.AuthZEN` page by token instead, as [The AuthZEN API](#the-authzen-api)
 says. When a request fails, the iterator yields the error once and stops:
 
-<!-- compile -->
 ```go
 package main
 
@@ -871,7 +861,6 @@ handler keeps the lines at its level:
 - at `slog.LevelWarn`, a warning from `New` when the API URL uses `http://` to a host that is not
   loopback, and when `WithFactsViaPDP` is given with the URL of the cloud PDP.
 
-<!-- compile -->
 ```go
 package main
 

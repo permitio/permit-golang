@@ -673,7 +673,7 @@ requires: it fails unless every job it needs succeeded, or was not selected for 
 
 | Job | What it does |
 | --- | --- |
-| `prek` | Checks the workflows with cicheck, runs every git hook on every file through `.github/scripts/prek-count.sh`, and on a pull request checks the message of each of its commits through `.github/scripts/commits-check.sh`. |
+| `prek` | Checks the workflows with cicheck, runs every git hook on every file through `.github/scripts/prek-count.sh`, and on a pull request runs the hooks once more as `prek-upstream` does, and checks the message of each of its commits through `.github/scripts/commits-check.sh`. |
 | `test` | Runs the tests of both modules, the [end-to-end dry run](#end-to-end-tests), the dry run of the [upgrade test](#the-upgrade-test) and the tests of the scanner of the migration skill in `skills/permit-golang-v2-migration` with the race detector, offline, and checks their output with checkgotest. Five legs: Go 1.26.0, the minimum, on the dependency versions that `go.mod` and `go.sum` pin; and the newest patch of Go 1.26 and of Go 1.27 that is at least 7 days old, on those versions and on the newest version of every dependency. Each leg checks that it runs the Go version it names, and fails when the tests of `tools/scripts` take longer than `SCRIPTS_TEST_SECONDS`, 150 seconds: half the 5-minute `-timeout` that [AGENTS.md](AGENTS.md) gives `go test` in both modules, so that a slowdown shows before the tests time out. Then the benchmarks of the root package run 100 times each, so that each compiles and runs. |
 | `crossbuild` | Builds the SDK for linux, darwin and windows on amd64 and arm64. |
 | `consumer` | Vets and tests `consumer/`, offline, and checks the test output with checkgotest; see [Consumer checks and the module zip](#consumer-checks-and-the-module-zip). |
@@ -687,6 +687,8 @@ requires: it fails unless every job it needs succeeded, or was not selected for 
 | `dependency-review` | Pull requests only: fails when the pull request adds a dependency with a known vulnerability of high or critical severity; see [Secret scan and dependency review](#secret-scan-and-dependency-review). |
 | `api-surface` | Pull requests only: checks that `MIGRATION.md` covers the v1 API while the base is v1, and otherwise fails on a breaking change to the API without the `breaking` label; see [Public surface and migration](#public-surface-and-migration). |
 | `release-dryrun` | Pull requests only: the checks of a release that need no release, on the pull request's head, through `.github/scripts/release-dryrun.sh`, offline. It never tags, creates a release or reads a secret; see [Checking a release](#checking-a-release). |
+| `security-scan-pr` | Pull requests only: the [security scan](#scheduled-scans-and-alerts), TruffleHog included, without its secrets: it does not read the Dependabot alerts, and it counts each finding in the history as new. It posts nothing. |
+| `spec-drift-pr` | Pull requests only: the checks of `spec-drift`, through `.github/scripts/spec-drift-report.sh`. A difference adds a notice and passes; a check that did not complete fails. |
 | `prek-upstream` | Weekly: runs every hook with prek's built-in versions of the pre-commit-hooks hooks and with the upstream hooks (`PREK_NO_FAST_PATH=1`), and fails when they report a hook differently. |
 | `mutation (weekly)` | Weekly: mutation tests of every Go file of both modules, of `tools/upgrade` and of `skills/permit-golang-v2-migration`, with no threshold; it reports the efficacy in the job summary, uploads what mutationgate printed as the artifact `mutation-report`, and fails only when the run does not complete. |
 | `mutation-weekly-notify` | After `mutation (weekly)`, whatever its result: posts each module's efficacy and count of mutants that lived to Slack, or that the tests did not complete and why, with `.github/scripts/mutation-slack.ts`; see [Slack messages](#slack-messages). |
@@ -708,8 +710,8 @@ Which jobs a run selects depends on its mode:
 - A pull request into any branch and a push to `master` run the pull request checks: `prek`,
   `test`, `crossbuild`, `consumer`, `docs`, `zipcheck`, `api-coverage`, `vuln`, `secrets` and
   `slack-scripts`. A
-  pull request runs `mutation`, `dependency-review`, `api-surface` and `release-dryrun` too, and a
-  push to `master` runs `bench`, `bench-notify`, `e2e`, `e2e-latest` and `e2e-cloudpdp`.
+  pull request runs `mutation`, `dependency-review`, `api-surface`, `release-dryrun`,
+  `security-scan-pr` and `spec-drift-pr` too, and a push to `master` runs `bench`, `bench-notify`, `e2e`, `e2e-latest` and `e2e-cloudpdp`.
 - A manual run (`workflow_dispatch`) takes a mode: `pr` runs the pull request checks, `weekly` the
   weekly jobs, `security` the security scan, the tag watchdog and the post of their results, and
   `e2e` the end-to-end jobs.
@@ -727,6 +729,22 @@ Which jobs a run selects depends on its mode:
   that the end-to-end jobs left behind, deletes them once an admin turns that on, and posts what
   it found to Slack; see [Leftover scratch environments](#leftover-scratch-environments).
 
+A pull request does not run every job, as some need a secret, hours or a published release. For each
+of them, `PULL_REQUEST_CHECKS` in the step of `CI` names the job that checks the same on a pull
+request, does a dry run of it or runs its tests, and cicheck fails when one has no entry:
+
+| Not on a pull request | What a pull request runs |
+| --- | --- |
+| `prek-upstream`, `security-scan`, `spec-drift` | `prek`, `security-scan-pr`, `spec-drift-pr` |
+| `mutation (weekly)` | `mutation`, on the changed lines |
+| `tag-watchdog` | `test`: the tests of releasecheck and of `watchdog-read.sh` |
+| `bench` | `test`: each benchmark 100 times, and the tests of benchreport |
+| `e2e`, `e2e-latest`, `e2e-cloudpdp` | `test`: the dry run. `e2e-pr.yml` runs them against Permit, except on a pull request from a fork or from Dependabot |
+| the jobs that post to Slack | `slack-scripts`: each message, and the step that posts it |
+
+Outside `ci.yml`, `release-dryrun` covers `release.yml`, and `test` runs the tests of the scripts and
+programs of `gitleaks-history.yml` and `scratch-env-sweep.yml`.
+
 The `CI` job fails when a job it needs failed or was cancelled, or was skipped in a run that
 selects it, and passes a job that the run does not select. Four lists in its step change that:
 `PULL_REQUEST_JOBS` run on pull requests only, each job in `SCHEDULED_JOBS` (`job:mode`) is
@@ -739,7 +757,7 @@ the mode, event or cron is unknown.
 
 When you add a job, add it to `CI`'s `needs` and change `EXPECTED_JOBS`; when it runs only on
 pull requests, on a cron, as an end-to-end job or as an advisory check, add it to the list for
-that. Give the job the
+that, and when no pull request runs it, add it to `PULL_REQUEST_CHECKS`. Give the job the
 `if:` of its kind, exactly as `ci.yml` writes it:
 
 - a pull request check, advisory or not:

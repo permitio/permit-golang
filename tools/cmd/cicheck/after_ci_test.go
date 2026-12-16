@@ -37,7 +37,7 @@ func TestCheckJobAfterCI(t *testing.T) {
 				"needs.ci.result != 'success'\n"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: .github/workflows/ci.yml:75: job notify needs CI, so it runs after CI " +
+				"cicheck: .github/workflows/ci.yml:76: job notify needs CI, so it runs after CI " +
 					"to report a failure, and its if: must be " + wantIf + "\n",
 			},
 		},
@@ -59,7 +59,7 @@ func TestCheckJobAfterCI(t *testing.T) {
 				"inputs.mode == 'release'\n"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: .github/workflows/ci.yml:75: job notify needs CI, so it runs after CI " +
+				"cicheck: .github/workflows/ci.yml:76: job notify needs CI, so it runs after CI " +
 					"to report a failure, and its if: must be " + wantIf + "\n",
 			},
 		},

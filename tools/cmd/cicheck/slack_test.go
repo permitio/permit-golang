@@ -83,7 +83,7 @@ func TestCheckSlackPosts(t *testing.T) {
 				"        id: post\n        continue-on-error: true\n"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: .github/workflows/ci.yml:86: the step runs a Slack script with " +
+				"cicheck: .github/workflows/ci.yml:87: the step runs a Slack script with " +
 					"continue-on-error, which would turn a post that Slack refused into a pass\n",
 			},
 		},
@@ -93,7 +93,7 @@ func TestCheckSlackPosts(t *testing.T) {
 				"    timeout-minutes: 5\n    continue-on-error: true\n"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: .github/workflows/ci.yml:75: job notify runs a Slack script with " +
+				"cicheck: .github/workflows/ci.yml:76: job notify runs a Slack script with " +
 					"continue-on-error, which would turn a post that Slack refused into a pass\n",
 			},
 		},
@@ -103,7 +103,7 @@ func TestCheckSlackPosts(t *testing.T) {
 				"    if: failure() && !inputs.mode"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: .github/workflows/ci.yml:75: job notify posts to Slack after the jobs " +
+				"cicheck: .github/workflows/ci.yml:76: job notify posts to Slack after the jobs " +
 					"it needs, so its if: must start with always(), to post after a cancelled " +
 					"run too\n",
 			},
@@ -113,7 +113,7 @@ func TestCheckSlackPosts(t *testing.T) {
 			changes:  withSlackJob("        id: post\n", "        id: slack\n"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: .github/workflows/ci.yml:75: job notify runs a Slack script in a step " +
+				"cicheck: .github/workflows/ci.yml:76: job notify runs a Slack script in a step " +
 					"without the id post; give that step id: post, which its last step reads\n",
 			},
 		},
@@ -123,7 +123,7 @@ func TestCheckSlackPosts(t *testing.T) {
 				"        id: post\n", "", 1)),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: .github/workflows/ci.yml:75: job notify runs a Slack script in 2 " +
+				"cicheck: .github/workflows/ci.yml:76: job notify runs a Slack script in 2 " +
 					"steps; post from one step, with the id post\n",
 			},
 		},
@@ -132,7 +132,7 @@ func TestCheckSlackPosts(t *testing.T) {
 			changes:  withSlackJob(fallback, ""),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: .github/workflows/ci.yml:75: job notify posts to Slack, so its last " +
+				"cicheck: .github/workflows/ci.yml:76: job notify posts to Slack, so its last " +
 					"step must be \"Post that the run failed\", which posts when the script did " +
 					"not\n",
 			},
@@ -151,7 +151,7 @@ func TestCheckSlackPosts(t *testing.T) {
 				"        if: ${{ always() && steps.post.outcome == 'failure' }}\n"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: .github/workflows/ci.yml:98: \"Post that the run failed\" needs the " +
+				"cicheck: .github/workflows/ci.yml:99: \"Post that the run failed\" needs the " +
 					"if: ${{ always() && steps.post.outcome != 'success' }}, so it posts " +
 					"whenever the script's post did not succeed\n",
 			},
@@ -162,7 +162,7 @@ func TestCheckSlackPosts(t *testing.T) {
 				fallbackIf+"        continue-on-error: true\n"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: .github/workflows/ci.yml:98: \"Post that the run failed\" has " +
+				"cicheck: .github/workflows/ci.yml:99: \"Post that the run failed\" has " +
 					"continue-on-error, which would turn a post that Slack refused into a pass\n",
 			},
 		},
@@ -172,7 +172,7 @@ func TestCheckSlackPosts(t *testing.T) {
 				"          set -euo pipefail\n          .github/scripts/wrap.sh\n"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: .github/workflows/ci.yml:98: \"Post that the run failed\" reads " +
+				"cicheck: .github/workflows/ci.yml:99: \"Post that the run failed\" reads " +
 					".github/ or uses an action; it must need nothing that the checkout brings, " +
 					"as it posts when the checkout failed too\n",
 			},
@@ -208,7 +208,7 @@ func TestCheckSlackPosts(t *testing.T) {
 				"          WEBHOOK: ${{ secrets.PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL }}\n"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: .github/workflows/ci.yml:98: \"Post that the run failed\" must post " +
+				"cicheck: .github/workflows/ci.yml:99: \"Post that the run failed\" must post " +
 					"to the webhook of the script's post: its WEBHOOK, and the post's " +
 					"PERMITIO_RND_SLACK_WEBHOOK_URL, must both be " +
 					"${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}\n",
@@ -220,7 +220,7 @@ func TestCheckSlackPosts(t *testing.T) {
 				"          SECRET_NAME: OTHER_WEBHOOK\n"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: .github/workflows/ci.yml:98: \"Post that the run failed\" sets " +
+				"cicheck: .github/workflows/ci.yml:99: \"Post that the run failed\" sets " +
 					"SECRET_NAME to \"OTHER_WEBHOOK\"; name " + rndWebhook + " or " +
 					securityWebhook + "\n",
 			},
@@ -231,7 +231,7 @@ func TestCheckSlackPosts(t *testing.T) {
 				"      - name: Checkout\n        if: success()\n"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: .github/workflows/ci.yml:81: the steps of a job that posts to Slack " +
+				"cicheck: .github/workflows/ci.yml:82: the steps of a job that posts to Slack " +
 					"need an if: that starts with always(), such as ${{ always() }}, so the post " +
 					"runs whatever came before\n",
 			},
@@ -242,7 +242,7 @@ func TestCheckSlackPosts(t *testing.T) {
 				"      - name: Checkout\n        if: ${{ failure() && always() }}\n"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: .github/workflows/ci.yml:81: the steps of a job that posts to Slack",
+				"cicheck: .github/workflows/ci.yml:82: the steps of a job that posts to Slack",
 			},
 		},
 		{
@@ -250,7 +250,7 @@ func TestCheckSlackPosts(t *testing.T) {
 			changes:  withSlackJob("ci-failure-slack.ts", "ci-failures-slack.ts"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: .github/workflows/ci.yml:86: the step runs " +
+				"cicheck: .github/workflows/ci.yml:87: the step runs " +
 					".github/scripts/ci-failures-slack.ts, which does not exist\n",
 			},
 		},
@@ -261,7 +261,7 @@ func TestCheckSlackPosts(t *testing.T) {
 					"          node .github/scripts/bench-slack.ts\n"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: .github/workflows/ci.yml:86: the step runs " +
+				"cicheck: .github/workflows/ci.yml:87: the step runs " +
 					".github/scripts/bench-slack.ts, which does not exist\n",
 			},
 		},
@@ -358,6 +358,8 @@ func TestCheckSlackResultJob(t *testing.T) {
 			inCI("needs: [test, weekly]", "needs: [test, weekly, weekly-notify]"),
 			inCI("EXPECTED_JOBS: 2", "EXPECTED_JOBS: 3"),
 			inCI("SCHEDULED_JOBS: weekly:weekly", scheduled),
+			inCI("PULL_REQUEST_CHECKS: weekly:test",
+				"PULL_REQUEST_CHECKS: weekly:test weekly-notify:test"),
 		}
 	}
 	tests := []checkCase{
@@ -370,7 +372,7 @@ func TestCheckSlackResultJob(t *testing.T) {
 			changes:  withResultJob(resultIf, "    if: "+weeklyIf+"\n"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: .github/workflows/ci.yml:75: job weekly-notify posts to Slack the " +
+				"cicheck: .github/workflows/ci.yml:76: job weekly-notify posts to Slack the " +
 					"result of the jobs it needs, so its if: must be always() && (<their if:>), " +
 					"to post in the runs that select them, a cancelled run included\n",
 			},
@@ -383,7 +385,7 @@ func TestCheckSlackResultJob(t *testing.T) {
 				inCI("ADVISORY_JOBS: \"\"", "ADVISORY_JOBS: weekly-notify")),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: .github/workflows/ci.yml:75: job weekly-notify posts the result of job " +
+				"cicheck: .github/workflows/ci.yml:76: job weekly-notify posts the result of job " +
 					"weekly, so the if: inside its always() && (...) must be that job's: " +
 					weeklyIf + "\n",
 			},
@@ -394,7 +396,8 @@ func TestCheckSlackResultJob(t *testing.T) {
 				"      (!inputs.mode && (github.event_name == 'pull_request' || "+
 				"github.event_name == 'push'))\n      || inputs.mode == 'pr' || "+
 				"inputs.mode == 'release'\n"),
-				inCI(scheduled, "SCHEDULED_JOBS: weekly:weekly")),
+				inCI(scheduled, "SCHEDULED_JOBS: weekly:weekly"),
+				inCI("weekly:test weekly-notify:test", "weekly:test")),
 			wantExit: exitPassed,
 		},
 		{
@@ -403,7 +406,7 @@ func TestCheckSlackResultJob(t *testing.T) {
 				scheduled, "SCHEDULED_JOBS: weekly:weekly")),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: .github/workflows/ci.yml:75: job weekly-notify's if: depends on the " +
+				"cicheck: .github/workflows/ci.yml:76: job weekly-notify's if: depends on the " +
 					"schedule; list it in SCHEDULED_JOBS as weekly-notify:<mode>",
 			},
 		},
@@ -463,6 +466,8 @@ func withInJobPost(from, to string) []change {
 		"EXPECTED_JOBS: 2\n", "EXPECTED_JOBS: 4\n",
 		"SCHEDULED_JOBS: weekly:weekly\n",
 		"SCHEDULED_JOBS: weekly:weekly security-scan:weekly notify:weekly\n",
+		"PULL_REQUEST_CHECKS: weekly:test\n",
+		"PULL_REQUEST_CHECKS: weekly:test security-scan:test notify:test\n",
 	).Replace(validWorkflow)
 	return []change{
 		{file: ciYML, to: workflow + strings.Replace(inJobScan+notify, from, to, 1)},

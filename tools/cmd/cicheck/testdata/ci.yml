@@ -69,6 +69,7 @@ jobs:
         env:
           EXPECTED_JOBS: 2
           SCHEDULED_JOBS: weekly:weekly
+          PULL_REQUEST_CHECKS: weekly:test
           PULL_REQUEST_JOBS: ""
           ADVISORY_JOBS: ""
         run: .github/scripts/wrap.sh

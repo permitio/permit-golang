@@ -100,7 +100,8 @@ env:
 
 jobs:
   # Checks the workflows with cicheck, runs every hook in .pre-commit-config.yaml on every file,
-  # and on a pull request checks the message of each of its commits. setup-go installs the
+  # and on a pull request checks the message of each of its commits. A pull request runs the hooks
+  # once more with the upstream hooks, as the weekly prek-upstream job does. setup-go installs the
   # toolchain line of go.mod; the hooks that build Go programs use it. zizmor runs its online
   # audits with GH_TOKEN.
   prek:
@@ -137,7 +138,9 @@ jobs:
       - name: Run the hooks
         env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/prek-count.sh
+          UPSTREAM: >-
+            ${{ !inputs.mode && github.event_name == 'pull_request' && '--upstream' || '' }}
+        run: .github/scripts/prek-count.sh ${UPSTREAM:+"$UPSTREAM"}
       # The commits of a pull request only. A check on a push to master could only turn master
       # red after the merge, and master is never rewritten: a rebase merge keeps the commits
       # checked here, and a maintainer who squashes writes the message to the same rules.
@@ -1011,6 +1014,32 @@ jobs:
           trap - EXIT
           node .github/scripts/security-slack.ts
 
+  # Pull requests only: the scan of security-scan, TruffleHog included, so that a change that
+  # breaks it shows before the merge. It runs in no environment and reads no secret, as a pull
+  # request may come from a fork, so it doesn't read the Dependabot alerts, and it counts each
+  # finding in the history as new. Findings are reported and pass; a source that did not complete
+  # fails the job, and so does a secret that TruffleHog verified. The log gives the count of
+  # verified secrets only: to see where one is, run the script on a clone with LOCATIONS_FILE set.
+  security-scan-pr:
+    name: security-scan (pull request)
+    if: >-
+      !inputs.mode && github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Scan and report
+        run: .github/scripts/security-scan.sh --trufflehog run
+
   # Twice a week (SECURITY_CRON) and in the security mode: .github/workflows/tag-watchdog.yml,
   # which checks that the release rules published every version tag, whatever its commit. Its
   # result is a part of security-notify's message; the called run posts nothing. A push of a tag
@@ -1295,6 +1324,29 @@ jobs:
             ${{ runner.temp }}/models.txt
           if-no-files-found: warn
           overwrite: true
+
+  # Pull requests only: the checks of spec-drift, through .github/scripts/spec-drift-report.sh. A
+  # published spec can change at any time, whatever the pull request changes, so a difference adds
+  # a notice and passes, and spec-drift fails on it weekly. A check that did not complete fails the
+  # job.
+  spec-drift-pr:
+    name: spec-drift (pull request)
+    if: >-
+      !inputs.mode && github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Compare the live specs with the snapshots and the models
+        run: .github/scripts/spec-drift-report.sh "$RUNNER_TEMP"
 
   # After spec-drift, whatever its result, the run cancelled included:
   # .github/scripts/spec-drift-slack.ts posts to the R&D channel, PERMITIO_RND_SLACK_WEBHOOK_URL,
@@ -2024,6 +2076,8 @@ jobs:
       - dependency-review
       - api-surface
       - release-dryrun
+      - security-scan-pr
+      - spec-drift-pr
       - prek-upstream
       - mutation-weekly
       - mutation-weekly-notify
@@ -2051,13 +2105,21 @@ jobs:
           EVENT: ${{ github.event_name }}
           INPUT_MODE: ${{ inputs.mode }}
           SCHEDULE: ${{ github.event.schedule }}
-          EXPECTED_JOBS: 27
-          PULL_REQUEST_JOBS: mutation dependency-review api-surface release-dryrun
+          EXPECTED_JOBS: 29
+          PULL_REQUEST_JOBS: >-
+            mutation dependency-review api-surface release-dryrun security-scan-pr spec-drift-pr
           SCHEDULED_JOBS: >-
             prek-upstream:weekly mutation-weekly:weekly mutation-weekly-notify:weekly
             security-scan:security tag-watchdog:security security-notify:security
             spec-drift:weekly spec-drift-notify:weekly bench:weekly bench-notify:weekly
           E2E_JOBS: e2e e2e-latest e2e-cloudpdp
+          # For each job above that no pull request runs, the job that checks the same on a pull
+          # request, does a dry run of it or runs its tests. cicheck reads it.
+          PULL_REQUEST_CHECKS: >-
+            prek-upstream:prek mutation-weekly:mutation mutation-weekly-notify:slack-scripts
+            security-scan:security-scan-pr tag-watchdog:test security-notify:slack-scripts
+            spec-drift:spec-drift-pr spec-drift-notify:slack-scripts bench:test
+            bench-notify:slack-scripts e2e:test e2e-latest:test e2e-cloudpdp:test
           ADVISORY_JOBS: bench bench-notify e2e-latest e2e-cloudpdp
         run: .github/scripts/ci-aggregate.sh
 

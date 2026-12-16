@@ -18,7 +18,10 @@
 //     if: is always(), its needs lists every other job of that workflow but the jobs that need
 //     CI, and a step's env sets EXPECTED_JOBS to the number of jobs it needs. PULL_REQUEST_JOBS,
 //     E2E_JOBS and ADVISORY_JOBS name only jobs CI needs, as does SCHEDULED_JOBS, whose entries
-//     are job:mode.
+//     are job:mode. PULL_REQUEST_CHECKS has one entry, job:check, for each job in SCHEDULED_JOBS
+//     and E2E_JOBS, which no pull request of this workflow runs, and for no other job: check is
+//     a job that pull requests run, which checks the same, does a dry run of it or runs its
+//     tests, so that a change that breaks the job shows before the merge.
 //   - A job that needs CI runs after it, to post when CI did not pass on a push, the run
 //     cancelled included: its if: is always() && !inputs.mode && github.event_name == 'push' &&
 //     needs.ci.result != 'success', and CI does not need it.
@@ -1919,6 +1922,7 @@ func (c *checker) checkCI(w workflow, jobs []pair, env map[string]envVar) {
 			}, env)
 		}
 	}
+	c.checkPullRequestChecks(position{w.path, line}, stepEnv, needs, scheduled, e2e)
 	// legJobs holds the end-to-end job of each leg.
 	legJobs := map[string]string{}
 	for _, job := range jobs {
@@ -2590,6 +2594,50 @@ func (c *checker) listedJobs(path string, line int, env *yaml.Node, list string,
 		listed[name] = true
 	}
 	return listed
+}
+
+// position is a line of a workflow.
+type position struct {
+	path string
+	line int
+}
+
+// checkPullRequestChecks checks PULL_REQUEST_CHECKS in env, the env of CI's step: one entry,
+// job:check, for each job in scheduled and e2e, the jobs that no pull request runs, where check is
+// another job that CI needs.
+func (c *checker) checkPullRequestChecks(at position, env *yaml.Node,
+	needs, scheduled, e2e map[string]bool,
+) {
+	const list = "PULL_REQUEST_CHECKS"
+	checked := map[string]bool{}
+	value, _ := scalar(field(env, list))
+	for entry := range strings.FieldsSeq(value) {
+		name, check, _ := strings.Cut(entry, ":")
+		switch {
+		case name == "" || check == "":
+			c.add(at.path, at.line, "%s entry %q is not job:check", list, entry)
+			continue
+		case !scheduled[name] && !e2e[name]:
+			c.add(at.path, at.line, "%s names %s, which is in neither SCHEDULED_JOBS nor E2E_JOBS",
+				list, name)
+		case checked[name]:
+			c.add(at.path, at.line, "%s names %s twice", list, name)
+		case !needs[check]:
+			c.add(at.path, at.line, "%s gives job %s the check %s, which CI does not need", list,
+				name, check)
+		case scheduled[check] || e2e[check]:
+			c.add(at.path, at.line, "%s gives job %s the check %s, which no pull request runs",
+				list, name, check)
+		}
+		checked[name] = true
+	}
+	for _, name := range slices.Sorted(maps.Keys(needs)) {
+		if (scheduled[name] || e2e[name]) && !checked[name] {
+			c.add(at.path, at.line, "job %s does not run on pull requests, so %s must name the "+
+				"job that checks the same on a pull request, does a dry run of it or runs its "+
+				"tests, as %s:<job>", name, list, name)
+		}
+	}
 }
 
 // checkGateIf checks the if: of a job of the CI workflow outside SCHEDULED_JOBS, cond as jobConds

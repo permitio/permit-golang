@@ -265,6 +265,7 @@ func TestCheck(t *testing.T) {
 				inCI("needs: [test, weekly]", "needs: test"),
 				inCI("EXPECTED_JOBS: 2", "EXPECTED_JOBS: 1"),
 				inCI(scheduledJobs, `SCHEDULED_JOBS: ""`),
+				inCI("PULL_REQUEST_CHECKS: weekly:test", `PULL_REQUEST_CHECKS: ""`),
 			},
 			wantExit: exitPassed,
 		},
@@ -558,7 +559,7 @@ func TestCheck(t *testing.T) {
 			changes:  []change{inCI(ciRun, ciRun+"      - run: gitleaks git \\\n")},
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: .github/workflows/ci.yml:75: " + notWrapped,
+				"cicheck: .github/workflows/ci.yml:76: " + notWrapped,
 			},
 		},
 		{
@@ -706,7 +707,7 @@ func TestCheck(t *testing.T) {
 					"bin/gitleaks git\n"),
 			},
 			wantExit:   exitFailed,
-			wantStdout: []string{"cicheck: .github/workflows/ci.yml:74: " + notWrapped},
+			wantStdout: []string{"cicheck: .github/workflows/ci.yml:75: " + notWrapped},
 		},
 		{
 			name: "a script call with plain and quoted arguments",
@@ -1315,7 +1316,7 @@ func TestCheck(t *testing.T) {
 			name:       "a script call followed by " + after,
 			changes:    []change{inCI(ciRun, "        run: .github/scripts/wrap.sh "+after+"\n")},
 			wantExit:   exitFailed,
-			wantStdout: []string{"cicheck: .github/workflows/ci.yml:74: " + notWrapped},
+			wantStdout: []string{"cicheck: .github/workflows/ci.yml:75: " + notWrapped},
 		})
 	}
 	for _, tt := range tests {

@@ -136,6 +136,7 @@ func withE2E(from, to string) []change {
 	return []change{
 		inCI("needs: [test, weekly]", "needs: [test, weekly, e2e]"),
 		inCI("EXPECTED_JOBS: 2", "EXPECTED_JOBS: 3"),
+		inCI("PULL_REQUEST_CHECKS: weekly:test", "PULL_REQUEST_CHECKS: weekly:test e2e:test"),
 		inCI(`ADVISORY_JOBS: ""`, "E2E_JOBS: e2e\n          ADVISORY_JOBS: \"\""),
 		{file: ".github/scripts/e2e-env.sh", to: validScript},
 		{file: ".github/scripts/pdp-up.sh", to: validScript},
@@ -175,7 +176,7 @@ func TestCheckE2E(t *testing.T) {
 				"checkgotest\" \\\n"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: " + ciE2E + ":76: job e2e is in E2E_JOBS with the leg pinned, so a " +
+				"cicheck: " + ciE2E + ":77: job e2e is in E2E_JOBS with the leg pinned, so a " +
 					"step of it runs checkgotest with -require-file tools/e2e/required.txt, " +
 					"which fails a run that did not run and pass each test of that file\n",
 			},
@@ -200,7 +201,7 @@ func TestCheckE2E(t *testing.T) {
 			changes:  withE2E("      LEG: pinned\n", "      LEG: latest\n"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: " + ciE2E + ":76: job e2e is the end-to-end job with the pinned PDP, " +
+				"cicheck: " + ciE2E + ":77: job e2e is the end-to-end job with the pinned PDP, " +
 					"which a push to master and a release require, so its env: sets LEG to " +
 					"pinned, not latest\n",
 			},
@@ -210,7 +211,7 @@ func TestCheckE2E(t *testing.T) {
 			changes:  withE2E(pinnedPDP, "permitio/pdp-v2:0.9.16"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: " + ciE2E + ":93: job e2e starts the PDP image permitio/pdp-v2:0.9.16" +
+				"cicheck: " + ciE2E + ":94: job e2e starts the PDP image permitio/pdp-v2:0.9.16" +
 					imageRule,
 			},
 		},
@@ -220,7 +221,7 @@ func TestCheckE2E(t *testing.T) {
 				"permitio/pdp-v2@sha256:"+strings.Repeat("0", 64)),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: " + ciE2E + ":93: job e2e starts the PDP image permitio/pdp-v2@sha256:" +
+				"cicheck: " + ciE2E + ":94: job e2e starts the PDP image permitio/pdp-v2@sha256:" +
 					strings.Repeat("0", 64) + imageRule,
 			},
 		},
@@ -229,7 +230,7 @@ func TestCheckE2E(t *testing.T) {
 			changes:  withE2E("        env:\n          PDP_IMAGE: "+pinnedPDP+"\n", ""),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: " + ciE2E + ":90: job e2e starts the PDP without a PDP_IMAGE; an " +
+				"cicheck: " + ciE2E + ":91: job e2e starts the PDP without a PDP_IMAGE; an " +
 					"end-to-end job runs a release of the PDP by its tag, pinned by digest: " +
 					"<image>:<tag>@sha256:<64 hex digits>\n",
 			},
@@ -277,7 +278,7 @@ func TestCheckE2E(t *testing.T) {
 				"        continue-on-error: true\n"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: " + ciE2E + ":112: job e2e deletes its scratch environment in a step " +
+				"cicheck: " + ciE2E + ":113: job e2e deletes its scratch environment in a step " +
 					"whose if: is not always(), so a failed or cancelled step before it would " +
 					"leave the environment behind\n",
 			},
@@ -294,7 +295,7 @@ func TestCheckE2E(t *testing.T) {
 			changes:  withE2E(deleteStep, ""),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: " + ciE2E + ":76: job e2e creates a scratch environment with " +
+				"cicheck: " + ciE2E + ":77: job e2e creates a scratch environment with " +
 					"e2e-env.sh create, so its last step deletes it with scratchenvs delete, " +
 					"under if: always()\n",
 			},
@@ -305,9 +306,9 @@ func TestCheckE2E(t *testing.T) {
 				"        if: always()\n        run: .github/scripts/e2e-env.sh delete pinned\n"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: " + ciE2E + ":76: job e2e creates a scratch environment with " +
+				"cicheck: " + ciE2E + ":77: job e2e creates a scratch environment with " +
 					"e2e-env.sh create, so its last step deletes it with scratchenvs delete",
-				"cicheck: " + ciE2E + ":112: a step under if: always() runs neither a cleanup " +
+				"cicheck: " + ciE2E + ":113: a step under if: always() runs neither a cleanup " +
 					"nor a Slack post, so a cancelled run would still run it; use if: " +
 					"!cancelled() instead\n",
 				"cicheck: rules that do not hold: 2\n",
@@ -318,7 +319,7 @@ func TestCheckE2E(t *testing.T) {
 			changes:  withE2E("        continue-on-error: true\n", ""),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: " + ciE2E + ":112: job e2e deletes its scratch environment in a step " +
+				"cicheck: " + ciE2E + ":113: job e2e deletes its scratch environment in a step " +
 					"without continue-on-error: true; a leak is a warning, which the daily " +
 					"sweep follows up, and does not fail the job\n",
 			},
@@ -335,7 +336,7 @@ func TestCheckE2E(t *testing.T) {
 			changes:  withE2E("        timeout-minutes: 5\n", ""),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: " + ciE2E + ":112: job e2e deletes its scratch environment in a step " +
+				"cicheck: " + ciE2E + ":113: job e2e deletes its scratch environment in a step " +
 					"without a timeout-minutes of at least 4, a whole number: scratchenvs gives " +
 					"an environment 3 minutes, and the step builds it first\n",
 			},
@@ -363,7 +364,7 @@ func TestCheckE2E(t *testing.T) {
 			changes:  withE2E(specStep+deleteStep, deleteStep+specStep),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: " + ciE2E + ":105: job e2e deletes its scratch environment in a step " +
+				"cicheck: " + ciE2E + ":106: job e2e deletes its scratch environment in a step " +
 					"that is not its last, so a step after it could still use the environment, " +
 					"or create what nothing deletes\n",
 			},
@@ -373,7 +374,7 @@ func TestCheckE2E(t *testing.T) {
 			changes:  withE2E(deleteCall, "          \"$RUNNER_TEMP/scratchenvs\" delete\n"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: " + ciE2E + ":112: job e2e deletes its scratch environment without " +
+				"cicheck: " + ciE2E + ":113: job e2e deletes its scratch environment without " +
 					"-leg \"$LEG\", the job's leg, which names the environment\n",
 			},
 		},
@@ -395,7 +396,7 @@ func TestCheckE2E(t *testing.T) {
 			changes:  withE2E(specStep, ""),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: " + ciE2E + ":76: job e2e starts the PDP container, so a step after " +
+				"cicheck: " + ciE2E + ":77: job e2e starts the PDP container, so a step after " +
 					"the one that starts it runs specsnap -check-pdp with the if: " +
 					"!cancelled() && steps.<id>.outcome == 'success', where <id> is that step's " +
 					"id:, which compares the PDP's spec with tools/specs/pdp-container.json; on " +
@@ -408,7 +409,7 @@ func TestCheckE2E(t *testing.T) {
 			changes:  withE2E(specCall, candidateSpecCall),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: " + ciE2E + ":76: job e2e starts the PDP container, so a step after " +
+				"cicheck: " + ciE2E + ":77: job e2e starts the PDP container, so a step after " +
 					"the one that starts it runs specsnap -check-pdp",
 			},
 		},
@@ -439,7 +440,7 @@ func TestCheckE2E(t *testing.T) {
 				"if: ${{ steps.pdp.outcome"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: " + ciE2E + ":105: job e2e checks the PDP's spec in a step whose if: " +
+				"cicheck: " + ciE2E + ":106: job e2e checks the PDP's spec in a step whose if: " +
 					"is not !cancelled() && steps.<id>.outcome == 'success', where <id> is the " +
 					"id: of the step that starts the PDP, \"pdp\", so the check would not run " +
 					"when the tests fail, or would run without a PDP\n",
@@ -460,7 +461,7 @@ func TestCheckE2E(t *testing.T) {
 			changes:  withE2E("        id: pdp\n", ""),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: " + ciE2E + ":104: job e2e checks the PDP's spec in a step whose if: " +
+				"cicheck: " + ciE2E + ":105: job e2e checks the PDP's spec in a step whose if: " +
 					"is not !cancelled() && steps.<id>.outcome == 'success', where <id> is the " +
 					"id: of the step that starts the PDP, \"\", so",
 			},
@@ -469,7 +470,7 @@ func TestCheckE2E(t *testing.T) {
 			name:    "an e2e job reading the secret outside the integration environment",
 			changes: withE2E("    environment: integration\n", ""), wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: " + ciE2E + ":87: job e2e reads the secret " +
+				"cicheck: " + ciE2E + ":88: job e2e reads the secret " +
 					"PERMITIO_SDK_CI_PROJECT_API_KEY outside the integration environment; give " +
 					"it environment: integration",
 			},
@@ -497,7 +498,7 @@ func TestCheckE2E(t *testing.T) {
 					"inputs.mode == 'release'\n"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: " + ciE2E + ":76: job e2e is in E2E_JOBS, so its if: must be " +
+				"cicheck: " + ciE2E + ":77: job e2e is in E2E_JOBS, so its if: must be " +
 					"(!inputs.mode && github.event_name == 'push') || inputs.mode == 'e2e' || " +
 					"inputs.mode == 'release'\n",
 			},
@@ -507,7 +508,7 @@ func TestCheckE2E(t *testing.T) {
 			changes:  append(withE2E("", ""), inCI("E2E_JOBS: e2e", `E2E_JOBS: ""`)),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: " + ciE2E + ":76: job e2e runs in the integration environment, so " +
+				"cicheck: " + ciE2E + ":77: job e2e runs in the integration environment, so " +
 					"list it in E2E_JOBS, whose if: keeps it off this workflow's pull requests",
 			},
 		},
@@ -524,7 +525,7 @@ func TestCheckE2E(t *testing.T) {
 				"${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: " + ciE2E + ":89: job e2e runs in the integration environment and " +
+				"cicheck: " + ciE2E + ":90: job e2e runs in the integration environment and " +
 					"reads the secret PERMITIO_RND_SLACK_WEBHOOK_URL; read only the secret " +
 					"PERMITIO_SDK_CI_PROJECT_API_KEY there\n",
 			},
@@ -874,7 +875,7 @@ func TestCheckSecrets(t *testing.T) {
 				"    env:\n      LEG: pinned\n      KEY: "+keyRead+"\n"),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: " + ciE2E + ":85: job e2e reads the secret " +
+				"cicheck: " + ciE2E + ":86: job e2e reads the secret " +
 					"PERMITIO_SDK_CI_PROJECT_API_KEY in its env:; read it only in the env: of a " +
 					"step that calls the Permit API, so that only that step gets it\n",
 			},
@@ -913,7 +914,7 @@ func TestCheckSecrets(t *testing.T) {
 				inTest("KEY: ${{ secrets.PERMIT_E2E_PROJECT_KEY }}")),
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"cicheck: " + ciE2E + ":89: job e2e reads secrets.PERMIT_E2E_PROJECT_KEY, which " +
+				"cicheck: " + ciE2E + ":90: job e2e reads secrets.PERMIT_E2E_PROJECT_KEY, which " +
 					"no workflow may read: the end-to-end jobs read the organization secret " +
 					"PERMITIO_SDK_CI_PROJECT_API_KEY\n",
 				retired("secrets.PERMIT_E2E_PROJECT_KEY", "the end-to-end jobs read the "+
@@ -1188,6 +1189,7 @@ func withLegs(t *testing.T, job, from, to string) []change {
 			"needs: [test, weekly, e2e, e2e-latest, e2e-cloudpdp]"),
 		inCI("EXPECTED_JOBS: 3", "EXPECTED_JOBS: 5"),
 		inCI("E2E_JOBS: e2e\n", "E2E_JOBS: e2e e2e-latest e2e-cloudpdp\n"),
+		inCI("weekly:test e2e:test", "weekly:test e2e:test e2e-latest:test e2e-cloudpdp:test"),
 		inCI(`ADVISORY_JOBS: ""`, "ADVISORY_JOBS: e2e-latest e2e-cloudpdp"),
 		inCI(deleteCall, deleteCall+jobs[latestJob]+jobs[cloudJob]))
 }
@@ -1252,19 +1254,19 @@ func TestCheckE2ELegs(t *testing.T) {
 		{
 			name: "the cloud leg that checks the list of the PDP container",
 			job:  cloudJob, from: cloudList, to: "-require-file tools/e2e/required.txt ",
-			wantExit: exitFailed, wantStdout: []string{at + "167: " + cloudMsg},
+			wantExit: exitFailed, wantStdout: []string{at + "168: " + cloudMsg},
 		},
 		{
 			name: "the cloud leg without a list of required tests",
 			job:  cloudJob, from: cloudList, to: "",
-			wantExit: exitFailed, wantStdout: []string{at + "167: " + cloudMsg},
+			wantExit: exitFailed, wantStdout: []string{at + "168: " + cloudMsg},
 		},
 		{
 			name: "the latest leg that checks the list of the cloud PDP", job: latestJob,
 			from: "-require-file tools/e2e/required.txt",
 			to:   "-require-file tools/e2e/required-cloudpdp.txt", wantExit: exitFailed,
 			wantStdout: []string{
-				at + "121: job e2e-latest is in E2E_JOBS with the leg latest, so a step of it " +
+				at + "122: job e2e-latest is in E2E_JOBS with the leg latest, so a step of it " +
 					"runs checkgotest with -require-file tools/e2e/required.txt",
 			},
 		},
@@ -1274,14 +1276,14 @@ func TestCheckE2ELegs(t *testing.T) {
 				"-require-file tools/e2e/required-cloudpdp.txt \\\n")},
 			wantExit: exitFailed,
 			wantStdout: []string{
-				at + "76: job e2e is in E2E_JOBS with the leg pinned, so a step of it runs " +
+				at + "77: job e2e is in E2E_JOBS with the leg pinned, so a step of it runs " +
 					"checkgotest with -require-file tools/e2e/required.txt",
 			},
 		},
 		{
 			name: "a leg without LEG",
 			job:  cloudJob, from: "    env:\n      LEG: cloudpdp\n", to: "",
-			wantExit: exitFailed, wantStdout: []string{at + "167: job e2e-cloudpdp " + legMsg},
+			wantExit: exitFailed, wantStdout: []string{at + "168: job e2e-cloudpdp " + legMsg},
 		},
 		{
 			name: "a leg from a matrix",
@@ -1291,18 +1293,18 @@ func TestCheckE2ELegs(t *testing.T) {
 		{
 			name: "a leg renamed",
 			job:  latestJob, from: "LEG: latest", to: "LEG: newest",
-			wantExit: exitFailed, wantStdout: []string{at + "121: job e2e-latest " + legMsg},
+			wantExit: exitFailed, wantStdout: []string{at + "122: job e2e-latest " + legMsg},
 		},
 		{
 			name: "a leg of 17 characters",
 			job:  cloudJob, from: "LEG: cloudpdp", to: "LEG: abcdefghijklmnopq",
-			wantExit: exitFailed, wantStdout: []string{at + "167: job e2e-cloudpdp " + legMsg},
+			wantExit: exitFailed, wantStdout: []string{at + "168: job e2e-cloudpdp " + legMsg},
 		},
 		{
 			name: "two jobs of the leg pinned",
 			job:  latestJob, from: "LEG: latest", to: "LEG: pinned", wantExit: exitFailed,
 			wantStdout: []string{
-				at + "121: job e2e-latest sets LEG to pinned, which job e2e sets too; each leg " +
+				at + "122: job e2e-latest sets LEG to pinned, which job e2e sets too; each leg " +
 					"needs a scratch environment of its own, as e2e-env.sh names it by the leg\n",
 			},
 		},
@@ -1315,7 +1317,7 @@ func TestCheckE2ELegs(t *testing.T) {
 			name: "a leg that does not run the end-to-end tests",
 			job:  cloudJob, from: goTestLine, to: "", wantExit: exitFailed,
 			wantStdout: []string{
-				at + "167: job e2e-cloudpdp is in E2E_JOBS with the leg cloudpdp, so a step of " +
+				at + "168: job e2e-cloudpdp is in E2E_JOBS with the leg cloudpdp, so a step of " +
 					"it runs the end-to-end tests, go test on ./e2e, with -e2e.leg \"$LEG\"\n",
 			},
 		},
@@ -1324,7 +1326,7 @@ func TestCheckE2ELegs(t *testing.T) {
 			job:  cloudJob, from: "./e2e -args", to: "./cmd/checkgotest -args",
 			wantExit: exitFailed,
 			wantStdout: []string{
-				at + "167: job e2e-cloudpdp is in E2E_JOBS with the leg cloudpdp, so a step of " +
+				at + "168: job e2e-cloudpdp is in E2E_JOBS with the leg cloudpdp, so a step of " +
 					"it runs the end-to-end tests, go test on ./e2e, with -e2e.leg \"$LEG\"\n",
 			},
 		},
@@ -1332,7 +1334,7 @@ func TestCheckE2ELegs(t *testing.T) {
 			name: "a leg's tests without -e2e.leg",
 			job:  cloudJob, from: " -args " + legArg, to: "", wantExit: exitFailed,
 			wantStdout: []string{
-				at + "183: job e2e-cloudpdp runs the end-to-end tests without -e2e.leg, so with " +
+				at + "184: job e2e-cloudpdp runs the end-to-end tests without -e2e.leg, so with " +
 					"the leg pinned" + legArgMsg,
 			},
 		},
@@ -1340,7 +1342,7 @@ func TestCheckE2ELegs(t *testing.T) {
 			name: "a leg's tests with the leg of another job",
 			job:  latestJob, from: legArg, to: "-e2e.leg pinned", wantExit: exitFailed,
 			wantStdout: []string{
-				at + "142: job e2e-latest runs the end-to-end tests with -e2e.leg pinned" +
+				at + "143: job e2e-latest runs the end-to-end tests with -e2e.leg pinned" +
 					legArgMsg,
 			},
 		},
@@ -1363,7 +1365,7 @@ func TestCheckE2ELegs(t *testing.T) {
 			job:  cloudJob, from: cloudURL, to: "PERMIT_PDP_URL: http://127.0.0.1:7766",
 			wantExit: exitFailed,
 			wantStdout: []string{
-				at + "185: job e2e-cloudpdp runs the end-to-end tests with the PERMIT_PDP_URL " +
+				at + "186: job e2e-cloudpdp runs the end-to-end tests with the PERMIT_PDP_URL " +
 					"http://127.0.0.1:7766, " + cloudPDPMsg,
 			},
 		},
@@ -1371,7 +1373,7 @@ func TestCheckE2ELegs(t *testing.T) {
 			name: "the cloud leg without a PERMIT_PDP_URL",
 			job:  cloudJob, from: cloudPDPEnv, to: "", wantExit: exitFailed,
 			wantStdout: []string{
-				at + "183: job e2e-cloudpdp runs the end-to-end tests without a PERMIT_PDP_URL, " +
+				at + "184: job e2e-cloudpdp runs the end-to-end tests without a PERMIT_PDP_URL, " +
 					"so the SDK's clients would call its default, http://localhost:7766, " +
 					cloudPDPMsg,
 			},
@@ -1381,7 +1383,7 @@ func TestCheckE2ELegs(t *testing.T) {
 			job:  latestJob, from: "PERMIT_PDP_URL: http://127.0.0.1:7766", to: cloudURL,
 			wantExit: exitFailed,
 			wantStdout: []string{
-				at + "144: job e2e-latest runs the end-to-end tests with the PERMIT_PDP_URL " +
+				at + "145: job e2e-latest runs the end-to-end tests with the PERMIT_PDP_URL " +
 					"https://cloudpdp.api.permit.io, but the clients of the leg latest call the " +
 					"PDP container that pdp-up.sh starts, at http://127.0.0.1:7766\n",
 			},
@@ -1393,7 +1395,7 @@ func TestCheckE2ELegs(t *testing.T) {
 			}},
 			wantExit: exitFailed,
 			wantStdout: []string{
-				at + "185: job e2e-cloudpdp runs the end-to-end tests with the PERMIT_PDP_URL " +
+				at + "186: job e2e-cloudpdp runs the end-to-end tests with the PERMIT_PDP_URL " +
 					"https://cloudpdp.api.permit.io, but the clients of the leg cloudpdp call " +
 					"the cloud PDP, at https://pdp.example.com, the origin",
 			},
@@ -1405,7 +1407,7 @@ func TestCheckE2ELegs(t *testing.T) {
 				"          " + latestPDP + "\n        run: .github/scripts/pdp-up.sh up\n" +
 				testStep,
 			wantStdout: []string{
-				at + "183: job e2e-cloudpdp runs the leg cloudpdp, whose clients call the cloud " +
+				at + "184: job e2e-cloudpdp runs the leg cloudpdp, whose clients call the cloud " +
 					"PDP, so it starts no PDP container with pdp-up.sh up\n",
 			},
 		},
@@ -1441,7 +1443,7 @@ func TestCheckE2ELegs(t *testing.T) {
 			name: "the cloud leg reading the secret outside the integration environment",
 			job:  cloudJob, from: noDeploy, to: "", wantExit: exitFailed,
 			wantStdout: []string{
-				at + "178: job e2e-cloudpdp reads the secret PERMITIO_SDK_CI_PROJECT_API_KEY " +
+				at + "179: job e2e-cloudpdp reads the secret PERMITIO_SDK_CI_PROJECT_API_KEY " +
 					"outside the integration environment",
 			},
 		},
@@ -1449,7 +1451,7 @@ func TestCheckE2ELegs(t *testing.T) {
 			name: "the cloud leg deletes its environment without always()",
 			job:  cloudJob, from: deleteIf, to: deleteNoIf, wantExit: exitFailed,
 			wantStdout: []string{
-				at + "192: job e2e-cloudpdp deletes its scratch environment in a step whose " +
+				at + "193: job e2e-cloudpdp deletes its scratch environment in a step whose " +
 					"if: is not always(), so a failed or cancelled step before it would leave " +
 					"the environment behind\n",
 			},
@@ -1464,20 +1466,20 @@ func TestCheckE2ELegs(t *testing.T) {
 			name: "the latest leg by its tag without a digest",
 			job:  latestJob, from: latestPDP, to: "PDP_IMAGE: permitio/pdp-v2:0.9.17",
 			wantExit:   exitFailed,
-			wantStdout: []string{at + "140: " + latestMsg + "permitio/pdp-v2:0.9.17" + imageRule},
+			wantStdout: []string{at + "141: " + latestMsg + "permitio/pdp-v2:0.9.17" + imageRule},
 		},
 		{
 			name: "the latest leg by the tag latest",
 			job:  latestJob, from: latestPDP, to: "PDP_IMAGE: permitio/pdp-v2:latest",
 			wantExit:   exitFailed,
-			wantStdout: []string{at + "140: " + latestMsg + "permitio/pdp-v2:latest" + imageRule},
+			wantStdout: []string{at + "141: " + latestMsg + "permitio/pdp-v2:latest" + imageRule},
 		},
 		{
 			name: "the latest leg by the tag latest pinned by digest",
 			job:  latestJob, from: latestPDP, to: "PDP_IMAGE: " + latestPinned,
 			wantExit: exitFailed,
 			wantStdout: []string{
-				at + "140: " + latestMsg + latestPinned + ", whose tag latest names no " +
+				at + "141: " + latestMsg + latestPinned + ", whose tag latest names no " +
 					"release; an end-to-end job runs a release of the PDP by its tag, pinned " +
 					"by digest\n",
 			},
@@ -1510,7 +1512,7 @@ func TestCheckE2ELegs(t *testing.T) {
 			job:  latestJob, from: "        env:\n          " + latestPDP + "\n", to: "",
 			wantExit: exitFailed,
 			wantStdout: []string{
-				at + "137: job e2e-latest starts the PDP without a PDP_IMAGE; an end-to-end job " +
+				at + "138: job e2e-latest starts the PDP without a PDP_IMAGE; an end-to-end job " +
 					"runs a release of the PDP by its tag, pinned by digest: " +
 					"<image>:<tag>@sha256:<64 hex digits>\n",
 			},
@@ -1536,7 +1538,7 @@ func TestCheckE2ELegs(t *testing.T) {
 				inCI("ADVISORY_JOBS: e2e-latest e2e-cloudpdp", "ADVISORY_JOBS: e2e-cloudpdp"),
 			},
 			wantExit:   exitFailed,
-			wantStdout: []string{at + "121: job e2e-latest runs the leg latest" + unpinnedMsg},
+			wantStdout: []string{at + "122: job e2e-latest runs the leg latest" + unpinnedMsg},
 		},
 		{
 			name: "the cloud leg outside ADVISORY_JOBS",
@@ -1544,13 +1546,13 @@ func TestCheckE2ELegs(t *testing.T) {
 				inCI("ADVISORY_JOBS: e2e-latest e2e-cloudpdp", "ADVISORY_JOBS: e2e-latest"),
 			},
 			wantExit:   exitFailed,
-			wantStdout: []string{at + "167: job e2e-cloudpdp runs the leg cloudpdp" + unpinnedMsg},
+			wantStdout: []string{at + "168: job e2e-cloudpdp runs the leg cloudpdp" + unpinnedMsg},
 		},
 		{
 			name: "the latest leg without the spec check",
 			job:  latestJob, from: candidateSpecStep, to: "", wantExit: exitFailed,
 			wantStdout: []string{
-				at + "121: job e2e-latest starts the PDP container, so a step after the one " +
+				at + "122: job e2e-latest starts the PDP container, so a step after the one " +
 					"that starts it runs specsnap -check-pdp",
 			},
 		},
@@ -1569,7 +1571,7 @@ func TestCheckE2ELegs(t *testing.T) {
 			name: "the cloud leg uploads its request record",
 			job:  cloudJob, from: deleteStep, to: uploadStep + deleteStep, wantExit: exitFailed,
 			wantStdout: []string{
-				at + "192: job e2e-cloudpdp runs the leg cloudpdp, so it uploads no artifact: " +
+				at + "193: job e2e-cloudpdp runs the leg cloudpdp, so it uploads no artifact: " +
 					"its request record must stay out of the API coverage, as its one request " +
 					"to POST /allowed_url gets a 404 from a PDP that does not serve that route\n",
 			},
@@ -1581,12 +1583,12 @@ func TestCheckE2ELegs(t *testing.T) {
 		{
 			name: "an advisory leg that makes a deployment",
 			job:  cloudJob, from: noDeploy, to: "    environment: integration\n",
-			wantExit: exitFailed, wantStdout: []string{at + "167: job e2e-cloudpdp " + deployMsg},
+			wantExit: exitFailed, wantStdout: []string{at + "168: job e2e-cloudpdp " + deployMsg},
 		},
 		{
 			name: "an advisory leg with deployment: true",
 			job:  latestJob, from: "deployment: false", to: "deployment: true",
-			wantExit: exitFailed, wantStdout: []string{at + "121: job e2e-latest " + deployMsg},
+			wantExit: exitFailed, wantStdout: []string{at + "122: job e2e-latest " + deployMsg},
 		},
 		{
 			name: "an advisory leg whose deployment is an expression", job: latestJob,

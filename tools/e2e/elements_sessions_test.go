@@ -24,9 +24,12 @@ func (s *suite) loginSession(ctx context.Context, t *testing.T, c *permit.Client
 	login, err := c.Elements.LoginAs(ctx, models.UserLoginRequestInput{
 		UserID: user, TenantID: tenant,
 	})
-	if err != nil || login.Error != "" || login.ElementBearerToken.Value() == "" {
-		t.Fatalf("LoginAs of the user %s in the tenant %s returned %v and the error %q, want a "+
-			"login with a bearer token", user, tenant, err, login.Error)
+	if err != nil {
+		t.Fatalf("LoginAs of the user %s in the tenant %s: %v", user, tenant, err)
+	}
+	if login.Error != "" || login.ElementBearerToken.Value() == "" {
+		t.Fatalf("LoginAs of the user %s in the tenant %s returned the error %q, want a login "+
+			"with a bearer token", user, tenant, login.Error)
 	}
 	s.scanLogin(t, login)
 	return permit.ElementsSession{ElementsConfigKey: config, Token: login.ElementBearerToken}

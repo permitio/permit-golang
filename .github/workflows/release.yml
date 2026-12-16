@@ -182,7 +182,7 @@ jobs:
           trap 'echo "::$token::"' EXIT
           go -C tools build -o ../bin/releasecheck ./cmd/releasecheck
           bin/releasecheck e2e -jobs "$RUNNER_TEMP/jobs.json" -ci-job "gates / CI" \
-            -e2e-job "gates / e2e (pinned PDP)" -record "$RUNNER_TEMP/e2e/e2e-record.jsonl"
+            -e2e-job "gates / live tests (pinned PDP)" -record "$RUNNER_TEMP/e2e/e2e-record.jsonl"
       - name: Check the API coverage of the release
         env:
           GOFLAGS: -mod=readonly

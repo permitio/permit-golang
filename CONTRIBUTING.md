@@ -479,7 +479,7 @@ When you add a job:
    there.
 2. Copy the `needs:` and the `if:` of a job of the same kind. Most jobs of `ci.yml` have no `if:`,
    as they run in every run; add one that has to the list of its kind beside `EXPECTED_JOBS`: pull
-   requests only, or end-to-end.
+   requests only, or end-to-end. Give the job a `name:` that says in plain words what it checks.
 3. Start each `run:` that does more than call a script with the lines that stop workflow commands,
    as the other jobs do. Move longer logic to a script in `.github/scripts`, with a test in
    `tools/scripts`.

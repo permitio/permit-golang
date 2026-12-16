@@ -86,7 +86,7 @@ jobs:
   # what the hooks need in a step of its own, up to three times, as a download that breaks off
   # would stop every job; the hooks then run once. zizmor runs its online audits with GH_TOKEN.
   prek:
-    name: prek
+    name: format, lint and commit messages
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -136,7 +136,7 @@ jobs:
   # lockfile and no install scripts (.github/scripts/pnpm-workspace.yaml), and corepack runs the
   # pnpm that package.json pins, checked against its hash.
   slack-lint:
-    name: Slack Script Lint
+    name: format and lint the Slack scripts
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -192,7 +192,7 @@ jobs:
   # tools/scripts kept within SCRIPTS_TEST_SECONDS, and the benchmarks of the root package run 100
   # times each, so that each compiles and runs.
   test:
-    name: test (${{ matrix.go }}, ${{ matrix.deps }} tree)
+    name: tests (${{ matrix.title }})
     needs: [prek, slack-lint]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -202,11 +202,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {go: GO_FLOOR, deps: floor}
-          - {go: GO_126, deps: floor}
-          - {go: GO_127, deps: floor}
-          - {go: GO_126, deps: ceiling}
-          - {go: GO_127, deps: ceiling}
+          - {go: GO_FLOOR, deps: floor, title: oldest Go release}
+          - {go: GO_126, deps: floor, title: Go 1.26}
+          - {go: GO_127, deps: floor, title: Go 1.27}
+          - {go: GO_126, deps: ceiling, title: "Go 1.26, newest dependencies"}
+          - {go: GO_127, deps: ceiling, title: "Go 1.27, newest dependencies"}
     env:
       GOTOOLCHAIN: local
       GOFLAGS: -mod=readonly
@@ -233,7 +233,7 @@ jobs:
 
   # Compiles the SDK for every platform that applications commonly build for.
   crossbuild:
-    name: crossbuild (${{ matrix.goos }}/${{ matrix.goarch }})
+    name: build (${{ matrix.goos }}/${{ matrix.goarch }})
     needs: [prek, slack-lint]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -273,7 +273,7 @@ jobs:
   # it fetches nothing, as the consumer's one requirement is replaced. The checks then run offline.
   # A second step builds and runs the zapslog example of WithLogger's documentation.
   consumer:
-    name: consumer
+    name: use as a dependency
     needs: [prek, slack-lint]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -310,7 +310,7 @@ jobs:
   # tools/cmd/zipcheck/limits.go. It prints the 10 largest files. zipcheck is built first, and
   # then runs offline.
   zipcheck:
-    name: zipcheck
+    name: module zip contents
     needs: [prek, slack-lint]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -344,7 +344,7 @@ jobs:
   # column is dry run or advisory. apicoverage exits 1 when a decision of coverage.yaml does not
   # hold, and 2 when a record is incomplete or an input is malformed.
   api-coverage:
-    name: api-coverage
+    name: API coverage
     needs: [prek, slack-lint]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -369,7 +369,7 @@ jobs:
   # this repository it also keeps a comment up to date, which needs pull-requests: write. A
   # fork's token is read-only, so secreport skips the comment there with a notice.
   vuln:
-    name: vuln
+    name: known vulnerabilities
     needs: [prek, slack-lint]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -406,7 +406,7 @@ jobs:
   #     release are on master already. The range always holds the release commit, and no such tag
   #     fails the scan; fetch-depth: 0 fetches the tags too.
   secrets:
-    name: secrets
+    name: secrets in the new commits
     needs: [prek, slack-lint]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -444,7 +444,7 @@ jobs:
   # run-failed-step.test.ts runs the last step of each job that posts with the bash, jq and yq of
   # the runner, and a stand-in curl. slack-lint checks their types, format and lint.
   slack-scripts:
-    name: Slack Script Tests
+    name: tests of the Slack scripts
     needs: [prek, slack-lint]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -542,7 +542,7 @@ jobs:
   # read-only: the action then warns that it cannot comment, and the result is still the review's.
   # It reads no configuration file from the checkout, and checks out nothing.
   dependency-review:
-    name: dependency-review
+    name: vulnerabilities in new dependencies
     needs: [prek, slack-lint]
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
@@ -570,7 +570,7 @@ jobs:
   # of the pull request has no GH_TOKEN. It runs online: apidiff may download the base's
   # dependencies.
   api-surface:
-    name: api-surface
+    name: public API and migration guide
     needs: [prek, slack-lint]
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
@@ -632,7 +632,7 @@ jobs:
   # GOPROXY=file://, with GOSUMDB=off. It never tags, creates a release or reads a secret. The
   # tools are built first, and the dry run then runs offline.
   release-dryrun:
-    name: release-dryrun
+    name: release dry run
     needs: [prek, slack-lint]
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
@@ -673,7 +673,7 @@ jobs:
   # verified. The log gives the count of verified secrets only: to see where one is, run the
   # script on a clone with LOCATIONS_FILE set.
   security-scan-pr:
-    name: security-scan (pull request)
+    name: security scan of the whole repository
     needs: [prek, slack-lint]
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
@@ -697,7 +697,7 @@ jobs:
   # pull request changes, so a difference adds a notice and passes, and spec-drift fails on it
   # weekly. A check that did not complete fails the job.
   spec-drift-pr:
-    name: spec-drift (pull request)
+    name: drift from the published API specs
     needs: [prek, slack-lint]
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
@@ -739,7 +739,7 @@ jobs:
   # scratch-env-sweep.yml, picks only environments older than 6 hours. A failure fails CI:
   # notify-gate-failure posts it on master, and the notify job of release.yml in a release.
   e2e:
-    name: e2e (pinned PDP)
+    name: live tests (pinned PDP)
     needs: [prek, slack-lint]
     if: >-
       github.event_name != 'pull_request' ||
@@ -864,7 +864,7 @@ jobs:
   # run fails it. The request record is uploaded as the artifact e2e-record-latest. The job is in
   # ADVISORY_JOBS, so CI only warns when it fails.
   e2e-latest:
-    name: e2e (candidate PDP)
+    name: live tests (candidate PDP, advisory)
     needs: [prek, slack-lint]
     if: >-
       github.event_name != 'pull_request' ||
@@ -972,7 +972,7 @@ jobs:
   # coverage: its one request to POST /allowed_url, of CheckURL, gets a 404 from a PDP that does
   # not serve that route, which is no end-to-end check of it.
   e2e-cloudpdp:
-    name: e2e (cloud PDP)
+    name: live tests (cloud PDP, advisory)
     needs: [prek, slack-lint]
     if: >-
       github.event_name != 'pull_request' ||
@@ -1094,7 +1094,7 @@ jobs:
   # job did not run, and no pull request reads its secret. This job needs CI, so CI does not need
   # it, and it is the one job that shows as skipped on a pull request.
   notify-gate-failure:
-    name: notify-gate-failure
+    name: Slack alert when master fails
     needs: ci
     if: always() && github.event_name == 'push' && needs.ci.result != 'success'
     runs-on: ubuntu-24.04

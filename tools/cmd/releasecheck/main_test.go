@@ -499,7 +499,7 @@ func jobOf(name, conclusion string) string {
 // jobsPages returns the jobs of a run, which all succeeded, in two pages.
 func jobsPages() string {
 	return `{"total_count": 3, "jobs": [` + jobOf("validate", "success") + ", " +
-		jobOf("gates / e2e (pinned PDP)", "success") + "]}\n" +
+		jobOf("gates / live tests (pinned PDP)", "success") + "]}\n" +
 		`{"total_count": 3, "jobs": [` + jobOf("gates / CI", "success") + "]}\n"
 }
 
@@ -517,7 +517,7 @@ func TestE2E(t *testing.T) {
 			name: "a run whose end-to-end job proved the release", wantExit: exitPassed,
 			want: []string{
 				"releasecheck: ok: the job \"gates / CI\" succeeded\n",
-				"releasecheck: ok: the job \"gates / e2e (pinned PDP)\" succeeded\n",
+				"releasecheck: ok: the job \"gates / live tests (pinned PDP)\" succeeded\n",
 				"releasecheck: ok: the e2e record holds 3 live requests, at least as many as " +
 					"the 3 scenarios of tools/e2e/required.txt (a count sentinel)\n",
 			},
@@ -525,13 +525,14 @@ func TestE2E(t *testing.T) {
 		{
 			name: "a run that proved nothing", wantExit: exitFailed,
 			files: map[string]string{
-				"jobs.json": `{"jobs": [` + jobOf("gates / e2e (pinned PDP)", "failure") + `]}`,
+				"jobs.json": `{"jobs": [` +
+					jobOf("gates / live tests (pinned PDP)", "failure") + `]}`,
 				"record.jsonl": recordOf("1", live, live, requestLine("dryrun"),
 					requestLine("wire")),
 			},
 			want: []string{
 				"the run has no job \"gates / CI\", so the gate did not run",
-				"the job \"gates / e2e (pinned PDP)\" is completed with the conclusion " +
+				"the job \"gates / live tests (pinned PDP)\" is completed with the conclusion " +
 					"\"failure\", not success: the release needs it to succeed in this run",
 				"the e2e record is of a run that exited 1",
 				"the e2e record holds 2 live requests, fewer than the 3 scenarios of " +
@@ -606,7 +607,7 @@ func TestE2E(t *testing.T) {
 
 			exit, stdout := runCheck("e2e", "-root", dir,
 				"-jobs", filepath.Join(dir, "jobs.json"), "-ci-job", "gates / CI",
-				"-e2e-job", "gates / e2e (pinned PDP)",
+				"-e2e-job", "gates / live tests (pinned PDP)",
 				"-record", filepath.Join(dir, "record.jsonl"))
 
 			assertResult(t, exit, tt.wantExit, stdout, tt.want...)

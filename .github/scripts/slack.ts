@@ -8,6 +8,8 @@
 //   spec-drift-notify job.
 // - bench-slack.ts: a regression of the decision benchmarks, or a report that did not complete,
 //   in ci.yml's bench-notify job.
+// - security-slack.ts: the security scan's results, in ci.yml's security-notify job, and where
+//   the secrets are, from inside its security-scan job.
 // slack-previews.ts runs each of them over its cases. The one post not made here is the last
 // step of each job that posts, in bash, which says the run failed when the script's post did
 // not succeed; run-failed-step.ts runs it for the tests and the previews. Node 24 runs those

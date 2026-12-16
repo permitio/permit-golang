@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# security-scan.sh --trufflehog run|skip runs the scheduled security scan, writes its report to
-# the job summary and posts it to Slack. The security-scan job in .github/workflows/ci.yml runs it
-# twice a week and in the security mode; it runs the same way on any clone with the full history.
-# It needs the network, jq, gh and Go, and reads these variables:
+# security-scan.sh --trufflehog run|skip runs the scheduled security scan and writes its report to
+# the job summary, the summary that the security message is built from to a file, and the counts
+# of its private sources to the step's outputs. The security-scan job in
+# .github/workflows/ci.yml runs it twice a week and in the security mode, and its security-notify
+# job posts the message; it runs the same way on any clone with the full history. It needs the
+# network, jq, gh and Go, and reads these variables:
 #
 #   GITHUB_REPOSITORY               owner/name of the repository, which the report names and
 #                                   whose Dependabot alerts it reads; required
@@ -10,12 +12,14 @@
 #                                   which the GITHUB_TOKEN cannot
 #   GITLEAKS_HISTORY_ACCEPT_SHA256  the sha256 digests of the accepted history findings' gitleaks
 #                                   fingerprints, one per line
-#   SECURITY_SLACK_WEBHOOK_URL      the webhook that the report is posted to
-#   GITHUB_STEP_SUMMARY, GITHUB_SERVER_URL and GITHUB_RUN_ID, which CI sets: the job summary and
-#   the run's URL
+#   SECURITY_SUMMARY                the file to write the summary to, described below
+#   LOCATIONS_FILE                  the file to write where each new history finding and each
+#                                   verified secret is to, one line each
+#   GITHUB_STEP_SUMMARY, GITHUB_OUTPUT, GITHUB_SERVER_URL and GITHUB_RUN_ID, which CI sets: the
+#   job summary, the step's outputs and the run's URL
 #
 # It reads each secret, unsets it, and passes it to the one command that needs it: the token to
-# gh, the digests to its own comparison and the webhook to notify. No scanner gets any of them.
+# gh and the digests to its own comparison. No scanner gets any of them.
 #
 # Each source below is one scan of the report, with a result of its own: exit 0 when it completed
 # and found nothing, 1 when it completed with findings, and 2 when it did not complete.
@@ -26,8 +30,8 @@
 #   consumer-v2-latest  the same on a throwaway module that requires the SDK's latest release, as
 #                       an application resolves it, and imports its packages; before the first
 #                       release it completes with the state "no release yet"
-#   dependabot-alerts   the open Dependabot alerts, read with gh api and DEPENDABOT_ALERTS_TOKEN;
-#                       the log prints their count only, and the Slack report lists them
+#   dependabot-alerts   only when DEPENDABOT_ALERTS_TOKEN is set: the open Dependabot alerts, read
+#                       with gh api; the log prints their count only
 #   history-secrets     gitleaks over the full history of a bare mirror of the repository
 #   verified-secrets    with --trufflehog run only: TruffleHog --results=verified over the mirror
 #
@@ -36,21 +40,31 @@
 # .gitleaks.toml, and runs gitleaks from an empty directory with an empty ignore file, without any
 # GITLEAKS_ variable or git configuration of the user or the system, with --redact and --text.
 # Its log and the report print counts only: "history: N findings, M accepted, K new". A finding
-# is accepted when the sha256 of its fingerprint is in GITLEAKS_HISTORY_ACCEPT_SHA256; the new
-# ones are listed in the Slack report only, as private findings. Every accepted digest must match
-# a finding: one that matches none makes the source exit 2, since the scan may have missed part
-# of the history. Without the variable, every finding is new, and the source's state says so.
-# TruffleHog's output and log are never printed: a verified secret is counted in the log and
-# listed, redacted, in the Slack report only. TruffleHog's log must count a scan that read
-# something and verified as many secrets as it printed, or the source exits 2. A value that a
-# scanner or GitHub reports is cut to fit the report, so that no finding is lost.
+# is accepted when the sha256 of its fingerprint is in GITLEAKS_HISTORY_ACCEPT_SHA256. Every
+# accepted digest must match a finding: one that matches none makes the source exit 2, since the
+# scan may have missed part of the history. Without the variable, every finding is new, and the
+# source's state says so. TruffleHog's output and log are never printed. TruffleHog's log must
+# count a scan that read something and verified as many secrets as it printed, or the source exits
+# 2. A value that a scanner or GitHub reports is cut to fit the report, so that no finding is
+# lost.
 #
 # secreport (tools/cmd/secreport) reports the sources with -findings report: findings are listed
 # and pass, a source that did not complete fails, and so does a verified secret (-fail-on
-# verified-secrets). It writes the standard report to the job summary and in Slack's format,
-# which notify (tools/cmd/notify) posts to SECURITY_SLACK_WEBHOOK_URL under the line
-# "<repo> security-scan: <verdict>. <run URL>"; without the webhook, notify warns and posts
-# nothing. Everything until the report is printed with workflow commands stopped.
+# verified-secrets). It writes the standard report, without the private findings, to the job
+# summary. Everything until the report is printed with workflow commands stopped. Then:
+#
+#   - SECURITY_SUMMARY, when it is set, gets a JSON object that holds nothing private, which the
+#     job uploads: "trees", each of the first four sources as {name, exit, state, govulncheck,
+#     trivy}, where each scanner is {exit, findings}, its exit code and the findings it wrote as
+#     secreport reads them, or null when it did not run; "accepted", each entry of
+#     .github/vulnscan-accept.txt as {id, module, reason, last}; and "today", the day of the scan
+#     in UTC, as YYYY-MM-DD.
+#   - GITHUB_OUTPUT, when it is set, gets the counts of the private sources that ran:
+#     history_exit, history_findings and history_new; verified_exit and verified; alerts_exit and
+#     alerts. A count is empty when its source did not count.
+#   - LOCATIONS_FILE, when it is set, gets one line for each new history finding and each
+#     verified secret: what found it, its file and line, and its commit. The job posts it to Slack
+#     when the scan failed, and neither uploads nor prints it.
 #
 # security-scan.sh --history-digests <file> runs only the history scan, on a local clone, and
 # writes the sha256 digest of each finding's fingerprint to the file, one per line, for the
@@ -59,9 +73,9 @@
 # repository, where it could be committed.
 #
 # Exit codes: 0 when every source completed and no secret was verified; 1 when TruffleHog
-# verified a secret, or the report could not be posted; 2 when a source did not complete, the
-# arguments are wrong, jq is missing, GITHUB_REPOSITORY is not owner/name, secreport or notify
-# cannot be built, or the report cannot be written.
+# verified a secret; 2 when a source did not complete, the arguments are wrong, jq is missing,
+# GITHUB_REPOSITORY is not owner/name, secreport cannot be built, or the report, the summary, the
+# locations or the outputs cannot be written.
 # shellcheck disable=SC2329 # run_source runs each source's function by name.
 set -euo pipefail
 
@@ -110,9 +124,10 @@ fi
 cd -- "$root"
 
 alerts_token=${DEPENDABOT_ALERTS_TOKEN:-}
-webhook=${SECURITY_SLACK_WEBHOOK_URL:-}
 accept_list=${GITLEAKS_HISTORY_ACCEPT_SHA256:-}
-unset DEPENDABOT_ALERTS_TOKEN SECURITY_SLACK_WEBHOOK_URL SLACK_WEBHOOK_URL GH_TOKEN GITHUB_TOKEN
+summary_file=${SECURITY_SUMMARY:-}
+locations_file=${LOCATIONS_FILE:-}
+unset DEPENDABOT_ALERTS_TOKEN GH_TOKEN GITHUB_TOKEN
 for var in $(compgen -e); do
   [[ $var != GITLEAKS_* && $var != TRUFFLEHOG_* ]] || unset "$var"
 done
@@ -193,7 +208,19 @@ scanners() {
       echo "security-scan: $part wrote no findings file"
       printf -v "$part" 2
     fi
+    # The scanner's entry in the summary; findings that are not JSON lines, which secreport
+    # rejects too, make a scanner that did not complete.
+    if [[ ${!part} -gt 1 ]] ||
+      ! jq -sc . "$work/parts/$name.$part" >"$work/parts/$name.$part.json" 2>/dev/null; then
+      printf -v "$part" 2
+      echo '[]' >"$work/parts/$name.$part.json" || return 2
+    fi
   done
+  jq -nc --argjson vulnscan "$vulnscan" --argjson trivy "$trivy" \
+    --slurpfile govulncheck "$work/parts/$name.vulnscan.json" \
+    --slurpfile trivyFindings "$work/parts/$name.trivy.json" \
+    '{govulncheck: {exit: $vulnscan, findings: $govulncheck[0]},
+      trivy: {exit: $trivy, findings: $trivyFindings[0]}}' >"$work/parts/$name.json" || return 2
   for code in "$vulnscan" "$trivy"; do
     case $code in
     0) ;;
@@ -282,11 +309,6 @@ fit='def clip($n): gsub("\\p{Cc}"; " ") | if utf8bytelength <= $n then .
 # are private findings: the log prints their count only.
 scan_alerts() {
   local name=dependabot-alerts count
-  if [[ -z $alerts_token ]]; then
-    echo "security-scan: DEPENDABOT_ALERTS_TOKEN is not set, so the open Dependabot alerts" \
-      "were not read; the GITHUB_TOKEN cannot read them"
-    return 2
-  fi
   if ! GH_TOKEN=$alerts_token gh api --paginate \
     "repos/$repo/dependabot/alerts?state=open&per_page=100" >"$work/alerts.json"; then
     echo "security-scan: gh api could not read the open Dependabot alerts of $repo"
@@ -309,6 +331,7 @@ scan_alerts() {
       return 2
     }
   count=$(wc -l <"$results/$name.findings" | tr -d ' ')
+  alerts_count=$count
   echo "security-scan: $repo has $count open Dependabot alerts"
   echo "$count open alerts" >"$results/$name.state"
   [[ $count -eq 0 ]] || return 1
@@ -445,7 +468,9 @@ check_history() {
   if [[ ! -s $work/matched ]]; then
     unmatched=$(wc -l <"$work/accepted" | tr -d ' ')
   fi
-  state="history: $total findings, $accepted accepted, $((total - accepted)) new$note"
+  history_findings=$total
+  history_new=$((total - accepted))
+  state="history: $total findings, $accepted accepted, $history_new new$note"
   echo "$state"
   echo "$state" >"$results/$name.state"
   if [[ $unmatched -gt 0 ]]; then
@@ -498,6 +523,7 @@ check_verified() {
     fix: ("revoke it now: TruffleHog verified that it works ("
       + (.Redacted // "" | clip(80)) + ")"),
     private: true}' "$work/trufflehog.json" >"$results/$name.findings" || return 2
+  verified_count=$verified
   echo "security-scan: TruffleHog verified secrets: $verified"
   echo "TruffleHog verified secrets: $verified" >"$results/$name.state"
   [[ $verified -eq 0 ]] || return 1
@@ -515,10 +541,73 @@ if [[ -n $digests_file ]]; then
   exit 0
 fi
 
-echo "security-scan: building secreport and notify"
-go -C tools build -o "$root/bin/secreport" ./cmd/secreport || fail "building secreport failed"
-go -C tools build -o "$root/bin/notify" ./cmd/notify || fail "building notify failed"
+# write_summary writes the summary of the trees' scans and the accept entries to summary_file.
+write_summary() {
+  local name exit state scanners
+  for name in master-floor master-ceiling tools consumer-v2-latest; do
+    exit=$(<"$results/$name.exit") || return 1
+    state=''
+    if [[ -f $results/$name.state ]]; then
+      state=$(<"$results/$name.state") || return 1
+    fi
+    scanners='{"govulncheck": null, "trivy": null}'
+    if [[ -f $work/parts/$name.json ]]; then
+      scanners=$(<"$work/parts/$name.json") || return 1
+    fi
+    jq -nc --arg name "$name" --argjson exit "$exit" --arg state "$state" \
+      --argjson scanners "$scanners" '{name: $name, exit: $exit, state: $state} + $scanners' ||
+      return 1
+  done >"$work/trees.jsonl"
+  # Each entry: its ID, module, reason and last day, the last of its fields.
+  awk '!/^[[:space:]]*(#|$)/ && NF >= 4 { reason = $3
+      for (i = 4; i < NF; i++) reason = reason " " $i
+      print $1 "\t" $2 "\t" reason "\t" $NF }' .github/vulnscan-accept.txt |
+    jq -Rc 'split("\t") | {id: .[0], module: .[1], reason: .[2], last: .[3]}' \
+      >"$work/accepted.jsonl" || return 1
+  jq -n --arg today "$(date -u +%Y-%m-%d)" --slurpfile trees "$work/trees.jsonl" \
+    --slurpfile accepted "$work/accepted.jsonl" \
+    '{today: $today, trees: $trees, accepted: $accepted}' >"$summary_file"
+}
 
+# write_outputs appends the exit code and the counts of each private source that ran to
+# GITHUB_OUTPUT.
+write_outputs() {
+  {
+    echo "history_exit=$(<"$results/history-secrets.exit")"
+    echo "history_findings=$history_findings"
+    echo "history_new=$history_new"
+    if [[ -f $results/verified-secrets.exit ]]; then
+      echo "verified_exit=$(<"$results/verified-secrets.exit")"
+      echo "verified=$verified_count"
+    fi
+    if [[ -f $results/dependabot-alerts.exit ]]; then
+      echo "alerts_exit=$(<"$results/dependabot-alerts.exit")"
+      echo "alerts=$alerts_count"
+    fi
+  } >>"$GITHUB_OUTPUT"
+}
+
+# write_locations writes where each new history finding and each verified secret is to
+# locations_file, one line each.
+write_locations() {
+  local name what
+  : >"$locations_file" || return 1
+  for name in history-secrets verified-secrets; do
+    [[ -s $results/$name.findings ]] || continue
+    what="new history finding"
+    [[ $name == history-secrets ]] || what="verified secret"
+    jq -r --arg what "$what" '"\($what) \(.id): \(.package), commit \(.version)"' \
+      "$results/$name.findings" >>"$locations_file" || return 1
+  done
+}
+
+echo "security-scan: building secreport"
+go -C tools build -o "$root/bin/secreport" ./cmd/secreport || fail "building secreport failed"
+
+history_findings=''
+history_new=''
+verified_count=''
+alerts_count=''
 echo "security-scan: preparing govulncheck, vulnscan, Trivy and the ceiling with vuln.sh"
 if .github/scripts/vuln.sh --prepare "$work/ceiling"; then
   run_source master-floor scanners master-floor "$root" . -only floor
@@ -531,11 +620,17 @@ else
     run_source "$name" not_prepared
   done
 fi
-run_source dependabot-alerts scan_alerts
+names=(master-floor master-ceiling tools consumer-v2-latest)
+if [[ -n $alerts_token ]]; then
+  run_source dependabot-alerts scan_alerts
+  names+=(dependabot-alerts)
+else
+  echo "security-scan: DEPENDABOT_ALERTS_TOKEN is not set, so the open Dependabot alerts are" \
+    "not read; the GITHUB_TOKEN cannot read them"
+fi
 run_source history-secrets check_history
-names=(master-floor master-ceiling tools consumer-v2-latest dependabot-alerts history-secrets)
-report=(bin/secreport -id security-scan -title "Security scan" -dir "$results" -findings report
-  -slack "$work/report.slack")
+names+=(history-secrets)
+report=(bin/secreport -id security-scan -title "Security scan" -dir "$results" -findings report)
 if [[ $trufflehog == run ]]; then
   run_source verified-secrets check_verified
   names+=(verified-secrets)
@@ -543,31 +638,24 @@ if [[ $trufflehog == run ]]; then
 fi
 
 resume
-run_url=''
 if [[ -n ${GITHUB_SERVER_URL:-} && -n ${GITHUB_RUN_ID:-} ]]; then
-  run_url=$GITHUB_SERVER_URL/$repo/actions/runs/$GITHUB_RUN_ID
-  report+=(-run-url "$run_url")
+  report+=(-run-url "$GITHUB_SERVER_URL/$repo/actions/runs/$GITHUB_RUN_ID")
 fi
 if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
   report+=(-summary "$GITHUB_STEP_SUMMARY")
 fi
 code=0
 "${report[@]}" "${names[@]}" || code=$?
-verdict=PASS
-case $code in
-0) ;;
-1) verdict=FAIL ;;
-*) verdict="DID NOT RUN" ;;
-esac
-notify=(bin/notify -channel security -repo "$repo" -check security-scan -result "$verdict")
-if [[ -f $work/report.slack ]]; then
-  notify+=(-body "$work/report.slack")
-else
-  notify+=(-details "the report could not be written; the run's log has the scans")
+if [[ -n $summary_file ]] && ! write_summary; then
+  echo "security-scan: writing the summary to $summary_file failed"
+  code=2
 fi
-if [[ -n $run_url ]]; then
-  notify+=(-run-url "$run_url")
+if [[ -n ${GITHUB_OUTPUT:-} ]] && ! write_outputs; then
+  echo "security-scan: writing the step outputs failed"
+  code=2
 fi
-posted=0
-SECURITY_SLACK_WEBHOOK_URL=$webhook "${notify[@]}" || posted=$?
-exit $((code > posted ? code : posted))
+if [[ -n $locations_file ]] && ! write_locations; then
+  echo "security-scan: writing the locations of the secrets failed"
+  code=2
+fi
+exit "$code"

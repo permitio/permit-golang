@@ -421,3 +421,165 @@ func TestCheckSlackResultJob(t *testing.T) {
 		})
 	}
 }
+
+// inJobScan is a job that posts where the secrets are from inside the job, with the step that
+// inJobPosts names, and inJobNotifyIf the if: of the job that posts the result after it, both on
+// the weekly schedule, as the CI workflow's security-scan and security-notify are on theirs.
+const (
+	inJobWeeklyIf = "(!inputs.mode && github.event.schedule == '0 1 * * 1') || " +
+		"inputs.mode == 'weekly'"
+	inJobScan = "  security-scan:\n    if: " + inJobWeeklyIf + "\n" +
+		"    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n" +
+		"    outputs:\n      locations: ${{ steps.locations.outcome }}\n    steps:\n" +
+		"      - name: Scan\n        run: .github/scripts/wrap.sh\n" +
+		"      - name: Post where the secrets are to Slack\n        id: locations\n" +
+		"        if: ${{ failure() }}\n        env:\n" +
+		"          PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL:" +
+		" ${{ secrets.PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL }}\n" +
+		"        run: |\n" +
+		"          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \\n')\n" +
+		"          echo \"::stop-commands::$token\"\n" +
+		"          trap 'echo \"::$token::\"' EXIT\n" +
+		"          echo \"::$token::\"\n          trap - EXIT\n" +
+		"          node .github/scripts/security-slack.ts\n"
+	inJobNotifyIf = "    if: always() && (" + inJobWeeklyIf + ")\n"
+	inJobScript   = ".github/scripts/security-slack.ts"
+)
+
+// withInJobPost returns the changes that add inJobScan and the job that posts after it, with
+// from replaced by to in the two, to the CI workflow, and the Slack scripts they run.
+func withInJobPost(from, to string) []change {
+	toSecurity := strings.NewReplacer("PERMITIO_RND_SLACK_WEBHOOK_URL",
+		"PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL", "ci-failure-slack.ts", "security-slack.ts")
+	notify := "  notify:\n    needs: [security-scan]\n" + inJobNotifyIf +
+		"    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n" +
+		slackCheckout + toSecurity.Replace(slackPost) + toSecurity.Replace(fallback)
+	workflow := strings.NewReplacer(
+		"    needs: [test, weekly]\n", "    needs: [test, weekly, security-scan, notify]\n",
+		"EXPECTED_JOBS: 2\n", "EXPECTED_JOBS: 4\n",
+		"SCHEDULED_JOBS: weekly:weekly\n",
+		"SCHEDULED_JOBS: weekly:weekly security-scan:weekly notify:weekly\n",
+	).Replace(validWorkflow)
+	return []change{
+		{file: ciYML, to: workflow + strings.Replace(inJobScan+notify, from, to, 1)},
+		{file: inJobScript, to: "process.exitCode = 0;\n"},
+		{file: slackScript, to: "process.exitCode = 0;\n"},
+	}
+}
+
+// TestCheckInJobPosts checks the rules for a step of inJobPosts, which posts from inside the job
+// that did the work, and for the job that posts the result after it.
+func TestCheckInJobPosts(t *testing.T) {
+	const inJobPost = "      - name: Post where the secrets are to Slack\n"
+	tests := []checkCase{
+		{
+			name:       "a job that posts where the secrets are, and a job after it that posts",
+			changes:    withInJobPost("", ""),
+			wantExit:   exitPassed,
+			wantStdout: []string{"cicheck: checked 1 workflows, 5 jobs, 11 steps and 4 scripts\n"},
+		},
+		{
+			name: "the step with continue-on-error",
+			changes: withInJobPost("        id: locations\n",
+				"        id: locations\n        continue-on-error: true\n"),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"the step of inJobPosts or its job security-scan has continue-on-error, which " +
+					"would turn a post that Slack refused into a pass\n",
+			},
+		},
+		{
+			name: "the step runs a Slack script that does not exist",
+			changes: withInJobPost("          node .github/scripts/security-slack.ts\n  notify:",
+				"          node .github/scripts/security-alerts-slack.ts\n  notify:"),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"the step runs .github/scripts/security-alerts-slack.ts, which does not exist\n",
+			},
+		},
+		{
+			name: "the step runs two Slack scripts",
+			changes: withInJobPost("          node .github/scripts/security-slack.ts\n",
+				"          node .github/scripts/security-slack.ts\n"+
+					"          node .github/scripts/ci-failure-slack.ts\n"),
+			wantExit:   exitFailed,
+			wantStdout: []string{"the step of inJobPosts runs 2 Slack scripts; run one\n"},
+		},
+		{
+			name: "the step runs after a cancel",
+			changes: withInJobPost("        if: ${{ failure() }}\n",
+				"        if: ${{ failure() || cancelled() }}\n"),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"the step of inJobPosts needs the if: ${{ failure() }}, so it posts when a step " +
+					"before it failed, and not after a cancel\n",
+			},
+		},
+		{
+			name:     "the step with another id",
+			changes:  withInJobPost("        id: locations\n", "        id: post\n"),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"the step of inJobPosts needs the id locations, whose outcome its job gives as " +
+					"an output\n",
+			},
+		},
+		{
+			name: "the job without the output of the step's outcome",
+			changes: withInJobPost("      locations: ${{ steps.locations.outcome }}\n",
+				"      locations: ${{ steps.locations.conclusion }}\n"),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"job security-scan posts with a step of inJobPosts, so it needs an output " +
+					"whose value is ${{ steps.locations.outcome }}, which the job that posts " +
+					"the result reports\n",
+			},
+		},
+		{
+			name:     "no job that posts to Slack needs the job",
+			changes:  withInJobPost("    needs: [security-scan]\n", "    needs: [test]\n"),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"job security-scan posts with a step of inJobPosts, so a job that posts to Slack " +
+					"with a script must need it, to report a post that did not succeed\n",
+			},
+		},
+		{
+			name: "the job runs another Slack script",
+			changes: withInJobPost(inJobPost, "      - name: Post the result\n"+
+				"        id: post\n        if: ${{ always() }}\n"+
+				"        run: node .github/scripts/ci-failure-slack.ts\n"+inJobPost),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"job security-scan posts from inside the job with a step of inJobPosts, so it " +
+					"may run no other Slack script; post the result from a job that only posts\n",
+			},
+		},
+		{
+			name: "an entry of inJobPosts whose step runs no Slack script",
+			changes: withInJobPost("          node .github/scripts/security-slack.ts\n"+
+				"  notify:", "          .github/scripts/wrap.sh\n  notify:"),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"inJobPosts names the step \"Post where the secrets are to Slack\" of job " +
+					"security-scan, which runs no Slack script; remove the entry\n",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			workflows := writeRepository(t, withChanges(t, tt.changes))
+
+			exit, stdout, _ := runCicheck(t, "-workflows", workflows)
+
+			if exit != tt.wantExit {
+				t.Errorf("exit = %d, want %d; stdout:\n%s", exit, tt.wantExit, stdout)
+			}
+			for _, want := range tt.wantStdout {
+				if !strings.Contains(stdout, want) {
+					t.Errorf("stdout does not contain %q:\n%s", want, stdout)
+				}
+			}
+		})
+	}
+}

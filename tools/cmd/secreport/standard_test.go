@@ -66,8 +66,8 @@ func TestStandardReport(t *testing.T) {
 		sources  map[string]source
 		extra    []string
 		wantExit int
-		// want are parts of stdout, the summary and the Slack report; wantNot must be in none.
-		wantStdout, wantSummary, wantSlack, wantNot []string
+		// want are parts of stdout and the summary; wantNot must be in neither.
+		wantStdout, wantSummary, wantNot []string
 	}{
 		{
 			name: "every scan completed and found nothing", wantExit: exitPassed,
@@ -82,12 +82,6 @@ func TestStandardReport(t *testing.T) {
 					"anything.\n\n| Scan | Result |\n| --- | --- |\n| floor | PASS |\n",
 				"| history | PASS; history: 0 findings, 0 new |\n\n### High and critical\n\n" +
 					"None.\n\n### Unscored\n\nNone.\n\n### Did not complete\n\nNone.\n\n<details>",
-			},
-			wantSlack: []string{
-				"*Clean: all 3 scans completed, and none found anything.*\n*Scans*\n" +
-					"• floor: PASS\n• alerts: PASS\n• history: PASS; history: 0 findings, 0 new\n" +
-					"*High and critical*\n• None.\n*Unscored*\n• None.\n*Did not complete*\n" +
-					"• None.\n",
 			},
 			wantNot: []string{"::error", "::warning"},
 		},
@@ -123,15 +117,6 @@ func TestStandardReport(t *testing.T) {
 					"v0.1.0 | fix: v0.2.0 | floor |\n\n### Did not complete\n\nNone.\n",
 				"<details open><summary>floor: FINDINGS</summary>",
 			},
-			wantSlack: []string{
-				"*Findings: 3 (0 critical, 1 high, 1 medium, 0 low, 1 unscored), from floor, " +
-					"alerts; all 3 scans completed.*\n",
-				"*High and critical*\n• HIGH <https://github.com/advisories/GHSA-aaaa-bbbb-cccc|" +
-					"GHSA-aaaa-bbbb-cccc> golang.org/x/net v0.1.0, &lt; 0.2.0: fix: v0.2.0 " +
-					"(floor, alerts)\n*Unscored*\n• <https://pkg.go.dev/vuln/GO-2026-0001|" +
-					"GO-2026-0001> golang.org/x/net v0.1.0: fix: v0.2.0 (floor)\n" +
-					"*Did not complete*\n• None.\n",
-			},
 			wantNot: []string{"::error", "Clean", "CVE-2026-1"},
 		},
 		{
@@ -148,11 +133,7 @@ func TestStandardReport(t *testing.T) {
 				"secreport: Security scan: FAIL\n",
 			},
 			wantSummary: []string{
-				"### Unscored\n\nNone.\n\n1 findings are listed in the Slack report only.\n",
-			},
-			wantSlack: []string{
-				"*Unscored*\n• generic-api-key config/old.go:3 0123abcd: fix: revoke it " +
-					"(history)\n",
+				"### Unscored\n\nNone.\n\n1 private findings are counted, and not listed.\n",
 			},
 		},
 		{
@@ -166,7 +147,6 @@ func TestStandardReport(t *testing.T) {
 				"secreport: Security scan: DID NOT RUN\n",
 			},
 			wantSummary: []string{"### Did not complete\n\n- alerts: DID NOT RUN: it did not "},
-			wantSlack:   []string{"*Did not complete*\n• alerts: DID NOT RUN: it did not finish"},
 			wantNot:     []string{"Clean", "clean"},
 		},
 		{
@@ -181,7 +161,6 @@ func TestStandardReport(t *testing.T) {
 					"its output\n",
 			},
 			wantSummary: []string{"### Did not complete\n\n- alerts: DID NOT RUN \\(exit 2\\)\n"},
-			wantSlack:   []string{"*Did not complete*\n• alerts: DID NOT RUN (exit 2)\n"},
 			wantNot:     []string{"Clean", "clean"},
 		},
 		{
@@ -197,16 +176,12 @@ func TestStandardReport(t *testing.T) {
 			wantStdout: []string{
 				"::warning title=Security scan::floor: FINDINGS (exit 1); the job summary lists " +
 					"them\n",
-				"::warning title=Security scan::history: FINDINGS (exit 1); the Slack report " +
-					"lists them\n",
+				"::warning title=Security scan::history: FINDINGS (exit 1); they are private, so " +
+					"the report gives their count only\n",
 			},
 			wantSummary: []string{
 				"| GO-1 | a\\<b\\>\\&c\\*d\\|e | fix: x \\& y | floor |\n",
-				"\n1 findings are listed in the Slack report only.\n",
-			},
-			wantSlack: []string{
-				"• GO-1 a&lt;b&gt;&amp;c*d|e: fix: x &amp; y (floor)\n",
-				"• generic-api-key config/old.go:3 0123abcd: fix: revoke it (history)\n",
+				"\n1 private findings are counted, and not listed.\n",
 			},
 			wantNot: []string{"&amp;amp;", "&amp;lt;"},
 		},
@@ -226,7 +201,7 @@ func TestStandardReport(t *testing.T) {
 				"::warning title=Security scan::alerts: FINDINGS (exit 1); the job summary lists " +
 					"them\n",
 			},
-			wantNot: []string{"the Slack report lists them"},
+			wantNot: []string{"they are private"},
 		},
 	}
 	for _, tt := range tests {
@@ -235,10 +210,9 @@ func TestStandardReport(t *testing.T) {
 			maps.Copy(sources, tt.sources)
 			dir := writeSources(t, sources)
 			summary := filepath.Join(t.TempDir(), "summary.md")
-			slack := filepath.Join(t.TempDir(), "report.slack")
 
 			code, stdout := runSecreport(t, standardArgs(dir, append([]string{
-				"-summary", summary, "-slack", slack,
+				"-summary", summary,
 			}, tt.extra...)...)...)
 
 			if code != tt.wantExit {
@@ -248,17 +222,12 @@ func TestStandardReport(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			slackData, err := os.ReadFile(slack)
-			if err != nil {
-				t.Fatal(err)
-			}
 			for what, check := range map[string]struct {
 				got  string
 				want []string
 			}{
-				"stdout":           {stdout, tt.wantStdout},
-				"the summary":      {string(summaryData), tt.wantSummary},
-				"the Slack report": {string(slackData), tt.wantSlack},
+				"stdout":      {stdout, tt.wantStdout},
+				"the summary": {string(summaryData), tt.wantSummary},
 			} {
 				for _, want := range check.want {
 					if !strings.Contains(check.got, want) {
@@ -313,14 +282,9 @@ func TestStandardMerge(t *testing.T) {
 		t.Errorf("merged findings:\n%s\nwant:\n%s", strings.Join(got, "\n"),
 			strings.Join(want, "\n"))
 	}
-	scored, unscored, private := std.lists(true)
+	scored, unscored, private := std.lists()
 	if len(scored) != 2 || len(unscored) != 0 || private != 1 {
-		t.Errorf("public lists: %d scored, %d unscored, %d private; want 2, 0, 1", len(scored),
-			len(unscored), private)
-	}
-	scored, unscored, private = std.lists(false)
-	if len(scored) != 2 || len(unscored) != 1 || private != 0 {
-		t.Errorf("Slack lists: %d scored, %d unscored, %d private; want 2, 1, 0", len(scored),
+		t.Errorf("lists: %d scored, %d unscored, %d private; want 2, 0, 1", len(scored),
 			len(unscored), private)
 	}
 	if got := std.headline(); got != "Findings: 4 (1 critical, 1 high, 0 medium, 1 low, 1 "+
@@ -464,17 +428,17 @@ func TestStandardTextAtTheLimit(t *testing.T) {
 		},
 		"alerts": {out: "x\n", exit: "0"}, "history": {out: "x\n", exit: "0"},
 	})
-	slack := filepath.Join(t.TempDir(), "report.slack")
+	summary := filepath.Join(t.TempDir(), "summary.md")
 
-	code, stdout := runSecreport(t, standardArgs(dir, "-slack", slack)...)
+	code, stdout := runSecreport(t, standardArgs(dir, "-summary", summary)...)
 
-	data, err := os.ReadFile(slack)
+	data, err := os.ReadFile(summary)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if code != exitPassed || !strings.Contains(stdout, "secreport: floor: FINDINGS (exit 1); "+
-		state+"\n") || !strings.Contains(string(data), "<"+url300+"|a>") {
-		t.Errorf("exit %d, Slack report:\n%s\nwant exit 0, the state and the url", code, data)
+		state+"\n") || !strings.Contains(string(data), "[a]("+url300+")") {
+		t.Errorf("exit %d, summary:\n%s\nwant exit 0, the state and the url", code, data)
 	}
 }
 
@@ -513,20 +477,5 @@ func TestStandardArgs(t *testing.T) {
 				t.Errorf("exit %d, stdout:\n%s\nwant exit 2 and %q", code, stdout, tt.want)
 			}
 		})
-	}
-}
-
-func TestSlackReportThatCannotBeWritten(t *testing.T) {
-	dir := writeSources(t, map[string]source{
-		"floor": {out: "x\n", exit: "0"}, "alerts": {out: "x\n", exit: "0"},
-		"history": {out: "x\n", exit: "0"},
-	})
-
-	code, stdout := runSecreport(t, standardArgs(dir, "-slack", t.TempDir())...)
-
-	if code != exitDidNotRun ||
-		!strings.Contains(stdout, "secreport: writing the Slack report failed: open ") ||
-		!strings.HasSuffix(stdout, "secreport: Security scan: DID NOT RUN\n") {
-		t.Errorf("exit %d, stdout:\n%s\nwant exit 2 and the error", code, stdout)
 	}
 }

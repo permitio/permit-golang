@@ -35,12 +35,19 @@ const POSTING_JOBS = [
     resultOf: "The bench job",
     result: "BENCH_RESULT",
   },
+  {
+    posting: { file: "ci.yml", job: "security-notify" },
+    secret: "PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL",
+    resultOf: "The security-scan job",
+    result: "SCAN_RESULT",
+  },
 ] as const;
 
 const BASE_ENV = {
   ...RUNNER_ENV,
   GITHUB_EVENT_NAME: "push",
   CI_RESULT: "failure",
+  SCAN_RESULT: "failure",
 };
 
 const RUN_LINK = "<https://github.com/permitio/permit-golang/actions/runs/42|View the run>";

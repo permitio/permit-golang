@@ -10,19 +10,23 @@
 # every tag whatever its commit: that is the run to rely on. It also runs on a push of a tag v*,
 # from the tagged commit's own workflows, which build releasecheck and read accepted-tags.txt from
 # that commit; a tag on a commit that has no tag-watchdog.yml, such as a v1 commit, starts no
-# run. A finding, or a check that did not run, posts to the security channel, the organization
-# secret PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL, and fails the job. ci.yml passes that secret
-# by name; a run on a push of a tag reads it itself.
+# run. A finding, or a check that did not run, fails the job. In ci.yml's run, the outputs code
+# and tags are a part of the security message that ci.yml's security-notify job posts; a run on a
+# push of a tag posts its own result to the security channel, the organization secret
+# PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL.
 name: tag-watchdog
 
 on:
   push:
     tags: ["v*"]
   workflow_call:
-    secrets:
-      PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL:
-        description: The incoming webhook of the security channel
-        required: false
+    outputs:
+      code:
+        description: releasecheck's exit code, empty when it did not run
+        value: ${{ jobs.watchdog.outputs.code }}
+      tags:
+        description: The tags that the release rules did not publish, separated by spaces
+        value: ${{ jobs.watchdog.outputs.tags }}
 
 permissions: {}
 
@@ -33,11 +37,12 @@ defaults:
 jobs:
   # The first step reads the tags, the releases and the runs with the job's token, and runs
   # nothing of the repository; the next builds and runs releasecheck without it, and the last
-  # posts the result when a step failed, with the webhook alone. The runs of ci.yml are those of a
-  # push of each v1 tag's commit, which the v1 tags need. For each published v2 release, the
-  # first step downloads its module zip, permit-golang-<tag>.zip, and records the zip's SHA-256
-  # and the attestations that gh attestation verify finds signed by release.yml from master, or
-  # why the download or the verification failed, which releasecheck then reports for that tag.
+  # posts the result when a step failed on a push of a tag, with the webhook alone. The runs of
+  # ci.yml are those of a push of each v1 tag's commit, which the v1 tags need. For each
+  # published v2 release, the first step downloads its module zip, permit-golang-<tag>.zip, and
+  # records the zip's SHA-256 and the attestations that gh attestation verify finds signed by
+  # release.yml from master, or why the download or the verification failed, which releasecheck
+  # then reports for that tag.
   watchdog:
     name: tag-watchdog
     runs-on: ubuntu-24.04
@@ -46,6 +51,9 @@ jobs:
       contents: read  # the tags, the releases and their assets
       actions: read  # the runs of release.yml and of ci.yml
       attestations: read  # the attestations of the module zips of the v2 releases
+    outputs:
+      code: ${{ steps.check.outputs.code }}
+      tags: ${{ steps.check.outputs.tags }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -72,10 +80,12 @@ jobs:
             -release-runs "$dir/release-runs.json" -releases "$dir/releases.json" \
             -ci-runs "$dir/ci-runs.json" -attestations "$dir/attestations.json" |
             tee "$dir/watchdog.txt" || code=$?
-          echo "code=$code" >>"$GITHUB_OUTPUT"
+          tags=$(sed -n 's/^releasecheck: FAIL: \([^ ]*\) .*/\1/p' "$dir/watchdog.txt" \
+            | sort -u | paste -sd ' ' -)
+          printf 'code=%s\ntags=%s\n' "$code" "$tags" >>"$GITHUB_OUTPUT"
           exit "$code"
       - name: Post the result
-        if: failure()
+        if: failure() && github.event_name == 'push'
         env:
           SECURITY_SLACK_WEBHOOK_URL: ${{ secrets.PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL }}
           CHECK_EXIT: ${{ steps.check.outputs.code }}

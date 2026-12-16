@@ -58,6 +58,17 @@
 //     each of its steps, a step that runs a cleanup command of cleanupCalls, and a step of
 //     goNotifySteps that runs the Go notify tool. cleanupCalls and goNotifySteps are named lists
 //     beside the rule.
+//   - A step of inJobPosts, a named list beside goNotifySteps, posts from inside the job that did
+//     the work, as what it posts must not leave that job: where a secret is. A job whose Slack
+//     steps are all such steps is not a job that posts to Slack, for the rules below: it does
+//     not run under always() and has no "Post that the run failed" step, so a cancelled scan
+//     stops at once. Instead each such step runs one Slack script, which exists, without
+//     continue-on-error on it or its job; its if: is exactly ${{ failure() }}, so it runs when a
+//     step before it failed and not after a cancel; its id is locations, and its job has an
+//     output whose value is ${{ steps.locations.outcome }}; a job that posts to Slack with a
+//     script needs its job, and reports a post that did not succeed; and its job runs no other
+//     Slack script. An entry of inJobPosts that names a job of a workflow but no step of it that
+//     runs a Slack script fails.
 //   - Every Slack post is a script of .github/scripts that exists, run as
 //     node .github/scripts/<name>-slack.ts, and no step uses slackapi/slack-github-action.
 //     Neither such a step nor its job has continue-on-error, which would turn a post that Slack
@@ -306,6 +317,11 @@ const (
 	// the run failed when the script's post did not succeed, and runFailedIf its if:.
 	runFailedName = "Post that the run failed"
 	runFailedIf   = "${{ always() && steps.post.outcome != 'success' }}"
+	// inJobPostIf is the if: of a step of inJobPosts, inJobPostID its id, and inJobPostOutput
+	// the value of the job output that gives how it ended to the job that posts the result.
+	inJobPostIf     = "${{ failure() }}"
+	inJobPostID     = "locations"
+	inJobPostOutput = "${{ steps.locations.outcome }}"
 	// stopLines lists, for messages, the three lines that start a run: that stops workflow
 	// commands.
 	stopLines = `token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n'), ` +
@@ -418,6 +434,16 @@ var cleanupCalls = []func(command string) bool{
 
 // workflowStep is a step of a job, by the workflow's path, the job's id and the step's name.
 type workflowStep struct{ path, job, step string }
+
+// inJobPosts are the steps that post to Slack from inside the job that did the work, because
+// what they post must not leave that job: where a secret is, in a repository whose artifacts
+// anyone can download. A job that only posts sends every other message.
+var inJobPosts = []workflowStep{
+	{
+		path: ".github/workflows/ci.yml", job: "security-scan",
+		step: "Post where the secrets are to Slack",
+	},
+}
 
 // goNotifySteps are the steps that still post to Slack with the Go notify tool, until a Slack
 // script of .github/scripts replaces each: the release's check and the tag watchdog. Each may
@@ -903,6 +929,7 @@ func check(output io.Writer, workflows []workflow, scripts, files map[string]str
 		}
 	}
 	c.checkCalls(workflows)
+	c.checkInJobEntries(workflows)
 	c.checkKeyReads()
 	for _, w := range workflows {
 		if w.path == sweepYAML {
@@ -988,6 +1015,7 @@ func (c *checker) checkWorkflow(w workflow, scripts map[string]string) bool {
 			hasCI = true
 		}
 	}
+	c.checkInJobNeeds(w.path, jobs)
 	switch {
 	case hasCI:
 		c.checkCI(w, jobs, env)
@@ -1442,7 +1470,7 @@ func (c *checker) checkJob(w workflow, job pair, env map[string]envVar,
 	scripts map[string]string,
 ) {
 	steps := items(field(job.value, "steps"))
-	posts := slackPosts(steps)
+	inJob, posts := splitInJobPosts(w.path, job.key, slackPosts(steps))
 	c.checkAlwaysJob(w.path, job, len(posts) > 0)
 	c.collectPrefix(w.path, field(job.value, "concurrency"))
 	c.checkSettings(w.path, job)
@@ -1465,6 +1493,116 @@ func (c *checker) checkJob(w workflow, job pair, env map[string]envVar,
 	}
 	if len(posts) > 0 {
 		c.checkSlackJob(w.path, job, steps, posts, scripts)
+	}
+	for _, step := range inJob {
+		c.checkInJobPost(w.path, job, step, scripts)
+	}
+	if len(inJob) > 0 && len(posts) > 0 {
+		c.add(w.path, job.line, "job %s posts from inside the job with a step of inJobPosts, "+
+			"so it may run no other Slack script; post the result from a job that only posts",
+			job.key)
+	}
+}
+
+// splitInJobPosts splits the steps of a job that run a Slack script into those of inJobPosts and
+// the others.
+func splitInJobPosts(path, job string, posts []*yaml.Node) (inJob, others []*yaml.Node) {
+	for _, step := range posts {
+		name, _ := scalar(field(step, "name"))
+		if slices.Contains(inJobPosts, workflowStep{path: path, job: job, step: name}) {
+			inJob = append(inJob, step)
+		} else {
+			others = append(others, step)
+		}
+	}
+	return inJob, others
+}
+
+// checkInJobPost checks a step of inJobPosts: it runs one Slack script, which exists, neither it
+// nor its job has continue-on-error, its if: is inJobPostIf, its id is inJobPostID, and its job
+// has an output that gives the step's outcome.
+func (c *checker) checkInJobPost(path string, job pair, step *yaml.Node,
+	scripts map[string]string,
+) {
+	script, _ := scalar(field(step, "run"))
+	calls := slackScriptCall.FindAllStringSubmatch(script, -1)
+	if len(calls) != 1 {
+		c.add(path, step.Line, "the step of inJobPosts runs %d Slack scripts; run one",
+			len(calls))
+	}
+	for _, m := range calls {
+		if _, ok := scripts[m[1]]; !ok {
+			c.add(path, step.Line, "the step runs .github/scripts/%s, which does not exist", m[1])
+		}
+	}
+	if field(step, "continue-on-error") != nil || field(job.value, "continue-on-error") != nil {
+		c.add(path, step.Line, "the step of inJobPosts or its job %s has continue-on-error, %s",
+			job.key, refusedAsPass)
+	}
+	if cond, _ := scalar(field(step, "if")); cond != inJobPostIf {
+		c.add(path, step.Line, "the step of inJobPosts needs the if: %s, so it posts when a step "+
+			"before it failed, and not after a cancel", inJobPostIf)
+	}
+	if id, _ := scalar(field(step, "id")); id != inJobPostID {
+		c.add(path, step.Line, "the step of inJobPosts needs the id %s, whose outcome its job "+
+			"gives as an output", inJobPostID)
+	}
+	if !slices.ContainsFunc(pairs(field(job.value, "outputs")), func(p pair) bool {
+		value, _ := scalar(p.value)
+		return value == inJobPostOutput
+	}) {
+		c.add(path, job.line, "job %s posts with a step of inJobPosts, so it needs an output "+
+			"whose value is %s, which the job that posts the result reports", job.key,
+			inJobPostOutput)
+	}
+}
+
+// checkInJobNeeds checks that a job of the workflow that posts to Slack with a script needs each
+// job that posts with a step of inJobPosts, so that a post that did not succeed is reported.
+func (c *checker) checkInJobNeeds(path string, jobs []pair) {
+	var posting []pair
+	for _, job := range jobs {
+		if _, posts := splitInJobPosts(path, job.key, slackPosts(items(field(job.value,
+			"steps")))); len(posts) > 0 {
+			posting = append(posting, job)
+		}
+	}
+	for _, job := range jobs {
+		inJob, _ := splitInJobPosts(path, job.key, slackPosts(items(field(job.value, "steps"))))
+		if len(inJob) == 0 {
+			continue
+		}
+		if !slices.ContainsFunc(posting, func(p pair) bool {
+			return slices.ContainsFunc(items(field(p.value, "needs")), func(need *yaml.Node) bool {
+				return need.Value == job.key
+			})
+		}) {
+			c.add(path, job.line, "job %s posts with a step of inJobPosts, so a job that posts to "+
+				"Slack with a script must need it, to report a post that did not succeed",
+				job.key)
+		}
+	}
+}
+
+// checkInJobEntries checks that each entry of inJobPosts whose job a workflow has names a step of
+// that job that runs a Slack script.
+func (c *checker) checkInJobEntries(workflows []workflow) {
+	for _, entry := range inJobPosts {
+		for _, w := range workflows {
+			if w.path != entry.path {
+				continue
+			}
+			job := field(field(w.doc, "jobs"), entry.job)
+			if job == nil {
+				continue
+			}
+			inJob, _ := splitInJobPosts(entry.path, entry.job, slackPosts(items(field(job,
+				"steps"))))
+			if len(inJob) == 0 {
+				c.add(entry.path, job.Line, "inJobPosts names the step %q of job %s, which runs "+
+					"no Slack script; remove the entry", entry.step, entry.job)
+			}
+		}
 	}
 }
 

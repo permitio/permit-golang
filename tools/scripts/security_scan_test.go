@@ -1,6 +1,7 @@
 package scripts
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -23,8 +24,8 @@ import (
 // secrets in its environment to the file STUB_LOG names. Each step exits with the code that
 // STUB_CODES gives it, as space-separated "<step>=<code>" pairs, and 0 otherwise.
 //
-//   - go: -C tools build links the program it builds to STUB_SECREPORT for secreport and to the
-//     stub for notify (step build:<program>). For the consumer module, mod init writes go.mod;
+//   - go: -C tools build links the program it builds to STUB_SECREPORT for secreport (step
+//     build:<program>). For the consumer module, mod init writes go.mod;
 //     list -m answers by STUB_LATEST: none, error, or the version to print, after a download
 //     line on stderr; list -f prints three packages, one of them internal; get does nothing, and
 //     mod tidy copies main.go to STUB_DIR.
@@ -40,14 +41,12 @@ import (
 //   - gh: prints STUB_DIR/alerts.json.
 //   - trufflehog: --version prints STUB_TRUFFLEHOG_VERSION; a scan logs GIT_CONFIG_GLOBAL,
 //     prints STUB_DIR/trufflehog.json and logs STUB_DIR/trufflehog.log on stderr.
-//   - notify: copies the file after -body to STUB_DIR/posted.
 const scanStub = `#!/bin/sh
 name=${0##*/}
 {
 	printf '%s|%s|%s|' "$name" "$PWD" "$*"
 	printf 'GH_TOKEN=%s|GITHUB_TOKEN=%s|' "${GH_TOKEN-unset}" "${GITHUB_TOKEN-unset}"
-	printf 'ALERTS=%s|WEBHOOK=%s|' "${DEPENDABOT_ALERTS_TOKEN-unset}" \
-		"${SECURITY_SLACK_WEBHOOK_URL-unset}"
+	printf 'ALERTS=%s|' "${DEPENDABOT_ALERTS_TOKEN-unset}"
 	printf 'ACCEPT=%s|GITLEAKS=%s\n' "${GITLEAKS_HISTORY_ACCEPT_SHA256-unset}" \
 		"${GITLEAKS_CONFIG-unset}"
 } >>"$STUB_LOG"
@@ -157,12 +156,6 @@ trufflehog)
 	[ ! -f "$STUB_DIR/trufflehog.json" ] || cat "$STUB_DIR/trufflehog.json"
 	[ ! -f "$STUB_DIR/trufflehog.log" ] || cat "$STUB_DIR/trufflehog.log" >&2
 	;;
-notify)
-	step=notify
-	body=$(value_after -body "$@")
-	[ -z "$body" ] || cp "$body" "$STUB_DIR/posted"
-	echo "notify: posted"
-	;;
 *) exit 99 ;;
 esac
 for pair in $STUB_CODES; do
@@ -199,14 +192,15 @@ type scanCase struct {
 	// env is added to the environment; args replace the arguments.
 	env  []string
 	args []string
-	// wantExit is the exit code; wantResult the -result notify gets, when it runs; wantMain the
-	// consumer's main.go, when it is written.
-	wantExit   int
-	wantResult string
-	wantMain   string
-	// want are parts of stdout, the summary and the posted report; wantNot must be in none, and
-	// wantPrivate in the posted report only.
-	wantStdout, wantSummary, wantPosted, wantNot, wantPrivate []string
+	// wantExit is the exit code; wantMain the consumer's main.go, when it is written.
+	wantExit int
+	wantMain string
+	// want are parts of stdout, the job summary, the summary file (SECURITY_SUMMARY, without
+	// spaces), the step outputs and the locations of the secrets; wantNot must be in none, and
+	// private, the alerts' advisories and where each key is, in none but the locations.
+	wantStdout, wantSummary, wantJSON, wantLocations, wantNot, private []string
+	// wantOutputs is what GITHUB_OUTPUT gets, when it is set.
+	wantOutputs string
 }
 
 // truffleHogLog is the log of a TruffleHog scan that read the given number of chunks and
@@ -226,6 +220,11 @@ func TestSecurityScan(t *testing.T) {
 		highNet  = `{"id":"GHSA-4444-5555-6666","package":"golang.org/x/net","severity":"high"}`
 		cleanLog = "security-scan: dependabot-alerts\nsecurity-scan: octo/repo has 0 open " +
 			"Dependabot alerts\n"
+		// clean is a tree whose scanners completed and found nothing, after its name.
+		clean = `,"exit":0,"state":"","govulncheck":{"exit":0,"findings":[]},` +
+			`"trivy":{"exit":0,"findings":[]}}`
+		cleanOutputs = "history_exit=0\nhistory_findings=0\nhistory_new=0\nalerts_exit=0\n" +
+			"alerts=0\n"
 	)
 	// raw is the secret TruffleHog verified; it must never be printed.
 	raw := "permit_key_" + rand.Text()
@@ -256,7 +255,7 @@ func TestSecurityScan(t *testing.T) {
 	)
 	tests := []scanCase{
 		{
-			name: "every source completed and found nothing", wantExit: 0, wantResult: "PASS",
+			name: "every source completed and found nothing", wantExit: 0,
 			wantStdout: []string{
 				"security-scan: master-floor\nvulnscan: floor\ntrivy: report .\n",
 				"security-scan: master-ceiling\nvulnscan: ceiling\ntrivy: report ceiling\n",
@@ -266,30 +265,36 @@ func TestSecurityScan(t *testing.T) {
 				cleanLog,
 				" scanned 1 commits of every ref\n" + notSet + "\n",
 				"secreport: Clean: all 6 scans completed, and none found anything.\n" +
-					"secreport: Security scan: PASS\nnotify: posted\n",
+					"secreport: Security scan: PASS\n",
 			},
 			wantSummary: []string{
 				"## Security scan: PASS\n\nClean: all 6 scans completed, and none found anything.",
 				"| consumer-v2-latest | PASS; no release yet |\n",
 				"| history-secrets | PASS; " + notSet + " |\n",
 			},
-			wantPosted: []string{
-				"*Clean: all 6 scans completed, and none found anything.*\n*Scans*\n" +
-					"• master-floor: PASS\n",
-				"• history-secrets: PASS; " + notSet + "\n",
+			wantJSON: []string{
+				`"trees":[{"name":"master-floor"` + clean + `,{"name":"master-ceiling"` + clean +
+					`,{"name":"tools"` + clean + `,{"name":"consumer-v2-latest","exit":0,` +
+					`"state":"no release yet","govulncheck":null,"trivy":null}],`,
+				`"accepted":[{"id":"GO-2026-0001","module":"golang.org/x/net",` +
+					`"reason":"the SDK does not reach it","last":"2027-01-31"}]`,
 			},
+			wantOutputs: cleanOutputs,
 		},
 		{
 			// trivy.sh report exits 0 whatever it finds.
 			name:     "a scanner that exits 0 with findings",
 			files:    map[string]string{"trivy-floor.findings": highNet + "\n"},
-			wantExit: 0, wantResult: "PASS",
+			wantExit: 0,
 			wantStdout: []string{
 				"secreport: master-floor: FINDINGS (exit 1)\n",
 				"secreport: Findings: 1 (0 critical, 1 high, 0 medium, 0 low, 0 unscored), from " +
 					"master-floor; all 6 scans completed.\n",
 				"::warning title=Security scan::master-floor: FINDINGS (exit 1); the job summary " +
 					"lists them\n",
+			},
+			wantJSON: []string{
+				`"trivy":{"exit":0,"findings":[` + highNet + `]}}`,
 			},
 			wantNot: []string{"Clean"},
 		},
@@ -302,7 +307,7 @@ func TestSecurityScan(t *testing.T) {
 				"alerts.json":             "[" + alert + "]",
 			},
 			codes: "vulnscan-floor=1", latest: "v2.0.0",
-			wantExit: 0, wantResult: "PASS",
+			wantExit: 0,
 			wantStdout: []string{
 				"security-scan: " + module + "@latest is v2.0.0\n",
 				"security-scan: dependabot-alerts\nsecurity-scan: octo/repo has 1 open " +
@@ -316,24 +321,26 @@ func TestSecurityScan(t *testing.T) {
 				"::warning title=Security scan::master-floor: FINDINGS (exit 1); the job summary " +
 					"lists them\n",
 				"::warning title=Security scan::dependabot-alerts: FINDINGS (exit 1); 1 open " +
-					"alerts; the Slack report lists them\n",
+					"alerts; they are private, so the report gives their count only\n",
 				"::warning title=Security scan::history-secrets: FINDINGS (exit 1); history: 3 " +
-					"findings, 2 accepted, 1 new; the Slack report lists them\n",
+					"findings, 2 accepted, 1 new; they are private, so the report gives their " +
+					"count only\n",
 				"secreport: Security scan: PASS\n",
 			},
 			wantSummary: []string{
 				"| consumer-v2-latest | PASS; latest release v2.0.0 |\n",
-				"2 findings are listed in the Slack report only.\n",
+				"2 private findings are counted, and not listed.\n",
 			},
-			wantPosted: []string{
-				"• history-secrets: FINDINGS (exit 1); history: 3 findings, 2 accepted, 1 new\n",
-				"*High and critical*\n• CRITICAL <https://github.com/advisories/" +
-					"GHSA-1111-2222-3333|GHSA-1111-2222-3333> golang.org/x/net &lt; 0.40.0: fix: " +
-					"0.40.0 (dependabot-alerts)\n",
-				"*Unscored*\n• permit-api-key key3.go:1 ",
+			wantJSON: []string{
+				`{"name":"master-floor","exit":1,"state":"","govulncheck":{"exit":1,"findings":[` +
+					highNet + `]},"trivy":{"exit":0,"findings":[]}}`,
+				`{"name":"consumer-v2-latest","exit":0,"state":"latest release v2.0.0",`,
 			},
+			wantOutputs: "history_exit=1\nhistory_findings=3\nhistory_new=1\nalerts_exit=1\n" +
+				"alerts=1\n",
+			wantLocations: []string{"new history finding permit-api-key: key3.go:1, commit "},
 			// The open Dependabot alerts are private.
-			wantPrivate: []string{"GHSA-1111-2222-3333", "0.40.0"},
+			private: []string{"GHSA-1111-2222-3333", "0.40.0"},
 		},
 		{
 			// Values that secreport would reject are cut or dropped, so no finding is lost.
@@ -345,55 +352,57 @@ func TestSecurityScan(t *testing.T) {
 					strings.Repeat("p", 320) + `"},"vulnerable_version_range":"< 1.0\n",` +
 					`"first_patched_version":{"identifier":"1.0"}}}]`,
 			},
-			wantExit: 0, wantResult: "PASS",
+			wantExit: 0,
 			wantStdout: []string{
 				"secreport: dependabot-alerts: FINDINGS (exit 1); 1 open alerts\n",
 				"secreport: history-secrets: FINDINGS (exit 1); history: 1 findings, 0 " +
 					"accepted, 1 new",
 			},
-			wantPosted: []string{
-				"• CRITICAL GHSA-(x) " + strings.Repeat("p", 197) + "... &lt; 1.0: fix: 1.0 " +
-					"(dependabot-alerts)\n",
-				"*Unscored*\n• permit-api-key " +
-					(strings.Repeat("d/", 150) + "key1.go:1")[:197] + "... ",
+			wantLocations: []string{
+				"new history finding permit-api-key: " +
+					(strings.Repeat("d/", 150) + "key1.go:1")[:197] + "..., commit ",
 			},
+			private: []string{"GHSA-(x)", strings.Repeat("p", 197)},
 		},
 		{
 			name: "an accepted digest that matches no finding", keys: 2, accepted: 2,
-			extraDigest: true, wantExit: 2, wantResult: "DID NOT RUN",
+			extraDigest: true, wantExit: 2,
 			wantStdout: []string{
 				"history: 2 findings, 2 accepted, 0 new\nsecurity-scan: 1 accepted digests in " +
 					"GITLEAKS_HISTORY_ACCEPT_SHA256 match no finding: the scan may have missed " +
 					"part of the history, or the list is out of date\n",
 				"secreport: Did not complete: history-secrets. ",
 			},
-			wantPosted: []string{"*Did not complete*\n• history-secrets: DID NOT RUN (exit 2)"},
-			wantNot:    []string{"Clean", "clean"},
+			wantOutputs: "history_exit=2\nhistory_findings=2\nhistory_new=0\nalerts_exit=0\n" +
+				"alerts=0\n",
+			wantNot: []string{"Clean", "clean"},
 		},
 		{
 			name:     "an accept list with a line that is not a digest",
 			env:      []string{"GITLEAKS_HISTORY_ACCEPT_SHA256=" + strings.Repeat("A", 64)},
-			wantExit: 2, wantResult: "DID NOT RUN",
+			wantExit: 2,
 			wantStdout: []string{
 				"security-scan: GITLEAKS_HISTORY_ACCEPT_SHA256 holds a line that is not a " +
 					"sha256 digest in lowercase hex\n",
 			},
+			// The source did not count its findings.
+			wantOutputs: "history_exit=2\nhistory_findings=\nhistory_new=\nalerts_exit=0\n" +
+				"alerts=0\n",
 			wantNot: []string{strings.Repeat("A", 64)},
 		},
 		{
 			name: "an accept list that lists a digest twice", keys: 1,
 			env: []string{"GITLEAKS_HISTORY_ACCEPT_SHA256=" + strings.Repeat("a", 64) + "\n " +
 				strings.Repeat("a", 64) + "\n"},
-			wantExit: 2, wantResult: "DID NOT RUN",
+			wantExit: 2,
 			wantStdout: []string{
 				"security-scan: GITLEAKS_HISTORY_ACCEPT_SHA256 lists a digest twice\n",
 			},
 		},
 		{
-			name:       "a scanner that exits 2",
-			codes:      "trivy-ceiling=2",
-			wantExit:   2,
-			wantResult: "DID NOT RUN",
+			name:     "a scanner that exits 2",
+			codes:    "trivy-ceiling=2",
+			wantExit: 2,
 			wantStdout: []string{
 				"secreport: master-ceiling: DID NOT RUN (exit 2)\n",
 				"secreport: Did not complete: master-ceiling. Findings from the 5 of 6 scans",
@@ -401,37 +410,56 @@ func TestSecurityScan(t *testing.T) {
 			wantSummary: []string{
 				"### Did not complete\n\n- master-ceiling: DID NOT RUN \\(exit 2\\)",
 			},
+			wantJSON: []string{
+				`{"name":"master-ceiling","exit":2,"state":"","govulncheck":{"exit":0,` +
+					`"findings":[]},"trivy":{"exit":2,"findings":[]}}`,
+			},
 			wantNot: []string{"Clean", "clean"},
 		},
 		{
-			name:       "a scanner that writes no findings",
-			env:        []string{"STUB_NO_FINDINGS=vulnscan-tools"},
-			wantExit:   2,
-			wantResult: "DID NOT RUN",
+			name:     "a scanner that writes no findings",
+			env:      []string{"STUB_NO_FINDINGS=vulnscan-tools"},
+			wantExit: 2,
 			wantStdout: []string{
 				"security-scan: tools\nvulnscan: tools\ntrivy: report tools\n" +
 					"security-scan: vulnscan wrote no findings file\n",
 				"secreport: tools: DID NOT RUN (exit 2)\n",
 			},
+			wantJSON: []string{
+				`{"name":"tools","exit":2,"state":"","govulncheck":{"exit":2,"findings":[]},`,
+			},
+		},
+		{
+			// secreport rejects such findings too.
+			name:     "a scanner that writes findings that are not JSON lines",
+			files:    map[string]string{"trivy-tools.findings": "not JSON\n"},
+			wantExit: 2,
+			wantStdout: []string{
+				"secreport: tools: DID NOT RUN",
+			},
+			wantJSON: []string{
+				`{"name":"tools","exit":2,"state":"","govulncheck":{"exit":0,"findings":[]},` +
+					`"trivy":{"exit":2,"findings":[]}}`,
+			},
 		},
 		{
 			name: "a scanner that exits 1 and writes no findings", codes: "vulnscan-tools=1",
 			env:      []string{"STUB_NO_FINDINGS=vulnscan-tools"},
-			wantExit: 2, wantResult: "DID NOT RUN",
+			wantExit: 2,
 			wantStdout: []string{
 				"security-scan: vulnscan wrote no findings file\n",
 				"secreport: tools: DID NOT RUN (exit 2)\n",
 			},
 		},
 		{
-			name:     "a scanner that exits 2 and one that exits 1 with findings",
-			codes:    "vulnscan-floor=2 trivy-floor=1",
-			files:    map[string]string{"trivy-floor.findings": highNet + "\n"},
-			wantExit: 2, wantResult: "DID NOT RUN",
+			name:       "a scanner that exits 2 and one that exits 1 with findings",
+			codes:      "vulnscan-floor=2 trivy-floor=1",
+			files:      map[string]string{"trivy-floor.findings": highNet + "\n"},
+			wantExit:   2,
 			wantStdout: []string{"secreport: master-floor: DID NOT RUN (exit 2)\n"},
 		},
 		{
-			name: "a shallow clone", keys: 1, shallow: true, wantExit: 2, wantResult: "DID NOT RUN",
+			name: "a shallow clone", keys: 1, shallow: true, wantExit: 2,
 			wantStdout: []string{
 				"security-scan: history-secrets\nsecurity-scan: the repository is a shallow " +
 					"clone, which lacks part of the history; clone the full history " +
@@ -446,7 +474,7 @@ func TestSecurityScan(t *testing.T) {
 				"gitleaks.log": "\x1b[90m4:07AM\x1b[0m \x1b[31mERR\x1b[0m [git] fatal: bad " +
 					"object\n",
 			},
-			wantExit: 2, wantResult: "DID NOT RUN",
+			wantExit: 2,
 			wantStdout: []string{
 				"security-scan: history-secrets\n4:07AM ERR [git] fatal: bad object\n" +
 					"security-scan: gitleaks logged an error, so it may not have scanned every " +
@@ -457,7 +485,7 @@ func TestSecurityScan(t *testing.T) {
 		},
 		{
 			name: "gitleaks that exits 1", fakeGitleaks: true, codes: "gitleaks=1",
-			wantExit: 2, wantResult: "DID NOT RUN",
+			wantExit: 2,
 			wantStdout: []string{
 				"security-scan: history-secrets\nsecurity-scan: gitleaks exited 1\n",
 				"secreport: history-secrets: DID NOT RUN (exit 2)\n",
@@ -465,49 +493,52 @@ func TestSecurityScan(t *testing.T) {
 		},
 		{
 			name: "grep that fails to compare the accepted digests", keys: 1, accepted: 1,
-			failGrep: true, wantExit: 2, wantResult: "DID NOT RUN",
+			failGrep: true, wantExit: 2,
 			wantStdout: []string{
 				"security-scan: grep could not compare the accepted digests with the findings\n",
 				"secreport: history-secrets: DID NOT RUN (exit 2)\n",
 			},
 		},
 		{
+			// The source needs a token that the scan may not have yet.
 			name: "no DEPENDABOT_ALERTS_TOKEN", env: []string{"DEPENDABOT_ALERTS_TOKEN="},
-			wantExit: 2, wantResult: "DID NOT RUN",
+			wantExit: 0,
 			wantStdout: []string{
 				"security-scan: DEPENDABOT_ALERTS_TOKEN is not set, so the open Dependabot " +
-					"alerts were not read; the GITHUB_TOKEN cannot read them\n",
-				"secreport: dependabot-alerts: DID NOT RUN (exit 2)\n",
+					"alerts are not read; the GITHUB_TOKEN cannot read them\n",
+				"secreport: Clean: all 5 scans completed, and none found anything.\n",
 			},
-			wantNot: []string{"Clean", "clean"},
+			wantOutputs: "history_exit=0\nhistory_findings=0\nhistory_new=0\n",
+			wantNot:     []string{"dependabot-alerts:"},
 		},
 		{
 			name: "alerts that gh cannot read", codes: "gh=1", wantExit: 2,
-			wantResult: "DID NOT RUN",
 			wantStdout: []string{
 				"security-scan: gh api could not read the open Dependabot alerts of octo/repo\n",
 			},
 		},
 		{
 			name: "alerts that are not a list", files: map[string]string{"alerts.json": `{}`},
-			wantExit: 2, wantResult: "DID NOT RUN",
+			wantExit: 2,
 			wantStdout: []string{
 				"security-scan: gh api returned something other than lists of alerts\n",
 			},
 		},
 		{
 			name: "the preparation failed", codes: "prepare=2", wantExit: 2,
-			wantResult: "DID NOT RUN",
 			wantStdout: []string{
 				"security-scan: master-floor\nsecurity-scan: vuln.sh --prepare failed, so this " +
 					"tree was not scanned\n",
 				"secreport: Did not complete: master-floor, master-ceiling, tools, " +
 					"consumer-v2-latest. ",
 			},
+			wantJSON: []string{
+				`{"name":"master-floor","exit":2,"state":"","govulncheck":null,"trivy":null}`,
+			},
 		},
 		{
 			name: "latest is a commit, not a release", latest: "v2.0.0-20261014120000-0123456789ab",
-			wantExit: 0, wantResult: "PASS",
+			wantExit: 0,
 			wantStdout: []string{
 				"security-scan: " + module + "@latest is \"v2.0.0-20261014120000-0123456789ab\", " +
 					"not a release; it has no release yet\n",
@@ -515,7 +546,6 @@ func TestSecurityScan(t *testing.T) {
 		},
 		{
 			name: "the latest release cannot be looked up", latest: "error", wantExit: 2,
-			wantResult: "DID NOT RUN",
 			wantStdout: []string{
 				"go: dial tcp: lookup proxy.golang.org: no such host\nsecurity-scan: go list -m " +
 					module + "@latest failed\n",
@@ -527,7 +557,7 @@ func TestSecurityScan(t *testing.T) {
 				"trivy-consumer.findings": `{"id":"CVE-1","package":"p",` +
 					`"severity":"medium"}` + "\n",
 			},
-			wantExit: 0, wantResult: "PASS",
+			wantExit: 0,
 			wantMain: "// Command consumer imports every public package of the SDK, as an " +
 				"application does.\npackage main\n\nimport (\n\t_ \"" + module + "\"\n\t_ \"" +
 				module + "/models\"\n)\n\nfunc main() {}\n",
@@ -536,6 +566,11 @@ func TestSecurityScan(t *testing.T) {
 				"Findings: 1 (0 critical, 0 high, 1 medium, 0 low, 0 unscored), from " +
 					"consumer-v2-latest; all 6 scans completed.",
 			},
+			wantJSON: []string{
+				`{"name":"consumer-v2-latest","exit":1,"state":"latest release v2.1.0",` +
+					`"govulncheck":{"exit":1,"findings":[]},"trivy":{"exit":0,"findings":[` +
+					`{"id":"CVE-1","package":"p","severity":"medium"}]}}`,
+			},
 		},
 		{
 			// The planted failure of TruffleHog: a verified secret fails the run.
@@ -543,17 +578,16 @@ func TestSecurityScan(t *testing.T) {
 			files: map[string]string{
 				"trufflehog.json": verified + "\n", "trufflehog.log": truffleHogLog(raw, 5, 1),
 			},
-			wantExit: 1, wantResult: "FAIL",
+			wantExit: 1,
 			wantStdout: []string{
 				"security-scan: verified-secrets\nsecurity-scan: TruffleHog verified secrets: 1\n",
 				"secreport: verified-secrets: FAIL (exit 1); TruffleHog verified secrets: 1\n",
 				"::error title=Security scan::verified-secrets: FAIL (exit 1)",
 				"secreport: Security scan: FAIL\n",
 			},
-			wantPosted: []string{
-				"*High and critical*\n• CRITICAL PermitIO key1.go:1 abababababab: fix: revoke it " +
-					"now: TruffleHog verified that it works (permit_key_***) (verified-secrets)\n",
-			},
+			wantOutputs: "history_exit=0\nhistory_findings=0\nhistory_new=0\nverified_exit=1\n" +
+				"verified=1\nalerts_exit=0\nalerts=0\n",
+			wantLocations: []string{"verified secret PermitIO: key1.go:1, commit abababababab\n"},
 		},
 		{
 			// What TruffleHog says about a secret is cut to fit the report, so a verified
@@ -563,21 +597,19 @@ func TestSecurityScan(t *testing.T) {
 				"trufflehog.json": string(longVerified) + "\n",
 				"trufflehog.log":  truffleHogLog(raw, 5, 1),
 			},
-			wantExit: 1, wantResult: "FAIL",
+			wantExit: 1,
 			wantStdout: []string{
 				"secreport: verified-secrets: FAIL (exit 1); TruffleHog verified secrets: 1\n",
 			},
-			wantPosted: []string{
-				"*High and critical*\n• CRITICAL PermitIO " + (longFile + ":1")[:197] + "... " +
-					"abababababab: fix: revoke it now: TruffleHog verified that it works (a b" +
-					strings.Repeat("r", 74) + "...) (verified-secrets)\n",
+			wantLocations: []string{
+				"verified secret PermitIO: " + (longFile + ":1")[:197] + "..., commit " +
+					"abababababab\n",
 			},
 		},
 		{
 			name:       "TruffleHog found nothing",
 			trufflehog: true,
 			wantExit:   0,
-			wantResult: "PASS",
 			wantStdout: []string{
 				"secreport: Clean: all 7 scans completed, and none found anything.",
 			},
@@ -585,7 +617,7 @@ func TestSecurityScan(t *testing.T) {
 		{
 			name: "TruffleHog of another version than the lock", trufflehog: true,
 			env:      []string{"STUB_TRUFFLEHOG_VERSION=0.0.1"},
-			wantExit: 2, wantResult: "DID NOT RUN",
+			wantExit: 2,
 			wantStdout: []string{
 				"security-scan: bin/trufflehog reports \"trufflehog 0.0.1\", want version ",
 				"secreport: verified-secrets: DID NOT RUN (exit 2)\n",
@@ -594,7 +626,7 @@ func TestSecurityScan(t *testing.T) {
 		{
 			name: "TruffleHog without the count of its scan", trufflehog: true,
 			files:    map[string]string{"trufflehog.log": ""},
-			wantExit: 2, wantResult: "DID NOT RUN",
+			wantExit: 2,
 			wantStdout: []string{
 				noCount + "0 secrets it printed, so it may not have scanned the history\n",
 				"secreport: verified-secrets: DID NOT RUN (exit 2)\n",
@@ -602,8 +634,8 @@ func TestSecurityScan(t *testing.T) {
 		},
 		{
 			name: "TruffleHog that scanned nothing", trufflehog: true,
-			files:    map[string]string{"trufflehog.log": truffleHogLog(raw, 0, 0)},
-			wantExit: 2, wantResult: "DID NOT RUN",
+			files:      map[string]string{"trufflehog.log": truffleHogLog(raw, 0, 0)},
+			wantExit:   2,
 			wantStdout: []string{noCount + "0 secrets it printed"},
 		},
 		{
@@ -611,12 +643,11 @@ func TestSecurityScan(t *testing.T) {
 			files: map[string]string{
 				"trufflehog.json": verified + "\n", "trufflehog.log": truffleHogLog(raw, 5, 2),
 			},
-			trufflehog: true, wantExit: 2, wantResult: "DID NOT RUN",
+			trufflehog: true, wantExit: 2,
 			wantStdout: []string{noCount + "1 secrets it printed"},
 		},
 		{
 			name: "TruffleHog failed", trufflehog: true, codes: "trufflehog=183", wantExit: 2,
-			wantResult: "DID NOT RUN",
 			wantStdout: []string{
 				"security-scan: trufflehog exited 183; its log may hold secrets, so run it on " +
 					"your own clone to see why\n",
@@ -624,13 +655,16 @@ func TestSecurityScan(t *testing.T) {
 		},
 		{
 			name: "TruffleHog output that is not JSON", trufflehog: true,
-			files:    map[string]string{"trufflehog.json": "found " + raw + "\n"},
-			wantExit: 2, wantResult: "DID NOT RUN",
+			files:      map[string]string{"trufflehog.json": "found " + raw + "\n"},
+			wantExit:   2,
 			wantStdout: []string{"security-scan: TruffleHog's output is not JSON results\n"},
 		},
 		{
-			name: "the report could not be posted", codes: "notify=1", wantExit: 1,
-			wantResult: "PASS",
+			name: "a summary that cannot be written", env: []string{"SECURITY_SUMMARY=/"},
+			wantExit: 2,
+			wantStdout: []string{
+				"secreport: Security scan: PASS\nsecurity-scan: writing the summary to / failed\n",
+			},
 		},
 		{
 			name: "GITHUB_REPOSITORY that is not owner/name", env: []string{"GITHUB_REPOSITORY=x"},
@@ -727,6 +761,8 @@ func (s scanSetup) newScanRepository(t *testing.T, keys int, dir string) (string
 	writeFiles(t, root, map[string]string{
 		"tools/binaries.lock": s.lock, ".gitignore": "/bin/\n",
 		"go.mod": "module github.com/permitio/permit-golang/v2\n\ngo 1.26.0\n",
+		".github/vulnscan-accept.txt": "# The accepted vulnerabilities.\n\n" +
+			"GO-2026-0001 golang.org/x/net the SDK does not reach it 2027-01-31\n",
 	})
 	if err := os.Mkdir(filepath.Join(root, "bin"), 0o755); err != nil {
 		t.Fatal(err)
@@ -775,6 +811,9 @@ func (s scanSetup) run(t *testing.T, tt scanCase, raw string) {
 	}
 	tmp, summary, log := t.TempDir(), filepath.Join(t.TempDir(), "summary"),
 		filepath.Join(t.TempDir(), "log")
+	out := t.TempDir()
+	jsonFile, outputs, locations := filepath.Join(out, "security-summary.json"),
+		filepath.Join(out, "outputs"), filepath.Join(out, "locations")
 	// The user's git configuration changes the format of git log, which gitleaks and TruffleHog
 	// read; the script keeps it from them.
 	userConfig := filepath.Join(t.TempDir(), "gitconfig")
@@ -806,7 +845,7 @@ func (s scanSetup) run(t *testing.T, tt scanCase, raw string) {
 		"GITHUB_REPOSITORY=octo/repo", "GITHUB_SERVER_URL=https://github.com", "GITHUB_RUN_ID=9",
 		"GITHUB_STEP_SUMMARY="+summary, "GITHUB_ACTIONS=", "GH_TOKEN=gh-token",
 		"GITHUB_TOKEN=github-token", "DEPENDABOT_ALERTS_TOKEN=alerts-token",
-		"SECURITY_SLACK_WEBHOOK_URL=https://hooks.example.com/services/FAKE",
+		"SECURITY_SUMMARY="+jsonFile, "GITHUB_OUTPUT="+outputs, "LOCATIONS_FILE="+locations,
 		"GITLEAKS_HISTORY_ACCEPT_SHA256="+strings.Join(accept, "\n"),
 		"GITLEAKS_CONFIG=/allow/everything.toml", "GOPROXY=off", "GOFLAGS=-mod=vendor",
 		"GIT_CONFIG_GLOBAL="+userConfig)
@@ -827,19 +866,35 @@ func (s scanSetup) run(t *testing.T, tt scanCase, raw string) {
 			got.stdout, got.stderr)
 	}
 	stopped, after := splitStopped(t, got.stdout)
-	if strings.Contains(stopped, "secreport: ") || strings.Contains(stopped, "notify: ") {
-		t.Errorf("secreport or notify ran with workflow commands stopped:\n%s", got.stdout)
+	if strings.Contains(stopped, "secreport: ") {
+		t.Errorf("secreport ran with workflow commands stopped:\n%s", got.stdout)
 	}
 	summaryData, _ := os.ReadFile(summary)
-	posted, _ := os.ReadFile(filepath.Join(stubDir, "posted"))
 	logData, _ := os.ReadFile(log)
+	outputData, _ := os.ReadFile(outputs)
+	locationData, _ := os.ReadFile(locations)
+	var compact bytes.Buffer
+	if data, err := os.ReadFile(jsonFile); err == nil {
+		if err := json.Compact(&compact, data); err != nil {
+			t.Errorf("the summary file is not JSON: %v\n%s", err, data)
+		}
+		if !regexp.MustCompile(`^\{"today":"\d{4}-\d{2}-\d{2}",`).Match(compact.Bytes()) {
+			t.Errorf("the summary file has no today:\n%s", data)
+		}
+	}
+	if tt.wantOutputs != "" && string(outputData) != tt.wantOutputs {
+		t.Errorf("GITHUB_OUTPUT got:\n%s\nwant:\n%s", outputData, tt.wantOutputs)
+	}
+	public := got.stdout + string(summaryData) + compact.String() + string(outputData)
 	for what, check := range map[string]struct {
 		got  string
 		want []string
 	}{
-		"stdout":            {got.stdout, tt.wantStdout},
-		"the summary":       {string(summaryData), tt.wantSummary},
-		"the posted report": {string(posted), tt.wantPosted},
+		"stdout":           {got.stdout, tt.wantStdout},
+		"the job summary":  {string(summaryData), tt.wantSummary},
+		"the summary file": {compact.String(), tt.wantJSON},
+		"the outputs":      {string(outputData), nil},
+		"the locations":    {string(locationData), tt.wantLocations},
 	} {
 		for _, want := range check.want {
 			if !strings.Contains(check.got, want) {
@@ -852,23 +907,22 @@ func (s scanSetup) run(t *testing.T, tt scanCase, raw string) {
 			}
 		}
 	}
-	for _, private := range tt.wantPrivate {
-		if !strings.Contains(string(posted), private) ||
-			strings.Contains(got.stdout+string(summaryData), private) {
-			t.Errorf("%q is not in the posted report only; stdout:\n%s\nthe summary:\n%s\nthe "+
-				"posted report:\n%s", private, got.stdout, summaryData, posted)
+	for _, private := range tt.private {
+		if strings.Contains(public, private) {
+			t.Errorf("%q is private, but stdout, the job summary, the summary file or the "+
+				"outputs hold it:\n%s", private, public)
 		}
 	}
 	for _, fp := range fingerprints {
 		commit, file, _ := strings.Cut(fp, ":")
 		file, _, _ = strings.Cut(file, ":")
-		if strings.Contains(got.stdout+string(summaryData), commit[:12]) ||
-			strings.Contains(after+string(summaryData), file+":") {
-			t.Errorf("stdout or the summary names where a key of the history is (%s, %s)",
-				commit[:12], file)
+		if strings.Contains(public, commit[:12]) ||
+			strings.Contains(after+string(summaryData)+compact.String(), file+":") {
+			t.Errorf("stdout, the summaries or the outputs name where a key of the history is "+
+				"(%s, %s)", commit[:12], file)
 		}
 	}
-	checkScanLog(t, string(logData), tt)
+	checkScanLog(t, string(logData))
 	if tt.wantMain != "" {
 		main, err := os.ReadFile(filepath.Join(stubDir, "main.go"))
 		if err != nil || string(main) != tt.wantMain {
@@ -880,13 +934,10 @@ func (s scanSetup) run(t *testing.T, tt scanCase, raw string) {
 	}
 }
 
-// checkScanLog checks that each secret reached only the program that needs it, and that notify
-// got the report with the result and the run's URL.
-func checkScanLog(t *testing.T, log string, tt scanCase) {
+// checkScanLog checks that each secret reached only the program that needs it.
+func checkScanLog(t *testing.T, log string) {
 	t.Helper()
-	const unset = "|GH_TOKEN=unset|GITHUB_TOKEN=unset|ALERTS=unset|WEBHOOK=unset|ACCEPT=unset|" +
-		"GITLEAKS=unset"
-	var notified []string
+	const unset = "|GH_TOKEN=unset|GITHUB_TOKEN=unset|ALERTS=unset|ACCEPT=unset|GITLEAKS=unset"
 	for line := range strings.Lines(log) {
 		line = strings.TrimSuffix(line, "\n")
 		name, _, _ := strings.Cut(line, "|")
@@ -901,34 +952,16 @@ func checkScanLog(t *testing.T, log string, tt scanCase) {
 				t.Errorf("TruffleHog ran with %s", line)
 			}
 		case name == "gh":
-			want := "|GH_TOKEN=alerts-token|GITHUB_TOKEN=unset|ALERTS=unset|WEBHOOK=unset|" +
-				"ACCEPT=unset|GITLEAKS=unset"
+			want := "|GH_TOKEN=alerts-token|GITHUB_TOKEN=unset|ALERTS=unset|ACCEPT=unset|" +
+				"GITLEAKS=unset"
 			if !strings.HasSuffix(line, want) ||
 				!strings.Contains(line, "|api --paginate repos/octo/repo/dependabot/alerts?"+
 					"state=open&per_page=100|") {
 				t.Errorf("gh ran as %s", line)
 			}
-		case name == "notify":
-			notified = append(notified, line)
-			if !strings.HasSuffix(line, "|GH_TOKEN=unset|GITHUB_TOKEN=unset|ALERTS=unset|"+
-				"WEBHOOK=https://hooks.example.com/services/FAKE|ACCEPT=unset|GITLEAKS=unset") {
-				t.Errorf("notify ran with %s", line)
-			}
 		case !strings.HasSuffix(line, unset):
 			t.Errorf("%s ran with a secret: %s", name, line)
 		}
-	}
-	if tt.wantResult == "" {
-		if len(notified) != 0 {
-			t.Errorf("notify ran: %q", notified)
-		}
-		return
-	}
-	want := "|-channel security -repo octo/repo -check security-scan -result " + tt.wantResult +
-		" -body "
-	if len(notified) != 1 || !strings.Contains(notified[0], want) ||
-		!strings.Contains(notified[0], " -run-url https://github.com/octo/repo/actions/runs/9|") {
-		t.Errorf("notify ran %q; want it once with %q and the run's URL", notified, want)
 	}
 }
 

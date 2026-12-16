@@ -11,7 +11,7 @@
 // shows what the last step of the job that posts, in bash, posts in place of its script's
 // message; run-failed-step.ts runs that step from the workflow.
 
-import { mkdtemp, readdir, rm, unlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -20,6 +20,11 @@ import { main as ciFailureMain, SECRET_NAME as CI_FAILURE_SECRET } from "./ci-fa
 import { main as mutationMain, SECRET_NAME as MUTATION_SECRET } from "./mutation-slack.ts";
 import { main as specDriftMain, SECRET_NAME as SPEC_DRIFT_SECRET } from "./spec-drift-slack.ts";
 import { runFailedStep } from "./run-failed-step.ts";
+import {
+  main as securityMain,
+  SECRET_NAME as SECURITY_SECRET,
+  type SecuritySummary,
+} from "./security-slack.ts";
 import { type Io, type SlackPayload, validatePayload } from "./slack.ts";
 import { posted, recordingIo, RUNNER_ENV, WEBHOOK } from "./slack-testing.ts";
 
@@ -140,6 +145,102 @@ const MUTATION_PASSED =
   mutationModule("tools/upgrade", "PASS", mutantsDetected(96, 101, "95.05")) +
   mutationModule("skills/permit-golang-v2-migration", "PASS", mutantsDetected(77, 80, "96.25")) +
   "mutationgate: PASS\n";
+
+// The summaries security-scan.sh writes, which security-slack.test.ts reads too.
+const SECURITY_TESTDATA = join(TESTDATA, "security-slack");
+const CLEAN = await readFile(join(SECURITY_TESTDATA, "clean.json"), "utf8");
+const FINDINGS = await readFile(join(SECURITY_TESTDATA, "findings.json"), "utf8");
+
+/** The clean summary, with `change` made to it. */
+function cleanWith(change: (summary: SecuritySummary) => SecuritySummary): string {
+  return JSON.stringify(change(JSON.parse(CLEAN) as SecuritySummary));
+}
+
+// A finding that an entry accepts until 2027-01-05.
+const ACCEPTED_FINDING = {
+  id: "GO-2026-0003",
+  package: "golang.org/x/crypto",
+  version: "v0.40.0",
+  fix: "accepted until 2027-01-05: fix due",
+  severity: "",
+  url: "https://pkg.go.dev/vuln/GO-2026-0003",
+};
+
+// Accept entries past their last day, that no tree reports, and that end within 30 days.
+const ACCEPT_ENTRIES = cleanWith((summary) => ({
+  ...summary,
+  trees: summary.trees.map((tree, index) =>
+    index === 0 ? { ...tree, govulncheck: { exit: 0, findings: [ACCEPTED_FINDING] } } : tree,
+  ),
+  accepted: [
+    { id: "GO-2026-0001", module: "golang.org/x/net", reason: "not reached", last: "2026-12-15" },
+    { id: "GO-2025-0002", module: "golang.org/x/text", reason: "not reached", last: "2027-03-31" },
+    { id: "GO-2026-0003", module: "golang.org/x/crypto", reason: "fix due", last: "2027-01-05" },
+  ],
+}));
+
+// A tree whose scan did not complete, and one where govulncheck failed with no finding.
+const PARTS_FAILED = cleanWith((summary) => ({
+  ...summary,
+  trees: summary.trees.map((tree) => {
+    if (tree.name === "master-ceiling") {
+      return { ...tree, exit: 2, trivy: { exit: 2, findings: [] } };
+    }
+    if (tree.name === "tools") {
+      return { ...tree, exit: 1, govulncheck: { exit: 1, findings: [] } };
+    }
+    return tree;
+  }),
+}));
+
+const SPECIAL_FINDING = {
+  id: SPECIAL,
+  package: SPECIAL,
+  version: SPECIAL,
+  fix: SPECIAL,
+  severity: "critical",
+  url: "",
+};
+
+// Findings whose every field tries to ping, link or format, and more than a list shows.
+const WORST_CASE = cleanWith((summary) => ({
+  ...summary,
+  trees: summary.trees.map((tree, index) => {
+    if (index !== 0) {
+      return tree;
+    }
+    const findings = Array.from({ length: 15 }, (_, n) => {
+      const id = `GO-2026-${String(n).padStart(4, "0")}`;
+      const url = `https://pkg.go.dev/vuln/${id}`;
+      return { ...SPECIAL_FINDING, id, package: `example.com/m${n}/${SPECIAL}`, severity: "", url };
+    });
+    return {
+      ...tree,
+      exit: 1,
+      govulncheck: { exit: 1, findings },
+      trivy: { exit: 0, findings: [SPECIAL_FINDING] },
+    };
+  }),
+  accepted: [{ id: SPECIAL, module: SPECIAL, reason: SPECIAL.repeat(20), last: "2027-01-31" }],
+}));
+
+// The step's environment for a scan in which every part ran and found nothing.
+const SCAN_ENV: CaseEnv = {
+  GITHUB_EVENT_NAME: "schedule",
+  SLACK_NOTICE: "scan",
+  SUMMARY_DOWNLOAD: "success",
+  SCAN_RESULT: "success",
+  TRUFFLEHOG: "skip",
+  HISTORY_EXIT: "0",
+  HISTORY_FINDINGS: "0",
+  HISTORY_NEW: "0",
+  LOCATIONS_POST: "skipped",
+  DEPENDABOT_OPEN: "0",
+  DEPENDABOT_OLDEST_DAYS: "",
+  TAG_WATCHDOG_RESULT: "success",
+  TAG_WATCHDOG_EXIT: "0",
+  TAG_WATCHDOG_TAGS: "",
+};
 
 // ---------------------------------------------------------------------------
 // The messages and their cases
@@ -426,6 +527,144 @@ export const MESSAGES: readonly PreviewMessage[] = [
           "job's last step posts this with bash, jq and curl.",
         env: { BENCH_RESULT: "failure" },
         main: runFailedStep({ file: "ci.yml", job: "bench-notify" }),
+      },
+    ],
+  },
+  {
+    message: "security",
+    channel: "security",
+    secretName: SECURITY_SECRET,
+    main: securityMain,
+    env: SCAN_ENV,
+    cases: [
+      {
+        case: "nothing",
+        when: "Every part of the scan ran and found nothing.",
+        files: { SECURITY_SUMMARY: CLEAN },
+      },
+      {
+        case: "notice",
+        when:
+          "The scan found nothing to fix: a new finding in the history, open Dependabot " +
+          "alerts and an overdue Dependabot pull request.",
+        files: { SECURITY_SUMMARY: CLEAN },
+        env: {
+          HISTORY_FINDINGS: "3",
+          HISTORY_NEW: "1",
+          ALERTS_EXIT: "1",
+          ALERTS: "2",
+          DEPENDABOT_OPEN: "4",
+          DEPENDABOT_OLDEST_DAYS: "9",
+        },
+      },
+      {
+        case: "alert",
+        when:
+          "A manual run found a govulncheck finding to fix, a HIGH Trivy finding, a verified " +
+          "secret and a tag that the release rules did not publish.",
+        files: { SECURITY_SUMMARY: FINDINGS },
+        env: {
+          GITHUB_EVENT_NAME: "workflow_dispatch",
+          SCAN_RESULT: "failure",
+          TRUFFLEHOG: "run",
+          VERIFIED_EXIT: "1",
+          VERIFIED: "1",
+          LOCATIONS_POST: "success",
+          TAG_WATCHDOG_RESULT: "failure",
+          TAG_WATCHDOG_EXIT: "1",
+          TAG_WATCHDOG_TAGS: "v2.1.0",
+        },
+      },
+      {
+        case: "accept-entries",
+        when: "An accept entry is past its last day, one is stale, and one ends within 30 days.",
+        files: { SECURITY_SUMMARY: ACCEPT_ENTRIES },
+      },
+      {
+        case: "parts-failed",
+        when:
+          "Parts did not complete: a tree's scan, the history scan, the Dependabot queue, " +
+          "the post of where the secrets are, and the tag watchdog, which was cancelled.",
+        files: { SECURITY_SUMMARY: PARTS_FAILED },
+        env: {
+          SCAN_RESULT: "failure",
+          HISTORY_EXIT: "2",
+          HISTORY_FINDINGS: "",
+          HISTORY_NEW: "",
+          LOCATIONS_POST: "failure",
+          DEPENDABOT_OPEN: "",
+          TAG_WATCHDOG_RESULT: "cancelled",
+          TAG_WATCHDOG_EXIT: "",
+        },
+      },
+      {
+        case: "run-failed",
+        when: "The run was cancelled before any scan produced a result.",
+        env: {
+          SECURITY_SUMMARY: NO_FILE,
+          SUMMARY_DOWNLOAD: "failure",
+          SCAN_RESULT: "cancelled",
+          HISTORY_EXIT: "",
+          HISTORY_FINDINGS: "",
+          HISTORY_NEW: "",
+          LOCATIONS_POST: "",
+          DEPENDABOT_OPEN: "",
+          TAG_WATCHDOG_RESULT: "cancelled",
+          TAG_WATCHDOG_EXIT: "",
+        },
+      },
+      {
+        case: "post-refused",
+        when:
+          "Slack refuses the security alert, here because the webhook was removed, so the job " +
+          "fails and its last step posts that the run failed.",
+        files: { SECURITY_SUMMARY: FINDINGS },
+        slackAnswer: { status: 404, body: "no_service" },
+      },
+      {
+        case: "worst-case",
+        when:
+          "A test of the limits, not a real run: special characters in every field of a " +
+          "finding, an entry and a tag, more findings than a list shows, and a long branch.",
+        files: { SECURITY_SUMMARY: WORST_CASE },
+        env: {
+          GITHUB_REF_NAME: LONG_BRANCH,
+          TAG_WATCHDOG_RESULT: "failure",
+          TAG_WATCHDOG_EXIT: "1",
+          TAG_WATCHDOG_TAGS: SPECIAL,
+        },
+      },
+      {
+        case: "fallback",
+        when:
+          "The security message did not succeed, here because Node could not be set up, so " +
+          "the job's last step posts this with bash, jq and curl.",
+        main: runFailedStep({ file: "ci.yml", job: "security-notify" }),
+      },
+    ],
+  },
+  {
+    message: "security-where-secrets",
+    channel: "security",
+    secretName: SECURITY_SECRET,
+    main: securityMain,
+    env: { GITHUB_EVENT_NAME: "workflow_dispatch", SLACK_NOTICE: "where-secrets" },
+    cases: [
+      {
+        case: "found",
+        when:
+          "The security-scan job failed with a verified secret and a new finding in the " +
+          "history, and posts where they are from inside the job.",
+        files: {
+          LOCATIONS_FILE:
+            "verified secret PermitIO: internal/key1.go:12, commit 0123456789ab\n" +
+            "new history finding permit-api-key: docs/example.md:3, commit abcdef012345\n",
+        },
+      },
+      {
+        case: "none",
+        when: "The security-scan job failed with no secret to locate, so nothing is posted.",
+        files: { LOCATIONS_FILE: "" },
       },
     ],
   },

@@ -1,10 +1,10 @@
 // Command secreport reports the results of the security scans of a CI job and decides the job's
-// exit code from them: the job summary, the annotations, a comment on the pull request, the
-// Slack report and the verdict all come from it.
+// exit code from them: the job summary, the annotations, a comment on the pull request and the
+// verdict all come from it.
 //
 // Usage:
 //
-//	secreport -id id -title title -dir dir [-summary file] [-run-url url] [-slack file]
+//	secreport -id id -title title -dir dir [-summary file] [-run-url url]
 //	    [-findings fail|report [-fail-on name]...]
 //	    [-pr number -repo owner/name -head-repo owner/name] name...
 //
@@ -30,17 +30,15 @@
 //	severity  critical, high, medium or low, or empty when the advisory has no score
 //	fix       the version that fixes it, or what to do
 //	url       the advisory's https link
-//	private   true for a finding that only the Slack report lists, never the job summary, the
-//	          comment or the log, such as where a secret is
+//	private   true for a finding that no report lists, such as where a secret is: the job
+//	          summary, the comment and the log count it only
 //
 // secreport merges the findings with the same id and package. With -findings report, the job
 // summary and the comment are the standard report: a headline with the count of findings by
 // severity, one line per scan with its result, the high and critical findings with their package,
 // advisory link and fix, the findings without a score ("Unscored"), and every scan that did not
 // complete. The headline says "Clean" only when every scan completed and none found anything.
-// With -slack, secreport writes the standard report in Slack's text format to that file, for
-// notify (tools/cmd/notify) to post; it lists the private findings too. secreport escapes each
-// value once, for the format it writes.
+// secreport escapes each value once, for the format it writes.
 //
 // secreport prints the result of each scan and, for each scan that did not pass, a workflow command
 // that annotates the run with an error, or with a warning for findings that do not fail the
@@ -63,8 +61,8 @@
 //
 //	0  every scan passed, or reported findings that do not fail the report
 //	1  a scan failed and every scan ran
-//	2  a scan did not run, the command line is wrong, or the job summary, the Slack report or the
-//	   comment could not be written
+//	2  a scan did not run, the command line is wrong, or the job summary or the comment could not
+//	   be written
 //
 // The last line secreport prints is its verdict: PASS, FAIL or DID NOT RUN. Build it before use,
 // because go run reports every non-zero exit as 1:
@@ -122,8 +120,8 @@ func main() {
 
 // options is the command line.
 type options struct {
-	id, title, dir, summary, runURL, slack string
-	pr, repo, headRepo                     string
+	id, title, dir, summary, runURL string
+	pr, repo, headRepo              string
 	// report is set by -findings report: a scan that exits 1 reports findings without failing,
 	// unless failOn names it.
 	report bool
@@ -159,17 +157,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		case r.reportsFindings():
 			listed := "the job summary lists them"
 			if r.onlyPrivate() {
-				listed = "the Slack report lists them"
+				listed = "they are private, so the report gives their count only"
 			}
 			fmt.Fprintf(stdout, "::warning title=%s::%s\n", escapeProperty(opts.title),
 				escapeData(r.name+": "+r.describe()+"; "+listed))
-		}
-	}
-	if opts.slack != "" {
-		err := os.WriteFile(opts.slack, []byte(renderSlack(results)), 0o600)
-		if err != nil {
-			fmt.Fprintf(stdout, "secreport: writing the Slack report failed: %v\n", err)
-			code = exitDidNotRun
 		}
 	}
 	if opts.summary != "" {
@@ -209,7 +200,6 @@ func parseArgs(args []string, stderr io.Writer) (options, error) {
 	flags.StringVar(&opts.repo, "repo", "", "the `owner/name` of the repository")
 	flags.StringVar(&opts.headRepo, "head-repo", "",
 		"the `owner/name` of the pull request's head repository; empty when it was deleted")
-	flags.StringVar(&opts.slack, "slack", "", "the `file` to write the report to in Slack's format")
 	findings := flags.String("findings", "fail",
 		"what a scan's exit 1 means: `fail` the report, or report findings that do not fail it")
 	flags.Func("fail-on", "with -findings report, a `scan` whose findings fail the report "+
@@ -351,8 +341,8 @@ func (r result) reportsFindings() bool {
 	return r.problem == "" && r.code == exitFailed && !r.blocking
 }
 
-// onlyPrivate reports whether the scan has findings and every one of them is private, so that
-// only the Slack report lists them.
+// onlyPrivate reports whether the scan has findings and every one of them is private, so that no
+// report lists them.
 func (r result) onlyPrivate() bool {
 	return len(r.findings) > 0 && !slices.ContainsFunc(r.findings, func(f finding) bool {
 		return !f.Private

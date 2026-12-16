@@ -25,10 +25,8 @@ const (
 
 var (
 	// urlPattern matches an advisory link: https, without spaces or the characters that end a
-	// link in Slack's text or in Markdown.
+	// link or a table cell in Markdown.
 	urlPattern = regexp.MustCompile(`^https://[^\s<>|()\[\]"]+$`)
-	// slackEscaper escapes the characters that Slack's text format gives a meaning.
-	slackEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 	// markdownEscaper escapes the ASCII punctuation that Markdown gives a meaning.
 	markdownEscaper = strings.NewReplacer(`\`, `\\`, "`", "\\`", "*", `\*`, "_", `\_`, "[", `\[`,
 		"]", `\]`, "(", `\(`, ")", `\)`, "<", `\<`, ">", `\>`, "|", `\|`, "#", `\#`, "!", `\!`,
@@ -236,9 +234,9 @@ func (s standard) headline() string {
 		strings.Join(found, ", "), len(s.results))
 }
 
-// lists returns the high and critical findings and those without a score, and the number of
-// private ones that only the Slack report lists, when public is set.
-func (s standard) lists(public bool) (scored, unscored []*merged, private int) {
+// lists returns the high and critical findings and those without a score, which are not private,
+// and the number of private ones, which the report counts only.
+func (s standard) lists() (scored, unscored []*merged, private int) {
 	for _, f := range s.findings {
 		listed := &unscored
 		switch f.severity {
@@ -248,7 +246,7 @@ func (s standard) lists(public bool) (scored, unscored []*merged, private int) {
 		default:
 			continue
 		}
-		if public && f.private {
+		if f.private {
 			private++
 			continue
 		}
@@ -273,7 +271,7 @@ func (m *merged) pkgText() string {
 // writeMarkdown writes the sections of the standard report that follow the table of scans, in
 // Markdown, without the private findings.
 func (s standard) writeMarkdown(b *strings.Builder) {
-	scored, unscored, private := s.lists(true)
+	scored, unscored, private := s.lists()
 	row := func(f *merged) string {
 		advisory := markdownEscaper.Replace(f.id)
 		if f.url != "" {
@@ -303,7 +301,7 @@ func (s standard) writeMarkdown(b *strings.Builder) {
 		}
 	}
 	if private > 0 {
-		fmt.Fprintf(b, "\n%d findings are listed in the Slack report only.\n", private)
+		fmt.Fprintf(b, "\n%d private findings are counted, and not listed.\n", private)
 	}
 	b.WriteString("\n### Did not complete\n\n")
 	if len(s.incomplete()) == 0 {
@@ -314,47 +312,4 @@ func (s standard) writeMarkdown(b *strings.Builder) {
 			fmt.Fprintf(b, "- %s: %s\n", r.name, markdownEscaper.Replace(r.describe()))
 		}
 	}
-}
-
-// renderSlack returns the standard report in Slack's text format, with every finding.
-func renderSlack(results []result) string {
-	s := newStandard(results)
-	scored, unscored, _ := s.lists(false)
-	var b strings.Builder
-	fmt.Fprintf(&b, "*%s*\n*Scans*\n", s.headline())
-	for _, r := range results {
-		fmt.Fprintf(&b, "• %s: %s\n", r.name, slackEscaper.Replace(r.describe()))
-	}
-	item := func(f *merged) string {
-		advisory := slackEscaper.Replace(f.id)
-		if f.url != "" {
-			advisory = "<" + f.url + "|" + advisory + ">"
-		}
-		return fmt.Sprintf("%s %s: %s (%s)\n", advisory, slackEscaper.Replace(f.pkgText()),
-			slackEscaper.Replace(f.fixText()), strings.Join(f.sources, ", "))
-	}
-	b.WriteString("*High and critical*\n")
-	if len(scored) == 0 {
-		b.WriteString("• None.\n")
-	}
-	for _, f := range scored {
-		b.WriteString("• " + strings.ToUpper(f.severity) + " " + item(f))
-	}
-	b.WriteString("*Unscored*\n")
-	if len(unscored) == 0 {
-		b.WriteString("• None.\n")
-	}
-	for _, f := range unscored {
-		b.WriteString("• " + item(f))
-	}
-	b.WriteString("*Did not complete*\n")
-	if len(s.incomplete()) == 0 {
-		b.WriteString("• None.\n")
-	}
-	for _, r := range results {
-		if r.verdict() == exitDidNotRun {
-			fmt.Fprintf(&b, "• %s: %s\n", r.name, slackEscaper.Replace(r.describe()))
-		}
-	}
-	return b.String()
 }

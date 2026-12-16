@@ -33,7 +33,10 @@ const EXPRESSIONS: Readonly<Record<string, string>> = {
   "needs.mutation-weekly.result": "MUTATION_RESULT",
   "needs.spec-drift.result": "SPEC_DRIFT_RESULT",
   "needs.bench.result": "BENCH_RESULT",
+  "needs.security-scan.result": "SCAN_RESULT",
   "secrets.PERMITIO_RND_SLACK_WEBHOOK_URL": "PERMITIO_RND_SLACK_WEBHOOK_URL",
+  "secrets.PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL":
+    "PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL",
 };
 
 // What the step reads from the runner, beside its own env.

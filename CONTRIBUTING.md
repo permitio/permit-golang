@@ -690,8 +690,9 @@ requires: it fails unless every job it needs succeeded, or was not selected for 
 | `prek-upstream` | Weekly: runs every hook with prek's built-in versions of the pre-commit-hooks hooks and with the upstream hooks (`PREK_NO_FAST_PATH=1`), and fails when they report a hook differently. |
 | `mutation (weekly)` | Weekly: mutation tests of every Go file of both modules, of `tools/upgrade` and of `skills/permit-golang-v2-migration`, with no threshold; it reports the efficacy in the job summary, uploads what mutationgate printed as the artifact `mutation-report`, and fails only when the run does not complete. |
 | `mutation-weekly-notify` | After `mutation (weekly)`, whatever its result: posts each module's efficacy and count of mutants that lived to Slack, or that the tests did not complete and why, with `.github/scripts/mutation-slack.ts`; see [Slack messages](#slack-messages). |
-| `security-scan` | Twice a week: the scheduled security scan, posted to Slack; see [Scheduled scans and alerts](#scheduled-scans-and-alerts). |
-| `tag-watchdog` | Twice a week: calls `.github/workflows/tag-watchdog.yml`, which checks that the release rules published every version tag, and posts a finding to Slack; see [Tags created by hand](#tags-created-by-hand). |
+| `security-scan` | Twice a week: the scheduled security scan; see [Scheduled scans and alerts](#scheduled-scans-and-alerts). |
+| `tag-watchdog` | Twice a week: calls `.github/workflows/tag-watchdog.yml`, which checks that the release rules published every version tag; see [Tags created by hand](#tags-created-by-hand). |
+| `security-notify` | After `security-scan` and `tag-watchdog`, whatever their result: posts their results to Slack with `.github/scripts/security-slack.ts`; see [Scheduled scans and alerts](#scheduled-scans-and-alerts). |
 | `digest` | Weekly: the security digest, posted to Slack; see [Scheduled scans and alerts](#scheduled-scans-and-alerts). |
 | `spec-drift` | Weekly: compares the published specs and the container PDP's latest image with the snapshots in `tools/specs`, checks the models against the published specs, and uploads what both checks printed as the artifact `spec-drift-report`; it also reports the API coverage against the published specs. See [Spec snapshots](#spec-snapshots) and [Model drift](#model-drift). |
 | `spec-drift-notify` | After `spec-drift`, whatever its result: posts its result to Slack with `.github/scripts/spec-drift-slack.ts`; see [Spec snapshots](#spec-snapshots). |
@@ -711,7 +712,8 @@ Which jobs a run selects depends on its mode:
   pull request runs `mutation`, `dependency-review`, `api-surface` and `release-dryrun` too, and a
   push to `master` runs `bench`, `bench-notify`, `e2e`, `e2e-latest` and `e2e-cloudpdp`.
 - A manual run (`workflow_dispatch`) takes a mode: `pr` runs the pull request checks, `weekly` the
-  weekly jobs, `security` the security scan and the tag watchdog, and `e2e` the end-to-end jobs.
+  weekly jobs, `security` the security scan, the tag watchdog and the post of their results, and
+  `e2e` the end-to-end jobs.
   The [release workflow](#releases), `.github/workflows/release.yml`, calls CI with the mode
   `release`, which runs the pull request checks and the end-to-end jobs.
 - `.github/workflows/e2e-pr.yml`, the pull request lane of the end-to-end tests, calls CI with
@@ -1062,8 +1064,8 @@ with `.github/scripts/gitleaks-history-sarif.sh`, and uploads it to code scannin
 category `gitleaks-history`. gitleaks runs with `--redact`, and
 `.github/scripts/check-sarif-redacted.sh` fails the run before the upload when a result has a
 snippet that is not `REDACTED`, or a string shaped like a Permit API key. Code scanning shows each finding's file, line and commit to anyone
-who can read the security tab, which on this public repository is everyone; the Slack report of
-the security scan keeps the locations of the findings private. Only the scheduled run uploads: a
+who can read the security tab, which on this public repository is everyone; the security scan's
+log, job summary, artifact and outputs keep the locations of the findings private. Only the scheduled run uploads: a
 manual run checks the report and uploads nothing. The workflow is separate from `ci.yml`, since
 GitHub requires each caller of a reusable workflow to grant every permission that the workflow's
 jobs ask for, and only the upload needs `security-events: write`.
@@ -1083,18 +1085,20 @@ post names the owner and the day, 7 days on, by which a pull request must fix it
 
 | Job | When | Channel |
 | --- | --- | --- |
-| `security-scan` | Mondays and Thursdays (`SECURITY_CRON`), and in a manual run with the mode `security` | `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` |
-| `tag-watchdog` | A push of a tag `v*`, Mondays and Thursdays, and in the mode `security`, when a tag was not published by the release rules or the check did not run | `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` |
+| `security-notify` | Mondays and Thursdays (`SECURITY_CRON`), and in a manual run with the mode `security`, after `security-scan` and `tag-watchdog`, unless every part ran and found nothing | `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` |
+| `security-scan` | When it fails: where each verified secret and new finding in the history is, from inside the job | `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` |
+| `tag-watchdog` | A push of a tag `v*`, when a tag was not published by the release rules or the check did not run; in `ci.yml`, `security-notify` posts its result | `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` |
 | `digest` | Mondays (`WEEKLY_CRON`), and in the mode `weekly` | `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` |
 | `mutation-weekly-notify` | After `mutation (weekly)`: Mondays, and in the mode `weekly` | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 | `spec-drift-notify` | After `spec-drift`: Mondays, and in the mode `weekly` | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 | `bench-notify` | After `bench`: a push to `master`, Mondays and the mode `weekly`, when the benchmarks regressed or their report did not complete | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 | `notify-gate-failure` | After `CI`, when it did not pass on a push to `master`, such as when `e2e` failed or the run was cancelled; in a release, the `notify-failure` job of `release.yml` posts the failure instead | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 
-`notify-gate-failure`, `mutation-weekly-notify`, `spec-drift-notify` and `bench-notify` post with
-a Slack script, as [Slack messages](#slack-messages) says. Each other post starts with one line,
+`notify-gate-failure`, `mutation-weekly-notify`, `spec-drift-notify`, `bench-notify`,
+`security-notify` and `security-scan` post with a Slack script, as
+[Slack messages](#slack-messages) says. Each other post starts with one line,
 `<repo> <check>: <result>. <details>. <run URL>`, which `tools/cmd/notify` writes and posts; the
-security scan and the digest put their report under it. notify escapes the line for Slack, and does not follow a redirect or print the webhook.
+digest puts its report under it. notify escapes the line for Slack, and does not follow a redirect or print the webhook.
 Without the webhook secret it prints a warning and exits 0; when Slack does not accept the post,
 it exits 1 and the job fails. Only the step that posts gets the webhook, and only the step that
 reads the alerts gets their token; no pull request job reads a secret.
@@ -1107,22 +1111,46 @@ reads the alerts gets their token; no pull request job reads a secret.
 | --- | --- |
 | `master-floor`, `master-ceiling`, `tools` | The three trees of the `vuln` job, one each, with vulnscan (`-only`) and Trivy. |
 | `consumer-v2-latest` | A throwaway module that requires the latest release of `github.com/permitio/permit-golang/v2`, as an application resolves it with the default module proxy, and imports its packages; vulnscan (`-consumer`) and Trivy scan it. Before the first v2 release its state is "no release yet", which is not a failure. |
-| `dependabot-alerts` | The open Dependabot alerts, read with `DEPENDABOT_ALERTS_TOKEN`; the job's own token cannot read them. The log and the job summary give their count only, and the Slack report lists them. |
+| `dependabot-alerts` | The open Dependabot alerts, read with `DEPENDABOT_ALERTS_TOKEN` once it is set; the job's own token cannot read them. The log, the job summary and the Slack message give their count only; the repository's Security tab lists them. |
 | `history-secrets` | gitleaks over the full history of a mirror of every ref, with the rules of `.gitleaks.toml` and the hardening of the [secret scan](#secret-scan-and-dependency-review), except that what a merge commit changes itself is not scanned; the secret scan of each pull request and push covers it. |
 | `verified-secrets` | In a manual run only: TruffleHog with `--results=verified` over the same mirror. Verification tries each candidate against its service. |
 
 Findings are reported and pass. The job fails when a source did not complete, which secreport
 reports as DID NOT RUN, and when TruffleHog verified a secret. secreport (`-findings report`)
-writes the standard report to the job summary and in Slack's format: a headline with the findings
-by severity, one line per source, the high and critical findings with their package, advisory
-link and fix, the findings without a score ("Unscored"), and every source that did not complete.
-It says "Clean" only when every source completed and none found anything. A value that a scanner
-or GitHub reports is cut to fit the report, so that no finding is lost. A vulnerability that
+writes the standard report to the job summary: a headline with the findings by severity, one line
+per source, the high and critical findings with their package, advisory link and fix, the
+findings without a score ("Unscored"), and every source that did not complete. It says "Clean"
+only when every source completed and none found anything. A value that a scanner or GitHub
+reports is cut to fit the report, so that no finding is lost. A vulnerability that
 `.github/vulnscan-accept.txt` accepts is listed with its fix `accepted until <last day>: <reason>`.
+
+The scan also writes what the Slack message needs, and nothing private, since anyone can read
+the run of this public repository:
+
+- `security-summary.json`, the artifact `security-summary`: each tree's exit code and state, and
+  the findings lines of vulnscan and Trivy; the entries of `.github/vulnscan-accept.txt`; and the
+  day of the scan. `SECURITY_SUMMARY` names the file.
+- The job's outputs: the exit codes and counts of the history scan, of TruffleHog and of the
+  Dependabot alerts, each only when its source ran.
+- Where each verified secret and new finding in the history is, in the file that
+  `LOCATIONS_FILE` names, which never leaves the job. When the job fails, its step
+  `Post where the secrets are to Slack` posts it to the security channel, and nothing when the
+  file is empty. It has no `Post that the run failed`: `security-notify` says in its message
+  when that post did not succeed.
+
+`security-notify` then posts one message with `.github/scripts/security-slack.ts`: an alert for a
+govulncheck finding that vulnscan fails on, a HIGH or CRITICAL Trivy finding, an accept entry past
+its last day or that no tree reports, a verified secret, a tag that the release rules did not
+publish, or a part that did not complete; a notice for the other findings, an accept entry that
+ends within 30 days, new findings in the history and open Dependabot alerts; and nothing when every
+part ran and found nothing. Its parts are each tree's scans, the history scan, TruffleHog in a
+manual run, the post of where the secrets are, the open Dependabot pull requests, which
+`.github/scripts/dependabot-queue.sh` counts with the job's token, the tag watchdog and the open
+Dependabot alerts. A missing summary is an alert that says why, never a clean result.
 
 The history scan prints counts only: `history: N findings, M accepted, K new`; without
 `GITLEAKS_HISTORY_ACCEPT_SHA256` its state says that every finding is new. Where a new finding is
-goes to the Slack report only. A finding is accepted when the sha256 of its gitleaks fingerprint
+goes to the file that `LOCATIONS_FILE` names only. A finding is accepted when the sha256 of its gitleaks fingerprint
 is in the secret `GITLEAKS_HISTORY_ACCEPT_SHA256`, one digest per line. The list is a secret, not
 a file, so the repository names no commit or file of an accepted finding. Every digest must match
 a finding, or the source did not complete: the scan may have missed part of the history. Accept a
@@ -1148,13 +1176,14 @@ gh secret set GITLEAKS_HISTORY_ACCEPT_SHA256 --env security-scan -R permitio/per
 trash "$digests"
 ```
 
-Run the whole scan from the repository root. It needs jq, gh, Go and the network. Without
-`SECURITY_SLACK_WEBHOOK_URL` it posts nothing, and the report, without the private findings, goes
-to the file that `GITHUB_STEP_SUMMARY` names:
+Run the whole scan from the repository root. It needs jq, gh, Go and the network. It posts
+nothing; the report, without the private findings, goes to the file that `GITHUB_STEP_SUMMARY`
+names, and where each secret is to the file that `LOCATIONS_FILE` names:
 
 ```sh
 GITHUB_REPOSITORY=permitio/permit-golang DEPENDABOT_ALERTS_TOKEN="$(gh auth token)" \
-  GITHUB_STEP_SUMMARY=report.md .github/scripts/security-scan.sh --trufflehog skip
+  GITHUB_STEP_SUMMARY=report.md SECURITY_SUMMARY=summary.json LOCATIONS_FILE=locations.txt \
+  .github/scripts/security-scan.sh --trufflehog skip
 ```
 
 The scan needs these settings, which a maintainer makes before its first run on `master`:
@@ -1170,8 +1199,8 @@ The scan needs these settings, which a maintainer makes before its first run on 
   alerts and nothing else, and `GITLEAKS_HISTORY_ACCEPT_SHA256`, once the secrets of the findings
   it accepts are revoked. Create the environment before the job first runs, since GitHub
   creates an environment that a job names without any rule. Until the token is set,
-  `dependabot-alerts` does not complete and the job fails; without the list of digests, every
-  finding is new.
+  `dependabot-alerts` does not run and the Slack message has no part for it; without the list of
+  digests, every finding is new.
 
 The other settings of the workflows are the `integration` environment and the organization
 secret `PERMITIO_SDK_CI_PROJECT_API_KEY` of the end-to-end jobs (see
@@ -1218,6 +1247,7 @@ The scripts in `.github/scripts` whose names end in `-slack.ts` word and post Sl
 | `mutation-slack.ts` | `mutation-weekly-notify` | Each module's efficacy and count of mutants that lived, from the report of `mutation (weekly)`; or that the tests did not complete, and why. |
 | `spec-drift-slack.ts` | `spec-drift-notify` | That the specs and the models match; or the drift, with the owner and the day, 7 days on, by which to fix it; or which check did not complete, and why. |
 | `bench-slack.ts` | `bench-notify` | Each regression that benchreport lists, from the report of `bench`; or that the report did not complete, and why. A report without a regression posts nothing. |
+| `security-slack.ts` | `security-notify`, and `security-scan` from inside the job | The security scan's results: an alert, a notice, or nothing when every part ran and found nothing; and, when `security-scan` fails, where each verified secret and new finding in the history is. |
 
 A job that posts the result of another job needs that job, runs whatever its result, and reads
 that job's report from an artifact it uploads, or from its outputs. It downloads the artifact
@@ -1235,7 +1265,10 @@ The step that runs the script has the id `post`, and resumes workflow commands b
 Node, as the script prints notices and errors of its own. The last step of each job that posts,
 `Post that the run failed`, posts that the run failed when that step did not succeed, with bash,
 jq and curl alone, so that it needs nothing from the checkout. Its bash is the same in every job
-that posts; cicheck checks that, and the other rules of these jobs.
+that posts; cicheck checks that, and the other rules of these jobs. The one post from inside a job
+that does other work, where the secrets are, is a step of cicheck's `inJobPosts`: it runs under
+`if: ${{ failure() }}` with the id `locations`, the job exposes its outcome as the output
+`locations`, and the job that posts the job's result needs it and reports that outcome.
 
 Node runs the scripts as they are, stripping their types; `.nvmrc` names its version. Only the
 type check needs packages: TypeScript and the types of Node, at the exact versions of
@@ -2657,7 +2690,9 @@ commit and a reason, within the retention period, as v1.3.0 is. The file also li
 published before these rules, v0 and v1 up to v1.2.8, each at its commit.
 
 On a finding, or when it could not read or check the tags, the releases, the runs or the
-attestations, it posts to `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` and fails. As `draft`
+attestations, it fails. In CI's run, its result is a part of the message that `security-notify`
+posts to `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL`; a run on a push of a tag posts there
+itself. As `draft`
 attests the zip before `publish` creates the tag, a v2 tag that a release run published has its
 attestation, even when `verify` failed after it; for a v2 tag without one, when a run of
 `release.yml` for it completed, the watchdog names that run and its conclusion. After a tag

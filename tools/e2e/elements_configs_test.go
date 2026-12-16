@@ -48,11 +48,13 @@ func roleKeysAt(config *models.ElementsConfigRead, level models.ElementsPermissi
 // with the run's prefix, and which it registers with the ledger before it creates it. Its seed is
 // a role of the environment. It creates a config of user management that gives the role LEVEL_1,
 // with a setting, email notifications and a webhook with a bearer token, gets it by its key and by
-// its ID, lists a page of one config, finds it with All, and updates only its name and its roles,
-// moving the role to LEVEL_2; a get of the config then has the type, the settings, the email
-// notifications and the webhook of the create. It deletes the config, waits until a get of it
-// matches ErrNotFound, and deletes it again, which returns nil. The token joins the secrets that
-// no Debug log of the run may hold.
+// its ID, which list the role at LEVEL_1, lists a page of one config, finds it with All, and
+// updates only its name and its roles, moving the role to LEVEL_2; a get of the config then has
+// the role at LEVEL_2 only, and the type, the settings, the email notifications and the webhook of
+// the create. It reads the roles with gets because the API's reply of a create lists no roles; it
+// logs the roles of the update's reply, which may be those from before the update. It deletes
+// the config, waits until a get of it matches ErrNotFound, and deletes it again, which returns
+// nil. The token joins the secrets that no Debug log of the run may hold.
 func elementsConfigLifecycle(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		key := s.cfg.prefix.Key("sdk-elements")
@@ -79,18 +81,17 @@ func elementsConfigLifecycle(s *suite) func(t *testing.T) {
 		}
 		if created.Key != key || created.ID == "" || created.EnvironmentID != s.env.ID ||
 			created.ElementsType != models.ElementsTypeUserManagement ||
-			!slices.Contains(roleKeysAt(created, models.ElementsPermissionLevel1), role) ||
 			!created.EmailNotifications || created.Webhook == nil ||
 			created.Webhook.URL != elementsHookURL {
-			t.Fatalf("Create returned %+v, want the config %s of %s with an ID, the role %s at "+
-				"LEVEL_1, email notifications and the webhook that it sent", created, key, s.env,
-				role)
+			t.Fatalf("Create returned %+v, want the config %s of %s with an ID, email "+
+				"notifications and the webhook that it sent", created, key, s.env)
 		}
 		for _, ref := range []string{key, created.ID} {
 			got, getErr := c.ElementsConfigs.Get(ctx, ref)
-			if getErr != nil || got.ID != created.ID || got.Key != key {
-				t.Errorf("Get of the Elements config %s returned %+v, %v; want %s (ID %s)", ref,
-					got, getErr, key, created.ID)
+			if getErr != nil || got.ID != created.ID || got.Key != key ||
+				!slices.Contains(roleKeysAt(got, models.ElementsPermissionLevel1), role) {
+				t.Errorf("Get of the Elements config %s returned %+v, %v; want %s (ID %s) with "+
+					"the role %s at LEVEL_1", ref, got, getErr, key, created.ID, role)
 			}
 		}
 		page, err := c.ElementsConfigs.List(ctx, &permit.ListOptions{PerPage: 1})
@@ -110,11 +111,16 @@ func elementsConfigLifecycle(s *suite) func(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Update of the Elements config %s: %v", key, err)
 		}
-		if updated.Name != key+"-renamed" ||
-			!slices.Contains(roleKeysAt(updated, models.ElementsPermissionLevel2), role) ||
-			slices.Contains(roleKeysAt(updated, models.ElementsPermissionLevel1), role) {
-			t.Errorf("Update returned %+v, want the name %s-renamed and the role %s at LEVEL_2 "+
-				"only", updated, key, role)
+		if updated.Name != key+"-renamed" {
+			t.Errorf("Update returned %+v, want the name %s-renamed", updated, key)
+		}
+		t.Logf("the reply of Update lists the roles %v", updated.RolesToLevels)
+		moved, err := c.ElementsConfigs.Get(ctx, created.ID)
+		if err != nil ||
+			!slices.Contains(roleKeysAt(moved, models.ElementsPermissionLevel2), role) ||
+			slices.Contains(roleKeysAt(moved, models.ElementsPermissionLevel1), role) {
+			t.Errorf("Get of the updated Elements config %s returned %+v, %v; want the role %s "+
+				"at LEVEL_2 only", created.ID, moved, err, role)
 		}
 		checkElementsConfigKept(ctx, t, c, created)
 		if err := c.ElementsConfigs.Delete(ctx, key); err != nil {

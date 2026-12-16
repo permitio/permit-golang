@@ -185,7 +185,9 @@ func (s *ElementsConfigsService) Get(ctx context.Context, elementsConfigKey stri
 // level of config, {} for nil Settings and for nil RolesToLevels, and its email notifications and
 // its webhook when they are set, as [models.ElementsConfigCreate] says. It sends the credential of
 // the webhook's bearer token, not the marker that the model's own JSON holds. The route is in
-// early access, as [ElementsConfigsService] says.
+// early access, as [ElementsConfigsService] says. The API's reply lists no roles: the
+// RolesToLevels of the config that Create returns is empty, so read the roles with
+// [ElementsConfigsService.Get].
 //
 // Create is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [ElementsConfigsService] says. It is sent again only after a 429, which the API
@@ -234,7 +236,8 @@ func (s *ElementsConfigsService) Create(ctx context.Context, config models.Eleme
 // level that it lists it under, and keeps the level of each role that it does not list. A webhook
 // replaces the URL and the bearer token of the config's webhook together, and Update sends the
 // credential of its bearer token, as Create does. The route is in early access, as
-// [ElementsConfigsService] says.
+// [ElementsConfigsService] says. The API's reply may list the roles as they were before the
+// update, so read the roles with [ElementsConfigsService.Get].
 //
 // Update is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [ElementsConfigsService] says. Sending the same update twice leaves the config

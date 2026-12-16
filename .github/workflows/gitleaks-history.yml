@@ -1,0 +1,51 @@
+# Scans the full history of the repository with gitleaks, writes the report as SARIF and uploads it
+# to code scanning as gitleaks-history, twice a week. The report holds no secret value: gitleaks
+# runs with --redact, and check-sarif-redacted.sh fails the run before the upload when a snippet is
+# not REDACTED. Only the scheduled run uploads; a manual run checks the report and uploads nothing.
+# The job is in its own workflow, not in ci.yml: a job that ci.yml's callers run would need every
+# caller job to grant security-events: write, which GitHub requires of a called workflow's jobs.
+name: gitleaks-history
+
+on:
+  schedule:
+    - cron: '23 4 * * 1,4'
+  workflow_dispatch:
+
+env:
+  SECURITY_CRON: '23 4 * * 1,4'
+
+permissions: {}
+
+jobs:
+  history:
+    name: gitleaks-history
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write  # uploads the SARIF report to code scanning
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          .github/scripts/fetch-tool.sh gitleaks
+      - name: Write the SARIF report of the history
+        env:
+          HISTORY_SARIF: ${{ runner.temp }}/gitleaks-history.sarif
+        run: .github/scripts/gitleaks-history-sarif.sh "$HISTORY_SARIF"
+      - name: Check the report holds no secret
+        env:
+          HISTORY_SARIF: ${{ runner.temp }}/gitleaks-history.sarif
+        run: .github/scripts/check-sarif-redacted.sh "$HISTORY_SARIF"
+      - name: Upload the report to code scanning
+        if: github.event_name == 'schedule'
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
+        with:
+          sarif_file: ${{ runner.temp }}/gitleaks-history.sarif
+          category: gitleaks-history

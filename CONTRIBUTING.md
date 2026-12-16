@@ -1011,8 +1011,8 @@ ignore file or comment in a commit changes how it is scanned: no `.gitleaks.toml
 hides nothing, a file that git takes for binary because it holds a NUL byte is scanned as text,
 and what a merge commit adds is scanned too. A change to the scan itself shows in the diff of the
 script, `ci.yml` or `tools/binaries.lock`. When you change the rules in `.gitleaks.toml`, change
-them in both scripts that copy them, `gitleaks-range.sh` and `security-scan.sh`; tests check that
-they match.
+them in every script that copies them: `gitleaks-range.sh`, `security-scan.sh` and
+`gitleaks-history-sarif.sh`; tests check that they match.
 
 The rules extend gitleaks' default rules, and with them its default allowlist of paths, which
 applies to every rule, the Permit API key rule too: a secret in a path such as `.gitleaks.toml`,
@@ -1036,6 +1036,18 @@ and docs use fake keys that start with `permit_key_FAKE`. The scheduled
 [security scan](#scheduled-scans-and-alerts) scans the whole history with the same rules and
 hardening, except what a merge commit changes itself, which this scan covers when the merge is
 pushed.
+
+The `gitleaks-history` workflow (`.github/workflows/gitleaks-history.yml`) runs twice a week, on
+the same schedule as the security scan. It writes gitleaks' SARIF report of the whole history
+with `.github/scripts/gitleaks-history-sarif.sh`, and uploads it to code scanning under the
+category `gitleaks-history`. gitleaks runs with `--redact`, and
+`.github/scripts/check-sarif-redacted.sh` fails the run before the upload when a result has a
+snippet that is not `REDACTED`, or a string shaped like a Permit API key. Code scanning shows each finding's file, line and commit to anyone
+who can read the security tab, which on this public repository is everyone; the Slack report of
+the security scan keeps the locations of the findings private. Only the scheduled run uploads: a
+manual run checks the report and uploads nothing. The workflow is separate from `ci.yml`, since
+GitHub requires each caller of a reusable workflow to grant every permission that the workflow's
+jobs ask for, and only the upload needs `security-events: write`.
 
 The `dependency-review` job runs on pull requests only. It compares the dependencies of the pull
 request with those of its base in GitHub's dependency graph, and fails when the pull request adds

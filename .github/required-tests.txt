@@ -273,6 +273,11 @@ github.com/permitio/permit-golang/v2/tools/cmd/cicheck TestCheckJobAfterCI
 github.com/permitio/permit-golang/v2/tools/scripts TestSecurityScan
 github.com/permitio/permit-golang/v2/tools/scripts TestSecurityScanHistoryDigests
 github.com/permitio/permit-golang/v2/tools/scripts TestSecurityScanGitleaksRules
+github.com/permitio/permit-golang/v2/tools/scripts TestCheckSARIFRedacted
+github.com/permitio/permit-golang/v2/tools/scripts TestCheckSARIFRedactedArguments
+github.com/permitio/permit-golang/v2/tools/scripts TestCheckSARIFRedactedGitleaks
+github.com/permitio/permit-golang/v2/tools/scripts TestGitleaksHistorySARIF
+github.com/permitio/permit-golang/v2/tools/scripts TestGitleaksHistorySARIFRules
 github.com/permitio/permit-golang/v2/tools/scripts TestDigest
 
 github.com/permitio/permit-golang/v2/tools/cmd/releasecheck TestValidate

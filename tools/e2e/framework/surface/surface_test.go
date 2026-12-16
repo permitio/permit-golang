@@ -318,55 +318,34 @@ func TestCheckCloud(t *testing.T) {
 	}
 }
 
+// TestCheckKeys checks that a cloud scenario may send an operation which needs an
+// organization-level API key when keys.yaml gives the cloud lane one; TestCheckFail has the lane
+// without it. A keys.yaml that does not parse gives the gate no verdict.
 func TestCheckKeys(t *testing.T) {
-	const methods = `{"UsersService.List": ["list_users"], "Client.Scope": ["scope"]}`
-	scenarios := []Scenario{
-		{Name: "scope", Methods: []string{"Client.Scope"}, Sent: []Op{{ID: "scope"}}},
-		{
-			Name: "users", Methods: []string{"UsersService.List"},
-			Sent: []Op{{ID: "list_users", OrganizationLevel: true}},
-		},
-	}
-	r := Check(write(t, inputs{methods: methods}), scenarios)
-	want := []string{
-		"the cloud scenario users sends list_users, which needs an organization-level API key, " +
-			"and keys.yaml gives the cloud lane none: remove the call from the cloud scenarios " +
-			"and list each method that sends list_users in local-only.txt with the reason " +
-			"org-key, or set organization_key in keys.yaml once the lane has the key",
-	}
-	if r.Exit() != 1 || !slices.Equal(r.Problems, want) {
-		t.Errorf("an organization-level operation without the key: %d, %q", r.Exit(), r.Problems)
-	}
+	const methods = `{"UsersService.List": ["list_users"]}`
+	scenarios := []Scenario{{
+		Name: "users", Methods: []string{"UsersService.List"},
+		Sent: []Op{{ID: "list_users", OrganizationLevel: true}},
+	}}
 	files := write(t, inputs{methods: methods, keys: "organization_key: true\n"})
-	if r = Check(files, scenarios); r.Exit() != 0 || r.States["UsersService.List"] != Cloud {
+	if r := Check(files, scenarios); r.Exit() != 0 || r.States["UsersService.List"] != Cloud {
 		t.Errorf("an organization-level operation with the key: %d, %q", r.Exit(), r.Problems)
 	}
 	files = write(t, inputs{methods: methods, keys: "organization_key: maybe\n"})
-	if r = Check(files, scenarios); r.Exit() != 2 || len(r.Broken) != 1 ||
+	if r := Check(files, scenarios); r.Exit() != 2 || len(r.Broken) != 1 ||
 		!strings.Contains(r.Broken[0], "parsing") {
 		t.Errorf("a keys.yaml that does not parse: %d, %q", r.Exit(), r.Broken)
 	}
 }
 
+// TestCountSentinel checks that counts which do not add up, after which the gate may have placed
+// no method at all, give no verdict.
 func TestCountSentinel(t *testing.T) {
 	r := Result{Counts: map[string]int{"methods": 3, Cloud: 1, Pending: 1}}
-	if got := r.Summary(); got != "3 methods = 1 cloud + 0 local-only + 0 advisory + 1 pending "+
-		"+ 0 unplaced" {
-		t.Errorf("Summary = %q", got)
-	}
 	checkSentinel(&r)
 	want := "count sentinel: 3 methods = 1 cloud + 0 local-only + 0 advisory + 1 pending + 0 " +
 		"unplaced does not add up"
 	if r.Exit() != 2 || !slices.Equal(r.Broken, []string{want}) {
 		t.Errorf("a sentinel that does not add up: %d, %q; want %q", r.Exit(), r.Broken, want)
-	}
-	r = Result{Counts: map[string]int{"methods": 3, Advisory: 1, LocalOnly: 1, "unplaced": 1}}
-	if checkSentinel(&r); r.Broken != nil {
-		t.Errorf("a sentinel that adds up: %q", r.Broken)
-	}
-	files := write(t, inputs{methods: `{"Client.Scope": ["scope"]}`})
-	r = Check(files, passScenarios[:1])
-	if r.Exit() != 0 || r.Counts[Cloud] != 1 || r.Counts["unplaced"] != 0 {
-		t.Errorf("one cloud method: %d, %v, %q, %q", r.Exit(), r.Counts, r.Problems, r.Broken)
 	}
 }

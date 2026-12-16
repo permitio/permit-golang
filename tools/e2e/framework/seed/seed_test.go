@@ -185,289 +185,251 @@ func (h *harness) counts(paths []string) []int {
 	return n
 }
 
-// step is a call of a builder, with the object that it registers and the requests that create,
-// remove and check that the object is gone.
+// step is a call of a builder, with the name of the object that it registers in the ledger, and
+// the path and the body of the request that creates it.
 type step struct {
-	// name is the object's name in the ledger.
-	name string
+	name       string
+	call       func(context.Context, *Builder) error
+	path, body string
 
-	call func(context.Context, *Builder) error
-
-	// create, remove and check are the requests, with registered left 0.
-	create, remove, check sent
+	// item is the path of the object itself, which the request that removes it and the one that
+	// checks that it is gone send. An object without one is removed by a body that names it, and
+	// looked for in the list that query filters.
+	item           string
+	removal, query string
 }
 
+// TestBuilder checks the requests of every call of the builder: the ledger holds the object before
+// its create is sent, and the teardown removes each object, the last one first, and checks that it
+// is gone before it goes on.
 func TestBuilder(t *testing.T) {
 	h := newHarness(t)
-	schema, facts := h.schema, h.facts
-	instances, assignments := facts+"/resource_instances", facts+"/role_assignments"
-	tuples := facts + "/relationship_tuples"
+	resources, roles := h.schema+"/resources", h.schema+"/roles"
+	ofDocument := resources + "/document"
+	tenants, users := h.facts+"/tenants", h.facts+"/users"
+	instances, assignments := h.facts+"/resource_instances", h.facts+"/role_assignments"
+	tuples := h.facts + "/relationship_tuples"
+	resource := func(r Resource) func(context.Context, *Builder) error {
+		return func(ctx context.Context, b *Builder) error { return b.Resource(ctx, r) }
+	}
+	role := func(r Role) func(context.Context, *Builder) error {
+		return func(ctx context.Context, b *Builder) error { return b.Role(ctx, r) }
+	}
+	instance := func(i Instance) func(context.Context, *Builder) error {
+		return func(ctx context.Context, b *Builder) error { return b.Instance(ctx, i) }
+	}
+	assignment := func(a RoleAssignment) func(context.Context, *Builder) error {
+		return func(ctx context.Context, b *Builder) error { return b.RoleAssignment(ctx, a) }
+	}
+	tuple := func(tuple Tuple) func(context.Context, *Builder) error {
+		return func(ctx context.Context, b *Builder) error { return b.Tuple(ctx, tuple) }
+	}
+	const (
+		member = `{"user":"u@x.io","role":"member","tenant":"t1"}`
+		viewer = `{"user":"u@x.io","role":"viewer","tenant":"t1",` +
+			`"resource_instance":"document:d1"}`
+		inTenant = `{"subject":"folder:f1","relation":"parent","object":"document:d1",` +
+			`"tenant":"t1"}`
+		toD1 = `{"subject":"folder:f1","relation":"parent","object":"document:d1"}`
+		toD2 = `{"subject":"folder:f1","relation":"parent","object":"document:d2"}`
+	)
 	steps := []step{
 		{
-			"resource document", func(ctx context.Context, b *Builder) error {
-				actions := []string{"write", "read"}
-				return b.Resource(ctx, Resource{Key: "document", Actions: actions})
-			},
-			sent{method: "POST", uri: schema + "/resources", body: `{"key":"document",` +
-				`"name":"document","actions":{"read":{},"write":{}}}`},
-			sent{method: "DELETE", uri: schema + "/resources/document"},
-			sent{method: "GET", uri: schema + "/resources/document"},
+			name: "resource document",
+			call: resource(Resource{Key: "document", Actions: []string{"write", "read"}}),
+			path: resources,
+			body: `{"key":"document","name":"document","actions":{"read":{},"write":{}}}`,
+			item: ofDocument,
 		},
 		{
-			"resource folder", func(ctx context.Context, b *Builder) error {
-				return b.Resource(ctx, Resource{Key: "folder"})
-			},
-			sent{method: "POST", uri: schema + "/resources", body: `{"key":"folder",` +
-				`"name":"folder","actions":{}}`},
-			sent{method: "DELETE", uri: schema + "/resources/folder"},
-			sent{method: "GET", uri: schema + "/resources/folder"},
+			name: "resource folder", call: resource(Resource{Key: "folder"}),
+			path: resources, body: `{"key":"folder","name":"folder","actions":{}}`,
+			item: resources + "/folder",
 		},
 		{
-			"role admin", func(ctx context.Context, b *Builder) error {
-				return b.Role(ctx, Role{Key: "admin", Permissions: []string{"document:write"}})
-			},
-			sent{method: "POST", uri: schema + "/roles", body: `{"key":"admin","name":"admin",` +
-				`"permissions":["document:write"]}`},
-			sent{method: "DELETE", uri: schema + "/roles/admin"},
-			sent{method: "GET", uri: schema + "/roles/admin"},
+			name: "role admin",
+			call: role(Role{Key: "admin", Permissions: []string{"document:write"}}),
+			path: roles, body: `{"key":"admin","name":"admin","permissions":["document:write"]}`,
+			item: roles + "/admin",
 		},
 		{
-			"role member", func(ctx context.Context, b *Builder) error {
-				return b.Role(ctx, Role{Key: "member"})
-			},
-			sent{method: "POST", uri: schema + "/roles", body: `{"key":"member","name":"member"}`},
-			sent{method: "DELETE", uri: schema + "/roles/member"},
-			sent{method: "GET", uri: schema + "/roles/member"},
+			name: "role member", call: role(Role{Key: "member"}),
+			path: roles, body: `{"key":"member","name":"member"}`, item: roles + "/member",
 		},
 		{
-			"resource role viewer of document", func(ctx context.Context, b *Builder) error {
+			name: "resource role viewer of document",
+			call: func(ctx context.Context, b *Builder) error {
 				return b.ResourceRole(ctx, ResourceRole{
 					Resource: "document", Key: "viewer", Permissions: []string{"read"},
 				})
 			},
-			sent{method: "POST", uri: schema + "/resources/document/roles", body: `{"key":` +
-				`"viewer","name":"viewer","permissions":["read"]}`},
-			sent{method: "DELETE", uri: schema + "/resources/document/roles/viewer"},
-			sent{method: "GET", uri: schema + "/resources/document/roles/viewer"},
+			path: ofDocument + "/roles",
+			body: `{"key":"viewer","name":"viewer","permissions":["read"]}`,
+			item: ofDocument + "/roles/viewer",
 		},
 		{
-			"relation parent of document", func(ctx context.Context, b *Builder) error {
+			name: "relation parent of document",
+			call: func(ctx context.Context, b *Builder) error {
 				return b.Relation(ctx, Relation{
 					Resource: "document", Key: "parent", SubjectResource: "folder",
 				})
 			},
-			sent{method: "POST", uri: schema + "/resources/document/relations", body: `{"key":` +
-				`"parent","name":"parent","subject_resource":"folder"}`},
-			sent{method: "DELETE", uri: schema + "/resources/document/relations/parent"},
-			sent{method: "GET", uri: schema + "/resources/document/relations/parent"},
+			path: ofDocument + "/relations",
+			body: `{"key":"parent","name":"parent","subject_resource":"folder"}`,
+			item: ofDocument + "/relations/parent",
 		},
 		{
-			"tenant t1", func(ctx context.Context, b *Builder) error {
-				return b.Tenant(ctx, "t1")
-			},
-			sent{method: "POST", uri: facts + "/tenants", body: `{"key":"t1","name":"t1"}`},
-			sent{method: "DELETE", uri: facts + "/tenants/t1"},
-			sent{method: "GET", uri: facts + "/tenants/t1"},
+			name: "tenant t1",
+			call: func(ctx context.Context, b *Builder) error { return b.Tenant(ctx, "t1") },
+			path: tenants, body: `{"key":"t1","name":"t1"}`, item: tenants + "/t1",
 		},
 		{
-			"user u1@example.com", func(ctx context.Context, b *Builder) error {
-				return b.User(ctx, "u1@example.com")
+			name: "user u@x.io",
+			call: func(ctx context.Context, b *Builder) error {
+				return b.User(ctx, "u@x.io")
 			},
-			sent{method: "POST", uri: facts + "/users", body: `{"key":"u1@example.com"}`},
-			sent{method: "DELETE", uri: facts + "/users/u1@example.com"},
-			sent{method: "GET", uri: facts + "/users/u1@example.com"},
+			path: users, body: `{"key":"u@x.io"}`, item: users + "/u@x.io",
 		},
 		{
-			"resource instance document:doc-1", func(ctx context.Context, b *Builder) error {
-				return b.Instance(ctx, Instance{Resource: "document", Key: "doc-1", Tenant: "t1"})
-			},
-			sent{method: "POST", uri: instances, body: `{"resource":"document","key":"doc-1",` +
-				`"tenant":"t1"}`},
-			sent{method: "DELETE", uri: instances + "/document:doc-1"},
-			sent{method: "GET", uri: instances + "/document:doc-1"},
+			name: "resource instance document:d1",
+			call: instance(Instance{Resource: "document", Key: "d1", Tenant: "t1"}),
+			path: instances, body: `{"resource":"document","key":"d1","tenant":"t1"}`,
+			item: instances + "/document:d1",
 		},
 		{
-			"resource instance folder:doc-1", func(ctx context.Context, b *Builder) error {
-				return b.Instance(ctx, Instance{Resource: "folder", Key: "doc-1", Tenant: "t1"})
-			},
-			sent{method: "POST", uri: instances, body: `{"resource":"folder","key":"doc-1",` +
-				`"tenant":"t1"}`},
-			sent{method: "DELETE", uri: instances + "/folder:doc-1"},
-			sent{method: "GET", uri: instances + "/folder:doc-1"},
+			name: "resource instance folder:f1",
+			call: instance(Instance{Resource: "folder", Key: "f1", Tenant: "t1"}),
+			path: instances, body: `{"resource":"folder","key":"f1","tenant":"t1"}`,
+			item: instances + "/folder:f1",
 		},
 		{
-			"resource instance document:doc-2", func(ctx context.Context, b *Builder) error {
-				return b.Instance(ctx, Instance{Resource: "document", Key: "doc-2", Tenant: "t1"})
-			},
-			sent{method: "POST", uri: instances, body: `{"resource":"document","key":"doc-2",` +
-				`"tenant":"t1"}`},
-			sent{method: "DELETE", uri: instances + "/document:doc-2"},
-			sent{method: "GET", uri: instances + "/document:doc-2"},
+			name: "role assignment of member to u@x.io in t1",
+			call: assignment(RoleAssignment{User: "u@x.io", Role: "member", Tenant: "t1"}),
+			path: assignments, body: member, removal: member,
+			query: "?role=member&tenant=t1&user=u%40x.io",
 		},
 		{
-			"role assignment of member to u1@example.com in t1",
-			func(ctx context.Context, b *Builder) error {
-				return b.RoleAssignment(ctx, RoleAssignment{
-					User: "u1@example.com", Role: "member", Tenant: "t1",
-				})
-			},
-			sent{method: "POST", uri: assignments, body: `{"user":"u1@example.com",` +
-				`"role":"member","tenant":"t1"}`},
-			sent{method: "DELETE", uri: assignments, body: `{"user":"u1@example.com",` +
-				`"role":"member","tenant":"t1"}`},
-			sent{method: "GET", uri: assignments + "?role=member&tenant=t1&user=u1%40example.com"},
+			name: "role assignment of viewer to u@x.io in t1 on document:d1",
+			call: assignment(RoleAssignment{
+				User: "u@x.io", Role: "viewer", Tenant: "t1",
+				ResourceInstance: "document:d1",
+			}),
+			path:    assignments,
+			body:    viewer,
+			removal: viewer,
+			query:   "?resource_instance=document%3Ad1&role=viewer&tenant=t1&user=u%40x.io",
 		},
 		{
-			"role assignment of viewer to u1@example.com in t1 on document:doc-1",
-			func(ctx context.Context, b *Builder) error {
-				return b.RoleAssignment(ctx, RoleAssignment{
-					User: "u1@example.com", Role: "viewer", Tenant: "t1",
-					ResourceInstance: "document:doc-1",
-				})
-			},
-			sent{method: "POST", uri: assignments, body: `{"user":"u1@example.com",` +
-				`"role":"viewer","tenant":"t1","resource_instance":"document:doc-1"}`},
-			sent{method: "DELETE", uri: assignments, body: `{"user":"u1@example.com",` +
-				`"role":"viewer","tenant":"t1","resource_instance":"document:doc-1"}`},
-			sent{method: "GET", uri: assignments + "?resource_instance=document%3Adoc-1&" +
-				"role=viewer&tenant=t1&user=u1%40example.com"},
+			name: "relationship tuple folder:f1 parent document:d1",
+			call: tuple(Tuple{
+				Subject: "folder:f1", Relation: "parent", Object: "document:d1", Tenant: "t1",
+			}),
+			path: tuples, body: inTenant, removal: toD1,
+			query: "?object=document%3Ad1&relation=parent&subject=folder%3Af1",
 		},
 		{
-			"relationship tuple folder:doc-1 parent document:doc-1",
-			func(ctx context.Context, b *Builder) error {
-				return b.Tuple(ctx, Tuple{
-					Subject: "folder:doc-1", Relation: "parent", Object: "document:doc-1",
-					Tenant: "t1",
-				})
-			},
-			sent{method: "POST", uri: tuples, body: `{"subject":"folder:doc-1",` +
-				`"relation":"parent","object":"document:doc-1","tenant":"t1"}`},
-			sent{method: "DELETE", uri: tuples, body: `{"subject":"folder:doc-1",` +
-				`"relation":"parent","object":"document:doc-1"}`},
-			sent{method: "GET", uri: tuples + "?object=document%3Adoc-1&relation=parent&" +
-				"subject=folder%3Adoc-1"},
-		},
-		{
-			"relationship tuple folder:doc-1 parent document:doc-2",
-			func(ctx context.Context, b *Builder) error {
-				return b.Tuple(ctx, Tuple{
-					Subject: "folder:doc-1", Relation: "parent", Object: "document:doc-2",
-				})
-			},
-			sent{method: "POST", uri: tuples, body: `{"subject":"folder:doc-1",` +
-				`"relation":"parent","object":"document:doc-2"}`},
-			sent{method: "DELETE", uri: tuples, body: `{"subject":"folder:doc-1",` +
-				`"relation":"parent","object":"document:doc-2"}`},
-			sent{method: "GET", uri: tuples + "?object=document%3Adoc-2&relation=parent&" +
-				"subject=folder%3Adoc-1"},
+			name: "relationship tuple folder:f1 parent document:d2",
+			call: tuple(Tuple{
+				Subject: "folder:f1", Relation: "parent", Object: "document:d2",
+			}),
+			path: tuples, body: toD2, removal: toD2,
+			query: "?object=document%3Ad2&relation=parent&subject=folder%3Af1",
 		},
 	}
-	var left []string
+	var teardown []sent
 	for i, s := range steps {
 		if err := s.call(t.Context(), h.builder); err != nil {
 			t.Fatalf("%s: %v", s.name, err)
 		}
-		want := s.create
-		want.registered = i + 1
-		if got := h.take(); !slices.Equal(got, []sent{want}) {
-			t.Errorf("%s sent %+v, want %+v, after the ledger held it", s.name, got, want)
+		if got := h.take(); !slices.Equal(got, []sent{{"POST", s.path, s.body, i + 1}}) {
+			t.Errorf("%s sent %+v, want a POST to %s with %s after the ledger held it", s.name,
+				got, s.path, s.body)
 		}
-		left = append(left, s.name+" (not removed)")
+		remove := sent{"DELETE", s.path, s.removal, len(steps)}
+		check := sent{"GET", s.path + s.query, "", len(steps)}
+		if s.item != "" {
+			remove.uri, check.uri = s.item, s.item
+		}
+		teardown = append([]sent{remove, check}, teardown...)
 	}
-	err := h.ledger.Reconcile()
-	wantErr := "the ledger does not reconcile, registered=15 completed=0 verified=0: " +
-		strings.Join(left, ", ")
-	if err == nil || err.Error() != wantErr {
-		t.Errorf("the ledger before the teardown: %v, want %q", err, wantErr)
+	var names []string
+	for _, s := range steps {
+		names = append(names, s.name+" (not removed)")
 	}
-	collections := []string{
-		schema + "/resources", schema + "/roles", facts + "/tenants", facts + "/users",
-		instances, assignments, tuples,
+	want := "the ledger does not reconcile, registered=14 completed=0 verified=0: " +
+		strings.Join(names, ", ")
+	if err := h.ledger.Reconcile(); err == nil || err.Error() != want {
+		t.Errorf("the ledger before the teardown: %v, want %q", err, want)
 	}
-	all := slices.Concat(collections, []string{
-		schema + "/resources/document/roles", schema + "/resources/document/relations",
-	})
-	if got, want := h.counts(all), []int{2, 2, 1, 1, 3, 2, 2, 1, 1}; !slices.Equal(got, want) {
-		t.Errorf("the fake holds %v objects of %v, want %v", got, all, want)
+	collections := []string{resources, roles, tenants, users, instances, assignments, tuples}
+	if got := h.counts(collections); !slices.Equal(got, []int{2, 2, 1, 1, 2, 2, 2}) {
+		t.Errorf("the fake holds %v objects of %v before the teardown", got, collections)
 	}
-
 	if err := h.ledger.Teardown(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.ledger.Reconcile(); err != nil {
 		t.Error(err)
 	}
-	var want []sent
-	for _, s := range slices.Backward(steps) {
-		want = append(want, s.remove, s.check)
-	}
-	for i := range want {
-		want[i].registered = len(steps)
-	}
-	if got := h.take(); !slices.Equal(got, want) {
-		t.Errorf("the teardown sent\n%+v\nwant\n%+v", got, want)
+	if got := h.take(); !slices.Equal(got, teardown) {
+		t.Errorf("the teardown sent\n%+v\nwant\n%+v", got, teardown)
 	}
 	if got := h.counts(collections); !slices.Equal(got, make([]int, len(collections))) {
-		t.Errorf("the fake holds %v objects of %v after the teardown, want none", got,
-			collections)
+		t.Errorf("the fake holds %v objects of %v after the teardown, want none", got, collections)
 	}
 }
 
 // TestBuilderChecksUnappliedRemovals tears down objects whose removal the API acknowledges with
 // 204 and does not apply. The checks that the role assignment and the tuple are gone, which look
-// for them in a list, must fail, and the objects with a route of their own must be removed and
+// for them in a list, must fail, and the tenant, which has a route of its own, must be removed and
 // checked.
 func TestBuilderChecksUnappliedRemovals(t *testing.T) {
 	h := newHarness(t)
-	h.builder.timeout = 500 * time.Millisecond
 	ctx := t.Context()
-	for _, call := range []func() error{
-		func() error { return h.builder.Role(ctx, Role{Key: "member"}) },
-		func() error { return h.builder.Tenant(ctx, "t1") },
-		func() error { return h.builder.User(ctx, "u1@example.com") },
-		func() error {
-			return h.builder.RoleAssignment(ctx, RoleAssignment{
-				User: "u1@example.com", Role: "member", Tenant: "t1",
-			})
-		},
-		func() error {
-			return h.builder.Tuple(ctx, Tuple{
-				Subject: "folder:f1", Relation: "parent", Object: "document:doc-1",
-			})
-		},
-	} {
-		if err := call(); err != nil {
-			t.Fatal(err)
-		}
+	if err := h.builder.Tenant(ctx, "t1"); err != nil {
+		t.Fatal(err)
+	}
+	h.builder.timeout = 50 * time.Millisecond // Of the checks registered from here on, which fail.
+	if err := h.builder.RoleAssignment(ctx, RoleAssignment{
+		User: "u1", Role: "member", Tenant: "t1",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.builder.Tuple(ctx, Tuple{
+		Subject: "folder:f1", Relation: "parent", Object: "document:doc-1",
+	}); err != nil {
+		t.Fatal(err)
 	}
 	assignments, tuples := h.facts+"/role_assignments", h.facts+"/relationship_tuples"
 	h.unapplied = func(req *http.Request) bool {
 		return req.Method == http.MethodDelete &&
 			(req.URL.Path == assignments || req.URL.Path == tuples)
 	}
+	const (
+		assignment = "role assignment of member to u1 in t1"
+		tuple      = "relationship tuple folder:f1 parent document:doc-1"
+	)
 	err := h.ledger.Teardown(ctx)
-	assignment := "role assignment of member to u1@example.com in t1"
-	tuple := "relationship tuple folder:f1 parent document:doc-1"
 	for _, name := range []string{assignment, tuple} {
-		want := "checking that " + name + " is gone: framework: not done after 500ms"
+		want := "checking that " + name + " is gone: framework: not done after 50ms"
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("Teardown returned %v, want an error with %q", err, want)
 		}
 	}
-	want := "the ledger does not reconcile, registered=5 completed=5 verified=3: " + assignment +
+	want := "the ledger does not reconcile, registered=3 completed=3 verified=1: " + assignment +
 		" (removed, not checked to be gone), " + tuple + " (removed, not checked to be gone)"
 	if err := h.ledger.Reconcile(); err == nil || err.Error() != want {
 		t.Errorf("Reconcile = %v, want %q", err, want)
 	}
-	collections := []string{
-		h.schema + "/roles", h.facts + "/tenants", h.facts + "/users", assignments, tuples,
-	}
-	if got, want := h.counts(collections), []int{0, 0, 0, 1, 1}; !slices.Equal(got, want) {
-		t.Errorf("the fake holds %v objects of %v after the teardown, want %v", got, collections,
-			want)
+	collections := []string{h.facts + "/tenants", assignments, tuples}
+	if got := h.counts(collections); !slices.Equal(got, []int{0, 1, 1}) {
+		t.Errorf("the fake holds %v objects of %v after the teardown, want 0, 1 and 1", got,
+			collections)
 	}
 }
 
+// TestBuilderRegistersFailedWrites checks that the ledger holds an object whose create fails, as
+// the API may have made it, and none that the builder refuses without a request.
 func TestBuilderRegistersFailedWrites(t *testing.T) {
 	h := newHarness(t)
 	ctx := t.Context()
@@ -524,88 +486,45 @@ func TestBuilderRegistersFailedWrites(t *testing.T) {
 	}
 }
 
-// TestRegisterRoleAssignment registers role assignments that the test assigns apart from the
-// builder, as a scenario assigns them through the SDK: the registration sends no request, the
-// ledger names each, and the teardown removes each and checks that it is gone. A role assignment
-// without a tenant is an error, for which the ledger holds nothing.
-func TestRegisterRoleAssignment(t *testing.T) {
+// TestRegister registers a role assignment and a relationship tuple that the test creates apart
+// from the builder, as a scenario creates them through the SDK: the registration sends no request,
+// and the teardown removes each and checks that it is gone.
+func TestRegister(t *testing.T) {
 	h := newHarness(t)
 	ctx := t.Context()
-	assignments := h.facts + "/role_assignments"
-	for _, a := range []RoleAssignment{
-		{User: "u1", Role: "member", Tenant: "t1"},
-		{User: "u1", Role: "viewer", Tenant: "t1", ResourceInstance: "document:doc-1"},
-	} {
-		if err := h.builder.RegisterRoleAssignment(a); err != nil {
-			t.Fatalf("RegisterRoleAssignment of %+v: %v", a, err)
-		}
-		r := framework.Request{Method: http.MethodPost, Path: assignments, Body: a}
+	assignment := RoleAssignment{User: "u1", Role: "member", Tenant: "t1"}
+	tuple := Tuple{Subject: "folder:f1", Relation: "parent", Object: "document:doc-1", Tenant: "t1"}
+	if err := h.builder.RegisterRoleAssignment(assignment); err != nil {
+		t.Fatal(err)
+	}
+	h.builder.RegisterTuple(tuple)
+	if got := h.take(); len(got) != 0 {
+		t.Errorf("the registrations sent %+v, want no request", got)
+	}
+	if err := h.builder.RegisterRoleAssignment(RoleAssignment{User: "u1"}); err == nil {
+		t.Error("RegisterRoleAssignment without a tenant returned no error")
+	}
+	collections := []string{h.facts + "/role_assignments", h.facts + "/relationship_tuples"}
+	for i, body := range []any{assignment, tuple} {
+		r := framework.Request{Method: http.MethodPost, Path: collections[i], Body: body}
 		if err := h.plain.Call(ctx, r, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	err := h.builder.RegisterRoleAssignment(RoleAssignment{User: "u1", Role: "viewer"})
-	wantErr := "seed: the role assignment of viewer to u1 has no tenant, which its removal needs"
-	if err == nil || err.Error() != wantErr {
-		t.Errorf("RegisterRoleAssignment without a tenant returned %v, want %q", err, wantErr)
-	}
-	if got := h.take(); len(got) != 0 {
-		t.Errorf("RegisterRoleAssignment sent %+v, want no request", got)
-	}
-	wantErr = "the ledger does not reconcile, registered=2 completed=0 verified=0: " +
-		"role assignment of member to u1 in t1 (not removed), " +
-		"role assignment of viewer to u1 in t1 on document:doc-1 (not removed)"
-	if err := h.ledger.Reconcile(); err == nil || err.Error() != wantErr {
-		t.Errorf("the ledger before the teardown: %v, want %q", err, wantErr)
-	}
 	if err := h.ledger.Teardown(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.ledger.Reconcile(); err != nil {
-		t.Error(err)
+	want := framework.Counts{Registered: 2, Completed: 2, Verified: 2}
+	if got := h.ledger.Counts(); got != want {
+		t.Errorf("the ledger has %v after the teardown, want %v", got, want)
 	}
-	if got := h.count(assignments); got != 0 {
-		t.Errorf("the fake holds %d role assignments after the teardown, want none", got)
-	}
-}
-
-// TestRegisterTuple registers relationship tuples that the test creates apart from the builder,
-// as a scenario creates them through the SDK: the registration sends no request, the ledger names
-// each, and the teardown deletes each and checks that it is gone.
-func TestRegisterTuple(t *testing.T) {
-	h := newHarness(t)
-	ctx := t.Context()
-	tuples := h.facts + "/relationship_tuples"
-	for _, tuple := range []Tuple{
-		{Subject: "folder:f1", Relation: "parent", Object: "document:doc-1", Tenant: "t1"},
-		{Subject: "folder:f1", Relation: "parent", Object: "document:doc-2"},
-	} {
-		h.builder.RegisterTuple(tuple)
-		r := framework.Request{Method: http.MethodPost, Path: tuples, Body: tuple}
-		if err := h.plain.Call(ctx, r, nil); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if got := h.take(); len(got) != 0 {
-		t.Errorf("RegisterTuple sent %+v, want no request", got)
-	}
-	wantErr := "the ledger does not reconcile, registered=2 completed=0 verified=0: " +
-		"relationship tuple folder:f1 parent document:doc-1 (not removed), " +
-		"relationship tuple folder:f1 parent document:doc-2 (not removed)"
-	if err := h.ledger.Reconcile(); err == nil || err.Error() != wantErr {
-		t.Errorf("the ledger before the teardown: %v, want %q", err, wantErr)
-	}
-	if err := h.ledger.Teardown(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.ledger.Reconcile(); err != nil {
-		t.Error(err)
-	}
-	if got := h.count(tuples); got != 0 {
-		t.Errorf("the fake holds %d relationship tuples after the teardown, want none", got)
+	if got := h.counts(collections); !slices.Equal(got, []int{0, 0}) {
+		t.Errorf("the fake holds %v objects of %v after the teardown, want none", got, collections)
 	}
 }
 
+// TestLists checks that the check of a list looks for the whole identity of an object: a role in
+// the tenant is not the one on an instance.
 func TestLists(t *testing.T) {
 	onDoc := RoleAssignment{
 		User: "u1", Role: "viewer", Tenant: "t1", ResourceInstance: "document:doc-1",

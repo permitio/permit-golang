@@ -11,10 +11,18 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
+
+// textOf is the text of err, and "" for nil.
+func textOf(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
 
 func TestNewPrefix(t *testing.T) {
 	p, err := NewPrefix("1234", "2", "cloud")
@@ -63,58 +71,69 @@ func TestPrefixKeyPanics(t *testing.T) {
 	}
 }
 
+// TestPoll checks that Poll tries until it is done, until a try fails, or until its timeout, which
+// neither a long interval nor a slow try stretches and after which no try starts.
 func TestPoll(t *testing.T) {
-	tries := 0
-	err := Poll(t.Context(), time.Second, time.Millisecond, func(context.Context) (bool, error) {
-		tries++
-		return tries == 3, nil
-	})
-	if err != nil || tries != 3 {
-		t.Errorf("Poll = %v after %d tries, want nil after 3", err, tries)
-	}
 	boom := errors.New("boom")
-	err = Poll(t.Context(), time.Second, time.Millisecond, func(context.Context) (bool, error) {
-		return true, boom
-	})
-	if !errors.Is(err, boom) {
-		t.Errorf("Poll returned %v, want the error of try", err)
+	after := func(n int, err error) func(context.Context, int) (bool, error) {
+		return func(_ context.Context, try int) (bool, error) { return try == n, err }
 	}
-	start := time.Now()
-	late := 0
-	notDone := func(ctx context.Context) (bool, error) {
-		if deadline, ok := ctx.Deadline(); !ok || !time.Now().Before(deadline) {
-			late++
-		}
-		return false, ctx.Err()
+	for _, tc := range []struct {
+		name              string
+		timeout, interval time.Duration
+		try               func(ctx context.Context, try int) (bool, error)
+		tries             int
+		elapsed           time.Duration
+		is                error
+		err               string
+	}{
+		{
+			"done on the third try", time.Minute, time.Second, after(3, nil), 3,
+			2 * time.Second, nil, "",
+		},
+		{"a try that fails", time.Minute, time.Second, after(1, boom), 1, 0, boom, "boom"},
+		{
+			"never done", 30 * time.Second, 10 * time.Second, after(0, nil), 3,
+			30 * time.Second, nil, "framework: not done after 30s (3 tries)",
+		},
+		{
+			"an interval past the timeout", 30 * time.Second, time.Hour, after(0, nil), 1,
+			30 * time.Second, nil, "framework: not done after 30s (1 tries)",
+		},
+		{
+			"a try that waits for its context", 20 * time.Second, time.Hour,
+			func(ctx context.Context, _ int) (bool, error) {
+				<-ctx.Done()
+				return false, ctx.Err()
+			}, 1, 20 * time.Second, context.DeadlineExceeded,
+			"framework: not done after 20s (1 tries): context deadline exceeded",
+		},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			start, tries := time.Now(), 0
+			err := Poll(
+				t.Context(),
+				tc.timeout,
+				tc.interval,
+				func(ctx context.Context) (bool, error) {
+					tries++
+					return tc.try(ctx, tries)
+				},
+			)
+			if textOf(err) != tc.err || tc.is != nil && !errors.Is(err, tc.is) {
+				t.Errorf("%s: Poll returned %v, want %q", tc.name, err, tc.err)
+			}
+			if elapsed := time.Since(start); tries != tc.tries || elapsed != tc.elapsed {
+				t.Errorf("%s: Poll took %d tries and %s, want %d and %s", tc.name, tries, elapsed,
+					tc.tries, tc.elapsed)
+			}
+		})
 	}
-	err = Poll(t.Context(), 30*time.Millisecond, time.Hour, notDone)
-	if err == nil || err.Error() != "framework: not done after 30ms (1 tries)" || late != 0 {
-		t.Errorf("Poll that never finishes returned %v, after %d tries with an ended context; "+
-			"want no try after the timeout, which would get a context that has ended", err, late)
-	}
-	if elapsed := time.Since(start); elapsed > 10*time.Second {
-		t.Errorf("Poll ran %s, past its timeout and its interval", elapsed)
-	}
-	slow, stop := context.WithTimeout(t.Context(), 10*time.Second)
-	defer stop()
-	start = time.Now()
-	err = Poll(slow, 20*time.Millisecond, time.Hour, func(ctx context.Context) (bool, error) {
-		<-ctx.Done()
-		return false, ctx.Err()
-	})
-	if !errors.Is(err, context.DeadlineExceeded) ||
-		!strings.Contains(err.Error(), "not done after 20ms (1 tries): context deadline exceeded") {
-		t.Errorf("Poll of a try that waits for its context returned %v", err)
-	}
-	if elapsed := time.Since(start); elapsed > 5*time.Second {
-		t.Errorf("a slow try stretched Poll to %s", elapsed)
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	err = Poll(ctx, time.Hour, time.Hour, func(context.Context) (bool, error) {
+	ended, end := context.WithCancel(t.Context())
+	end()
+	if err := Poll(ended, time.Hour, time.Hour, func(context.Context) (bool, error) {
 		return false, nil
-	})
-	if !errors.Is(err, context.Canceled) {
+	}); !errors.Is(err, context.Canceled) {
 		t.Errorf("Poll with an ended context returned %v", err)
 	}
 }
@@ -149,11 +168,14 @@ type exchange struct {
 	method, path, auth, accept, contentType, body string
 }
 
+// reply writes the reply of a test server to a request.
+type reply func(w http.ResponseWriter)
+
 // script is a test server that answers each request with the next of its replies, and records
 // the requests.
 type script struct {
 	mu       sync.Mutex
-	replies  []func(w http.ResponseWriter)
+	replies  []reply
 	received []exchange
 }
 
@@ -174,8 +196,16 @@ func (s *script) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	next(w)
 }
 
+// requests returns the requests that s received. A client can see a closed connection before the
+// handler that closed it returns.
+func (s *script) requests() []exchange {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.received)
+}
+
 // answer returns a reply of status with header and body.
-func answer(status int, body string, header ...string) func(w http.ResponseWriter) {
+func answer(status int, body string, header ...string) reply {
 	return func(w http.ResponseWriter) {
 		for i := 0; i+1 < len(header); i += 2 {
 			w.Header().Set(header[i], header[i+1])
@@ -187,7 +217,7 @@ func answer(status int, body string, header ...string) func(w http.ResponseWrite
 
 // newScripted returns an API of a test server that answers with replies, and records each wait
 // of the API in waits instead of waiting.
-func newScripted(t *testing.T, replies ...func(w http.ResponseWriter)) (*API, *script,
+func newScripted(t *testing.T, replies ...reply) (*API, *script,
 	*[]time.Duration,
 ) {
 	t.Helper()
@@ -241,66 +271,6 @@ func TestAPIDo(t *testing.T) {
 	}
 }
 
-func TestAPIDoRetries429(t *testing.T) {
-	date := time.Now().Add(time.Hour).UTC().Format(http.TimeFormat)
-	api, s, waits := newScripted(t,
-		answer(429, "", "Retry-After", "2"),
-		answer(429, ""),
-		answer(429, "", "Retry-After", "nonsense"),
-		answer(429, "", "Retry-After", "120"),
-		answer(429, "", "Retry-After", date),
-		answer(200, "done"),
-	)
-	reply, err := api.Do(t.Context(), Request{Method: "DELETE", Path: "/v2/x"})
-	if err != nil || reply.Status != 200 {
-		t.Fatalf("Do = %+v, %v; want the 200 after the 429s", reply, err)
-	}
-	want := []time.Duration{
-		2 * time.Second,         // Retry-After in seconds
-		750 * time.Millisecond,  // half of the backoff of 1s, and half of the other half
-		1500 * time.Millisecond, // the backoff doubled
-		30 * time.Second,        // Retry-After past Max
-		30 * time.Second,        // a date an hour away, past Max
-	}
-	if !slices.Equal(*waits, want) {
-		t.Errorf("the waits were %v, want %v", *waits, want)
-	}
-	if len(s.received) != 6 {
-		t.Errorf("the server received %d attempts, want 6", len(s.received))
-	}
-}
-
-func TestAPIDoGivesUp(t *testing.T) {
-	var replies []func(http.ResponseWriter)
-	for range defaultRetry.Attempts {
-		replies = append(replies, answer(429, "slow down"))
-	}
-	api, s, waits := newScripted(t, replies...)
-	reply, err := api.Do(t.Context(), Request{Method: "GET", Path: "/v2/x"})
-	if err == nil || !strings.Contains(err.Error(), "GET /v2/x: still 429 after 10 attempts") ||
-		reply.Status != 429 {
-		t.Errorf("Do = %+v, %v; want the last 429 and an error", reply, err)
-	}
-	if len(s.received) != 10 || len(*waits) != 9 {
-		t.Errorf("%d attempts and %d waits, want 10 and 9", len(s.received), len(*waits))
-	}
-	wantWaits := []time.Duration{
-		750 * time.Millisecond, 1500 * time.Millisecond, 3 * time.Second, 6 * time.Second,
-		12 * time.Second, 22500 * time.Millisecond, 22500 * time.Millisecond,
-		22500 * time.Millisecond, 22500 * time.Millisecond,
-	}
-	if !slices.Equal(*waits, wantWaits) {
-		t.Errorf("the waits were %v, want %v", *waits, wantWaits)
-	}
-	api, _, _ = newScripted(t, answer(429, ""), answer(200, ""))
-	api.sleep = func(context.Context, time.Duration) error { return context.DeadlineExceeded }
-	_, err = api.Do(t.Context(), Request{Method: "GET", Path: "/v2/x"})
-	if !errors.Is(err, context.DeadlineExceeded) ||
-		!strings.Contains(err.Error(), "GET /v2/x: waiting to retry a 429") {
-		t.Errorf("Do whose wait ends returned %v", err)
-	}
-}
-
 // hangUp is a reply that closes the connection without an answer.
 func hangUp(w http.ResponseWriter) {
 	if hijacker, ok := w.(http.Hijacker); ok {
@@ -310,181 +280,147 @@ func hangUp(w http.ResponseWriter) {
 	}
 }
 
-// TestAPIDoRetriesNoReplyAnd5xx checks that Do sends a request again, with its body, after no
-// reply and after a 408, 500, 502, 503 or 504, as after a 429, and once only after another
-// status. A PUT, which the HTTP transport never resends itself, gets the closed connection.
-func TestAPIDoRetriesNoReplyAnd5xx(t *testing.T) {
-	api, s, waits := newScripted(t,
-		hangUp,
-		answer(408, ""),
-		answer(500, ""),
-		answer(502, "", "Retry-After", "3"),
-		answer(503, ""),
-		answer(504, ""),
-		answer(201, "made"),
-	)
-	r := Request{Method: "PUT", Path: "/v2/x", Body: map[string]string{"key": "k"}}
-	reply, err := api.Do(t.Context(), r)
-	if err != nil || reply.Status != 201 || string(reply.Body) != "made" {
-		t.Fatalf("Do = %+v, %v; want the 201 after the failed attempts", reply, err)
+// TestAPIDoRetries checks which requests Do sends again, each with its body, how long it waits
+// before that, and what it returns in the end: after no reply, a 408, 500, 502, 503 or 504, and a
+// 429; but a POST, on which the API may have acted, only after a 408 and a 429. The requests whose
+// connection closes are PUTs, which the HTTP transport, unlike a GET, never resends itself.
+func TestAPIDoRetries(t *testing.T) {
+	const ms = time.Millisecond
+	tenTimes := func(r reply) []reply {
+		return slices.Repeat([]reply{r}, 10)
 	}
-	want := []time.Duration{
-		750 * time.Millisecond,  // no reply: half of the backoff of 1s, and half of the other half
-		1500 * time.Millisecond, // 408: the backoff doubled
-		3 * time.Second,         // 500
-		3 * time.Second,         // 502: Retry-After in seconds
-		6 * time.Second,         // 503
-		12 * time.Second,        // 504
+	// Each wait is half of the backoff and, as the jitter is one half, half of the other half.
+	nineWaits := []time.Duration{
+		750 * ms, 1500 * ms, 3000 * ms, 6000 * ms, 12000 * ms, 22500 * ms, 22500 * ms, 22500 * ms,
+		22500 * ms,
 	}
-	if !slices.Equal(*waits, want) {
-		t.Errorf("the waits were %v, want %v", *waits, want)
-	}
-	if len(s.received) != 7 {
-		t.Fatalf("the server received %d attempts, want 7", len(s.received))
-	}
-	for _, got := range s.received {
-		if got.method != "PUT" || got.body != `{"key":"k"}` {
-			t.Errorf("an attempt sent %+v, want the PUT with its body", got)
-		}
-	}
-	for _, status := range []int{400, 404, 409, 501, 505} {
-		api, s, waits := newScripted(t, answer(status, ""), answer(200, ""))
-		reply, err := api.Do(t.Context(), Request{Method: "GET", Path: "/v2/x"})
-		if err != nil || reply.Status != status || len(s.received) != 1 || len(*waits) != 0 {
-			t.Errorf("Do of a %d = %+v, %v after %d attempts; want the %d after one", status,
-				reply, err, len(s.received), status)
-		}
-	}
-}
-
-// TestAPIDoRetriesAPostOnlyAfter408And429 checks that Do sends a POST again after a 408 and a
-// 429, and returns at once after a 500 or no reply, after which the API may have acted on it,
-// while it sends a GET and a DELETE again after a 500.
-func TestAPIDoRetriesAPostOnlyAfter408And429(t *testing.T) {
+	inAnHour := time.Now().Add(time.Hour).UTC().Format(http.TimeFormat)
 	for _, tc := range []struct {
 		name, method string
-		first        func(http.ResponseWriter)
+		replies      []reply
 		status       int
 		err          string
-		attempts     int
+		waits        []time.Duration
 	}{
-		{"a POST answered 500", "POST", answer(500, "broken"), 500, "", 1},
 		{
-			"a POST without a reply", "POST", hangUp, 0,
-			"framework: POST /v2/x: no reply, and a POST is not sent again: ", 1,
+			"every failure that it retries", "PUT",
+			[]reply{
+				hangUp, answer(408, ""), answer(500, ""), answer(502, "", "Retry-After", "3"),
+				answer(503, ""), answer(504, ""), answer(429, ""), answer(201, ""),
+			},
+			201, "",
+			[]time.Duration{
+				750 * ms, 1500 * ms, 3000 * ms, 3000 * ms, 6000 * ms, 12000 * ms, 22500 * ms,
+			},
 		},
-		{"a POST answered 429", "POST", answer(429, ""), 200, "", 2},
-		{"a POST answered 408", "POST", answer(408, ""), 200, "", 2},
-		{"a DELETE answered 500", "DELETE", answer(500, ""), 200, "", 2},
-		{"a GET answered 500", "GET", answer(500, ""), 200, "", 2},
+		{
+			"waits that the API asks for, of at most 30 seconds", "DELETE",
+			[]reply{
+				answer(429, "", "Retry-After", "2"), answer(429, "", "Retry-After", "nonsense"),
+				answer(429, "", "Retry-After", "120"), answer(429, "", "Retry-After", inAnHour),
+				answer(200, ""),
+			},
+			200, "",
+			[]time.Duration{2000 * ms, 750 * ms, 30000 * ms, 30000 * ms},
+		},
+		{
+			"429s without end", "GET", tenTimes(answer(429, "")), 429,
+			"framework: GET /v2/x: still 429 after 10 attempts", nineWaits,
+		},
+		{
+			"503s without end", "GET", tenTimes(answer(503, "")), 503,
+			"framework: GET /v2/x: still 503 after 10 attempts", nineWaits,
+		},
+		{
+			"no reply without end", "PUT", tenTimes(hangUp), 0,
+			"framework: PUT /v2/x: no reply after 10 attempts: ", nineWaits,
+		},
+		{
+			"a POST without a reply", "POST",
+			[]reply{hangUp},
+			0,
+			"framework: POST /v2/x: no reply, and a POST is not sent again: ", nil,
+		},
+		{"a POST answered 500", "POST", []reply{answer(500, "")}, 500, "", nil},
+		{"a POST answered 503", "POST", []reply{answer(503, "")}, 503, "", nil},
+		{
+			"a POST answered 408 and 429", "POST",
+			[]reply{answer(408, ""), answer(429, ""), answer(200, "")},
+			200, "",
+			[]time.Duration{750 * ms, 1500 * ms},
+		},
+		{"a GET answered 400", "GET", []reply{answer(400, "")}, 400, "", nil},
+		{"a GET answered 404", "GET", []reply{answer(404, "")}, 404, "", nil},
+		{"a GET answered 409", "GET", []reply{answer(409, "")}, 409, "", nil},
+		{"a GET answered 501", "GET", []reply{answer(501, "")}, 501, "", nil},
+		{"a GET answered 505", "GET", []reply{answer(505, "")}, 505, "", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			api, s, waits := newScripted(t, tc.first, answer(200, "done"))
-			reply, err := api.Do(t.Context(), Request{Method: tc.method, Path: "/v2/x"})
-			if tc.err == "" && err != nil ||
-				tc.err != "" && (err == nil || !strings.HasPrefix(err.Error(), tc.err)) {
-				t.Errorf("Do returned the error %v, want %q", err, tc.err)
+			api, s, waits := newScripted(t, tc.replies...)
+			reply, err := api.Do(t.Context(), Request{Method: tc.method, Path: "/v2/x", Body: "b"})
+			if reply.Status != tc.status || (err == nil) != (tc.err == "") ||
+				!strings.HasPrefix(textOf(err), tc.err) {
+				t.Errorf("Do = %+v, %v; want the status %d and the error %q", reply, err, tc.status,
+					tc.err)
 			}
-			if reply.Status != tc.status {
-				t.Errorf("Do = %+v, want the status %d", reply, tc.status)
+			if !slices.Equal(*waits, tc.waits) {
+				t.Errorf("the waits were %v, want %v", *waits, tc.waits)
 			}
-			// The client sees a closed connection before the server's handler returns.
-			s.mu.Lock()
-			attempts := len(s.received)
-			s.mu.Unlock()
-			if attempts != tc.attempts || len(*waits) != tc.attempts-1 {
-				t.Errorf("%d attempts and %d waits, want %d and %d", attempts, len(*waits),
-					tc.attempts, tc.attempts-1)
+			received := s.requests()
+			if len(received) != len(tc.replies) {
+				t.Errorf("Do sent %d requests, want %d", len(received), len(tc.replies))
+			}
+			for _, got := range received {
+				if got.method != tc.method || got.body != `"b"` {
+					t.Errorf("an attempt sent %+v, want the %s with its body", got, tc.method)
+				}
 			}
 		})
 	}
 }
 
-// TestAPIDoGivesUpWithoutAReply checks that Do stops after 10 attempts without a reply, and at
-// once when its context ends, which no attempt can outlast.
-func TestAPIDoGivesUpWithoutAReply(t *testing.T) {
-	api, _, waits := newScripted(t)
-	api.client = &http.Client{Transport: failing{}}
-	_, err := api.Do(t.Context(), Request{Method: "GET", Path: "/v2/x"})
-	if err == nil || !strings.Contains(err.Error(),
-		"GET /v2/x: no reply after 10 attempts: ") || !strings.Contains(err.Error(),
-		"no route to host") || len(*waits) != 9 {
-		t.Errorf("Do without a reply returned %v after %d waits, want the error after 9", err,
-			len(*waits))
-	}
-	var replies []func(http.ResponseWriter)
-	for range defaultRetry.Attempts {
-		replies = append(replies, answer(503, "busy"))
-	}
-	api, s, _ := newScripted(t, replies...)
-	reply, err := api.Do(t.Context(), Request{Method: "GET", Path: "/v2/x"})
-	if err == nil || !strings.Contains(err.Error(), "GET /v2/x: still 503 after 10 attempts") ||
-		reply.Status != 503 || len(s.received) != 10 {
-		t.Errorf("Do = %+v, %v after %d attempts; want the last 503 and an error", reply, err,
-			len(s.received))
-	}
-	api, s, waits = newScripted(t, answer(200, ""))
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	_, err = api.Do(ctx, Request{Method: "GET", Path: "/v2/x"})
-	if !errors.Is(err, context.Canceled) || len(s.received) != 0 || len(*waits) != 0 {
-		t.Errorf("Do whose context ended returned %v after %d attempts and %d waits, want the "+
-			"context's error at once", err, len(s.received), len(*waits))
-	}
-	api, _, _ = newScripted(t, hangUp, answer(200, ""))
-	api.sleep = func(context.Context, time.Duration) error { return context.DeadlineExceeded }
-	_, err = api.Do(t.Context(), Request{Method: "PUT", Path: "/v2/x"})
-	if !errors.Is(err, context.DeadlineExceeded) ||
-		!strings.Contains(err.Error(), "PUT /v2/x: waiting to retry no reply") {
-		t.Errorf("Do whose wait after no reply ends returned %v", err)
-	}
-}
-
-// TestAPIDoOutlastsAMinuteOf429s checks that Do outlasts a minute in which the API answers each
-// attempt with 429 and no Retry-After, as the Permit API does while a window of its rate limits
-// is full, even with the shortest waits that the jitter gives.
+// TestAPIDoOutlastsAMinuteOf429s checks that the waits of Do add up to more than a minute when the
+// API answers each attempt with 429 and no Retry-After, as the Permit API does while a window of
+// its rate limits is full, even with the shortest waits that the jitter gives.
 func TestAPIDoOutlastsAMinuteOf429s(t *testing.T) {
-	var waited atomic.Int64
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		if time.Duration(waited.Load()) < time.Minute {
-			w.WriteHeader(http.StatusTooManyRequests)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	t.Cleanup(server.Close)
-	api, err := NewAPI(server.URL, "permit_key_FAKEapi", server.Client())
-	if err != nil {
-		t.Fatal(err)
-	}
-	api.sleep = func(ctx context.Context, d time.Duration) error {
-		waited.Add(int64(d))
-		return ctx.Err()
-	}
+	api, _, waits := newScripted(t,
+		slices.Repeat([]reply{answer(429, "")}, defaultRetry.Attempts)...)
 	api.jitter = func() float64 { return 0 }
-	reply, err := api.Do(t.Context(), Request{Method: "GET", Path: "/v2/x"})
-	if err != nil || reply.Status != http.StatusNoContent {
-		t.Errorf("Do = %+v, %v after %v of waits; want the 204 that ends a minute of 429s", reply,
-			err, time.Duration(waited.Load()))
+	if _, err := api.Do(t.Context(), Request{Method: "GET", Path: "/v2/x"}); err == nil {
+		t.Error("Do of an API that answers 429 without end returned no error")
+	}
+	var waited time.Duration
+	for _, wait := range *waits {
+		waited += wait
+	}
+	if waited <= time.Minute {
+		t.Errorf("Do waited %s, want more than a minute", waited)
 	}
 }
 
-func TestAPIDoBacksOffToMax(t *testing.T) {
-	var replies []func(http.ResponseWriter)
-	for range 7 {
-		replies = append(replies, answer(429, ""))
+// TestAPIDoStopsWithItsContext checks that Do sends nothing once its context has ended, and stops
+// when the context ends while it waits to send a request again.
+func TestAPIDoStopsWithItsContext(t *testing.T) {
+	r := Request{Method: "PUT", Path: "/v2/x"}
+	ended, end := context.WithCancel(t.Context())
+	end()
+	api, s, waits := newScripted(t)
+	if _, err := api.Do(ended, r); !errors.Is(err, context.Canceled) ||
+		len(s.requests()) != 0 || len(*waits) != 0 {
+		t.Errorf("Do whose context has ended returned %v after %d requests and %d waits, want the "+
+			"context's error at once", err, len(s.requests()), len(*waits))
 	}
-	api, _, waits := newScripted(t, append(replies, answer(204, ""))...)
-	api.retry = retryPolicy{Attempts: 8, Base: 8 * time.Second, Max: 20 * time.Second}
-	if _, err := api.Do(t.Context(), Request{Method: "GET", Path: "/v2/x"}); err != nil {
-		t.Fatal(err)
-	}
-	want := []time.Duration{
-		6 * time.Second, 12 * time.Second, 15 * time.Second,
-		15 * time.Second, 15 * time.Second, 15 * time.Second, 15 * time.Second,
-	}
-	if !slices.Equal(*waits, want) {
-		t.Errorf("the waits were %v, want %v", *waits, want)
+	for want, first := range map[string]reply{
+		"PUT /v2/x: waiting to retry a 429":    answer(429, ""),
+		"PUT /v2/x: waiting to retry no reply": hangUp,
+	} {
+		api, s, _ := newScripted(t, first, answer(200, ""))
+		api.sleep = func(context.Context, time.Duration) error { return context.DeadlineExceeded }
+		if _, err := api.Do(t.Context(), r); !errors.Is(err, context.DeadlineExceeded) ||
+			!strings.Contains(err.Error(), want) || len(s.requests()) != 1 {
+			t.Errorf("Do whose wait ends returned %v after %d requests, want %q after one", err,
+				len(s.requests()), want)
+		}
 	}
 }
 
@@ -510,162 +446,155 @@ func TestRetryAfter(t *testing.T) {
 	}
 }
 
+// TestAPICall checks that Call decodes a reply of a status of 2xx, and returns an error with the
+// status and the first 300 bytes of the body of any other, and that of a request without a reply.
 func TestAPICall(t *testing.T) {
 	long := strings.Repeat("x", 400)
-	api, _, _ := newScripted(t, answer(200, `{"id": "e1"}`), answer(299, ""),
-		answer(422, long), answer(200, "not json"), answer(302, ""), answer(501, long[:300]))
+	for _, tc := range []struct {
+		status    int
+		body, err string
+	}{
+		{299, "", ""},
+		{302, "", "framework: PUT /v2/x answered 302: "},
+		{422, long, "framework: PUT /v2/x answered 422: " + long[:300] + "..."},
+		{501, long[:300], "framework: PUT /v2/x answered 501: " + long[:300]},
+	} {
+		api, _, _ := newScripted(t, answer(tc.status, tc.body))
+		err := api.Call(t.Context(), Request{Method: "PUT", Path: "/v2/x"}, nil)
+		if textOf(err) != tc.err {
+			t.Errorf("Call of a %d returned %v, want %q", tc.status, err, tc.err)
+		}
+	}
 	var out struct {
 		ID string `json:"id"`
 	}
-	r := Request{Method: "GET", Path: "/v2/x"}
+	api, _, _ := newScripted(t, answer(200, `{"id": "e1"}`), answer(200, "not json"), hangUp)
+	r := Request{Method: "POST", Path: "/v2/x"}
 	if err := api.Call(t.Context(), r, &out); err != nil || out.ID != "e1" {
-		t.Errorf("Call = %v, %+v", err, out)
+		t.Errorf("Call returned %v and decoded %+v, want the ID e1", err, out)
 	}
-	if err := api.Call(t.Context(), r, nil); err != nil {
-		t.Errorf("Call of a 299 without out: %v", err)
-	}
-	err := api.Call(t.Context(), r, nil)
-	if err == nil || !strings.Contains(err.Error(), "GET /v2/x answered 422: "+long[:300]+"...") ||
-		strings.Contains(err.Error(), long[:301]) {
-		t.Errorf("Call of a 422 returned %v, want the status and 300 bytes of the body", err)
-	}
-	if err := api.Call(t.Context(), r, &out); err == nil ||
-		!strings.Contains(err.Error(), "decoding the reply") {
-		t.Errorf("Call of a reply that is not JSON returned %v", err)
-	}
-	if err := api.Call(t.Context(), r, nil); err == nil ||
-		!strings.Contains(err.Error(), "answered 302") {
-		t.Errorf("Call of a 302 returned %v", err)
-	}
-	if err := api.Call(t.Context(), r, nil); err == nil ||
-		!strings.HasSuffix(err.Error(), "answered 501: "+long[:300]) {
-		t.Errorf("Call of a 501 with a body of 300 bytes returned %v, want the whole body", err)
-	}
-	api, _, _ = newScripted(t)
-	api.client = &http.Client{Transport: failing{}}
-	if err := api.Call(t.Context(), r, nil); err == nil {
-		t.Error("Call without a reply returned no error")
-	}
-}
-
-// failing is an http.RoundTripper that never gets a reply.
-type failing struct{}
-
-func (failing) RoundTrip(*http.Request) (*http.Response, error) {
-	return nil, errors.New("no route to host")
-}
-
-func TestRemover(t *testing.T) {
-	api, s, _ := newScripted(t, answer(200, ""), answer(204, ""), answer(404, ""),
-		answer(409, "in use"))
-	remove := api.Remover("/v2/x/1")
-	for range 3 {
-		if err := remove(t.Context()); err != nil {
-			t.Errorf("a removal answered 200, 204 or 404 returned %v", err)
+	for _, want := range []string{"decoding the reply", "no reply"} {
+		if err := api.Call(t.Context(), r, &out); !strings.Contains(textOf(err), want) {
+			t.Errorf("Call returned %v, want an error with %q", err, want)
 		}
 	}
-	if err := remove(t.Context()); err == nil || !strings.Contains(err.Error(),
-		"DELETE /v2/x/1 answered 409: in use") {
-		t.Errorf("a removal answered 409 returned %v", err)
+}
+
+// TestRemover checks that a removal, with the identity of the object in its path or in its body,
+// is done once the API answers 200, 204 or 404, and fails otherwise.
+func TestRemover(t *testing.T) {
+	api, s, _ := newScripted(t, answer(200, ""), answer(204, ""), answer(404, ""),
+		answer(409, "in use"), answer(204, ""))
+	for i, want := range []string{"", "", "", "framework: DELETE /v2/x/1 answered 409: in use"} {
+		err := api.Remover("/v2/x/1")(t.Context())
+		if textOf(err) != want {
+			t.Errorf("the removal %d returned %v, want %q", i, err, want)
+		}
 	}
-	if s.received[0].method != "DELETE" || s.received[0].path != "/v2/x/1" {
-		t.Errorf("the removal sent %+v", s.received[0])
+	body := map[string]string{"user": "u1"}
+	if err := api.RemoverWithBody("/v2/x", body)(t.Context()); err != nil {
+		t.Errorf("a removal with a body returned %v", err)
 	}
-	api.client = &http.Client{Transport: failing{}}
-	if err := remove(t.Context()); err == nil {
+	const key = "Bearer permit_key_FAKEapi"
+	inPath := exchange{"DELETE", "/v2/x/1", key, "application/json", "", ""}
+	want := []exchange{
+		inPath, inPath, inPath, inPath,
+		{"DELETE", "/v2/x", key, "application/json", "application/json", `{"user":"u1"}`},
+	}
+	if got := s.requests(); !slices.Equal(got, want) {
+		t.Errorf("the removals sent %+v, want %+v", got, want)
+	}
+	api.sleep = func(context.Context, time.Duration) error { return context.DeadlineExceeded }
+	s.replies = []reply{hangUp}
+	if err := api.Remover("/v2/x/1")(t.Context()); err == nil {
 		t.Error("a removal without a reply returned no error")
 	}
 }
 
-func TestAbsence(t *testing.T) {
-	api, s, _ := newScripted(t, answer(200, ""), answer(200, ""), answer(404, ""),
-		answer(403, "no"))
-	if err := api.Absence("/v2/x/1", time.Minute)(t.Context()); err != nil {
-		t.Errorf("an object that goes away after two tries: %v", err)
+// TestChecksOfAbsence checks that the check of an object by its own route, and the one by a list,
+// pass only once the object is gone, and fail on a reply that does not tell whether it is.
+func TestChecksOfAbsence(t *testing.T) {
+	const path = "/v2/x?user=u1"
+	absence := func(api *API, timeout time.Duration) func(context.Context) error {
+		return api.Absence(path, timeout)
 	}
-	if len(s.received) != 3 || s.received[2].method != "GET" {
-		t.Errorf("the check sent %+v, want three GETs", s.received)
-	}
-	if err := api.Absence("/v2/x/1", time.Minute)(t.Context()); err == nil ||
-		!strings.Contains(err.Error(), "GET /v2/x/1 answered 403") {
-		t.Errorf("a check answered 403 returned %v", err)
-	}
-	api, _, _ = newScripted(t, answer(200, ""), answer(200, ""), answer(200, ""))
-	if err := api.Absence("/v2/x/1", 0)(t.Context()); err == nil ||
-		!strings.Contains(err.Error(), "not done after 0s (1 tries)") {
-		t.Errorf("a check of an object that stays returned %v", err)
-	}
-	api.client = &http.Client{Transport: failing{}}
-	if err := api.Absence("/v2/x/1", time.Minute)(t.Context()); err == nil {
-		t.Error("a check without a reply returned no error")
-	}
-}
-
-func TestRemoverWithBody(t *testing.T) {
-	api, s, _ := newScripted(t, answer(204, ""), answer(404, ""), answer(422, "bad body"),
-		answer(200, ""))
-	remove := api.RemoverWithBody("/v2/x", map[string]string{"user": "u1"})
-	for range 2 {
-		if err := remove(t.Context()); err != nil {
-			t.Errorf("a removal answered 204 or 404 returned %v", err)
-		}
-	}
-	if err := remove(t.Context()); err == nil || !strings.Contains(err.Error(),
-		"DELETE /v2/x answered 422: bad body") {
-		t.Errorf("a removal answered 422 returned %v", err)
-	}
-	if err := api.Remover("/v2/y")(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	want := []exchange{
-		{
-			"DELETE", "/v2/x", "Bearer permit_key_FAKEapi", "application/json", "application/json",
-			`{"user":"u1"}`,
-		},
-		{"DELETE", "/v2/y", "Bearer permit_key_FAKEapi", "application/json", "", ""},
-	}
-	if got := []exchange{s.received[0], s.received[3]}; !slices.Equal(got, want) {
-		t.Errorf("the removals sent %+v, want %+v", got, want)
-	}
-}
-
-func TestUnlisted(t *testing.T) {
-	listed := func(body []byte) (bool, error) {
-		if string(body) == "not a list" {
-			return false, errors.New("decoding the list: no")
-		}
-		return strings.Contains(string(body), `"u1"`), nil
-	}
-	api, s, _ := newScripted(t, answer(200, `["u1", "u2"]`), answer(200, `["u2"]`),
-		answer(404, ""))
-	check := api.Unlisted("/v2/x?user=u1", time.Minute, listed)
-	if err := check(t.Context()); err != nil {
-		t.Errorf("an object that leaves the list after one try: %v", err)
-	}
-	if err := check(t.Context()); err != nil {
-		t.Errorf("a list that is gone: %v", err)
-	}
-	if len(s.received) != 3 || s.received[1].method != "GET" || s.received[1].path != "/v2/x" {
-		t.Errorf("the check sent %+v, want three GETs of /v2/x", s.received)
+	unlisted := func(api *API, timeout time.Duration) func(context.Context) error {
+		return api.Unlisted(path, timeout, func(body []byte) (bool, error) {
+			if string(body) == "not a list" {
+				return false, errors.New("decoding the list: no")
+			}
+			return strings.Contains(string(body), `"u1"`), nil
+		})
 	}
 	for _, tc := range []struct {
-		reply func(http.ResponseWriter)
-		want  string
+		name    string
+		check   func(api *API, timeout time.Duration) func(context.Context) error
+		replies []reply
+		err     string
 	}{
-		{answer(403, "no"), "GET /v2/x?user=u1 answered 403: no"},
-		{answer(204, ""), "GET /v2/x?user=u1 answered 204"},
-		{answer(200, "not a list"), "GET /v2/x?user=u1: decoding the list: no"},
+		{
+			"an object that goes away", absence,
+			[]reply{answer(200, ""), answer(200, ""), answer(404, "")},
+			"",
+		},
+		{
+			"an object that may not be read", absence,
+			[]reply{answer(403, "no")},
+			"framework: GET " + path + " answered 403: no",
+		},
+		{
+			"an object that leaves the list", unlisted,
+			[]reply{answer(200, `["u1", "u2"]`), answer(200, `["u2"]`)},
+			"",
+		},
+		{
+			"a list that is gone", unlisted,
+			[]reply{answer(404, "")},
+			"",
+		},
+		{
+			"a list that may not be read", unlisted,
+			[]reply{answer(403, "no")},
+			"framework: GET " + path + " answered 403: no",
+		},
+		{
+			"a list without a body", unlisted,
+			[]reply{answer(204, "")},
+			"framework: GET " + path + " answered 204: ",
+		},
+		{
+			"a reply that is not a list", unlisted,
+			[]reply{answer(200, "not a list")},
+			"framework: GET " + path + ": decoding the list: no",
+		},
 	} {
-		failing, _, _ := newScripted(t, tc.reply)
-		err := failing.Unlisted("/v2/x?user=u1", time.Minute, listed)(t.Context())
-		if err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("the check returned %v, want an error with %q", err, tc.want)
+		api, s, _ := newScripted(t, tc.replies...)
+		err := tc.check(api, time.Minute)(t.Context())
+		if textOf(err) != tc.err {
+			t.Errorf("%s: the check returned %v, want %q", tc.name, err, tc.err)
+		}
+		want := slices.Repeat([]exchange{{
+			"GET", "/v2/x", "Bearer permit_key_FAKEapi", "application/json", "", "",
+		}}, len(tc.replies))
+		if got := s.requests(); !slices.Equal(got, want) {
+			t.Errorf("%s: the check sent %+v, want %d GETs", tc.name, got, len(want))
 		}
 	}
-	api, _, _ = newScripted(t, answer(200, `["u1"]`))
-	if err := api.Unlisted("/v2/x", 0, listed)(t.Context()); err == nil ||
-		!strings.Contains(err.Error(), "not done after 0s (1 tries)") {
-		t.Errorf("a check of an object that stays listed returned %v", err)
+	for _, check := range []func(*API, time.Duration) func(context.Context) error{
+		absence, unlisted,
+	} {
+		api, _, _ := newScripted(t, answer(200, `["u1"]`))
+		api.interval = time.Hour
+		const want = "framework: not done after 50ms (1 tries)"
+		if err := check(api, 50*time.Millisecond)(t.Context()); err == nil ||
+			!strings.HasPrefix(err.Error(), want) {
+			t.Errorf("the check of an object that stays returned %v, want %q", err, want)
+		}
+		api, _, _ = newScripted(t, hangUp)
+		api.sleep = func(context.Context, time.Duration) error { return context.DeadlineExceeded }
+		if err := check(api, time.Minute)(t.Context()); err == nil {
+			t.Error("a check without a reply returned no error")
+		}
 	}
 }
 

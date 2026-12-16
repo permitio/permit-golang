@@ -436,6 +436,37 @@ describe("postToSlack", () => {
     assert.equal(recorded.calls.length, 1);
   });
 
+  for (const [status, code] of [
+    [404, "no_service"],
+    [410, "channel_is_archived"],
+    [400, "no_service_id"],
+  ] as const) {
+    it(`names the secret when Slack answers ${status} (${code}), about the webhook`, async () => {
+      const { posting } = post([new Response(code, { status })]);
+      await assert.rejects(posting, {
+        message: `Slack answered ${status} (${code}). Check the THE_SECRET secret.`,
+      });
+    });
+  }
+
+  for (const [status, code] of [
+    [400, "invalid_blocks"],
+    [400, "no_text"],
+    [413, ""],
+  ] as const) {
+    const what = `${status} ${code || "without a code"}`;
+    it(`says Slack refused the message itself on a ${what}`, async () => {
+      const { posting, recorded } = post([new Response(code, { status })]);
+      await assert.rejects(posting, {
+        name: "SlackPostError",
+        message:
+          `Slack answered ${status}${code === "" ? "" : ` (${code})`}. Slack refused the ` +
+          "message itself: teach validatePayload in slack.ts the rule it broke.",
+      });
+      assert.equal(recorded.calls.length, 1);
+    });
+  }
+
   it("does not repeat a body that is not one of Slack's codes", async () => {
     const { posting } = post([new Response(`<html>${WEBHOOK}</html>`, { status: 404 })]);
     await assert.rejects(posting, (error: unknown) => {

@@ -37,6 +37,12 @@ const SLACK_WEBHOOK_PATH_PREFIX = "/services/";
 // Slack answers a refused post with a short code such as `invalid_token`. Any other body
 // (a proxy's error page) could echo the request URL, which is the credential.
 const SLACK_ERROR_CODE = /^[a-z_]{1,64}$/;
+// The refusals that point at the webhook rather than the message: a 403, 404 or 410 (the
+// webhook, its channel or its workspace is gone or restricted, or its token is invalid), a 401,
+// and no_service_id, a webhook URL whose service ID is wrong. Slack refuses a message it cannot
+// take, such as invalid_blocks or no_text, with a 400.
+const WEBHOOK_REFUSAL_STATUSES: ReadonlySet<number> = new Set([401, 403, 404, 410]);
+const WEBHOOK_REFUSAL_CODE = "no_service_id";
 
 // Slack's rules for a message, from its docs:
 // - https://docs.slack.dev/block-kit/: at most 50 blocks in a message.
@@ -625,6 +631,14 @@ function describeError(error: unknown): string {
   return code === null ? error.name : `${error.name} (${code})`;
 }
 
+/** What to do about a refusal that another attempt would not change. */
+function refusalAdvice(status: number, code: string | null, secretName: string): string {
+  if (WEBHOOK_REFUSAL_STATUSES.has(status) || code === WEBHOOK_REFUSAL_CODE) {
+    return `Check the ${secretName} secret.`;
+  }
+  return "Slack refused the message itself: teach validatePayload in slack.ts the rule it broke.";
+}
+
 /** A 429's Retry-After in seconds, as milliseconds up to the cap; null for any other form. */
 function retryAfterMs(response: Response): number | null {
   const value = response.headers.get("retry-after")?.trim() ?? "";
@@ -635,8 +649,9 @@ function retryAfterMs(response: Response): number | null {
  * Posts the payload, once {@link validatePayload} has checked it and cut any text over
  * Slack's limits. A 429, a 5xx, a network error and a timeout are tried again, up
  * to three attempts, waiting 2 s then 4 s, or as long as a 429's Retry-After asks (up to
- * 30 s); any other answer that is not 2xx fails at once. Slack may have taken a post it
- * answered too late, so a timeout's retry can post the message twice.
+ * 30 s); any other answer that is not 2xx fails at once, naming the secret when the answer
+ * points at the webhook, and the message otherwise. Slack may have taken a post it answered too
+ * late, so a timeout's retry can post the message twice.
  */
 export async function postToSlack(
   webhook: URL,
@@ -677,7 +692,9 @@ export async function postToSlack(
     if (response.status === 429) {
       delayMs = retryAfterMs(response) ?? delayMs;
     } else if (response.status < 500) {
-      throw new SlackPostError(`${failure}. Check the ${options.secretName} secret.`);
+      throw new SlackPostError(
+        `${failure}. ${refusalAdvice(response.status, code, options.secretName)}`,
+      );
     }
   }
   throw new SlackPostError(`${failure}, after ${SLACK_ATTEMPTS} attempts.`);

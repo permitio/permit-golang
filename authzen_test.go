@@ -161,6 +161,15 @@ func TestAuthZENBodies(t *testing.T) {
 		Context: map[string]any{"now": 1},
 		Page:    &AuthZENPageRequest{NextToken: "page-3"},
 	}
+	emptyResourceSearch := zenResourceSearch
+	emptyResourceSearch.Subject.Properties = map[string]any{}
+	emptyResourceSearch.Resource.Properties = map[string]any{}
+	emptyResourceSearch.Action.Properties = map[string]any{}
+	emptyResourceSearch.Context = map[string]any{}
+	emptyActionSearch := zenActionSearch
+	emptyActionSearch.Subject.Properties = map[string]any{}
+	emptyActionSearch.Resource.Properties = map[string]any{}
+	emptyActionSearch.Context = map[string]any{}
 	evaluation := func(r AuthZENEvaluationRequest) func(ctx context.Context, c *Client) error {
 		return func(ctx context.Context, c *Client) error {
 			_, err := c.AuthZEN.Evaluation(ctx, r)
@@ -244,6 +253,14 @@ func TestAuthZENBodies(t *testing.T) {
 			},
 		},
 		{
+			"a resource search with empty maps", authzenResourcesRoute, `{"results":[]}`,
+			"search_resource_handler.required.golden",
+			func(ctx context.Context, c *Client) error {
+				_, err := c.AuthZEN.SearchResources(ctx, emptyResourceSearch)
+				return err
+			},
+		},
+		{
 			"an action search of the required fields", authzenActionsRoute, `{"results":[]}`,
 			"search_action_handler.required.golden",
 			func(ctx context.Context, c *Client) error {
@@ -256,6 +273,14 @@ func TestAuthZENBodies(t *testing.T) {
 			"search_action_handler.every-field.golden",
 			func(ctx context.Context, c *Client) error {
 				_, err := c.AuthZEN.SearchActions(ctx, everyActionSearch)
+				return err
+			},
+		},
+		{
+			"an action search with empty maps", authzenActionsRoute, `{"results":[]}`,
+			"search_action_handler.required.golden",
+			func(ctx context.Context, c *Client) error {
+				_, err := c.AuthZEN.SearchActions(ctx, emptyActionSearch)
 				return err
 			},
 		},

@@ -90,7 +90,14 @@ func TestCISteps(t *testing.T) {
 				vars: map[string]string{"STUB_BUILT_EXIT": "2"},
 				exit: 2,
 			},
-			{name: "a test fails", vars: map[string]string{"STUB_TEST_EXIT": "1"}, exit: 1},
+			{
+				name: "only a test of the root package fails", exit: 1,
+				vars: map[string]string{"STUB_TESTS": "test *", "STUB_TEST_EXIT": "1"},
+			},
+			{
+				name: "only the end-to-end dry run fails", exit: 1,
+				vars: map[string]string{"STUB_TESTS": "-C tools test *", "STUB_TEST_EXIT": "1"},
+			},
 		}},
 		"consumer-check.sh": {cases: []ciCase{
 			{name: "the checks pass", calls: []string{"go vet ./...", "built checkgotest"}},
@@ -188,10 +195,38 @@ func TestCISteps(t *testing.T) {
 					out: []string{"This leg must run go1.27.2, but go env GOVERSION is go1.26.9."},
 				},
 				{
-					name: "failed tests", vars: map[string]string{"STUB_TEST_EXIT": "1"}, exit: 1,
-					out: []string{"go test exited 1 in the root module, 1 in tools/, 1 in the " +
-						"end-to-end dry run, 1 in the dry run of the upgrade test and 1 in " +
+					name: "only a test of the root module fails", exit: 1,
+					vars: map[string]string{"STUB_TESTS": "test *", "STUB_TEST_EXIT": "1"},
+					out:  []string{"go test exited 1 in the root module, 0 in tools/, 0 in the "},
+				},
+				{
+					name: "only a test of tools/ fails", exit: 1,
+					vars: map[string]string{
+						"STUB_TESTS": "-C tools test *-json ./...", "STUB_TEST_EXIT": "1",
+					},
+					out: []string{"go test exited 0 in the root module, 1 in tools/, 0 in the "},
+				},
+				{
+					name: "only the end-to-end dry run fails", exit: 1,
+					vars: map[string]string{"STUB_TESTS": "*-e2e.dryrun", "STUB_TEST_EXIT": "1"},
+					out:  []string{" 0 in tools/, 1 in the end-to-end dry run, 0 in the dry run"},
+				},
+				{
+					name: "only the dry run of the upgrade test fails", exit: 1,
+					vars: map[string]string{
+						"STUB_TESTS": "*-upgrade.dryrun", "STUB_TEST_EXIT": "1",
+					},
+					out: []string{" 1 in the dry run of the upgrade test and 0 in skills/"},
+				},
+				{
+					name: "only a test of the migration skill fails", exit: 1,
+					vars: map[string]string{"STUB_TESTS": "-C skills/*", "STUB_TEST_EXIT": "1"},
+					out: []string{" 0 in the dry run of the upgrade test and 1 in " +
 						"skills/permit-golang-v2-migration."},
+				},
+				{
+					name: "only a benchmark fails", exit: 1,
+					vars: map[string]string{"STUB_TESTS": "*-bench *", "STUB_TEST_EXIT": "1"},
 				},
 				{
 					name: "checkgotest finds a required test that did not run",

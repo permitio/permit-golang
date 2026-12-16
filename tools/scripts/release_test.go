@@ -211,6 +211,10 @@ func TestReleaseGitHub(t *testing.T) {
 			wrote: edit,
 		},
 		{
+			name: "no commit", args: "publish v2.1.0",
+			wantExit: 2, want: "release-github: usage: ",
+		},
+		{
 			name: "an extra argument", args: "publish " + final + " notes.md",
 			wantExit: 2, want: "release-github: usage: ",
 		},

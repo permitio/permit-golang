@@ -10,8 +10,10 @@ import (
 // For go build it writes to the -o file, relative to the -C directory, a program that records its
 // name, prints STUB_BUILT_OUTPUT and exits with STUB_BUILT_EXIT. For go test with -json it prints
 // the line that go test prints for the tests of tools/scripts, with STUB_SCRIPTS_SECONDS as the
-// time when that is set; every go test exits with STUB_TEST_EXIT.
+// time when that is set. A go test whose arguments, with -C, match the pattern STUB_TESTS exits
+// with STUB_TEST_EXIT, and any other with 0.
 const ciGoStub = `#!/bin/sh
+args=$*
 dir=.
 if [ "$1" = -C ]; then dir=$2; shift 2; fi
 echo "go $*" >>"$STUB_LOG"
@@ -44,7 +46,9 @@ test)
 		fi
 		;;
 	esac
-	exit "$STUB_TEST_EXIT"
+	case $args in
+	$STUB_TESTS) exit "$STUB_TEST_EXIT" ;;
+	esac
 	;;
 esac
 `
@@ -82,19 +86,17 @@ func runCIScript(t *testing.T, name string, files, stubs, vars map[string]string
 	}
 	log := filepath.Join(t.TempDir(), "calls.log")
 	env := environ(map[string]string{
-		"PATH":             pathWith(bin),
-		"STUB_LOG":         log,
-		"GITHUB_WORKSPACE": root,
-		"RUNNER_TEMP": filepath.Join(
-			root,
-			"runner",
-		),
+		"PATH":                 pathWith(bin),
+		"STUB_LOG":             log,
+		"GITHUB_WORKSPACE":     root,
+		"RUNNER_TEMP":          filepath.Join(root, "runner"),
 		"GITHUB_OUTPUT":        filepath.Join(root, "output"),
 		"GITHUB_STEP_SUMMARY":  filepath.Join(root, "summary"),
 		"OFFLINE_PROXY":        "http://127.0.0.1:9",
 		"STUB_GOVERSION":       "go1.27.2",
 		"STUB_BUILT_EXIT":      "0",
 		"STUB_BUILT_OUTPUT":    "",
+		"STUB_TESTS":           "*",
 		"STUB_TEST_EXIT":       "0",
 		"STUB_SCRIPTS_SECONDS": "12.5",
 	}, vars)

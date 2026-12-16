@@ -1,6 +1,7 @@
 package permit
 
 import (
+	"context"
 	"errors"
 	"maps"
 	"strings"
@@ -188,58 +189,44 @@ func TestAccessRequestBodies(t *testing.T) {
 		Details: models.AccessRequestCreateDetails{Tenant: "acme", Role: "editor"},
 	}
 	review := models.AccessRequestReview{ReviewerComment: "<ok> & go", Role: "viewer"}
-	create := func(r models.AccessRequestUserCreate) func(c *Client) error {
-		return func(c *Client) error {
-			_, err := c.AccessRequests.Create(t.Context(), accessRequestUser, r)
+	create := func(r models.AccessRequestUserCreate) goldenCall {
+		return func(ctx context.Context, c *Client) error {
+			_, err := c.AccessRequests.Create(ctx, accessRequestUser, r)
 			return err
 		}
 	}
-	approve := func(r models.AccessRequestReview) func(c *Client) error {
-		return func(c *Client) error {
-			_, err := c.AccessRequests.Approve(t.Context(), accessRequestUser,
+	approve := func(r models.AccessRequestReview) goldenCall {
+		return func(ctx context.Context, c *Client) error {
+			_, err := c.AccessRequests.Approve(ctx, accessRequestUser,
 				accessRequestTestID, r)
 			return err
 		}
 	}
-	deny := func(r models.AccessRequestReviewDeny) func(c *Client) error {
-		return func(c *Client) error {
-			_, err := c.AccessRequests.Deny(t.Context(), accessRequestUser, accessRequestTestID, r)
+	deny := func(r models.AccessRequestReviewDeny) goldenCall {
+		return func(ctx context.Context, c *Client) error {
+			_, err := c.AccessRequests.Deny(ctx, accessRequestUser, accessRequestTestID, r)
 			return err
 		}
 	}
-	reviewer := func(r models.AccessRequestReview) func(c *Client) error {
-		return func(c *Client) error {
-			_, err := c.AccessRequests.UpdateReviewer(t.Context(), accessRequestUser,
+	reviewer := func(r models.AccessRequestReview) goldenCall {
+		return func(ctx context.Context, c *Client) error {
+			_, err := c.AccessRequests.UpdateReviewer(ctx, accessRequestUser,
 				accessRequestTestID, r)
 			return err
 		}
 	}
-	checkBodies(t, `{}`, []bodyCase{
-		{"create_access_request.every-field.golden", createAccessRequestRoute, create(every)},
-		{"create_access_request.required.golden", createAccessRequestRoute, create(required)},
-		{
-			"approve_access_request.every-field.golden", approveAccessRequestRoute,
-			approve(models.AccessRequestReview{ReviewerComment: review.ReviewerComment}),
-		},
-		{
-			"approve_access_request.zero.golden", approveAccessRequestRoute,
-			approve(models.AccessRequestReview{}),
-		},
-		{
-			"deny_access_request.every-field.golden", denyAccessRequestRoute,
-			deny(models.AccessRequestReviewDeny{ReviewerComment: "<no> & go"}),
-		},
-		{
-			"deny_access_request.zero.golden", denyAccessRequestRoute,
-			deny(models.AccessRequestReviewDeny{}),
-		},
-		{
-			"update_access_request_reviewer.every-field.golden", reviewerAccessRequestRoute,
-			reviewer(review),
-		},
-		{
-			"update_access_request_reviewer.zero.golden", reviewerAccessRequestRoute,
-			reviewer(models.AccessRequestReview{}),
-		},
+	checkGoldenBodies(t, map[string]goldenCall{
+		"create_access_request.every-field": create(every),
+		"create_access_request.required":    create(required),
+		"approve_access_request.every-field": approve(models.AccessRequestReview{
+			ReviewerComment: review.ReviewerComment,
+		}),
+		"approve_access_request.zero": approve(models.AccessRequestReview{}),
+		"deny_access_request.every-field": deny(models.AccessRequestReviewDeny{
+			ReviewerComment: "<no> & go",
+		}),
+		"deny_access_request.zero":                   deny(models.AccessRequestReviewDeny{}),
+		"update_access_request_reviewer.every-field": reviewer(review),
+		"update_access_request_reviewer.zero":        reviewer(models.AccessRequestReview{}),
 	})
 }

@@ -120,15 +120,15 @@ func TestUpdateAndDeleteDetailed(t *testing.T) {
 // empty attributes {}; the zero update, which sends {} and changes nothing; an update that sends
 // null for the attributes; and one that sets them to {}, which removes every attribute.
 func TestResourceInstanceBodies(t *testing.T) {
-	create := func(instance models.ResourceInstanceCreate) func(c *Client) error {
-		return func(c *Client) error {
-			_, err := c.ResourceInstances.Create(t.Context(), instance)
+	create := func(instance models.ResourceInstanceCreate) goldenCall {
+		return func(ctx context.Context, c *Client) error {
+			_, err := c.ResourceInstances.Create(ctx, instance)
 			return err
 		}
 	}
-	update := func(change models.ResourceInstanceUpdate) func(c *Client) error {
-		return func(c *Client) error {
-			_, err := c.ResourceInstances.Update(t.Context(), "document:doc-1", change)
+	update := func(change models.ResourceInstanceUpdate) goldenCall {
+		return func(ctx context.Context, c *Client) error {
+			_, err := c.ResourceInstances.Update(ctx, "document:doc-1", change)
 			return err
 		}
 	}
@@ -141,24 +141,17 @@ func TestResourceInstanceBodies(t *testing.T) {
 	}
 	empty := doc1
 	empty.Attributes = models.Attributes{}
-	checkBodies(t, `{}`, []bodyCase{
-		{"create_resource_instance.required.golden", createInstanceRoute, create(doc1)},
-		{"create_resource_instance.every-field.golden", createInstanceRoute, create(every)},
-		{"create_resource_instance.empty.golden", createInstanceRoute, create(empty)},
-		{
-			"update_resource_instance.unset.golden", updateInstanceRoute,
-			update(models.ResourceInstanceUpdate{}),
-		},
-		{
-			"update_resource_instance.null.golden", updateInstanceRoute,
-			update(models.ResourceInstanceUpdate{Attributes: models.Null[models.Attributes]()}),
-		},
-		{
-			"update_resource_instance.empty.golden", updateInstanceRoute,
-			update(models.ResourceInstanceUpdate{
-				Attributes: models.Some(models.Attributes{}),
-			}),
-		},
+	checkGoldenBodies(t, map[string]goldenCall{
+		"create_resource_instance.required":    create(doc1),
+		"create_resource_instance.every-field": create(every),
+		"create_resource_instance.empty":       create(empty),
+		"update_resource_instance.unset":       update(models.ResourceInstanceUpdate{}),
+		"update_resource_instance.null": update(models.ResourceInstanceUpdate{
+			Attributes: models.Null[models.Attributes](),
+		}),
+		"update_resource_instance.empty": update(models.ResourceInstanceUpdate{
+			Attributes: models.Some(models.Attributes{}),
+		}),
 	})
 }
 

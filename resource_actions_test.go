@@ -1,6 +1,7 @@
 package permit
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -8,15 +9,6 @@ import (
 	"github.com/permitio/permit-golang/v2/internal/testkit/mockpermit"
 	"github.com/permitio/permit-golang/v2/internal/validate"
 	"github.com/permitio/permit-golang/v2/models"
-)
-
-// The routes of the actions of a resource whose requests have a body, as
-// mockpermit.Server.Handle takes them.
-const (
-	createResourceActionRoute = "POST /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/" +
-		"actions"
-	updateResourceActionRoute = "PATCH /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/" +
-		"actions/{action_id}"
 )
 
 // TestResourceActionAttributeFilters checks that a filter that is not valid, here the second, is an
@@ -62,58 +54,37 @@ func TestResourceActionAttributeFilters(t *testing.T) {
 func TestResourceActionBodies(t *testing.T) {
 	attributes := models.Attributes{"n": fixtures.TwoPow53Plus1, "s": "<a>&b"}
 	description := "a" + fixtures.LineSeparator + "b"
-	create := func(action models.ResourceActionCreate) func(c *Client) error {
-		return func(c *Client) error {
-			_, err := c.ResourceActions.Create(t.Context(), "r", action)
+	create := func(action models.ResourceActionCreate) goldenCall {
+		return func(ctx context.Context, c *Client) error {
+			_, err := c.ResourceActions.Create(ctx, "r", action)
 			return err
 		}
 	}
-	update := func(change models.ResourceActionUpdate) func(c *Client) error {
-		return func(c *Client) error {
-			_, err := c.ResourceActions.Update(t.Context(), "r", "a", change)
+	update := func(change models.ResourceActionUpdate) goldenCall {
+		return func(ctx context.Context, c *Client) error {
+			_, err := c.ResourceActions.Update(ctx, "r", "a", change)
 			return err
 		}
 	}
-	checkBodies(t, `{}`, []bodyCase{
-		{
-			"create_resource_action.required.golden", createResourceActionRoute,
-			create(models.ResourceActionCreate{Key: "r", Name: "R"}),
-		},
-		{
-			"create_resource_action.empty-attributes.golden", createResourceActionRoute,
-			create(models.ResourceActionCreate{
-				Key: "r", Name: "R", Attributes: models.Attributes{},
-			}),
-		},
-		{
-			"create_resource_action.every-field.golden", createResourceActionRoute,
-			create(models.ResourceActionCreate{
-				Key: "r", Name: "<R> & S", Description: description, Attributes: attributes,
-			}),
-		},
-		{
-			"update_resource_action.unset.golden", updateResourceActionRoute,
-			update(models.ResourceActionUpdate{}),
-		},
-		{
-			"update_resource_action.null.golden", updateResourceActionRoute,
-			update(models.ResourceActionUpdate{
-				Description: models.Null[string](), Attributes: models.Null[models.Attributes](),
-			}),
-		},
-		{
-			"update_resource_action.empty-values.golden", updateResourceActionRoute,
-			update(models.ResourceActionUpdate{
-				Name: "R", Description: models.Some(""),
-				Attributes: models.Some(models.Attributes{}),
-			}),
-		},
-		{
-			"update_resource_action.values.golden", updateResourceActionRoute,
-			update(models.ResourceActionUpdate{
-				Name: "<R> & S", Description: models.Some(description),
-				Attributes: models.Some(attributes),
-			}),
-		},
+	checkGoldenBodies(t, map[string]goldenCall{
+		"create_resource_action.required": create(models.ResourceActionCreate{Key: "r", Name: "R"}),
+		"create_resource_action.empty-attributes": create(models.ResourceActionCreate{
+			Key: "r", Name: "R", Attributes: models.Attributes{},
+		}),
+		"create_resource_action.every-field": create(models.ResourceActionCreate{
+			Key: "r", Name: "<R> & S", Description: description, Attributes: attributes,
+		}),
+		"update_resource_action.unset": update(models.ResourceActionUpdate{}),
+		"update_resource_action.null": update(models.ResourceActionUpdate{
+			Description: models.Null[string](), Attributes: models.Null[models.Attributes](),
+		}),
+		"update_resource_action.empty-values": update(models.ResourceActionUpdate{
+			Name: "R", Description: models.Some(""),
+			Attributes: models.Some(models.Attributes{}),
+		}),
+		"update_resource_action.values": update(models.ResourceActionUpdate{
+			Name: "<R> & S", Description: models.Some(description),
+			Attributes: models.Some(attributes),
+		}),
 	})
 }

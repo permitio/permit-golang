@@ -20,9 +20,14 @@ func checkGoldenBodies(t *testing.T, calls map[string]goldenCall) {
 	t.Helper()
 	for name, call := range calls {
 		t.Run(name, func(t *testing.T) {
-			op, _, _ := strings.Cut(name, ".")
+			id, _, _ := strings.Cut(name, ".")
+			op := defaultOp(t, id)
+			reply := mockpermit.Reply{Body: `{}`}
+			if strings.HasPrefix(op.ResponseModel, "[]") {
+				reply.Body = `[]`
+			}
 			api := mockpermit.NewAPI(t)
-			api.Handle(route(defaultOp(t, op)), mockpermit.Reply{Body: `{}`})
+			api.Handle(route(op), reply)
 			if err := call(t.Context(), resourceClient(t, api)); err != nil {
 				t.Fatalf("the call returned %v", err)
 			}

@@ -67,6 +67,9 @@ func TestConditionSetBodies(t *testing.T) {
 		"update_condition_set.empty-description": update(models.ConditionSetUpdate{
 			Description: models.Some(""),
 		}),
+		"update_condition_set.empty-parent": update(models.ConditionSetUpdate{
+			ParentID: models.Some(""),
+		}),
 		"update_condition_set.values": update(models.ConditionSetUpdate{
 			Name: "S2", Description: models.Some(description), Conditions: conditions,
 			ParentID: models.Some(fixtures.UUIDKey),

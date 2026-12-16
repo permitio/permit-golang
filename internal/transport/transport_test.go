@@ -240,22 +240,27 @@ func replyWith(status int, body []byte) http.HandlerFunc {
 
 func TestSendReadsTheBodyAsAsked(t *testing.T) {
 	long := bytes.Repeat([]byte("e"), MaxErrorBody+100)
+	atLimit, overLimit := long[:MaxErrorBody], long[:MaxErrorBody+1]
 	for _, tc := range []struct {
 		name     string
 		status   int
 		body     []byte
 		readBody bool
 		want     []byte
+		wantCut  bool
 	}{
-		{"200 read", http.StatusOK, []byte(`{"a":1}`), true, []byte(`{"a":1}`)},
-		{"200 not read", http.StatusOK, []byte(`{"a":1}`), false, nil},
-		{"299 read", 299, []byte(`[1]`), true, []byte(`[1]`)},
-		{"299 not read", 299, []byte(`[1]`), false, nil},
-		{"204 read", http.StatusNoContent, nil, true, []byte{}},
-		{"300 not read", http.StatusMultipleChoices, []byte("multiple"), false, []byte("multiple")},
-		{"404 not read", http.StatusNotFound, []byte("gone"), false, []byte("gone")},
-		{"500 read", http.StatusInternalServerError, []byte("oops"), true, []byte("oops")},
-		{"a long error body", http.StatusBadGateway, long, false, long[:MaxErrorBody]},
+		{"200 read", http.StatusOK, []byte(`{"a":1}`), true, []byte(`{"a":1}`), false},
+		{"200 not read", http.StatusOK, []byte(`{"a":1}`), false, nil, false},
+		{"a long 200 read", http.StatusOK, long, true, long, false},
+		{"299 read", 299, []byte(`[1]`), true, []byte(`[1]`), false},
+		{"299 not read", 299, []byte(`[1]`), false, nil, false},
+		{"204 read", http.StatusNoContent, nil, true, []byte{}, false},
+		{"300 not read", http.StatusMultipleChoices, []byte("many"), false, []byte("many"), false},
+		{"404 not read", http.StatusNotFound, []byte("gone"), false, []byte("gone"), false},
+		{"500 read", http.StatusInternalServerError, []byte("oops"), true, []byte("oops"), false},
+		{"an error body at the limit", http.StatusBadGateway, atLimit, false, atLimit, false},
+		{"an error body over the limit", http.StatusBadGateway, overLimit, false, atLimit, true},
+		{"a long error body", http.StatusBadGateway, long, true, atLimit, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newServer(t, replyWith(tc.status, tc.body))
@@ -267,6 +272,9 @@ func TestSendReadsTheBodyAsAsked(t *testing.T) {
 				t.Errorf("Body = %.40q (%d bytes, nil: %t), want %.40q (%d bytes, nil: %t)",
 					reply.Body, len(reply.Body), reply.Body == nil, tc.want, len(tc.want),
 					tc.want == nil)
+			}
+			if reply.BodyCut != tc.wantCut {
+				t.Errorf("BodyCut = %t, want %t", reply.BodyCut, tc.wantCut)
 			}
 		})
 	}
@@ -317,8 +325,8 @@ func TestSendDrainsTheBody(t *testing.T) {
 	}{
 		{"a 200 with MaxDrain bytes", http.StatusOK, MaxDrain, 1},
 		{"a 200 with MaxDrain+1 bytes", http.StatusOK, MaxDrain + 1, 2},
-		{"a 500 with MaxErrorBody+MaxDrain bytes", 500, MaxErrorBody + MaxDrain, 1},
-		{"a 500 with MaxErrorBody+MaxDrain+1 bytes", 500, MaxErrorBody + MaxDrain + 1, 2},
+		{"a 500 with MaxErrorBody+1+MaxDrain bytes", 500, MaxErrorBody + 1 + MaxDrain, 1},
+		{"a 500 with MaxErrorBody+2+MaxDrain bytes", 500, MaxErrorBody + 2 + MaxDrain, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newServer(t, replyWith(tc.status, bytes.Repeat([]byte("d"), tc.size)))
@@ -403,7 +411,7 @@ func TestSendClosesTheBodyOnEveryPath(t *testing.T) {
 	}{
 		{"a 200 that the caller reads", http.StatusOK, true, nil, size},
 		{"a 200 that the caller does not read", http.StatusOK, false, nil, MaxDrain},
-		{"an error reply", http.StatusInternalServerError, false, nil, MaxErrorBody + MaxDrain},
+		{"an error reply", http.StatusInternalServerError, false, nil, MaxErrorBody + 1 + MaxDrain},
 		{"a read that fails", http.StatusOK, true, readFailed, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

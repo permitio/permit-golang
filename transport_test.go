@@ -1112,3 +1112,108 @@ func TestErrorRepliesHideTheSensitiveFieldsOfTheirRoute(t *testing.T) {
 		}
 	}
 }
+
+// TestErrorsOfLongBodies checks the errors of replies whose body is long. The SDK reads 1 MiB of a
+// body. One of at most that size, such as the validation error of a bulk call, keeps its details
+// and hides its credentials by their names. A longer one no longer parses as JSON, so nothing in it
+// says what is a credential: Body keeps none of a body that starts as a JSON object or list, and
+// the start of any other text with the credentials that a search in the text finds replaced. No
+// error or log line shows a credential.
+func TestErrorsOfLongBodies(t *testing.T) {
+	const (
+		value  = "hunter2-fish"
+		number = "1234567890"
+		limit  = 1 << 20
+	)
+	fields := []ValidationError{
+		{Loc: []string{"body", "secret"}, Msg: "too short", Type: "length"},
+		{Loc: []string{"body", "name"}, Msg: "too long", Type: "length"},
+	}
+	const detail = "body.secret: too short; body.name: too long"
+	validation := `{"detail":[{"loc":["body","secret"],"msg":"too short","type":"length",` +
+		`"input":"` + value + `"},{"loc":["body","name"],"msg":"too long","type":"length","input":"`
+	const validationBody = `{"detail":[{"input":"[REDACTED]","loc":["body","secret"],`
+	for name, tc := range map[string]struct {
+		// The body is head, as many x as give it size bytes, and tail.
+		head, tail string
+		size       int
+
+		// wantBody is the start of Body, and all of it when wantWhole is set.
+		wantBody   string
+		wantWhole  bool
+		wantDetail string
+		wantFields []ValidationError
+	}{
+		"a validation error over 64 KiB": {
+			head: validation, tail: `"}]}`, size: 200 << 10,
+			wantBody: validationBody, wantDetail: detail, wantFields: fields,
+		},
+		"a validation error at the limit": {
+			head: validation, tail: `"}]}`, size: limit,
+			wantBody: validationBody, wantDetail: detail, wantFields: fields,
+		},
+		"a validation error over the limit": {
+			head: validation, tail: `"}]}`, size: limit + 1,
+			wantBody: redact.Marker, wantWhole: true,
+		},
+		"an object with a list under a credential's name": {
+			head: `{"tokens":["` + value + `"],"pad":"`, tail: `"}`, size: limit + 1,
+			wantBody: redact.Marker, wantWhole: true,
+		},
+		"an object with a number under a credential's name": {
+			head: `{"password":` + number + `,"pad":"`, tail: `"}`, size: 2 * limit,
+			wantBody: redact.Marker, wantWhole: true,
+		},
+		"an object with a long credential": {
+			head: `{"password":"` + value, tail: `"}`, size: limit + 1,
+			wantBody: redact.Marker, wantWhole: true,
+		},
+		"a list after white space": {
+			head: " \t\r\n" + `[{"secret":{"value":"` + value + `"}},"`, tail: `"]`,
+			size: limit + 1, wantBody: redact.Marker, wantWhole: true,
+		},
+		"a text at the limit": {
+			head: `proxy: "password": "` + value + `" `, size: limit,
+			wantBody: `proxy: "password": "[REDACTED]" xxx`,
+		},
+		"a text over the limit": {
+			head: `proxy: "password": "` + value + `" `, size: limit + 1,
+			wantBody: `proxy: "password": "[REDACTED]" xxx`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pad := strings.Repeat("x", tc.size-len(tc.head)-len(tc.tail))
+			api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
+			api.Handle(route(opGet), mockpermit.Reply{
+				Status: http.StatusUnprocessableEntity, Body: tc.head + pad + tc.tail,
+			})
+			logger, logged := debugLog()
+			c := wireClient(t, api, pdp, WithLogger(logger))
+
+			_, err := do[testObject](t.Context(), c, get("o"))
+
+			e := mustError(t, err)
+			if !errors.Is(err, ErrValidation) || e.Detail != tc.wantDetail {
+				t.Errorf("do returned %v, want a 422 with the detail %q", err, tc.wantDetail)
+			}
+			if diff := cmp.Diff(tc.wantFields, e.Validation); diff != "" {
+				t.Errorf("Validation differs (-want +got):\n%s", diff)
+			}
+			wantSize := maxErrorBody
+			if tc.wantWhole {
+				wantSize = len(tc.wantBody)
+			}
+			if !strings.HasPrefix(string(e.Body), tc.wantBody) || len(e.Body) != wantSize {
+				t.Errorf("Body = %.80q (%d bytes), want %d bytes that start with %q", e.Body,
+					len(e.Body), wantSize, tc.wantBody)
+			}
+			for where, text := range map[string]string{
+				"Body": string(e.Body), "the error": err.Error(), "the log": string(logged()),
+			} {
+				if strings.Contains(text, value) || strings.Contains(text, number) {
+					t.Errorf("%s shows the credential", where)
+				}
+			}
+		})
+	}
+}

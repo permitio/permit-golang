@@ -136,8 +136,10 @@ type Error struct {
 	Hint string
 
 	// Body is the body of a reply whose status is not in 200-299, cut to its first 8 KiB after
-	// its credentials were replaced. It is empty for a reply in 200-299 and for a request that got
-	// no reply. Error never prints it.
+	// its credentials were replaced. The SDK reads at most 1 MiB of it. A JSON object or list that
+	// is longer does not parse, so none of the other fields come from it, and Body is the marker
+	// alone, the word REDACTED in square brackets. Body is empty for a reply in 200-299 and for a
+	// request that got no reply. Error never prints it.
 	Body []byte
 
 	// Err is the cause, or nil: the error of a request that got no reply, such as a canceled
@@ -275,9 +277,9 @@ func (c call) newError(status int) *Error {
 // replyError returns the Error for reply, a reply to c. When its status is not in 200-299, it
 // reads Code, Title, Detail, Validation, RequestID, SupportLink and AdditionalInfo from the body,
 // RequestID from the reply's X-Request-ID header when the body has none, and keeps a copy of the
-// body in Body, cut to 8 KiB. It replaces the credentials of secrets, which may be nil, and those
-// that redact.Scrub finds, in all of them before it cuts each text to 1 KiB, and in Body and
-// AdditionalInfo also the values of sensitiveFields, the fields of the route's body that hold
+// body in Body, as keptBody returns it. It replaces the credentials of secrets, which may be nil,
+// and those that redact.Scrub finds, in all of them before it cuts each text to 1 KiB, and in Body
+// and AdditionalInfo also the values of sensitiveFields, the fields of the route's body that hold
 // credentials. A status of 0 or in 200-299 keeps nothing of the reply.
 func (c call) replyError(reply transport.Reply, secrets *redact.Set,
 	sensitiveFields []string,
@@ -299,9 +301,20 @@ func (c call) replyError(reply transport.Reply, secrets *redact.Set,
 	if e.RequestID == "" {
 		e.RequestID = clean(reply.RequestID)
 	}
-	scrubbed := redact.Scrub(secrets, reply.Body, sensitiveFields...)
-	e.Body = bytes.Clone(scrubbed[:min(len(scrubbed), maxErrorBody)])
+	e.Body = keptBody(reply, secrets, sensitiveFields)
 	return e
+}
+
+// keptBody returns what an Error keeps of the body of reply: a copy of its first 8 KiB, after
+// redact.Scrub replaced the credentials of secrets and sensitiveFields in it. Scrub finds the
+// credentials of a JSON body by the names of its keys, which takes the whole body, so of one that
+// was cut, which starts as an object or a list, keptBody returns redact.Marker alone.
+func keptBody(reply transport.Reply, secrets *redact.Set, sensitiveFields []string) []byte {
+	if first := firstByte(reply.Body); reply.BodyCut && (first == '{' || first == '[') {
+		return []byte(redact.Marker)
+	}
+	scrubbed := redact.Scrub(secrets, reply.Body, sensitiveFields...)
+	return bytes.Clone(scrubbed[:min(len(scrubbed), maxErrorBody)])
 }
 
 // validationErrors returns entries, the detail list of an error body, as Error.Validation holds

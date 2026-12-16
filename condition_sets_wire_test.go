@@ -215,6 +215,11 @@ func conditionSetCases() []wireCase {
 			WantResult: func() *models.ConditionSetRead {
 				s := publicDocsSet("2026-10-15T10:00:00.123456")
 				s.Description = "Documents that anyone may read"
+				s.RenderIssue = &models.ConditionSetRenderIssueRead{
+					Code:    models.RenderIssueCodeTooLarge,
+					Message: "the set is too large to generate",
+					Since:   at("2026-10-15T10:00:00Z"),
+				}
 				return &s
 			}(),
 			ErrorReply: mockpermit.Reply{

@@ -19,19 +19,6 @@ type patch struct {
 // controlPlanePatches is the control plane spec's pre-fix.
 var controlPlanePatches = []patch{
 	{
-		name: "ProxyConfig secret types",
-		defect: "secret anyOf branches of type HeadersAuth, BasicAuth or BearerAuth in " +
-			"ProxyConfigCreate, ProxyConfigRead and ProxyConfigUpdate",
-		places: 9,
-		fix:    fixSecretTypes,
-	},
-	{
-		name:   "OPALUpdateCallback tuple items",
-		defect: "an items array, a draft-04 tuple, in OPALUpdateCallback's callbacks",
-		places: 1,
-		fix:    fixTupleItems,
-	},
-	{
 		name:   "repeated Bulk Operations tag",
 		defect: "a second declaration of the tag Bulk Operations",
 		places: 1,
@@ -66,47 +53,6 @@ func count(n int, noun string) string {
 		return "1 " + noun
 	}
 	return fmt.Sprintf("%d %ss", n, noun)
-}
-
-// fixSecretTypes gives the proxy config secret's anyOf branches JSON Schema types: HeadersAuth,
-// a map of header names to values, becomes an object of strings; BasicAuth, "user:password",
-// and BearerAuth, a token, become strings.
-func fixSecretTypes(doc map[string]any) int {
-	n := 0
-	for _, schema := range []string{"ProxyConfigCreate", "ProxyConfigRead", "ProxyConfigUpdate"} {
-		branches, _ := lookup(doc, "components", "schemas", schema, "properties", "secret",
-			"anyOf").([]any)
-		for _, item := range branches {
-			branch, _ := item.(map[string]any)
-			switch branch["type"] {
-			case "HeadersAuth":
-				branch["type"] = "object"
-				branch["additionalProperties"] = map[string]any{"type": "string"}
-				n++
-			case "BasicAuth", "BearerAuth":
-				branch["type"] = "string"
-				n++
-			}
-		}
-	}
-	return n
-}
-
-// fixTupleItems turns the draft-04 tuple in OPALUpdateCallback's callbacks, an items array, into
-// prefixItems, its OpenAPI 3.1 form.
-func fixTupleItems(doc map[string]any) int {
-	branches, _ := lookup(doc, "components", "schemas", "OPALUpdateCallback", "properties",
-		"callbacks", "items", "anyOf").([]any)
-	n := 0
-	for _, item := range branches {
-		branch, _ := item.(map[string]any)
-		if tuple, ok := branch["items"].([]any); ok {
-			delete(branch, "items")
-			branch["prefixItems"] = tuple
-			n++
-		}
-	}
-	return n
 }
 
 // fixRepeatedTag leaves out every declaration of the tag Bulk Operations after the first.

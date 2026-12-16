@@ -243,7 +243,8 @@ func (s *EnvironmentsService) Stats(ctx context.Context, projectKey, environment
 // POST /v2/projects/{proj_id}/envs/{env_id}/copy, and returns the environment that it copied
 // into, as the API's reply gives it. The request holds environmentCopy as
 // [models.EnvironmentCopy] says: the target, a new environment to create or an existing one, and
-// the conflict strategy and the scope when they are set. Copy waits for the reply to the copy;
+// the conflict strategy, the scope and the deletion of the condition sets that only the target
+// has when they are set. Copy waits for the reply to the copy;
 // [EnvironmentsService.CopyAsync] submits a copy that runs in the background instead.
 //
 // Copy is sent with a project-level API key of the project, or an organization-level key: an

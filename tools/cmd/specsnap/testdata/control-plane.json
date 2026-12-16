@@ -1,6 +1,6 @@
 {
   "openapi": "3.1.0",
-  "info": {"title": "Fixture API", "description": "A control plane spec with the three defects.", "version": "2.0.0"},
+  "info": {"title": "Fixture API", "description": "A control plane spec with the defect that the pre-fix patches.", "version": "2.0.0"},
   "paths": {
     "/v2/things": {
       "get": {"operationId": "list_things", "summary": "List things", "tags": ["Things"], "responses": {"200": {"description": "Successful Response"}}},
@@ -17,9 +17,9 @@
         "properties": {
           "secret": {
             "anyOf": [
-              {"type": "HeadersAuth", "title": "HeadersAuth", "description": "Headers to send."},
-              {"type": "BasicAuth", "pattern": "^.+:.+$", "title": "BasicAuth"},
-              {"type": "BearerAuth", "minLength": 1, "title": "BearerAuth"}
+              {"additionalProperties": {"type": "string"}, "type": "object", "title": "HeadersAuth", "description": "Headers to send."},
+              {"type": "string", "pattern": "^.+:.+$", "title": "BasicAuth"},
+              {"type": "string", "minLength": 1, "title": "BearerAuth"}
             ],
             "title": "Secret"
           }
@@ -30,9 +30,9 @@
         "properties": {
           "secret": {
             "anyOf": [
-              {"type": "HeadersAuth", "title": "HeadersAuth"},
-              {"type": "BasicAuth", "pattern": "^.+:.+$", "title": "BasicAuth"},
-              {"type": "BearerAuth", "minLength": 1, "title": "BearerAuth"}
+              {"additionalProperties": {"type": "string"}, "type": "object", "title": "HeadersAuth"},
+              {"type": "string", "pattern": "^.+:.+$", "title": "BasicAuth"},
+              {"type": "string", "minLength": 1, "title": "BearerAuth"}
             ]
           }
         },
@@ -42,9 +42,9 @@
         "properties": {
           "secret": {
             "anyOf": [
-              {"type": "HeadersAuth", "title": "HeadersAuth"},
-              {"type": "BasicAuth", "pattern": "^.+:.+$", "title": "BasicAuth"},
-              {"type": "BearerAuth", "minLength": 1, "title": "BearerAuth"}
+              {"additionalProperties": {"type": "string"}, "type": "object", "title": "HeadersAuth"},
+              {"type": "string", "pattern": "^.+:.+$", "title": "BasicAuth"},
+              {"type": "string", "minLength": 1, "title": "BearerAuth"}
             ]
           }
         },
@@ -56,7 +56,7 @@
             "items": {
               "anyOf": [
                 {"type": "string"},
-                {"items": [{"type": "string"}, {"$ref": "#/components/schemas/OPALHttpFetcherConfig"}], "type": "array", "maxItems": 2, "minItems": 2}
+                {"prefixItems": [{"type": "string"}, {"$ref": "#/components/schemas/OPALHttpFetcherConfig"}], "type": "array", "maxItems": 2, "minItems": 2}
               ]
             },
             "type": "array",

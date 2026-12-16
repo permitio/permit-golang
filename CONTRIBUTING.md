@@ -1191,10 +1191,9 @@ specs never reach the module that applications download.
 [tools/cmd/specsnap](tools/cmd/specsnap) writes and checks the three snapshots. A snapshot is the
 spec in canonical form, without its descriptions, summaries, titles and examples, with sorted keys
 and an indent of two spaces, so a change in prose alone does not change it. Before it
-canonicalizes the control plane's spec, specsnap pre-fixes the three constructs that are not
-valid OpenAPI 3.1, so that a tool that compiles the schemas accepts the snapshot: the secret types
-of the proxy config schemas, the draft-04 tuple in `OPALUpdateCallback`, and the second
-declaration of the tag `Bulk Operations`. `go -C tools doc ./cmd/specsnap` describes both.
+canonicalizes the control plane's spec, specsnap pre-fixes the construct that is not valid
+OpenAPI 3.1, so that a tool that reads the spec accepts the snapshot: the second declaration of
+the tag `Bulk Operations`. `go -C tools doc ./cmd/specsnap` describes both.
 
 Each patch checks that its defect is still there. When the API fixes one, `-refresh` and the
 weekly check fail with "fix no longer needed": remove the patch from `controlPlanePatches` in

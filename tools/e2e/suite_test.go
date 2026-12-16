@@ -671,11 +671,13 @@ func acceptingNull(check fake.Check, nullable map[string][]string) fake.Check {
 	}
 }
 
-// TestAcceptingNull checks the check of the dry run on update_tenant, whose attributes and
-// description the API accepts null for, as the map of the models says, and whose name it does
-// not: null for the first two passes, null for the name and a string for the attributes do not.
-// It checks create_tenant too, whose fields accept no null, as the null policy of none of them is
-// accepts: null for its description, whose policy is ignores, does not pass either.
+// TestAcceptingNull checks the check of the dry run on update_resource_action_group, whose
+// actions the API accepts null for, as the map of the models says, though the published spec
+// types them as a list only: null for the actions passes, which the check of the spec alone does
+// not pass, and null for the name and a string for the actions do not. It checks create_tenant
+// too, whose fields accept no null, as the null policy of none of them is accepts: null for its
+// name, which the spec types as a string only, does not pass, and null for its description,
+// which the spec allows and the API reads as the field left out, passes.
 func TestAcceptingNull(t *testing.T) {
 	s, err := specs()
 	if err != nil {
@@ -685,23 +687,31 @@ func TestAcceptingNull(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := slices.Sorted(slices.Values(nullable["update_tenant"])),
-		[]string{"#/attributes", "#/description"}; !slices.Equal(got, want) {
-		t.Fatalf("the fields of update_tenant that accept null are %q, want %q", got, want)
+	const updateGroup = "update_resource_action_group"
+	if got, want := slices.Sorted(slices.Values(nullable[updateGroup])),
+		[]string{"#/actions", "#/description"}; !slices.Equal(got, want) {
+		t.Fatalf("the fields of %s that accept null are %q, want %q", updateGroup, got, want)
 	}
 	if got := nullable["create_tenant"]; len(got) != 0 {
 		t.Fatalf("the fields of create_tenant that accept null are %q, want none", got)
+	}
+	nullActions := `{"actions":null}`
+	if problems, err := s.CheckRequestBody(updateGroup, []byte(nullActions)); err != nil ||
+		len(problems) != 1 {
+		t.Fatalf("the check of the spec of %s for %s found %q, %v; want 1 problem", nullActions,
+			updateGroup, problems, err)
 	}
 	check := acceptingNull(s.CheckRequestBody, nullable)
 	for _, tc := range []struct {
 		op, body string
 		want     int
 	}{
-		{"update_tenant", `{"attributes":null,"description":null}`, 0},
-		{"update_tenant", `{"name":null}`, 1},
-		{"update_tenant", `{"attributes":"gold"}`, 1},
+		{updateGroup, `{"actions":null,"description":null}`, 0},
+		{updateGroup, `{"name":null}`, 1},
+		{updateGroup, `{"actions":"read"}`, 1},
 		{"create_tenant", `{"key":"k","name":"n"}`, 0},
-		{"create_tenant", `{"key":"k","name":"n","description":null}`, 1},
+		{"create_tenant", `{"key":"k","name":null}`, 1},
+		{"create_tenant", `{"key":"k","name":"n","description":null}`, 0},
 	} {
 		problems, err := check(tc.op, []byte(tc.body))
 		if err != nil || len(problems) != tc.want {

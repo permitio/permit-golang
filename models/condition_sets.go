@@ -66,6 +66,11 @@ type ConditionSetRead struct {
 	// holds none, as for a user set.
 	Resource *ResourceRead `json:"resource,omitzero"`
 
+	// RenderIssue says why the API cannot generate the policy of this version of the set, or is
+	// nil when it knows of no issue. Until the set is fixed, the PDPs keep the policy that they
+	// last received for it, if any.
+	RenderIssue *ConditionSetRenderIssueRead `json:"render_issue,omitzero"`
+
 	// Name is the set's name.
 	Name string `json:"name"`
 
@@ -78,6 +83,53 @@ type ConditionSetRead struct {
 
 	// ParentID is the ID of the set's parent set, or empty when it has none.
 	ParentID string `json:"parent_id,omitzero"`
+}
+
+// ConditionSetRenderIssueRead is why the API cannot generate the policy of a version of a
+// condition set, as [ConditionSetRead.RenderIssue] holds it.
+type ConditionSetRenderIssueRead struct {
+	// Code says what is wrong, such as [RenderIssueCodeTooLarge].
+	Code RenderIssueCode `json:"code"`
+
+	// Message says what is wrong, in plain text.
+	Message string `json:"message"`
+
+	// Since is when the API first found the issue. A fixed version of the set ends it.
+	Since Time `json:"since"`
+}
+
+// RenderIssueCode is why the API cannot generate the policy of a condition set, as
+// [ConditionSetRenderIssueRead] holds it. It is an open enum, as [AttributeType] describes.
+type RenderIssueCode string
+
+// The values of RenderIssueCode that this version of the SDK knows.
+const (
+	// RenderIssueCodeOPACheck is opa_check: OPA refuses the policy generated from the set.
+	RenderIssueCodeOPACheck RenderIssueCode = "opa_check"
+
+	// RenderIssueCodeUnreadable is unreadable: the stored conditions of the set, or of one of
+	// its parent sets, cannot be read.
+	RenderIssueCodeUnreadable RenderIssueCode = "unreadable"
+
+	// RenderIssueCodePortability is portability: the conditions of the set cannot be written as
+	// a policy that every PDP can load.
+	RenderIssueCodePortability RenderIssueCode = "portability"
+
+	// RenderIssueCodeTooLarge is too_large: the set, with the conditions of its parent sets, is
+	// too large to generate.
+	RenderIssueCodeTooLarge RenderIssueCode = "too_large"
+)
+
+// Known reports whether c is one of the constants of RenderIssueCode, the values that this
+// version of the SDK knows.
+func (c RenderIssueCode) Known() bool {
+	switch c {
+	case RenderIssueCodeOPACheck, RenderIssueCodeUnreadable, RenderIssueCodePortability,
+		RenderIssueCodeTooLarge:
+		return true
+	default:
+		return false
+	}
 }
 
 // ConditionSetCreate is a condition set to create. Key and Name are required, and the request

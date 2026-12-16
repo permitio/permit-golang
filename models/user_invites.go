@@ -112,7 +112,7 @@ type ElementsUserInviteRead struct {
 	// UpdatedAt is when the invite was last changed.
 	UpdatedAt Time `json:"updated_at"`
 
-	// Key is the key of the invited user.
+	// Key is the key of the invited user, or empty when the reply holds null.
 	Key string `json:"key"`
 
 	// Status is the status of the invite.
@@ -121,10 +121,10 @@ type ElementsUserInviteRead struct {
 	// Email is the email address of the invited user.
 	Email string `json:"email"`
 
-	// FirstName is the first name of the invited user.
+	// FirstName is the first name of the invited user, or empty when the reply holds null.
 	FirstName string `json:"first_name"`
 
-	// LastName is the last name of the invited user.
+	// LastName is the last name of the invited user, or empty when the reply holds null.
 	LastName string `json:"last_name"`
 
 	// RoleID is the ID of the role of the invited user.

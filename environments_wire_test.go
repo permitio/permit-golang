@@ -51,6 +51,7 @@ func fixtureEnvironment() *models.EnvironmentReadWithEmailConfig {
 					{"kid": "k1", "kty": "RSA"},
 				}},
 				TTL: 600, URL: "https://issuer.example.com/jwks.json",
+				UserKeyClaim: models.Some("email"),
 			},
 			JWKSUnpinned: []string{"k0"},
 			Settings:     models.Attributes{"limit": json.Number("9007199254740993")},

@@ -162,3 +162,54 @@ func TestPDPCredentialsDecode(t *testing.T) {
 			config.ClientSecret.Value(), config.OPALServerAccessToken.Value(), err)
 	}
 }
+
+// TestJwksConfigUserKeyClaim checks the three states of the user_key_claim of a JwksConfig: a
+// configuration without it decodes as unset and leaves it out, null decodes as null and sends
+// null, which clears the stored claim, and a claim decodes as it is and sends it.
+func TestJwksConfigUserKeyClaim(t *testing.T) {
+	for _, tc := range []struct {
+		body        string
+		unset, null bool
+		claim       string
+	}{
+		{body: `{"url":"https://example.com/jwks"}`, unset: true},
+		{body: `{"url":"https://example.com/jwks","user_key_claim":null}`, null: true},
+		{body: `{"url":"https://example.com/jwks","user_key_claim":"email"}`, claim: "email"},
+	} {
+		var config models.JwksConfig
+		if err := wire.Decode([]byte(tc.body), &config); err != nil {
+			t.Fatalf("%s does not decode into a JwksConfig: %v", tc.body, err)
+		}
+		claim, ok := config.UserKeyClaim.Get()
+		if config.UserKeyClaim.IsZero() != tc.unset || config.UserKeyClaim.IsNull() != tc.null ||
+			claim != tc.claim || ok != (tc.claim != "") {
+			t.Errorf("%s decodes with UserKeyClaim unset %t, null %t and %q, want unset %t, "+
+				"null %t and %q", tc.body, config.UserKeyClaim.IsZero(),
+				config.UserKeyClaim.IsNull(), claim, tc.unset, tc.null, tc.claim)
+		}
+		if again, err := wire.Encode(config); err != nil || string(again) != tc.body {
+			t.Errorf("%s decodes and encodes back as %s, %v", tc.body, again, err)
+		}
+	}
+}
+
+// TestNullOfARequiredReplyField checks that a reply whose required field is null, as the spec
+// allows for the email configuration of an environment and the key and the names of the user of
+// an invite, reads it as the empty string.
+func TestNullOfARequiredReplyField(t *testing.T) {
+	var environment models.EnvironmentReadWithEmailConfig
+	body := `{"key":"production","id":"e","name":"Production","email_configuration":null}`
+	if err := wire.Decode([]byte(body), &environment); err != nil ||
+		environment.EmailConfiguration != "" || environment.Key != "production" {
+		t.Errorf("%s decodes as %+v, %v, want an empty EmailConfiguration", body, environment, err)
+	}
+	var invite models.ElementsUserInviteRead
+	body = `{"id":"i","key":null,"email":"a@example.com","first_name":null,"last_name":null,` +
+		`"resource_instance_id":null}`
+	if err := wire.Decode([]byte(body), &invite); err != nil || invite.Key != "" ||
+		invite.FirstName != "" || invite.LastName != "" || invite.ResourceInstanceID != "" ||
+		invite.Email != "a@example.com" {
+		t.Errorf("%s decodes as %+v, %v, want an empty key, names and resource instance", body,
+			invite, err)
+	}
+}

@@ -39,6 +39,7 @@ models: const ElementsTypeUserManagement ElementsType = "user_management"
 models: const EnvironmentCopyConflictStrategyFail EnvironmentCopyConflictStrategy = "fail"
 models: const EnvironmentCopyConflictStrategyOverwrite EnvironmentCopyConflictStrategy = "overwrite"
 models: const ErrorCodeConcurrentOperationDisallowed ErrorCode = "CONCURRENT_OPERATION_DISALLOWED"
+models: const ErrorCodeConditionSetOverDepth ErrorCode = "CONDITION_SET_OVER_DEPTH"
 models: const ErrorCodeDuplicateEntity ErrorCode = "DUPLICATE_ENTITY"
 models: const ErrorCodeEmptyDecisionLogs ErrorCode = "EMPTY_DECISION_LOGS"
 models: const ErrorCodeForbiddenAccess ErrorCode = "FORBIDDEN_ACCESS"
@@ -47,6 +48,7 @@ models: const ErrorCodeInvalidJWKSConfiguration ErrorCode = "INVALID_JWKS_CONFIG
 models: const ErrorCodeInvalidPermissionFormat ErrorCode = "INVALID_PERMISSION_FORMAT"
 models: const ErrorCodeInvalidPolicyRepoStatus ErrorCode = "INVALID_POLICY_REPO_STATUS"
 models: const ErrorCodeInvalidSMTPConfiguration ErrorCode = "INVALID_SMTP_CONFIGURATION"
+models: const ErrorCodeKeyScope ErrorCode = "KEY_SCOPE"
 models: const ErrorCodeMismatchAttributesTypes ErrorCode = "MISMATCH_ATTRIBUTES_TYPES"
 models: const ErrorCodeMismatchRelationType ErrorCode = "MISMATCH_RELATION_TYPE"
 models: const ErrorCodeMismatchResourceInstancesTenants ErrorCode = "MISMATCH_RESOURCE_INSTANCES_TENANTS"
@@ -54,7 +56,10 @@ models: const ErrorCodeMissingPermissions ErrorCode = "MISSING_PERMISSIONS"
 models: const ErrorCodeMissingRequestAttribute ErrorCode = "MISSING_REQUEST_ATTRIBUTE"
 models: const ErrorCodeMissingResourceAttribute ErrorCode = "MISSING_RESOURCE_ATTRIBUTE"
 models: const ErrorCodeNotFound ErrorCode = "NOT_FOUND"
+models: const ErrorCodeNotProvisioned ErrorCode = "NOT_PROVISIONED"
 models: const ErrorCodePaginationSizeOverreached ErrorCode = "PAGINATION_SIZE_OVERREACHED"
+models: const ErrorCodePolicyBuildNotRecorded ErrorCode = "POLICY_BUILD_NOT_RECORDED"
+models: const ErrorCodePolicyGuardProtected ErrorCode = "POLICY_GUARD_PROTECTED"
 models: const ErrorCodeUnauthorized ErrorCode = "UNAUTHORIZED"
 models: const ErrorCodeUnexpectedError ErrorCode = "UNEXPECTED_ERROR"
 models: const ErrorCodeUnsupportedAttributeType ErrorCode = "UNSUPPORTED_ATTRIBUTE_TYPE"
@@ -75,6 +80,10 @@ models: const MethodsPut Methods = "put"
 models: const MissingUserPolicyCreate MissingUserPolicy = "create"
 models: const MissingUserPolicyFail MissingUserPolicy = "fail"
 models: const MissingUserPolicyIgnore MissingUserPolicy = "ignore"
+models: const RenderIssueCodeOPACheck RenderIssueCode = "opa_check"
+models: const RenderIssueCodePortability RenderIssueCode = "portability"
+models: const RenderIssueCodeTooLarge RenderIssueCode = "too_large"
+models: const RenderIssueCodeUnreadable RenderIssueCode = "unreadable"
 models: const TaskStatusCancelled TaskStatus = "cancelled"
 models: const TaskStatusFailure TaskStatus = "failure"
 models: const TaskStatusProcessing TaskStatus = "processing"
@@ -123,6 +132,7 @@ models: method (ProxySecret) Format(f fmt.State, _ rune)
 models: method (ProxySecret) GoString() string
 models: method (ProxySecret) MarshalJSON() ([]byte, error)
 models: method (ProxySecret) String() string
+models: method (RenderIssueCode) Known() bool
 models: method (Secret) Equal(other Secret) bool
 models: method (Secret) Format(f fmt.State, verb rune)
 models: method (Secret) GoString() string
@@ -257,10 +267,15 @@ models: type ConditionSetRead struct, Name string
 models: type ConditionSetRead struct, OrganizationID string
 models: type ConditionSetRead struct, ParentID string
 models: type ConditionSetRead struct, ProjectID string
+models: type ConditionSetRead struct, RenderIssue *ConditionSetRenderIssueRead
 models: type ConditionSetRead struct, Resource *ResourceRead
 models: type ConditionSetRead struct, ResourceID string
 models: type ConditionSetRead struct, Type ConditionSetType
 models: type ConditionSetRead struct, UpdatedAt Time
+models: type ConditionSetRenderIssueRead struct
+models: type ConditionSetRenderIssueRead struct, Code RenderIssueCode
+models: type ConditionSetRenderIssueRead struct, Message string
+models: type ConditionSetRenderIssueRead struct, Since Time
 models: type ConditionSetRuleCreate struct
 models: type ConditionSetRuleCreate struct, IsResource bool
 models: type ConditionSetRuleCreate struct, IsRole bool
@@ -417,6 +432,7 @@ models: type EmbeddedLoginRequestOutput struct, RedirectURL Secret
 models: type EmbeddedLoginRequestOutput struct, Token Secret
 models: type EnvironmentCopy struct
 models: type EnvironmentCopy struct, ConflictStrategy EnvironmentCopyConflictStrategy
+models: type EnvironmentCopy struct, DeleteTargetOnlyConditionSets bool
 models: type EnvironmentCopy struct, Scope EnvironmentCopyScope
 models: type EnvironmentCopy struct, TargetEnv EnvironmentCopyTarget
 models: type EnvironmentCopyConflictStrategy string
@@ -522,6 +538,7 @@ models: type JwksConfig struct, Issuer StringOrList
 models: type JwksConfig struct, JWKS *JwksObj
 models: type JwksConfig struct, TTL int
 models: type JwksConfig struct, URL string
+models: type JwksConfig struct, UserKeyClaim Optional[string]
 models: type JwksObj struct
 models: type JwksObj struct, Keys []Attributes
 models: type MappingRule struct
@@ -724,6 +741,7 @@ models: type RelationshipTupleRead struct, TenantID string
 models: type RelationshipTupleRead struct, UpdatedAt Time
 models: type RemoveRolePermissions struct
 models: type RemoveRolePermissions struct, Permissions []string
+models: type RenderIssueCode string
 models: type ResourceActionCreate struct
 models: type ResourceActionCreate struct, Attributes Attributes
 models: type ResourceActionCreate struct, Description string

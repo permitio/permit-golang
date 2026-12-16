@@ -57,7 +57,8 @@ type EnvironmentReadWithEmailConfig struct {
 	// EnvironmentRead holds the fields of the environment that every reply holds.
 	EnvironmentRead
 
-	// EmailConfiguration is the ID of the environment's email configuration.
+	// EmailConfiguration is the ID of the environment's email configuration, or empty when the
+	// reply holds null.
 	EmailConfiguration string `json:"email_configuration"`
 }
 
@@ -117,9 +118,9 @@ type EnvironmentUpdate struct {
 }
 
 // JwksConfig says where the JSON Web Key Sets of an environment come from. Each field that is
-// its zero value (unset for Audience and Issuer, nil for JWKS, 0 for TTL, empty for URL) is left
-// out of the request. The API answers a configuration with neither a URL nor a key in JWKS with
-// 422, as it verifies no token.
+// its zero value (unset for Audience, Issuer and UserKeyClaim, nil for JWKS, 0 for TTL, empty for
+// URL) is left out of the request. The API answers a configuration with neither a URL nor a key
+// in JWKS with 422, as it verifies no token.
 type JwksConfig struct {
 	// Audience is the audience that the aud claim of a token is expected to name: one string,
 	// from [OneString], or a list, from [StringList]. Unset leaves it out. The login of Permit
@@ -140,6 +141,15 @@ type JwksConfig struct {
 
 	// URL is the https URL that the key sets are read from. Empty leaves it out.
 	URL string `json:"url,omitzero"`
+
+	// UserKeyClaim is the claim of a token whose value is the key of the Permit user, such as
+	// email; the API reads sub when the configuration has none. The login of Permit Elements and
+	// the approval of a user invite read the key of the user from this claim only. Unset, the
+	// zero value, leaves it out, and an update keeps the stored claim; [Null] sends null, which
+	// clears it; and [Some] sends the claim. The API takes email only from a token whose
+	// email_verified claim is true, and refuses a claim that the user or the client can set,
+	// such as name or nonce.
+	UserKeyClaim Optional[string] `json:"user_key_claim,omitzero"`
 }
 
 // JwksObj is a JSON Web Key Set.
@@ -228,9 +238,10 @@ type EnvironmentStatistics struct {
 }
 
 // EnvironmentCopy is a copy of an environment into another, which EnvironmentsService.Copy and
-// EnvironmentsService.CopyAsync of the root package send. TargetEnv is required; ConflictStrategy
-// and Scope are left out of the request when they are their zero values, and the API's schema
-// gives them its defaults: fail, and a scope without filters.
+// EnvironmentsService.CopyAsync of the root package send. TargetEnv is required;
+// ConflictStrategy, Scope and DeleteTargetOnlyConditionSets are left out of the request when they
+// are their zero values, and the API's schema gives them its defaults: fail, a scope without
+// filters, and false.
 type EnvironmentCopy struct {
 	// TargetEnv is the environment that the copy goes into: an existing one, or a new one that
 	// the copy creates.
@@ -244,6 +255,14 @@ type EnvironmentCopy struct {
 
 	// Scope picks the objects that the copy copies. The zero EnvironmentCopyScope leaves it out.
 	Scope EnvironmentCopyScope `json:"scope,omitzero"`
+
+	// DeleteTargetOnlyConditionSets, for a copy into an existing environment, deletes the
+	// condition sets of the target, with their rules, whose key the source does not have and
+	// that Scope selects; false leaves it out, and the copy deletes no condition set, whatever
+	// its ConflictStrategy. The API never deletes a set that it generated itself, and fails the
+	// copy with 409 rather than delete a set with a descendant that it would keep, and with 403
+	// rather than delete a set that a policy guard of the target protects.
+	DeleteTargetOnlyConditionSets bool `json:"delete_target_only_condition_sets,omitzero"`
 }
 
 // EnvironmentCopyTarget is the environment that a copy goes into: set Existing to copy into an

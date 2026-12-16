@@ -32,21 +32,14 @@ allow:
       EnvironmentStatistics leaves out, as the SDK covers no account administration of the
       members of the organization
     trigger: when the SDK models the members of the organization
-  - key: reply get_api_key_scope.200.organization-null.json#/project_id
+  - key: round trip EnvironmentReadWithEmailConfig#/email_configuration
     reason: >-
-      the API answers the scope of an organization-level API key with project_id null, which the
-      published spec types as a string only
-    trigger: when the published spec allows null for project_id of APIKeyScopeRead
-  - key: reply get_api_key_scope.200.organization-null.json#/environment_id
-    reason: >-
-      the API answers the scope of an organization-level API key with environment_id null, which
-      the published spec types as a string only
-    trigger: when the published spec allows null for environment_id of APIKeyScopeRead
-  - key: reply update_tenant.200.null-attributes.json#/attributes
-    reason: >-
-      the API stores null for the attributes of a tenant that an update sets to null, and then
-      returns them as null, which the published spec types as an object only
-    trigger: when the published spec allows null for attributes of TenantRead
+      the published spec types the email configuration of an environment as a UUID or null, and
+      EnvironmentReadWithEmailConfig reads null as the empty string, as its doc says; the SDK
+      never sends an EnvironmentReadWithEmailConfig
+    trigger: >-
+      when the published spec types email_configuration of EnvironmentReadWithEmailConfig as a
+      string only
   - key: model UserRead field roles
     reason: >-
       the reply of a user holds roles, which the published spec marks deprecated, and UserRead
@@ -206,16 +199,6 @@ allow:
       the API's documentation hides the v1compat_name of an update of an action, which v1 never
       sent, so ResourceActionUpdate leaves it out
     trigger: when the API's documentation describes the v1compat_name of an update of an action
-  - key: reply update_resource_action.200.json#/description
-    reason: >-
-      the API answers with description null for an action after an update that sent null for its
-      description, which clears it, and the published spec types the description as a string only
-    trigger: when the published spec allows null for the description of ResourceActionRead
-  - key: reply update_resource_action.200.json#/attributes
-    reason: >-
-      the API answers with attributes null for an action after an update that sent null for its
-      attributes, which clears them, and the published spec types the attributes as an object only
-    trigger: when the published spec allows null for the attributes of ResourceActionRead
   - key: reply list_resource_attributes.200.unknown-type.json#/0/type
     reason: >-
       the fixture holds an attribute of the type geo_point, which the published spec does not
@@ -226,12 +209,6 @@ allow:
       the fixture holds an attribute of the type geo_point, which the published spec does not
       list, as the API may add a type later, to check that Get reads it as it is
     trigger: when the published spec lists geo_point as an attribute type
-  - key: reply update_resource_attribute.200.json#/description
-    reason: >-
-      the API answers with description null for an attribute of a resource after an update that
-      sent null for its description, which clears it, and the published spec types the
-      description as a string only
-    trigger: when the published spec allows null for the description of ResourceAttributeRead
   - key: model RoleCreate field v1compat_settings
     reason: >-
       the API's documentation hides the v1compat_settings of a create of a role, which v1 never
@@ -319,9 +296,8 @@ allow:
     trigger: when the published spec gives the roles of ResourceRoleList one form
   - key: model ProxyConfigCreate field secret
     reason: >-
-      the published spec types the secret of a proxy config as HeadersAuth, BasicAuth or
-      BearerAuth, which are not JSON Schema types (PER-16342), and the snapshot holds them as
-      specsnap pre-fixes them, an object of strings and two strings, which only the
+      the published spec types the secret of a proxy config as an object of strings, for
+      headers, or one of two strings, for basic or bearer authentication, which only the
       auth_mechanism of the config tells apart; the secret is a ProxySecret, which no schema
       maps, and which holds the object as Headers and a string as Basic or Bearer, as
       auth_mechanism names it, and no other form
@@ -330,9 +306,8 @@ allow:
       is for
   - key: model ProxyConfigRead field secret
     reason: >-
-      the published spec types the secret of a proxy config as HeadersAuth, BasicAuth or
-      BearerAuth, which are not JSON Schema types (PER-16342), and the snapshot holds them as
-      specsnap pre-fixes them, an object of strings and two strings, which only the
+      the published spec types the secret of a proxy config as an object of strings, for
+      headers, or one of two strings, for basic or bearer authentication, which only the
       auth_mechanism of the config tells apart; the secret is a ProxySecret, which no schema
       maps, and which holds the object as Headers and a string as Basic or Bearer, as
       auth_mechanism names it, and no other form
@@ -341,9 +316,8 @@ allow:
       is for
   - key: model ProxyConfigUpdate field secret
     reason: >-
-      the published spec types the secret of a proxy config as HeadersAuth, BasicAuth or
-      BearerAuth, which are not JSON Schema types (PER-16342), and the snapshot holds them as
-      specsnap pre-fixes them, an object of strings and two strings, which only the
+      the published spec types the secret of a proxy config as an object of strings, for
+      headers, or one of two strings, for basic or bearer authentication, which only the
       auth_mechanism of the config tells apart; the secret is a ProxySecret, which no schema
       maps, and which holds the object as Headers and a string as Basic or Bearer, as
       auth_mechanism names it, and no other form
@@ -514,16 +488,78 @@ allow:
       the API's documentation hides the roles of the user of an audit log, the relationship
       tuples of its roles, whose keys assigned_roles holds, so UserObj leaves them out
     trigger: when the API's documentation describes the roles of UserObj
-  - key: reply create_user_invite.200.null-instance.json#/resource_instance_id
+  - key: round trip ElementsUserInviteCreate#/key
     reason: >-
-      the API takes a create of a user invite that sends null for the resource instance, and
-      answers without an ID, null, which the published spec types as a string only
-    trigger: when the published spec allows null for resource_instance_id of ElementsUserInviteRead
-  - key: reply update_user_invite.200.null-instance.json#/resource_instance_id
+      the published spec types the key of the user of a create of a user invite as a string or
+      null; ElementsUserInviteCreate holds it in no Optional, as whether the API takes null for
+      it is not measured, so the SDK sends a string, and reads null as the empty string
+    trigger: >-
+      when the phase api.user_invites of the local harness measures whether the API takes null
+      for key of ElementsUserInviteCreate
+  - key: round trip ElementsUserInviteCreate#/first_name
     reason: >-
-      the API takes an update of a user invite that sends null for the resource instance, and
-      answers without an ID, null, which the published spec types as a string only
-    trigger: when the published spec allows null for resource_instance_id of ElementsUserInviteRead
+      the published spec types the first name of the user of a create of a user invite as a
+      string or null; ElementsUserInviteCreate holds it in no Optional, as whether the API takes
+      null for it is not measured, so the SDK sends a string, and reads null as the empty string
+    trigger: >-
+      when the phase api.user_invites of the local harness measures whether the API takes null
+      for first_name of ElementsUserInviteCreate
+  - key: round trip ElementsUserInviteCreate#/last_name
+    reason: >-
+      the published spec types the last name of the user of a create of a user invite as a
+      string or null; ElementsUserInviteCreate holds it in no Optional, as whether the API takes
+      null for it is not measured, so the SDK sends a string, and reads null as the empty string
+    trigger: >-
+      when the phase api.user_invites of the local harness measures whether the API takes null
+      for last_name of ElementsUserInviteCreate
+  - key: round trip ElementsUserInviteUpdate#/key
+    reason: >-
+      the published spec types the key of the user of an update of a user invite as a string or
+      null; ElementsUserInviteUpdate holds it in no Optional, as whether the API takes null for
+      it is not measured, so the SDK sends a string, and reads null as the empty string
+    trigger: >-
+      when the phase api.user_invites of the local harness measures whether the API takes null
+      for key of ElementsUserInviteUpdate
+  - key: round trip ElementsUserInviteUpdate#/first_name
+    reason: >-
+      the published spec types the first name of the user of an update of a user invite as a
+      string or null; ElementsUserInviteUpdate holds it in no Optional, as whether the API takes
+      null for it is not measured, so the SDK sends a string, and reads null as the empty string
+    trigger: >-
+      when the phase api.user_invites of the local harness measures whether the API takes null
+      for first_name of ElementsUserInviteUpdate
+  - key: round trip ElementsUserInviteUpdate#/last_name
+    reason: >-
+      the published spec types the last name of the user of an update of a user invite as a
+      string or null; ElementsUserInviteUpdate holds it in no Optional, as whether the API takes
+      null for it is not measured, so the SDK sends a string, and reads null as the empty string
+    trigger: >-
+      when the phase api.user_invites of the local harness measures whether the API takes null
+      for last_name of ElementsUserInviteUpdate
+  - key: round trip ElementsUserInviteRead#/key
+    reason: >-
+      the published spec types the key of the user of a user invite as a string or null, and
+      ElementsUserInviteRead reads null as the empty string, as its doc says; the SDK never
+      sends an ElementsUserInviteRead
+    trigger: when the published spec types key of ElementsUserInviteRead as a string only
+  - key: round trip ElementsUserInviteRead#/first_name
+    reason: >-
+      the published spec types the first name of the user of a user invite as a string or null,
+      and ElementsUserInviteRead reads null as the empty string, as its doc says; the SDK never
+      sends an ElementsUserInviteRead
+    trigger: when the published spec types first_name of ElementsUserInviteRead as a string only
+  - key: round trip ElementsUserInviteRead#/last_name
+    reason: >-
+      the published spec types the last name of the user of a user invite as a string or null,
+      and ElementsUserInviteRead reads null as the empty string, as its doc says; the SDK never
+      sends an ElementsUserInviteRead
+    trigger: when the published spec types last_name of ElementsUserInviteRead as a string only
+  - key: round trip ElementsUserInviteRead#/resource_instance_id
+    reason: >-
+      the API answers with resource_instance_id null for an invite without a resource instance,
+      as the published spec allows, and ElementsUserInviteRead reads null as the empty string,
+      as its doc says; the SDK never sends an ElementsUserInviteRead
+    trigger: when ElementsUserInviteRead holds resource_instance_id in a type that keeps null
   - key: model WebhookCreateWithElements field type
     reason: >-
       the webhook of a create of a config of Permit Elements has a type, whose only value,

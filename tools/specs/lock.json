@@ -2,10 +2,10 @@
   "control-plane": {
     "file": "control-plane.json",
     "url": "https://api.permit.io/v2/openapi.json",
-    "fetched": "2026-10-14",
-    "source_sha256": "15ab6a09bb7cd99bddca0bf3d1c380ac39dbcc6de35edeec1e2cc8454f8e8215",
-    "sha256": "5c755af8ada3209e95de55347dfaf382cf006e9e32fb35d5de3dab8747879847",
-    "operations": 263
+    "fetched": "2026-12-16",
+    "source_sha256": "4348df5ccd8a4807045902533ff908109da083c2e6b50abdb60c6c0627c65394",
+    "sha256": "58638a3dd89daa91d224be46264a334d099d81573372d170c8741083029006c5",
+    "operations": 264
   },
   "pdp-cloud": {
     "file": "pdp-cloud.json",

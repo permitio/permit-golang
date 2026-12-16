@@ -93,7 +93,12 @@ func TestOpenEnums(t *testing.T) {
 			models.ErrorCodeInvalidSMTPConfiguration,
 			models.ErrorCodeMismatchResourceInstancesTenants,
 			models.ErrorCodePaginationSizeOverreached, models.ErrorCodeMismatchRelationType,
-			models.ErrorCodeConcurrentOperationDisallowed, models.ErrorCodeUnauthorized),
+			models.ErrorCodeConcurrentOperationDisallowed, models.ErrorCodeUnauthorized,
+			models.ErrorCodeConditionSetOverDepth, models.ErrorCodePolicyGuardProtected,
+			models.ErrorCodeKeyScope, models.ErrorCodeNotProvisioned,
+			models.ErrorCodePolicyBuildNotRecorded),
+		checkOpenEnum(t, models.RenderIssueCodeOPACheck, models.RenderIssueCodeUnreadable,
+			models.RenderIssueCodePortability, models.RenderIssueCodeTooLarge),
 		checkOpenEnum(t, models.UserStatusActive, models.UserStatusPending),
 		checkOpenEnum(t, models.AuthMechanismBearer, models.AuthMechanismBasic,
 			models.AuthMechanismHeaders),
@@ -130,5 +135,27 @@ func TestOpenEnums(t *testing.T) {
 	if !slices.Equal(withKnown, checked) {
 		t.Errorf("package models has Known methods on %q, and TestOpenEnums checks %q; check "+
 			"each enum in TestOpenEnums", withKnown, checked)
+	}
+}
+
+// TestErrorCodesOfAReply checks that the codes that the API added to its errors decode from the
+// error of a reply, each into its constant.
+func TestErrorCodesOfAReply(t *testing.T) {
+	for code, want := range map[string]models.ErrorCode{
+		"CONDITION_SET_OVER_DEPTH":  models.ErrorCodeConditionSetOverDepth,
+		"POLICY_GUARD_PROTECTED":    models.ErrorCodePolicyGuardProtected,
+		"KEY_SCOPE":                 models.ErrorCodeKeyScope,
+		"NOT_PROVISIONED":           models.ErrorCodeNotProvisioned,
+		"POLICY_BUILD_NOT_RECORDED": models.ErrorCodePolicyBuildNotRecorded,
+	} {
+		body := `{"id":"req-1","title":"t","error_code":"` + code + `"}`
+		var details models.ErrorDetails
+		if err := wire.Decode([]byte(body), &details); err != nil {
+			t.Fatalf("%s does not decode into an ErrorDetails: %v", body, err)
+		}
+		if details.ErrorCode != want || !details.ErrorCode.Known() {
+			t.Errorf("%s decodes with the code %q, Known %t, want %q, Known", body,
+				details.ErrorCode, details.ErrorCode.Known(), want)
+		}
 	}
 }

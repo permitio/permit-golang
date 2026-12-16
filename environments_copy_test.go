@@ -38,9 +38,10 @@ func onlyAPIRequest(t *testing.T, api *mockpermit.Server) mockpermit.Request {
 
 // TestEnvironmentCopyBodies checks the body of a copy byte for byte against the golden files in
 // testdata/golden, from Copy and from CopyAsync, which send the same body: a copy into an
-// existing environment only, which leaves out the zero conflict strategy and the zero scope; one
-// with every field, a new environment and text that an encoder may escape among them, an empty
-// list of a filter, which sends [], and a nil one, which it leaves out; and a conflict strategy
+// existing environment only, which leaves out the zero conflict strategy, the zero scope and
+// false for the deletion of the condition sets that only the target has; one with every field,
+// a new environment and text that an encoder may escape among them, an empty list of a filter,
+// which sends [], and a nil one, which it leaves out; and a conflict strategy
 // that this version of the SDK does not know, which it sends as it is. Each body decodes back
 // into an EnvironmentCopy, which encodes as the same body.
 func TestEnvironmentCopyBodies(t *testing.T) {
@@ -66,6 +67,7 @@ func TestEnvironmentCopyBodies(t *testing.T) {
 				Include: []string{"p<1>"}, Exclude: []string{},
 			},
 		},
+		DeleteTargetOnlyConditionSets: true,
 	}
 	unknown := copyIntoQA
 	unknown.ConflictStrategy = "merge"

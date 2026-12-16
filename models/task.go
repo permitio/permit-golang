@@ -120,6 +120,21 @@ const (
 
 	// ErrorCodeUnauthorized is UNAUTHORIZED.
 	ErrorCodeUnauthorized ErrorCode = "UNAUTHORIZED"
+
+	// ErrorCodeConditionSetOverDepth is CONDITION_SET_OVER_DEPTH.
+	ErrorCodeConditionSetOverDepth ErrorCode = "CONDITION_SET_OVER_DEPTH"
+
+	// ErrorCodePolicyGuardProtected is POLICY_GUARD_PROTECTED.
+	ErrorCodePolicyGuardProtected ErrorCode = "POLICY_GUARD_PROTECTED"
+
+	// ErrorCodeKeyScope is KEY_SCOPE.
+	ErrorCodeKeyScope ErrorCode = "KEY_SCOPE"
+
+	// ErrorCodeNotProvisioned is NOT_PROVISIONED.
+	ErrorCodeNotProvisioned ErrorCode = "NOT_PROVISIONED"
+
+	// ErrorCodePolicyBuildNotRecorded is POLICY_BUILD_NOT_RECORDED.
+	ErrorCodePolicyBuildNotRecorded ErrorCode = "POLICY_BUILD_NOT_RECORDED"
 )
 
 // Known reports whether c is one of the constants of ErrorCode, the values that this version of
@@ -134,7 +149,9 @@ func (c ErrorCode) Known() bool {
 		ErrorCodeMismatchAttributesTypes, ErrorCodeInvalidPolicyRepoStatus,
 		ErrorCodeInvalidSMTPConfiguration, ErrorCodeMismatchResourceInstancesTenants,
 		ErrorCodePaginationSizeOverreached, ErrorCodeMismatchRelationType,
-		ErrorCodeConcurrentOperationDisallowed, ErrorCodeUnauthorized:
+		ErrorCodeConcurrentOperationDisallowed, ErrorCodeUnauthorized,
+		ErrorCodeConditionSetOverDepth, ErrorCodePolicyGuardProtected, ErrorCodeKeyScope,
+		ErrorCodeNotProvisioned, ErrorCodePolicyBuildNotRecorded:
 		return true
 	default:
 		return false

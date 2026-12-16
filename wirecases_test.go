@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -22,6 +23,7 @@ import (
 	"github.com/permitio/permit-golang/v2/internal/testkit/faketb"
 	"github.com/permitio/permit-golang/v2/internal/testkit/mockpermit"
 	"github.com/permitio/permit-golang/v2/internal/transport"
+	"github.com/permitio/permit-golang/v2/models"
 )
 
 // wireCase is the wire test of a public method: the request the method must send, the reply it
@@ -104,6 +106,14 @@ type wireRequest struct {
 
 // wireNoResult is the WantResult of a case whose method returns only an error.
 type wireNoResult struct{}
+
+// optionalState compares the state and the value of each models.Optional of a result, which
+// cmp cannot read otherwise, as they are unexported: a reply that holds an Optional, such as the
+// claim of the user key of a JWKS configuration, decodes into the state that it gives.
+var optionalState = cmp.Exporter(func(t reflect.Type) bool {
+	optional := reflect.TypeFor[models.Optional[string]]()
+	return t.PkgPath() == optional.PkgPath() && strings.HasPrefix(t.Name(), "Optional[")
+})
 
 // wireCaseLists holds the <area>Cases function of each *_wire_test.go file, which returns the
 // wire cases of the methods of its area. Add the function of a new file here.
@@ -301,7 +311,7 @@ func runWireCase(tb testing.TB, c wireCase, mode wireMode, newClient wireClientF
 	got, requests, err := call(c.Reply)
 	if err != nil {
 		tb.Errorf("%s in the mode %s returned %v", c.Method, mode, err)
-	} else if diff := cmp.Diff(c.WantResult, got); diff != "" {
+	} else if diff := cmp.Diff(c.WantResult, got, optionalState); diff != "" {
 		tb.Errorf("%s in the mode %s returned a result that differs (-want +got):\n%s", c.Method,
 			mode, diff)
 	}

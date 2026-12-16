@@ -6,32 +6,10 @@ import (
 	"testing"
 )
 
-// controlPlane returns the parsed control plane fixture, which has the three defects.
+// controlPlane returns the parsed control plane fixture, which has the defect of the pre-fix.
 func controlPlane(t *testing.T) map[string]any {
 	t.Helper()
 	return mustParse(t, readFixture(t, "control-plane.json"))
-}
-
-// secretBranches returns the anyOf branches of a proxy config schema's secret.
-func secretBranches(t *testing.T, doc map[string]any, schema string) []any {
-	t.Helper()
-	branches, ok := lookup(doc, "components", "schemas", schema, "properties", "secret",
-		"anyOf").([]any)
-	if !ok {
-		t.Fatalf("%s has no secret anyOf", schema)
-	}
-	return branches
-}
-
-// callbackBranches returns the anyOf branches of OPALUpdateCallback's callbacks items.
-func callbackBranches(t *testing.T, doc map[string]any) []any {
-	t.Helper()
-	branches, ok := lookup(doc, "components", "schemas", "OPALUpdateCallback", "properties",
-		"callbacks", "items", "anyOf").([]any)
-	if !ok {
-		t.Fatal("OPALUpdateCallback has no callbacks items anyOf")
-	}
-	return branches
 }
 
 // asList returns v as an array or fails the test.
@@ -50,36 +28,9 @@ func TestPrefixFixesTheDefects(t *testing.T) {
 	if err != nil {
 		t.Fatalf("prefix: %v", err)
 	}
-	wantLines := []string{
-		`pre-fix "ProxyConfig secret types": fixed 9 places`,
-		`pre-fix "OPALUpdateCallback tuple items": fixed 1 place`,
-		`pre-fix "repeated Bulk Operations tag": fixed 1 place`,
-	}
+	wantLines := []string{`pre-fix "repeated Bulk Operations tag": fixed 1 place`}
 	if !reflect.DeepEqual(lines, wantLines) {
 		t.Errorf("lines = %q, want %q", lines, wantLines)
-	}
-	for _, schema := range []string{"ProxyConfigCreate", "ProxyConfigRead", "ProxyConfigUpdate"} {
-		branches := secretBranches(t, doc, schema)
-		headers, _ := branches[0].(map[string]any)
-		basic, _ := branches[1].(map[string]any)
-		bearer, _ := branches[2].(map[string]any)
-		if headers["type"] != "object" ||
-			!reflect.DeepEqual(headers["additionalProperties"], map[string]any{"type": "string"}) {
-			t.Errorf("%s HeadersAuth branch = %v", schema, headers)
-		}
-		if basic["type"] != "string" || basic["pattern"] != "^.+:.+$" {
-			t.Errorf("%s BasicAuth branch = %v", schema, basic)
-		}
-		if bearer["type"] != "string" || bearer["minLength"] == nil {
-			t.Errorf("%s BearerAuth branch = %v", schema, bearer)
-		}
-	}
-	tuple, _ := callbackBranches(t, doc)[1].(map[string]any)
-	if _, ok := tuple["items"]; ok {
-		t.Errorf("the tuple still has items: %v", tuple)
-	}
-	if prefixItems, _ := tuple["prefixItems"].([]any); len(prefixItems) != 2 {
-		t.Errorf("the tuple's prefixItems = %v, want its two items", tuple["prefixItems"])
 	}
 	var names []string
 	for _, tag := range asList(t, doc["tags"]) {
@@ -99,33 +50,6 @@ func TestPrefixFixNoLongerNeeded(t *testing.T) {
 		patch string
 		fix   func(t *testing.T, doc map[string]any)
 	}{
-		{
-			name:  "secret types are JSON Schema types",
-			patch: "ProxyConfig secret types",
-			fix: func(t *testing.T, doc map[string]any) {
-				t.Helper()
-				fixSecretTypes(doc)
-			},
-		},
-		{
-			name:  "proxy config schemas are gone",
-			patch: "ProxyConfig secret types",
-			fix: func(t *testing.T, doc map[string]any) {
-				t.Helper()
-				schemas, _ := lookup(doc, "components", "schemas").(map[string]any)
-				delete(schemas, "ProxyConfigCreate")
-				delete(schemas, "ProxyConfigRead")
-				delete(schemas, "ProxyConfigUpdate")
-			},
-		},
-		{
-			name:  "the tuple uses prefixItems",
-			patch: "OPALUpdateCallback tuple items",
-			fix: func(t *testing.T, doc map[string]any) {
-				t.Helper()
-				fixTupleItems(doc)
-			},
-		},
 		{
 			name:  "the tag is declared once",
 			patch: "repeated Bulk Operations tag",
@@ -168,41 +92,6 @@ func TestPrefixDefectChanged(t *testing.T) {
 		want   string
 	}{
 		{
-			name: "one secret branch is fixed",
-			change: func(t *testing.T, doc map[string]any) {
-				t.Helper()
-				branches, _ := lookup(doc, "components", "schemas", "ProxyConfigRead",
-					"properties", "secret", "anyOf").([]any)
-				branch, _ := branches[1].(map[string]any)
-				branch["type"] = "string"
-			},
-			want: `pre-fix "ProxyConfig secret types": the defect changed: it is in 8 places, ` +
-				`and the patch fixes 9 places`,
-		},
-		{
-			name: "a fourth secret branch",
-			change: func(t *testing.T, doc map[string]any) {
-				t.Helper()
-				secret, _ := lookup(doc, "components", "schemas", "ProxyConfigUpdate",
-					"properties", "secret").(map[string]any)
-				secret["anyOf"] = append(asList(t, secret["anyOf"]),
-					map[string]any{"type": "BearerAuth"})
-			},
-			want: "it is in 10 places, and the patch fixes 9 places",
-		},
-		{
-			name: "a second tuple",
-			change: func(t *testing.T, doc map[string]any) {
-				t.Helper()
-				items, _ := lookup(doc, "components", "schemas", "OPALUpdateCallback",
-					"properties", "callbacks", "items").(map[string]any)
-				items["anyOf"] = append(asList(t, items["anyOf"]),
-					map[string]any{"items": []any{map[string]any{"type": "integer"}}})
-			},
-			want: `pre-fix "OPALUpdateCallback tuple items": the defect changed: it is in 2 ` +
-				`places, and the patch fixes 1 place`,
-		},
-		{
 			name: "the tag three times",
 			change: func(t *testing.T, doc map[string]any) {
 				t.Helper()
@@ -230,13 +119,6 @@ func TestPrefixDefectChanged(t *testing.T) {
 // TestFixesIgnoreOtherShapes checks that the patches leave alone what is not their defect.
 func TestFixesIgnoreOtherShapes(t *testing.T) {
 	doc := mustParse(t, []byte(`{
-		"components": {"schemas": {
-			"ProxyConfigCreate": {"properties": {"secret": {"anyOf": ["HeadersAuth",
-				{"type": "string"}, {"type": ["BasicAuth"]}]}}},
-			"ProxyConfigRead": {"properties": {"secret": {"type": "HeadersAuth"}}},
-			"OPALUpdateCallback": {"properties": {"callbacks": {"items": {"anyOf": [
-				{"items": {"type": "string"}}, "items"]}}}}
-		}},
 		"tags": ["Bulk Operations", {"name": "Bulk"}, {"name": "Bulk Operations"}]
 	}`))
 	before := string(mustCanonical(t, doc))

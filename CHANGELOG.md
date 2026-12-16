@@ -242,7 +242,8 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   organization-level key.
 - `models.EnvironmentRead` has the fields of the reply that v1 dropped: `Settings`, `JWKS`,
   `JWKSUnpinned` and `AVPPolicyStoreID`; `models.EnvironmentReadWithEmailConfig` embeds it and
-  adds `EmailConfiguration`, the ID of the environment's email configuration.
+  adds `EmailConfiguration`, the ID of the environment's email configuration, empty when the reply
+  holds null.
 - A create and an update send the settings of an environment and the configuration of its JSON
   Web Key Sets, which v1 could not send. In `models.EnvironmentUpdate`, `Description`,
   `CustomBranchName`, `JWKS` and `Settings` are `models.Optional` fields: unset leaves the field
@@ -250,6 +251,11 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
 - `models.JwksConfig.Audience` and `Issuer` are a `models.StringOrList` (see Models). A reply
   whose audience or issuer is neither a string nor a list of strings is an error that names the
   model.
+- `models.JwksConfig.UserKeyClaim` is the claim of a token whose value is the key of the Permit
+  user, which the login of Permit Elements and the approval of a user invite read; the API reads
+  `sub` when the configuration has none. It is a `models.Optional[string]`: unset leaves it out,
+  and an update keeps the stored claim, `models.Null` sends null, which clears it, and
+  `models.Some` sends the claim.
 - The keys of a project and of an environment are each sent as one segment of the path, escaped;
   an empty key, `.` or `..` is an error that matches `ErrInvalidConfig`, and no request is sent.
   `Delete` returns nil when the API answers 404, as the environment is gone already. `Create`,
@@ -268,8 +274,13 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   seconds in the query parameter `wait`, for which the API holds its answer until the copy ends; a
   `Wait` less than zero is an error that matches `ErrInvalidConfig`, with the rule
   `task.wait.negative`. A copy needs a project-level API key, or an organization-level one.
+- `models.EnvironmentCopy.DeleteTargetOnlyConditionSets`, in a copy into an existing environment,
+  deletes the condition sets of the target, with their rules, whose key the source does not have
+  and that the scope of the copy selects; false, the default, deletes none.
 - `models.EnvironmentCopyConflictStrategy` and `models.TaskStatus` are open enums, and the error
-  that ended a task is a `models.ErrorDetails`, whose code is the open enum `models.ErrorCode`.
+  that ended a task is a `models.ErrorDetails`, whose code is the open enum `models.ErrorCode`,
+  with a constant for each code of the API's spec, such as `models.ErrorCodeKeyScope` and
+  `models.ErrorCodePolicyGuardProtected`.
 
 ### API keys
 
@@ -643,6 +654,9 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
 - `models.ConditionSetType` is an open enum, with `ConditionSetTypeUserSet` and
   `ConditionSetTypeResourceSet`: a set of a type that the API adds later is read, where v1 failed
   on it. The conditions of a set are a `models.Attributes`, whose numbers keep every digit.
+- `models.ConditionSetRead.RenderIssue` says why the API cannot generate the policy of the set,
+  as a `*models.ConditionSetRenderIssueRead` with a code, the open enum `models.RenderIssueCode`,
+  a message and the time the API first found it, or is nil when the API knows of no issue.
 - A user set takes no resource: `Create` refuses a user set with a `ResourceID` before any
   request, with an error that matches `ErrInvalidConfig`. Only a resource set has a resource.
 - A key of a set is sent as one segment of the path, escaped; an empty key, `.` or `..` is an
@@ -1034,7 +1048,8 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   target is a tenant, which the API takes on a create and on an update, and answers without an
   ID. On both `Create` and `Update`, unset leaves the field out, though the spec requires it, so
   set it with `models.Some` or `models.Null`. `models.ElementsUserInviteRead.ResourceInstanceID`
-  is empty when the reply holds no ID.
+  is empty when the reply holds no ID, and its `Key`, `FirstName` and `LastName` are empty when
+  the reply holds null for them.
 - The routes of the user invites start with `/v2/facts/`, but a client with `WithFactsViaPDP`
   sends them to the API too, and no call waits for sync. Each call is sent with an
   environment-level API key, or with a key of a wider level and `WithScope`. `Create` and
@@ -1219,12 +1234,12 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
 ### Models
 
 - `models.Optional[T]` is the type of a field of an update model that the API accepts null for,
-  and of `models.ElementsUserInviteCreate.ResourceInstanceID`, which the API accepts null for
-  too. Its zero value leaves the field out of the body, `models.Null[T]()` sends null and
-  `models.Some(v)` sends `v`, also when `v` is `""`, `0` or `false`. `Get`, `IsNull` and
-  `IsZero` tell the three states apart. A field of this type is tagged `omitzero`; encoding an
-  unset `Optional` without it fails rather than sending null, and so does `Some` of a value that
-  encodes as null, such as a nil slice.
+  and of `models.ElementsUserInviteCreate.ResourceInstanceID` and
+  `models.JwksConfig.UserKeyClaim`, which the API accepts null for too. Its zero value leaves the
+  field out of the body, `models.Null[T]()` sends null and `models.Some(v)` sends `v`, also when
+  `v` is `""`, `0` or `false`. `Get`, `IsNull` and `IsZero` tell the three states apart. A field
+  of this type is tagged `omitzero`; encoding an unset `Optional` without it fails rather than
+  sending null, and so does `Some` of a value that encodes as null, such as a nil slice.
 - Enums are open: `models.AttributeType` is a string type with a constant for each value the SDK
   knows, such as `models.AttributeTypeString`, and a `Known` method. A value that the API adds
   later decodes as it is, and `Known` reports false for it.

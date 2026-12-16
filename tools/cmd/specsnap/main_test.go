@@ -229,7 +229,6 @@ func TestRefresh(t *testing.T) {
 		t.Errorf("lock.json = %+v, want only %+v", lock, wantEntry)
 	}
 	for _, line := range []string{
-		`control-plane: pre-fix "ProxyConfig secret types": fixed 9 places`,
 		`control-plane: pre-fix "repeated Bulk Operations tag": fixed 1 place`,
 		"PASS: wrote " + filepath.Join(dir, "control-plane.json") + ": 3 operations, sha256 " +
 			wantEntry.SHA256,
@@ -302,10 +301,10 @@ func TestRefreshKeepsTheOtherEntries(t *testing.T) {
 // for a pre-fix patch that is no longer needed, and write nothing.
 func TestRefreshDidNotRun(t *testing.T) {
 	fixtureDoc := string(readFixture(t, "control-plane.json"))
-	noTuple := strings.Replace(fixtureDoc, `{"items": [{"type": "string"}, `,
-		`{"prefixItems": [{"type": "string"}, `, 1)
-	if noTuple == fixtureDoc {
-		t.Fatal("the fixture has no tuple to replace")
+	oneTag := strings.Replace(fixtureDoc,
+		",\n    {\"name\": \"Bulk Operations\", \"description\": \"None\"}\n  ]", "\n  ]", 1)
+	if oneTag == fixtureDoc {
+		t.Fatal("the fixture has no second tag to remove")
 	}
 	for _, tc := range []struct {
 		name   string
@@ -344,9 +343,9 @@ func TestRefreshDidNotRun(t *testing.T) {
 			code: exitDidNotRun, want: "/control-plane answered with more than 1048576 bytes",
 		},
 		{
-			name: "fix no longer needed", status: http.StatusOK, body: noTuple,
+			name: "fix no longer needed", status: http.StatusOK, body: oneTag,
 			code: exitFailed,
-			want: `FAIL: the control-plane spec: pre-fix "OPALUpdateCallback tuple items": fix ` +
+			want: `FAIL: the control-plane spec: pre-fix "repeated Bulk Operations tag": fix ` +
 				"no longer needed",
 		},
 		{

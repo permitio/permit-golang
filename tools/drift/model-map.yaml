@@ -212,10 +212,19 @@ models:
       created_at: {required: true, null_policy: n/a}
       updated_at: {required: true, null_policy: n/a}
       resource: {required: false, null_policy: n/a}
+      render_issue: {required: false, null_policy: n/a}
       name: {required: true, null_policy: n/a}
       description: {required: false, null_policy: n/a}
       conditions: {required: false, null_policy: n/a}
       parent_id: {required: false, null_policy: n/a}
+  # Why the API cannot generate the policy of a version of a condition set, as the set holds it,
+  # with the code of the issue.
+  ConditionSetRenderIssueRead:
+    schema: ConditionSetRenderIssueRead
+    fields:
+      code: {required: true, null_policy: n/a}
+      message: {required: true, null_policy: n/a}
+      since: {required: true, null_policy: n/a}
   # A condition set rule of an environment, as a create and a delete send it and as the API
   # returns it, in a list and in the JSON array of the reply to a create. A create and a delete
   # reject null for a required field and for a field with a default, as every create does; these
@@ -321,7 +330,9 @@ models:
   # the resource instance, for an invite without one, and the API answers without an ID: the
   # phase api.user_invites of the local harness measured both. A create, an update and an
   # approval reject null for each other field, which each requires. These null policies are not
-  # measured yet: the same phase confirms them.
+  # measured yet: the same phase confirms them. The published spec types the key and the names
+  # of the user of a create, an update and a reply as a string or null, which the SDK sends and
+  # reads as a string, as allow.yaml says.
   ElementsUserInviteCreate:
     schema: ElementsUserInviteCreate
     fields:
@@ -371,15 +382,17 @@ models:
       attributes: {required: true, null_policy: rejects}
   # A copy of an environment into another, with EnvironmentsService.Copy and CopyAsync. The API
   # rejects null for the target and for each field with a default: the conflict strategy, the
-  # scope, each filter of the scope and each list of a filter; and reads null for the existing or
-  # the new environment of the target, which have no default, as the field left out. These null
-  # policies are not measured yet: the phase api.environments of the local harness confirms them.
+  # scope, each filter of the scope, each list of a filter and the deletion of the condition sets
+  # that only the target has; and reads null for the existing or the new environment of the
+  # target, which have no default, as the field left out. These null policies are not measured
+  # yet: the phase api.environments of the local harness confirms them.
   EnvironmentCopy:
     schema: EnvironmentCopy
     fields:
       target_env: {required: true, null_policy: rejects}
       conflict_strategy: {required: false, null_policy: rejects}
       scope: {required: false, null_policy: rejects}
+      delete_target_only_condition_sets: {required: false, null_policy: rejects}
   EnvironmentCopyConflictStrategy:
     schema: EnvironmentCopyConflictStrategy
   EnvironmentCopyScope:
@@ -574,6 +587,10 @@ models:
     fields:
       id: {required: true, null_policy: n/a}
       key: {required: true, null_policy: n/a}
+  # The configuration of the JSON Web Key Sets of an environment, as a create and an update of
+  # the environment send it and as the API returns it. Its claim of the user key takes null, which
+  # clears it, as the API's documentation says; the null policy of each other field is that of
+  # the create of an environment. The phase api.environments of the local harness confirms them.
   JwksConfig:
     schema: JwksConfig
     fields:
@@ -582,6 +599,7 @@ models:
       jwks: {required: false, null_policy: ignores}
       ttl: {required: false, null_policy: ignores}
       url: {required: false, null_policy: ignores}
+      user_key_claim: {required: false, null_policy: accepts}
   JwksObj:
     schema: JwksObj
     fields:
@@ -1270,6 +1288,8 @@ models:
     schema: RemoveRolePermissions
     fields:
       permissions: {required: true, null_policy: rejects}
+  RenderIssueCode:
+    schema: RenderIssueCode
   RoleCreate:
     schema: RoleCreate
     left_out:

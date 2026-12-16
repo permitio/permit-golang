@@ -48,15 +48,9 @@
 // and a change in its prose alone does not change it. OpenAPI requires a description on each
 // response and a title in info, which the canonical form leaves out too.
 //
-// The pre-fix patches the three constructs of the published control-plane spec that are not
-// valid OpenAPI 3.1, so that a tool that compiles the spec's schemas accepts the snapshot:
-//
-//   - the anyOf branches of the secret of ProxyConfigCreate, ProxyConfigRead and
-//     ProxyConfigUpdate have the types HeadersAuth, BasicAuth and BearerAuth, which are not JSON
-//     Schema types. HeadersAuth becomes an object of strings, and the other two strings.
-//   - OPALUpdateCallback's callbacks use a draft-04 tuple, an items array, which becomes
-//     prefixItems.
-//   - the tag Bulk Operations is declared twice; the second is left out.
+// The pre-fix patches the construct of the published control-plane spec that is not valid
+// OpenAPI 3.1, so that a tool that reads the spec accepts the snapshot: the tag Bulk Operations
+// is declared twice, and the second is left out.
 //
 // Each patch first checks that its defect is still there, in exactly the places it fixes. When
 // it is gone, specsnap fails with "fix no longer needed", and the patch can be removed; when it

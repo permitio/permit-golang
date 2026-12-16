@@ -75,9 +75,9 @@ func TestCommittedSnapshots(t *testing.T) {
 	lock := readLockFile(t, specsDir)
 	want := map[string]lockEntry{
 		"control-plane": {
-			URL: "https://api.permit.io/v2/openapi.json", Fetched: "2026-10-14",
-			SourceSHA256: "15ab6a09bb7cd99bddca0bf3d1c380ac39dbcc6de35edeec1e2cc8454f8e8215",
-			Operations:   263,
+			URL: "https://api.permit.io/v2/openapi.json", Fetched: "2026-12-16",
+			SourceSHA256: "4348df5ccd8a4807045902533ff908109da083c2e6b50abdb60c6c0627c65394",
+			Operations:   264,
 		},
 		"pdp-cloud": {
 			URL: "https://cloudpdp.api.permit.io/openapi.json", Fetched: "2026-12-16",

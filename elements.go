@@ -51,8 +51,11 @@ type ElementsService struct {
 const minElementsToken = 12
 
 // ElementsSession names the login of Permit Elements that a call of [ElementsService] other than
-// LoginAs acts as: the token of the login, and the config of Permit Elements whose permission
-// levels apply. Build one from the reply of [ElementsService.LoginAs]:
+// LoginAs acts as: the token of the login, and the config of Permit Elements of the call's route.
+// The permission levels of the config decide what the user may do with access requests; with
+// operation approvals, the user's roles on each resource instance decide it instead, as
+// [ElementsService.ListOperationApprovals] says. Build one from the reply of
+// [ElementsService.LoginAs]:
 //
 //	session := permit.ElementsSession{
 //		ElementsConfigKey: "approvals", Token: login.ElementBearerToken,
@@ -76,9 +79,11 @@ const minElementsToken = 12
 // an error that matches [ErrInvalidConfig] and sends no request. Name a config whose key holds
 // another character by its ID.
 type ElementsSession struct {
-	// ElementsConfigKey is the key or the ID of the config of Permit Elements whose permission
-	// levels apply, such as one of the type [models.ElementsTypeApprovalFlow] for the access
-	// requests, or of the type [models.ElementsTypeOperationApproval] for the operation approvals.
+	// ElementsConfigKey is the key or the ID of the config of Permit Elements of the calls, such
+	// as one of the type [models.ElementsTypeApprovalFlow] for the access requests, whose
+	// permission levels decide what the user may do with them, or of the type
+	// [models.ElementsTypeOperationApproval] for the operation approvals, which the user's roles
+	// on each resource instance decide instead.
 	ElementsConfigKey string
 
 	// Token is the token of the login, the ElementBearerToken of the reply of

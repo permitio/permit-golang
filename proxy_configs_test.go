@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -26,6 +27,8 @@ const (
 	getProxyConfigRoute    = "GET /v2/facts/{proj_id}/{env_id}/proxy_configs/" +
 		"{proxy_config_id}"
 	updateProxyConfigRoute = "PATCH /v2/facts/{proj_id}/{env_id}/proxy_configs/" +
+		"{proxy_config_id}"
+	deleteProxyConfigRoute = "DELETE /v2/facts/{proj_id}/{env_id}/proxy_configs/" +
 		"{proxy_config_id}"
 )
 
@@ -66,6 +69,42 @@ var (
 	headersJSON = `{"X-Api-Key":"` + proxyHeaderValue + `","X-Region":"` + proxyRegionValue +
 		`"}`
 )
+
+// TestProxyConfigsStayOnTheAPI checks that a client with WithFactsViaPDP and WithWaitForSync sends
+// each call of the proxy configs, whose routes are under /v2/facts/ too, to the API, without a
+// header of a wait, and nothing to the PDP, which does not serve them: a call that went there
+// would hand it the credentials of the config.
+func TestProxyConfigsStayOnTheAPI(t *testing.T) {
+	api := mockpermit.NewAPI(t)
+	config, list := mockpermit.Reply{Body: bearerConfigBody}, mockpermit.Reply{Body: `[]`}
+	api.Handle(listProxyConfigsRoute, list, list)
+	api.Handle(getProxyConfigRoute, config)
+	api.Handle(createProxyConfigRoute, config)
+	api.Handle(updateProxyConfigRoute, config)
+	api.Handle(deleteProxyConfigRoute, mockpermit.Reply{Status: http.StatusNoContent})
+	c := resourceClient(t, api, WithFactsViaPDP(), WithWaitForSync(time.Second))
+	ctx := t.Context()
+	_, listErr := c.ProxyConfigs.List(ctx, nil)
+	_, getErr := c.ProxyConfigs.Get(ctx, "payments")
+	_, createErr := c.ProxyConfigs.Create(ctx, models.ProxyConfigCreate{
+		Key: "payments", Name: "payments", Secret: bearerSecret,
+	})
+	_, updateErr := c.ProxyConfigs.Update(ctx, "payments",
+		models.ProxyConfigUpdate{Secret: bearerSecret})
+	for name, err := range map[string]error{
+		"List": listErr, "All": firstError(c.ProxyConfigs.All(ctx, nil)), "Get": getErr,
+		"Create": createErr, "Update": updateErr, "Delete": c.ProxyConfigs.Delete(ctx, "payments"),
+	} {
+		if err != nil {
+			t.Errorf("%s returned %v", name, err)
+		}
+	}
+	for _, r := range api.Requests() {
+		if r.Header.Get("X-Wait-Timeout") != "" || r.Header.Get("X-Timeout-Policy") != "" {
+			t.Errorf("%s %s carries a wait: %v", r.Method, r.RawPath, r.Header)
+		}
+	}
+}
 
 // TestProxyConfigBodies checks the bodies of Create and Update byte for byte against the golden
 // files in testdata/golden, with the credentials of the secret in place of the markers that the

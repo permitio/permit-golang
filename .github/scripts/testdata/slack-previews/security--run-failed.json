@@ -4,7 +4,7 @@
   "channel": "security",
   "when": "The run was cancelled before any scan produced a result.",
   "payload": {
-    "text": ":rotating_light: Security alert: the security scan of permitio/permit-golang (master) failed: a scan that left no summary of the trees; a history scan that did not complete; a Dependabot queue that was not counted; a tag watchdog that was cancelled.",
+    "text": ":rotating_light: Security alert: the security scan of permitio/permit-golang (master) failed: a scan that left no summary of the trees; a history scan that did not complete; a TruffleHog scan that did not complete; a Dependabot queue that was not counted; a tag watchdog that was cancelled.",
     "blocks": [
       {
         "type": "header",
@@ -18,7 +18,7 @@
         "type": "section",
         "text": {
           "type": "mrkdwn",
-          "text": "*<https://github.com/permitio/permit-golang/actions/runs/42|The run> failed: no scan produced a result*, so nothing is known about the dependencies or the history: a scan that left no summary of the trees; a history scan that did not complete; a Dependabot queue that was not counted; a tag watchdog that was cancelled.",
+          "text": "*<https://github.com/permitio/permit-golang/actions/runs/42|The run> failed: no scan produced a result*, so nothing is known about the dependencies or the history: a scan that left no summary of the trees; a history scan that did not complete; a TruffleHog scan that did not complete; a Dependabot queue that was not counted; a tag watchdog that was cancelled.",
           "verbatim": true
         }
       },
@@ -38,6 +38,11 @@
           {
             "type": "mrkdwn",
             "text": "*gitleaks (whole history)*\n:x: Did not complete, so the history was not fully scanned. The run's log says why.",
+            "verbatim": true
+          },
+          {
+            "type": "mrkdwn",
+            "text": "*TruffleHog (verified secrets)*\n:x: Did not complete, so the history was not fully scanned. The run's log says why.",
             "verbatim": true
           },
           {

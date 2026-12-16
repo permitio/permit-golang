@@ -2,9 +2,9 @@
   "message": "security",
   "case": "parts-failed",
   "channel": "security",
-  "when": "Parts did not complete: a tree's scan, the history scan, the Dependabot queue, the post of where the secrets are, the tag watchdog, which was cancelled, and the check for newer releases.",
+  "when": "Parts did not complete: a tree's scan, the history scan, TruffleHog, the Dependabot queue, the post of where the secrets are, the tag watchdog, which was cancelled, and the check for newer releases.",
   "payload": {
-    "text": ":rotating_light: Security alert: security scan of permitio/permit-golang (master): 1 tree not fully scanned; a govulncheck scan that failed with no finding to fix; a history scan that did not complete; a post of where the secrets are that did not succeed; a Dependabot queue that was not counted; a tag watchdog that was cancelled; newer releases that were not checked.",
+    "text": ":rotating_light: Security alert: security scan of permitio/permit-golang (master): 1 tree not fully scanned; a govulncheck scan that failed with no finding to fix; a history scan that did not complete; a TruffleHog scan that did not complete; a post of where the secrets are that did not succeed; a Dependabot queue that was not counted; a tag watchdog that was cancelled; newer releases that were not checked.",
     "blocks": [
       {
         "type": "header",
@@ -18,7 +18,7 @@
         "type": "section",
         "text": {
           "type": "mrkdwn",
-          "text": "*Security scan*: 1 tree not fully scanned; a govulncheck scan that failed with no finding to fix; a history scan that did not complete; a post of where the secrets are that did not succeed; a Dependabot queue that was not counted; a tag watchdog that was cancelled; newer releases that were not checked.",
+          "text": "*Security scan*: 1 tree not fully scanned; a govulncheck scan that failed with no finding to fix; a history scan that did not complete; a TruffleHog scan that did not complete; a post of where the secrets are that did not succeed; a Dependabot queue that was not counted; a tag watchdog that was cancelled; newer releases that were not checked.",
           "verbatim": true
         }
       },
@@ -38,6 +38,11 @@
           {
             "type": "mrkdwn",
             "text": "*gitleaks (whole history)*\n:x: Did not complete, so the history was not fully scanned. The run's log says why.",
+            "verbatim": true
+          },
+          {
+            "type": "mrkdwn",
+            "text": "*TruffleHog (verified secrets)*\n:x: Did not complete, so the history was not fully scanned. The run's log says why.",
             "verbatim": true
           },
           {

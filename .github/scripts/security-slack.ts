@@ -41,16 +41,15 @@
 //   GITHUB_EVENT_NAME come from the runner.
 // - scan: SECURITY_SUMMARY, the security-summary.json that security-scan.sh wrote (missing
 //   when it wrote none); SUMMARY_DOWNLOAD, how the download of it ended; SCAN_RESULT, the
-//   security-scan job's result; TRUFFLEHOG, run when the scan ran TruffleHog; HISTORY_EXIT,
-//   HISTORY_FINDINGS and HISTORY_NEW, the history scan's exit code and counts; VERIFIED_EXIT
-//   and VERIFIED, TruffleHog's; ALERTS_EXIT and ALERTS, those of the open Dependabot alerts,
-//   set only when the scan read them; LOCATIONS_POST, how the post of where the secrets are
-//   ended; DEPENDABOT_OPEN and DEPENDABOT_OLDEST_DAYS, the open Dependabot pull requests and
-//   the oldest one's age in days (dependabot-queue.sh); TAG_WATCHDOG_RESULT, TAG_WATCHDOG_EXIT
-//   and TAG_WATCHDOG_TAGS, the tag watchdog's result, exit code and the tags it reported,
-//   separated by spaces; NEWER_RELEASES, the report that newer-releases.sh writes (missing
-//   when it wrote none). A count or an exit code is empty when its job or step stopped before
-//   it set it.
+//   security-scan job's result; HISTORY_EXIT, HISTORY_FINDINGS and HISTORY_NEW, the history
+//   scan's exit code and counts; VERIFIED_EXIT and VERIFIED, TruffleHog's; ALERTS_EXIT and
+//   ALERTS, those of the open Dependabot alerts, set only when the scan read them;
+//   LOCATIONS_POST, how the post of where the secrets are ended; DEPENDABOT_OPEN and
+//   DEPENDABOT_OLDEST_DAYS, the open Dependabot pull requests and the oldest one's age in
+//   days (dependabot-queue.sh); TAG_WATCHDOG_RESULT, TAG_WATCHDOG_EXIT and TAG_WATCHDOG_TAGS,
+//   the tag watchdog's result, exit code and the tags it reported, separated by spaces;
+//   NEWER_RELEASES, the report that newer-releases.sh writes (missing when it wrote none). A
+//   count or an exit code is empty when its job or step stopped before it set it.
 // - where-secrets: LOCATIONS_FILE, which security-scan.sh writes.
 // - gitleaks-history: HISTORY_RESULT, the history job's result.
 //
@@ -170,8 +169,7 @@ export interface ScanRun {
     readonly findings: number | null;
     readonly new: number | null;
   };
-  /** TruffleHog's exit code and count; null when the scan does not run it. */
-  readonly trufflehog: { readonly exit: number | null; readonly verified: number | null } | null;
+  readonly trufflehog: { readonly exit: number | null; readonly verified: number | null };
   /** How the post of where the secrets are ended; null when the job did not set it. */
   readonly locationsPost: JobResult | null;
   readonly dependabotQueue: { readonly open: number | null; readonly oldestDays: number | null };
@@ -525,14 +523,14 @@ function historyScanned(gitleaks: ScanRun["gitleaks"]): boolean {
   return scanned(gitleaks.exit) && gitleaks.findings !== null && gitleaks.new !== null;
 }
 
-function trufflehogScanned(trufflehog: NonNullable<ScanRun["trufflehog"]>): boolean {
+function trufflehogScanned(trufflehog: ScanRun["trufflehog"]): boolean {
   return scanned(trufflehog.exit) && trufflehog.verified !== null;
 }
 
 /** Whether the post of where the secrets are should have run and did not succeed. */
 function locationsNotPosted(run: ScanRun): boolean {
   const post = run.locationsPost;
-  const verified = run.trufflehog?.verified ?? 0;
+  const verified = run.trufflehog.verified ?? 0;
   return post === "failure" || post === "cancelled" || (verified > 0 && post !== "success");
 }
 
@@ -544,7 +542,7 @@ export function anyScanned(run: ScanRun): boolean {
   return (
     run.scan.report.state === "read" ||
     historyScanned(run.gitleaks) ||
-    (run.trufflehog !== null && trufflehogScanned(run.trufflehog))
+    trufflehogScanned(run.trufflehog)
   );
 }
 
@@ -555,8 +553,8 @@ function scanFailureExplained(run: ScanRun): boolean {
     report.state !== "read" ||
     incompleteTrees(report.summary).length > 0 ||
     !historyScanned(run.gitleaks) ||
-    (run.trufflehog !== null &&
-      (!trufflehogScanned(run.trufflehog) || (run.trufflehog.verified ?? 0) > 0)) ||
+    !trufflehogScanned(run.trufflehog) ||
+    (run.trufflehog.verified ?? 0) > 0 ||
     (run.dependabotAlerts !== null && !scanned(run.dependabotAlerts.exit))
   );
 }
@@ -632,13 +630,11 @@ export function assess(run: ScanRun): { alerts: string[]; notices: string[] } {
     );
   }
 
-  if (run.trufflehog !== null) {
-    const verified = run.trufflehog.verified ?? 0;
-    if (verified > 0) {
-      alerts.push(plural(verified, "verified secret", "verified secrets"));
-    } else if (!trufflehogScanned(run.trufflehog)) {
-      alerts.push("a TruffleHog scan that did not complete");
-    }
+  const verified = run.trufflehog.verified ?? 0;
+  if (verified > 0) {
+    alerts.push(plural(verified, "verified secret", "verified secrets"));
+  } else if (!trufflehogScanned(run.trufflehog)) {
+    alerts.push("a TruffleHog scan that did not complete");
   }
   if (locationsNotPosted(run)) {
     alerts.push("a post of where the secrets are that did not succeed");
@@ -840,7 +836,7 @@ function gitleaksField(gitleaks: ScanRun["gitleaks"]): string {
     : `:white_check_mark: ${plural(total, "finding", "findings")}, all accepted.`;
 }
 
-function trufflehogField(trufflehog: NonNullable<ScanRun["trufflehog"]>): string {
+function trufflehogField(trufflehog: ScanRun["trufflehog"]): string {
   const verified = trufflehog.verified ?? 0;
   if (verified > 0) {
     return (
@@ -1077,11 +1073,9 @@ export function buildScanMessage(
     `*govulncheck*\n${govulncheckField(run.scan)}`,
     `*Trivy*\n${trivyField(run.scan)}`,
     `*gitleaks (whole history)*\n${gitleaksField(run.gitleaks)}`,
+    `*TruffleHog (verified secrets)*\n${trufflehogField(run.trufflehog)}`,
   ];
-  if (run.trufflehog !== null) {
-    fields.push(`*TruffleHog (verified secrets)*\n${trufflehogField(run.trufflehog)}`);
-  }
-  if (locationsNotPosted(run) || (run.trufflehog?.verified ?? 0) > 0) {
+  if (locationsNotPosted(run) || (run.trufflehog.verified ?? 0) > 0) {
     fields.push(`*Where the secrets are*\n${locationsField(run.locationsPost)}`);
   }
   fields.push(
@@ -1201,10 +1195,10 @@ async function scanRun(env: Env, context: RunContext): Promise<ScanRun> {
       findings: optionalCount(env, "HISTORY_FINDINGS"),
       new: optionalCount(env, "HISTORY_NEW"),
     },
-    trufflehog:
-      env["TRUFFLEHOG"] === "run"
-        ? { exit: optionalCount(env, "VERIFIED_EXIT"), verified: optionalCount(env, "VERIFIED") }
-        : null,
+    trufflehog: {
+      exit: optionalCount(env, "VERIFIED_EXIT"),
+      verified: optionalCount(env, "VERIFIED"),
+    },
     locationsPost: stepOutcome(env, "LOCATIONS_POST"),
     dependabotQueue: {
       open: optionalCount(env, "DEPENDABOT_OPEN"),

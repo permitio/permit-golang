@@ -1131,7 +1131,7 @@ pull request job reads a secret.
 | `consumer-v2-latest` | A throwaway module that requires the latest release of `github.com/permitio/permit-golang/v2`, as an application resolves it with the default module proxy, and imports its packages; vulnscan (`-consumer`) and Trivy scan it. Before the first v2 release its state is "no release yet", which is not a failure. |
 | `dependabot-alerts` | The open Dependabot alerts, read with `DEPENDABOT_ALERTS_TOKEN` once it is set; the job's own token cannot read them. The log, the job summary and the Slack message give their count only; the repository's Security tab lists them. |
 | `history-secrets` | gitleaks over the full history of a mirror of every ref, with the rules of `.gitleaks.toml` and the hardening of the [secret scan](#secret-scan-and-dependency-review), except that what a merge commit changes itself is not scanned; the secret scan of each pull request and push covers it. |
-| `verified-secrets` | In a manual run only: TruffleHog with `--results=verified` over the same mirror. Verification tries each candidate against its service. |
+| `verified-secrets` | TruffleHog with `--results=verified` over the same mirror, with `--trufflehog run`, as every run in CI passes. Verification tries each candidate against its service. |
 
 Findings are reported and pass. The job fails when a source did not complete, which secreport
 reports as DID NOT RUN, and when TruffleHog verified a secret. secreport (`-findings report`)
@@ -1162,8 +1162,8 @@ its last day or that no tree reports, a verified secret, a tag that the release 
 publish, or a part that did not complete; a notice for the other findings, an accept entry that
 ends within 30 days, new findings in the history, open Dependabot alerts, and
 [newer releases](#newer-releases) to adopt or pins not checked for them; and nothing when every
-part ran and found nothing. Its parts are each tree's scans, the history scan, TruffleHog in a
-manual run, the post of where the secrets are, the open Dependabot pull requests, which
+part ran and found nothing. Its parts are each tree's scans, the history scan, TruffleHog, the
+post of where the secrets are, the open Dependabot pull requests, which
 `.github/scripts/dependabot-queue.sh` counts with the job's token, the tag watchdog, the open
 Dependabot alerts and the newer releases. A missing summary is an alert that says why, never a
 clean result.
@@ -1200,7 +1200,8 @@ trash "$digests"
 
 Run the whole scan from the repository root. It needs jq, gh, Go and the network. It posts
 nothing; the report, without the private findings, goes to the file that `GITHUB_STEP_SUMMARY`
-names, and where each secret is to the file that `LOCATIONS_FILE` names:
+names, and where each secret is to the file that `LOCATIONS_FILE` names. With `run` instead of
+`skip`, TruffleHog also tries what it finds against each service:
 
 ```sh
 GITHUB_REPOSITORY=permitio/permit-golang DEPENDABOT_ALERTS_TOKEN="$(gh auth token)" \

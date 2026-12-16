@@ -34,6 +34,11 @@
           },
           {
             "type": "mrkdwn",
+            "text": "*TruffleHog (verified secrets)*\n:white_check_mark: No verified secret in the history.",
+            "verbatim": true
+          },
+          {
+            "type": "mrkdwn",
             "text": "*Dependabot queue*\n:warning: 4 open pull requests, the oldest 9 days old.",
             "verbatim": true
           },

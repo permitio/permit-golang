@@ -2,7 +2,7 @@
   "message": "security",
   "case": "alert",
   "channel": "security",
-  "when": "A manual run found a govulncheck finding to fix, a HIGH Trivy finding, a verified secret and a tag that the release rules did not publish.",
+  "when": "The scan found a govulncheck finding to fix, a HIGH Trivy finding, a verified secret and a tag that the release rules did not publish.",
   "payload": {
     "text": ":rotating_light: Security alert: security scan of permitio/permit-golang (master): 1 govulncheck finding to fix; 1 HIGH/CRITICAL Trivy finding; 1 verified secret; 1 tag that the release rules did not publish; 2 govulncheck findings in the standard library or accepted.",
     "blocks": [

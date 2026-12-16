@@ -267,10 +267,11 @@ const SCAN_ENV: CaseEnv = {
   SLACK_NOTICE: "scan",
   SUMMARY_DOWNLOAD: "success",
   SCAN_RESULT: "success",
-  TRUFFLEHOG: "skip",
   HISTORY_EXIT: "0",
   HISTORY_FINDINGS: "0",
   HISTORY_NEW: "0",
+  VERIFIED_EXIT: "0",
+  VERIFIED: "0",
   LOCATIONS_POST: "skipped",
   DEPENDABOT_OPEN: "0",
   DEPENDABOT_OLDEST_DAYS: "",
@@ -649,13 +650,11 @@ export const MESSAGES: readonly PreviewMessage[] = [
       {
         case: "alert",
         when:
-          "A manual run found a govulncheck finding to fix, a HIGH Trivy finding, a verified " +
-          "secret and a tag that the release rules did not publish.",
+          "The scan found a govulncheck finding to fix, a HIGH Trivy finding, a verified secret " +
+          "and a tag that the release rules did not publish.",
         files: { SECURITY_SUMMARY: FINDINGS },
         env: {
-          GITHUB_EVENT_NAME: "workflow_dispatch",
           SCAN_RESULT: "failure",
-          TRUFFLEHOG: "run",
           VERIFIED_EXIT: "1",
           VERIFIED: "1",
           LOCATIONS_POST: "success",
@@ -679,9 +678,9 @@ export const MESSAGES: readonly PreviewMessage[] = [
       {
         case: "parts-failed",
         when:
-          "Parts did not complete: a tree's scan, the history scan, the Dependabot queue, " +
-          "the post of where the secrets are, the tag watchdog, which was cancelled, and the " +
-          "check for newer releases.",
+          "Parts did not complete: a tree's scan, the history scan, TruffleHog, the " +
+          "Dependabot queue, the post of where the secrets are, the tag watchdog, which was " +
+          "cancelled, and the check for newer releases.",
         files: { SECURITY_SUMMARY: PARTS_FAILED },
         env: {
           NEWER_RELEASES: NO_FILE,
@@ -689,6 +688,8 @@ export const MESSAGES: readonly PreviewMessage[] = [
           HISTORY_EXIT: "2",
           HISTORY_FINDINGS: "",
           HISTORY_NEW: "",
+          VERIFIED_EXIT: "2",
+          VERIFIED: "",
           LOCATIONS_POST: "failure",
           DEPENDABOT_OPEN: "",
           TAG_WATCHDOG_RESULT: "cancelled",
@@ -705,6 +706,8 @@ export const MESSAGES: readonly PreviewMessage[] = [
           HISTORY_EXIT: "",
           HISTORY_FINDINGS: "",
           HISTORY_NEW: "",
+          VERIFIED_EXIT: "",
+          VERIFIED: "",
           LOCATIONS_POST: "",
           DEPENDABOT_OPEN: "",
           TAG_WATCHDOG_RESULT: "cancelled",

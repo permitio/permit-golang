@@ -33,7 +33,8 @@
 #   dependabot-alerts   only when DEPENDABOT_ALERTS_TOKEN is set: the open Dependabot alerts, read
 #                       with gh api; the log prints their count only
 #   history-secrets     gitleaks over the full history of a bare mirror of the repository
-#   verified-secrets    with --trufflehog run only: TruffleHog --results=verified over the mirror
+#   verified-secrets    with --trufflehog run only, as in CI: TruffleHog --results=verified over
+#                       the mirror
 #
 # vuln.sh --prepare builds govulncheck, vulnscan and secreport, installs Trivy and prepares the
 # ceiling for the first four. The history scan writes its own gitleaks configuration, the rules of

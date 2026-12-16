@@ -51,7 +51,7 @@ function cleanRun(summary: SecuritySummary = clean): ScanRun {
     context: CONTEXT,
     scan: { result: "success", download: "success", report: { state: "read", summary } },
     gitleaks: { exit: 0, findings: 0, new: 0 },
-    trufflehog: null,
+    trufflehog: { exit: 0, verified: 0 },
     locationsPost: "skipped",
     dependabotQueue: { open: 0, oldestDays: null },
     tagWatchdog: { result: "success", exit: 0, tags: [] },
@@ -446,6 +446,7 @@ describe("buildScanMessage", () => {
       ...cleanRun(),
       scan: { result: "failure", download: "failure", report: { state: "missing" } },
       gitleaks: { exit: null, findings: null, new: null },
+      trufflehog: { exit: null, verified: null },
     };
     assert.equal(anyScanned(run), false);
     const { payload } = message(run);
@@ -712,10 +713,11 @@ describe("main", () => {
     SLACK_NOTICE: "scan",
     SUMMARY_DOWNLOAD: "success",
     SCAN_RESULT: "success",
-    TRUFFLEHOG: "skip",
     HISTORY_EXIT: "0",
     HISTORY_FINDINGS: "0",
     HISTORY_NEW: "0",
+    VERIFIED_EXIT: "0",
+    VERIFIED: "0",
     LOCATIONS_POST: "skipped",
     DEPENDABOT_OPEN: "0",
     DEPENDABOT_OLDEST_DAYS: "",
@@ -748,13 +750,10 @@ describe("main", () => {
     ]);
   });
 
-  it("reads TruffleHog's part when the scan ran it, and the alerts when it read them", async () => {
+  it("reads TruffleHog's part of a scheduled run, and the alerts when it read them", async () => {
     const { io, recorded } = recordingIo({
       ...scanEnv,
       SECURITY_SUMMARY: join(TESTDATA, "clean.json"),
-      TRUFFLEHOG: "run",
-      VERIFIED_EXIT: "0",
-      VERIFIED: "0",
       ALERTS_EXIT: "1",
       ALERTS: "2",
     });
@@ -762,6 +761,25 @@ describe("main", () => {
     const text = allText(posted(recorded)[0]!);
     assert.match(text, /\*TruffleHog \(verified secrets\)\*\n:white_check_mark:/);
     assert.match(text, /\*Dependabot alerts\*\n:large_orange_diamond: 2 open alerts/);
+  });
+
+  it("alerts when TruffleHog verified a secret or left no result on a schedule", async () => {
+    for (const [env, alert] of [
+      [{ VERIFIED_EXIT: "1", VERIFIED: "1", LOCATIONS_POST: "success" }, "1 verified secret"],
+      [{ VERIFIED_EXIT: "2", VERIFIED: "" }, "a TruffleHog scan that did not complete"],
+      [{ VERIFIED_EXIT: "", VERIFIED: "" }, "a TruffleHog scan that did not complete"],
+    ] as const) {
+      const { io, recorded } = recordingIo({
+        ...scanEnv,
+        ...env,
+        SECURITY_SUMMARY: join(TESTDATA, "clean.json"),
+        SCAN_RESULT: "failure",
+      });
+      assert.equal(await main(io), 0);
+      const text = posted(recorded)[0]?.text ?? "";
+      assert.match(text, /^:rotating_light: Security alert/);
+      includes(text, `: ${alert}.`);
+    }
   });
 
   it("fails on a count that is not a number", async () => {

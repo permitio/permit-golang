@@ -936,11 +936,11 @@ jobs:
   # master's floor, ceiling and tools/, the SDK's latest release as an application resolves it,
   # the open Dependabot alerts once DEPENDABOT_ALERTS_TOKEN is set, and the full history, and
   # writes the report to the job summary. Findings are reported and pass; a source that did not
-  # complete fails the job, and so does a secret that TruffleHog verified. TruffleHog runs only in
-  # a manual run. The job runs in the security-scan environment, which deploys only from master
-  # and holds DEPENDABOT_ALERTS_TOKEN, a token that can read the alerts, which the GITHUB_TOKEN
-  # cannot; the job's own token only checks out the repository. Only the step that runs the
-  # script gets the scan's secrets, and the script passes each to the one command that needs it.
+  # complete fails the job, and so does a secret in the history that TruffleHog verified. The job
+  # runs in the security-scan environment, which deploys only from master and holds
+  # DEPENDABOT_ALERTS_TOKEN, a token that can read the alerts, which the GITHUB_TOKEN cannot; the
+  # job's own token only checks out the repository. Only the step that runs the script gets the
+  # scan's secrets, and the script passes each to the one command that needs it.
   # The trees' results go to security-summary.json, an artifact, and the private sources, the
   # history, TruffleHog and the alerts, give their counts only, as outputs: the repository is
   # public, and anyone can download its artifacts. security-notify posts the result.
@@ -973,12 +973,11 @@ jobs:
       - name: Scan and report
         id: scan
         env:
-          TRUFFLEHOG: ${{ github.event_name == 'workflow_dispatch' && 'run' || 'skip' }}
           DEPENDABOT_ALERTS_TOKEN: ${{ secrets.DEPENDABOT_ALERTS_TOKEN }}
           GITLEAKS_HISTORY_ACCEPT_SHA256: ${{ secrets.GITLEAKS_HISTORY_ACCEPT_SHA256 }}
           SECURITY_SUMMARY: ${{ runner.temp }}/security-summary.json
           LOCATIONS_FILE: ${{ runner.temp }}/locations.txt
-        run: .github/scripts/security-scan.sh --trufflehog "$TRUFFLEHOG"
+        run: .github/scripts/security-scan.sh --trufflehog run
       - name: Upload the summary of the trees
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
@@ -1058,8 +1057,8 @@ jobs:
   # .github/scripts/security-slack.ts posts the scan's result to the security channel,
   # PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL: an alert, a notice, or nothing when every part ran
   # and found nothing. Its parts are govulncheck and Trivy per tree, from security-summary.json;
-  # the history's counts, TruffleHog's in a manual run, and the open Dependabot alerts once the
-  # scan reads them, from security-scan's outputs; how the post of where the secrets are ended;
+  # the counts of the history and of TruffleHog, and the open Dependabot alerts once the scan
+  # reads them, from security-scan's outputs; how the post of where the secrets are ended;
   # the open Dependabot pull requests, which dependabot-queue.sh counts with the job's token; the
   # tag watchdog's result; and the newer releases, at least 7 days old, of go.mod's toolchain, the
   # test legs' Go releases, the release binaries and .nvmrc, which newer-releases.sh finds with
@@ -1127,7 +1126,6 @@ jobs:
           SECURITY_SUMMARY: ${{ runner.temp }}/summary/security-summary.json
           SUMMARY_DOWNLOAD: ${{ steps.download.outcome }}
           SCAN_RESULT: ${{ needs.security-scan.result }}
-          TRUFFLEHOG: ${{ github.event_name == 'workflow_dispatch' && 'run' || 'skip' }}
           HISTORY_EXIT: ${{ needs.security-scan.outputs.history_exit }}
           HISTORY_FINDINGS: ${{ needs.security-scan.outputs.history_findings }}
           HISTORY_NEW: ${{ needs.security-scan.outputs.history_new }}

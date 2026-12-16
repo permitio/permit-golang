@@ -3019,8 +3019,10 @@ unset leaves the field out, `models.Null[string]()` sends null, which v1 could n
 clears the description or leaves the set without a parent, and `models.Some("...")` sends the
 value, also an empty description, as v1's `SetDescription("")` did. An empty name is left out, and
 so are nil conditions, while an empty map that is not nil sends `{}`, in place of the set's
-conditions. An update is sent again after a 500, 502, 503 or 504 reply or a failed connection, as
-sending it twice sets the same fields.
+conditions. Do not empty the conditions of a user set to take access away: the API can refuse it,
+and when it takes it, the users who matched keep their access, so give the set a condition that they
+do not match instead. An update is sent again after a 500, 502, 503 or 504 reply or a failed
+connection, as sending it twice sets the same fields.
 
 <a id="M-condition-sets-6"></a>
 ### M-condition-sets-6: ConditionSets.Delete of a set that is gone returns nil

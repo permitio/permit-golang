@@ -293,6 +293,37 @@ github.com/permitio/permit-golang/v2/tools/cmd/releasecheck TestWatchdogPrintsTa
 github.com/permitio/permit-golang/v2/tools/cmd/releasecheck TestRepositoryAcceptedTags
 github.com/permitio/permit-golang/v2/tools/cmd/releasecheck TestLanes
 github.com/permitio/permit-golang/v2/tools/cmd/releasecheck TestLanesDidNotRun
+
+github.com/permitio/permit-golang/v2/tools/cmd/scratchenvs TestRetryAfter
+github.com/permitio/permit-golang/v2/tools/cmd/scratchenvs TestAPIURL
+github.com/permitio/permit-golang/v2/tools/cmd/scratchenvs TestDidNotRun
+github.com/permitio/permit-golang/v2/tools/cmd/scratchenvs TestExcerpt
+github.com/permitio/permit-golang/v2/tools/cmd/scratchenvs TestSleep
+github.com/permitio/permit-golang/v2/tools/cmd/scratchenvs TestDelete
+github.com/permitio/permit-golang/v2/tools/cmd/scratchenvs TestDeleteFoundByKeyAfterItsDelete
+github.com/permitio/permit-golang/v2/tools/cmd/scratchenvs TestDeleteRetries
+github.com/permitio/permit-golang/v2/tools/cmd/scratchenvs TestDeleteGivesUp
+github.com/permitio/permit-golang/v2/tools/cmd/scratchenvs TestDeleteSummaryFails
+github.com/permitio/permit-golang/v2/tools/cmd/scratchenvs TestDeleteStillFound
+github.com/permitio/permit-golang/v2/tools/cmd/scratchenvs TestDeleteFails
+github.com/permitio/permit-golang/v2/tools/cmd/scratchenvs TestDeleteByKey
+github.com/permitio/permit-golang/v2/tools/cmd/scratchenvs TestDeleteAnotherRecordedKey
+github.com/permitio/permit-golang/v2/tools/cmd/scratchenvs TestDeleteNothingCreated
+github.com/permitio/permit-golang/v2/tools/cmd/scratchenvs TestDeleteDidNotRun
+github.com/permitio/permit-golang/v2/tools/cmd/scratchenvs TestDeleteFollowsNoRedirect
+github.com/permitio/permit-golang/v2/tools/cmd/scratchenvs TestDeleteRedactsTheKey
+github.com/permitio/permit-golang/v2/tools/cmd/scratchenvs TestSweepLists
+github.com/permitio/permit-golang/v2/tools/cmd/scratchenvs TestSweepFindsNone
+github.com/permitio/permit-golang/v2/tools/cmd/scratchenvs TestSweepDeletes
+github.com/permitio/permit-golang/v2/tools/cmd/scratchenvs TestSweepNeedsTheVariable
+github.com/permitio/permit-golang/v2/tools/cmd/scratchenvs TestSweepLeaks
+github.com/permitio/permit-golang/v2/tools/cmd/scratchenvs TestSweepPages
+github.com/permitio/permit-golang/v2/tools/cmd/scratchenvs TestSweepDidNotRun
+github.com/permitio/permit-golang/v2/tools/cmd/scratchenvs TestSweepWriteFails
+github.com/permitio/permit-golang/v2/tools/cmd/scratchenvs TestCreatedAt
+github.com/permitio/permit-golang/v2/tools/cmd/scratchenvs TestSweepKey
+github.com/permitio/permit-golang/v2/tools/cmd/scratchenvs TestRepositorySweepKeyCoversCI
+
 github.com/permitio/permit-golang/v2/tools/scripts TestReleaseGitHubDraft
 github.com/permitio/permit-golang/v2/tools/scripts TestReleaseGitHubPublish
 github.com/permitio/permit-golang/v2/tools/scripts TestReleaseVerify

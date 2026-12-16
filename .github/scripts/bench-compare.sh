@@ -7,8 +7,8 @@
 #                        run's output, bench/bench.txt, which the report compares
 #   GITHUB_STEP_SUMMARY  the file that the job summary is written to
 #
-# Exit codes: 0 when benchreport found no regression; 1 when it found one, which the job posts
-# and does not gate on, or when it did not run, as benchreport exits 2 then.
+# Exit codes: 0 when benchreport found no regression, or found one, which the job posts and
+# does not gate on; 1 when it did not run, as benchreport exits 2 then.
 set -euo pipefail
 
 token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')

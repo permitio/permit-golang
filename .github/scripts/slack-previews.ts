@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { main as ciFailureMain, SECRET_NAME as CI_FAILURE_SECRET } from "./ci-failure-slack.ts";
+import { main as mutationMain, SECRET_NAME as MUTATION_SECRET } from "./mutation-slack.ts";
 import { runFailedStep } from "./run-failed-step.ts";
 import { type Io, type SlackPayload, validatePayload } from "./slack.ts";
 import { posted, recordingIo, RUNNER_ENV, WEBHOOK } from "./slack-testing.ts";
@@ -82,6 +83,30 @@ const SPECIAL =
   "<!channel> @here & *bold* _it_ ~s~ `code` |pipe| <https://evil.example|click> " +
   "\u202Ertl\u200B\nnext line \u{1F680}";
 const LONG_BRANCH = `feature/${"a-very-long-branch-name-".repeat(9)}${SPECIAL}`;
+// A path no case writes: a report that the job did not leave.
+const NO_FILE = join(TESTDATA, "no-such-report.txt");
+
+/** A module's section of what mutationgate prints. */
+function mutationModule(dir: string, verdict: string, notice: string): string {
+  return (
+    `### Mutation tests: \`${dir}\` (github.com/permitio/permit-golang/v2/${dir})\n\n` +
+    `**${verdict}**: ${notice}\n\nScope: every Go file of the packages in \`${dir}\`.\n\n`
+  );
+}
+
+function mutantsDetected(detected: number, ran: number, percent: string): string {
+  return `The tests detected ${detected} of the ${ran} mutants that ran: ${percent}%, ` +
+    "threshold 0%.";
+}
+
+const MUTATION_ROOT = mutationModule(".", "PASS", mutantsDetected(412, 448, "91.96"));
+const MUTATION_TOOLS = mutationModule("tools", "PASS", mutantsDetected(1873, 1990, "94.12"));
+const MUTATION_PASSED =
+  MUTATION_ROOT +
+  MUTATION_TOOLS +
+  mutationModule("tools/upgrade", "PASS", mutantsDetected(96, 101, "95.05")) +
+  mutationModule("skills/permit-golang-v2-migration", "PASS", mutantsDetected(77, 80, "96.25")) +
+  "mutationgate: PASS\n";
 
 // ---------------------------------------------------------------------------
 // The messages and their cases
@@ -134,6 +159,63 @@ export const MESSAGES: readonly PreviewMessage[] = [
           "The CI alert did not succeed, here because Node could not be set up, so the job's " +
           "last step posts this with bash, jq and curl.",
         main: runFailedStep({ file: "ci.yml", job: "notify-gate-failure" }),
+      },
+    ],
+  },
+  {
+    message: "mutation",
+    channel: "rnd",
+    secretName: MUTATION_SECRET,
+    main: mutationMain,
+    env: { GITHUB_EVENT_NAME: "schedule", MUTATION_RESULT: "success" },
+    cases: [
+      {
+        case: "passed",
+        when: "The weekly mutation tests ran in every module.",
+        files: { MUTATION_REPORT: MUTATION_PASSED },
+      },
+      {
+        case: "did-not-run",
+        when: "mutationgate could not measure a module, so the mutation (weekly) job failed.",
+        env: { MUTATION_RESULT: "failure" },
+        files: {
+          MUTATION_REPORT:
+            MUTATION_ROOT +
+            mutationModule("tools", "DID NOT RUN", "gremlins left 3 mutants unrun") +
+            "mutationgate: DID NOT RUN\n",
+        },
+      },
+      {
+        case: "no-report",
+        when: "The mutation (weekly) job failed before mutationgate ran, so it left no report.",
+        env: { MUTATION_RESULT: "failure", MUTATION_REPORT: NO_FILE },
+      },
+      {
+        case: "cancelled",
+        when: "The run was cancelled after mutationgate passed.",
+        env: { MUTATION_RESULT: "cancelled" },
+        files: { MUTATION_REPORT: MUTATION_PASSED },
+      },
+      {
+        case: "worst-case",
+        when:
+          "A test of the limits, not a real run: a long branch name and notices with special " +
+          "characters.",
+        env: { MUTATION_RESULT: "failure", GITHUB_REF_NAME: LONG_BRANCH },
+        files: {
+          MUTATION_REPORT:
+            mutationModule(`a/${"long-directory/".repeat(8)}`, "DID NOT RUN", SPECIAL) +
+            mutationModule("tools", "DID NOT RUN", `${SPECIAL.replaceAll("\n", " ")} `.repeat(20)) +
+            "mutationgate: DID NOT RUN\n",
+        },
+      },
+      {
+        case: "fallback",
+        when:
+          "The weekly mutation post did not succeed, here because Node could not be set up, so " +
+          "the job's last step posts this with bash, jq and curl.",
+        env: { MUTATION_RESULT: "failure" },
+        main: runFailedStep({ file: "ci.yml", job: "mutation-weekly-notify" }),
       },
     ],
   },

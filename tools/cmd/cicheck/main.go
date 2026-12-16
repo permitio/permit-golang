@@ -105,6 +105,10 @@
 //     ci.yml writes it: (!inputs.mode && (github.event_name == 'pull_request' ||
 //     github.event_name == 'push')) || inputs.mode == 'pr' || inputs.mode == 'release'. A job in
 //     PULL_REQUEST_JOBS has !inputs.mode && github.event_name == 'pull_request' instead.
+//   - A job of that workflow that posts to Slack with a script the result of the jobs it needs,
+//     other than CI, has the if: always() && (<if>), where <if> is the if: of each job it needs:
+//     it posts in the runs that select those jobs, a cancelled run included. The rules above for
+//     the list that the job is in check <if>.
 //   - The crons in on.schedule are exactly the values of the workflow env's <MODE>_CRON
 //     variables, each declared once.
 //   - .github/workflows/scratch-env-sweep.yml, when it exists, runs on a schedule and on
@@ -244,8 +248,8 @@ const (
 	// pullRequestIf is the if: of a job in PULL_REQUEST_JOBS, which runs on pull_request only.
 	pullRequestIf = "!inputs.mode && github.event_name == 'pull_request'"
 	// afterCIIf is the if: of a job that needs CI: it runs when CI did not pass on a push, the
-	// run cancelled included. A scheduled job posts its own result, and release.yml the
-	// release's.
+	// run cancelled included. The result of each scheduled job is posted, and release.yml posts
+	// the release's.
 	afterCIIf = "always() && !inputs.mode && github.event_name == 'push' && " +
 		"needs.ci.result != 'success'"
 	// e2eIf is the if: of a job in E2E_JOBS, an end-to-end job: it runs on a push, in the mode
@@ -398,6 +402,9 @@ var (
 	// startsWithAlways matches the if: of a step of a job that posts to Slack: always() alone,
 	// or before the step's own condition.
 	startsWithAlways = regexp.MustCompile(`^\$\{\{ always\(\)(?: && .+)? \}\}$`)
+	// resultIf matches the if: of a job of the CI workflow that posts to Slack the result of the
+	// jobs it needs, always() && (<their if:>), and captures their if:.
+	resultIf = regexp.MustCompile(`^always\(\) && \((.+)\)$`)
 )
 
 // cleanupCalls match the command lines that a step under if: always() may run: the removal of the
@@ -413,11 +420,10 @@ var cleanupCalls = []func(command string) bool{
 type workflowStep struct{ path, job, step string }
 
 // goNotifySteps are the steps that still post to Slack with the Go notify tool, until a Slack
-// script of .github/scripts replaces each: the weekly R&D checks of the CI workflow, the
-// release's check and the tag watchdog. Each may run notify under if: always() and with more
+// script of .github/scripts replaces each: weekly R&D checks of the CI workflow, the release's
+// check and the tag watchdog. Each may run notify under if: always() and with more
 // than maxRunLines command lines. Take a step out when a Slack script replaces it.
 var goNotifySteps = []workflowStep{
-	{path: ".github/workflows/ci.yml", job: "mutation-weekly", step: "Post the result"},
 	{path: ".github/workflows/ci.yml", job: "spec-drift", step: "Post the result"},
 	{path: ".github/workflows/ci.yml", job: "bench", step: "Post the result"},
 	{path: ".github/workflows/release.yml", job: "verify", step: "Post the result"},
@@ -1726,6 +1732,7 @@ func (c *checker) checkCI(w workflow, jobs []pair, env map[string]envVar) {
 			}
 		}
 	}
+	conds := c.jobConds(w.path, jobs, after)
 	if name, _ := scalar(field(ci.value, "name")); name != ciName {
 		c.add(w.path, ci.line, "job %s is named %q; name it %s, the check the ruleset requires",
 			ciJob, name, ciName)
@@ -1784,7 +1791,8 @@ func (c *checker) checkCI(w workflow, jobs []pair, env map[string]envVar) {
 		default:
 			scheduled[name] = true
 			c.checkScheduledJob(w.path, scheduledJob{
-				name: name, mode: mode, value: byID[name], advisory: advisory[name],
+				name: name, mode: mode, value: byID[name], cond: conds[name],
+				advisory: advisory[name],
 			}, env)
 		}
 	}
@@ -1819,9 +1827,46 @@ func (c *checker) checkCI(w workflow, jobs []pair, env map[string]envVar) {
 				"whose if: keeps it off this workflow's pull requests, which may come from forks",
 				job.key, e2eEnvironment)
 		default:
-			c.checkGateIf(w.path, job, pullRequest[job.key])
+			c.checkGateIf(w.path, job, conds[job.key], pullRequest[job.key])
 		}
 	}
+}
+
+// jobConds returns the if: of each job of the CI workflow, without a ${{ }} around it, for the
+// rules of the list each job is in. A job that posts to Slack the result of the jobs it needs,
+// other than CI, runs in the runs that select those jobs, a cancelled run included: its if: is
+// always() && (<their if:>), and the rules check their if:. after holds the jobs that need CI.
+func (c *checker) jobConds(path string, jobs []pair, after map[string]bool) map[string]string {
+	byID := map[string]*yaml.Node{}
+	for _, job := range jobs {
+		byID[job.key] = job.value
+	}
+	conds := map[string]string{}
+	for _, job := range jobs {
+		cond, _ := scalar(field(job.value, "if"))
+		conds[job.key] = expression(cond)
+		needs := items(field(job.value, "needs"))
+		posts := slackPosts(items(field(job.value, "steps")))
+		if after[job.key] || len(needs) == 0 || len(posts) == 0 {
+			continue
+		}
+		m := resultIf.FindStringSubmatch(conds[job.key])
+		if m == nil {
+			c.add(path, job.line, "job %s posts to Slack the result of the jobs it needs, so its "+
+				"if: must be always() && (<their if:>), to post in the runs that select them, a "+
+				"cancelled run included", job.key)
+			continue
+		}
+		conds[job.key] = m[1]
+		for _, need := range needs {
+			needCond, _ := scalar(field(byID[need.Value], "if"))
+			if want := expression(needCond); want != m[1] {
+				c.add(path, job.line, "job %s posts the result of job %s, so the if: inside its "+
+					"always() && (...) must be that job's: %s", job.key, need.Value, want)
+			}
+		}
+	}
+	return conds
 }
 
 // checkE2EJob checks a job in E2E_JOBS and returns its leg. Its env sets LEG to its leg, one of
@@ -2393,16 +2438,16 @@ func (c *checker) listedJobs(path string, line int, env *yaml.Node, list string,
 	return listed
 }
 
-// checkGateIf checks the if: of a job of the CI workflow outside SCHEDULED_JOBS: the if: of the
-// pull request checks, or the one of a job that runs on pull requests only.
-func (c *checker) checkGateIf(path string, job pair, pullRequestOnly bool) {
-	cond, _ := scalar(field(job.value, "if"))
+// checkGateIf checks the if: of a job of the CI workflow outside SCHEDULED_JOBS, cond as jobConds
+// returns it: the if: of the pull request checks, or the one of a job that runs on pull requests
+// only.
+func (c *checker) checkGateIf(path string, job pair, cond string, pullRequestOnly bool) {
 	want, where := gateIf, "is outside SCHEDULED_JOBS and PULL_REQUEST_JOBS"
 	if pullRequestOnly {
 		want, where = pullRequestIf, "is in PULL_REQUEST_JOBS"
 	}
 	switch {
-	case expression(cond) == want:
+	case cond == want:
 	case refersToSchedule.MatchString(cond):
 		c.add(path, job.line, "job %s's if: depends on the schedule; list it in "+
 			"SCHEDULED_JOBS as %s:<mode>, with the if: that rule describes", job.key, job.key)
@@ -2431,21 +2476,20 @@ func (c *checker) ciStepEnv(path string, ci pair) (*yaml.Node, int) {
 	return nil, 0
 }
 
-// scheduledJob is a job in SCHEDULED_JOBS: its id, its mode, the job, and whether ADVISORY_JOBS
-// names it too.
+// scheduledJob is a job in SCHEDULED_JOBS: its id, its mode, the job, its if: as jobConds
+// returns it, and whether ADVISORY_JOBS names it too.
 type scheduledJob struct {
-	name, mode string
-	value      *yaml.Node
-	advisory   bool
+	name, mode, cond string
+	value            *yaml.Node
+	advisory         bool
 }
 
 // checkScheduledJob checks that a job in SCHEDULED_JOBS runs on one declared cron and one mode,
 // and on a push too only when it is in ADVISORY_JOBS: no pull request runs such a job before the
 // push, so its failure must not fail CI on master.
 func (c *checker) checkScheduledJob(path string, job scheduledJob, env map[string]envVar) {
-	name, mode := job.name, job.mode
+	name, mode, cond := job.name, job.mode, job.cond
 	condNode := field(job.value, "if")
-	cond, _ := scalar(condNode)
 	line := 0
 	if condNode != nil {
 		line = condNode.Line
@@ -2458,10 +2502,10 @@ func (c *checker) checkScheduledJob(path string, job scheduledJob, env map[strin
 			"(!inputs.mode && (github.event_name == 'push' || github.event.schedule == '<%s>')) "+
 			"|| inputs.mode == '%s'", cronVar, mode)
 	}
-	m := scheduledIf.FindStringSubmatch(expression(cond))
+	m := scheduledIf.FindStringSubmatch(cond)
 	onPush := false
 	if m == nil {
-		m = scheduledPushIf.FindStringSubmatch(expression(cond))
+		m = scheduledPushIf.FindStringSubmatch(cond)
 		onPush = m != nil
 	}
 	if m == nil {

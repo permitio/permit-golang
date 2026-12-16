@@ -688,7 +688,8 @@ requires: it fails unless every job it needs succeeded, or was not selected for 
 | `api-surface` | Pull requests only: checks that `MIGRATION.md` covers the v1 API while the base is v1, and otherwise fails on a breaking change to the API without the `breaking` label; see [Public surface and migration](#public-surface-and-migration). |
 | `release-dryrun` | Pull requests only: the checks of a release that need no release, on the pull request's head, through `.github/scripts/release-dryrun.sh`, offline. It never tags, creates a release or reads a secret; see [Checking a release](#checking-a-release). |
 | `prek-upstream` | Weekly: runs every hook with prek's built-in versions of the pre-commit-hooks hooks and with the upstream hooks (`PREK_NO_FAST_PATH=1`), and fails when they report a hook differently. |
-| `mutation (weekly)` | Weekly: mutation tests of every Go file of both modules, of `tools/upgrade` and of `skills/permit-golang-v2-migration`, with no threshold; it reports the efficacy in the job summary, posts each module's efficacy and count of mutants that lived to Slack, and fails only when the run does not complete or its result cannot be posted. |
+| `mutation (weekly)` | Weekly: mutation tests of every Go file of both modules, of `tools/upgrade` and of `skills/permit-golang-v2-migration`, with no threshold; it reports the efficacy in the job summary, uploads what mutationgate printed as the artifact `mutation-report`, and fails only when the run does not complete. |
+| `mutation-weekly-notify` | After `mutation (weekly)`, whatever its result: posts each module's efficacy and count of mutants that lived to Slack, or that the tests did not complete and why, with `.github/scripts/mutation-slack.ts`; see [Slack messages](#slack-messages). |
 | `security-scan` | Twice a week: the scheduled security scan, posted to Slack; see [Scheduled scans and alerts](#scheduled-scans-and-alerts). |
 | `tag-watchdog` | Twice a week: calls `.github/workflows/tag-watchdog.yml`, which checks that the release rules published every version tag, and posts a finding to Slack; see [Tags created by hand](#tags-created-by-hand). |
 | `digest` | Weekly: the security digest, posted to Slack; see [Scheduled scans and alerts](#scheduled-scans-and-alerts). |
@@ -752,13 +753,17 @@ that. Give the job the
 - a job in `E2E_JOBS`:
   `(!inputs.mode && github.event_name == 'push') || inputs.mode == 'e2e' || inputs.mode == 'release'`.
   A job of `ci.yml` in the `integration` environment must be in `E2E_JOBS`, so that no pull
-  request of `ci.yml`, which may come from a fork, runs it.
+  request of `ci.yml`, which may come from a fork, runs it;
+- a job that posts to Slack the result of the job it needs, such as `mutation-weekly-notify`:
+  `always() && (<if>)`, where `<if>` is the `if:` of that job, so that it posts in the runs that
+  select that job, a cancelled run included. It is in the lists that job is in, and the rule of
+  those lists checks `<if>`.
 
 A job that needs `CI` runs after it, so `CI` does not need it; only `notify-gate-failure` does,
 and its `if:` is
 `always() && !inputs.mode && github.event_name == 'push' && needs.ci.result != 'success'`,
-so that it posts after a cancelled run too. A scheduled job posts its own result, and a failed
-scheduled run is red in Actions; `release.yml` posts the failure of a release.
+so that it posts after a cancelled run too. The result of each scheduled job is posted, and a
+failed scheduled run is red in Actions; `release.yml` posts the failure of a release.
 
 When you add or remove a git hook, change `EXPECTED_HOOKS`.
 
@@ -1078,16 +1083,15 @@ post names the owner and the day, 7 days on, by which a pull request must fix it
 | `security-scan` | Mondays and Thursdays (`SECURITY_CRON`), and in a manual run with the mode `security` | `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` |
 | `tag-watchdog` | A push of a tag `v*`, Mondays and Thursdays, and in the mode `security`, when a tag was not published by the release rules or the check did not run | `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` |
 | `digest` | Mondays (`WEEKLY_CRON`), and in the mode `weekly` | `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` |
-| `mutation (weekly)` | Mondays, and in the mode `weekly` | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
+| `mutation-weekly-notify` | After `mutation (weekly)`: Mondays, and in the mode `weekly` | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 | `spec-drift` | Mondays, and in the mode `weekly` | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 | `bench` | A push to `master`, Mondays and the mode `weekly`, when the benchmarks regressed or their report did not complete | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 | `notify-gate-failure` | After `CI`, when it did not pass on a push to `master`, such as when `e2e` failed or the run was cancelled; in a release, the `notify-failure` job of `release.yml` posts the failure instead | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 
-`notify-gate-failure` posts with a Slack script, as [Slack messages](#slack-messages) says. Each
-other post starts with one line, `<repo> <check>: <result>. <details>. <run URL>`, which
-`tools/cmd/notify` writes and posts; the security scan and the digest put their report under it,
-and the weekly mutation tests give each module's efficacy and count of mutants that lived as the
-details. notify escapes the line for Slack, and does not follow a redirect or print the webhook.
+`notify-gate-failure` and `mutation-weekly-notify` post with a Slack script, as
+[Slack messages](#slack-messages) says. Each other post starts with one line,
+`<repo> <check>: <result>. <details>. <run URL>`, which `tools/cmd/notify` writes and posts; the
+security scan and the digest put their report under it. notify escapes the line for Slack, and does not follow a redirect or print the webhook.
 Without the webhook secret it prints a warning and exits 0; when Slack does not accept the post,
 it exits 1 and the job fails. Only the step that posts gets the webhook, and only the step that
 reads the alerts gets their token; no pull request job reads a secret.
@@ -1155,8 +1159,9 @@ The scan needs these settings, which a maintainer makes before its first run on 
 - the organization secrets `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` and
   `PERMITIO_RND_SLACK_WEBHOOK_URL`, the incoming webhooks of the security channel and of the
   channel for releases, failures, the weekly mutation report, spec drift and benchmark
-  regressions, which the organization shares with this repository. The steps that post read
-  them as `SECURITY_SLACK_WEBHOOK_URL` and `SLACK_WEBHOOK_URL`, the names that notify reads;
+  regressions, which the organization shares with this repository. The steps that post with
+  notify read them as `SECURITY_SLACK_WEBHOOK_URL` and `SLACK_WEBHOOK_URL`, the names that notify
+  reads, and the Slack scripts read them by their own names;
 - the environment `security-scan`, which deploys only from `master`, with two secrets:
   `DEPENDABOT_ALERTS_TOKEN`, a fine-grained token that can read this repository's Dependabot
   alerts and nothing else, and `GITLEAKS_HISTORY_ACCEPT_SHA256`, once the secrets of the findings
@@ -1202,8 +1207,17 @@ command line or body is wrong. `go -C tools doc ./cmd/notify` describes it.
 
 ### Slack messages
 
-The scripts in `.github/scripts` whose names end in `-slack.ts` word and post Slack messages: for
-now `ci-failure-slack.ts`, which `notify-gate-failure` runs. Each reads its inputs from its step's
+The scripts in `.github/scripts` whose names end in `-slack.ts` word and post Slack messages:
+
+| Script | Job of `ci.yml` that runs it | What it posts |
+| --- | --- | --- |
+| `ci-failure-slack.ts` | `notify-gate-failure` | That `CI` failed, was cancelled or did not run on a push to `master`. |
+| `mutation-slack.ts` | `mutation-weekly-notify` | Each module's efficacy and count of mutants that lived, from the report of `mutation (weekly)`; or that the tests did not complete, and why. |
+
+A job that posts the result of another job needs that job, runs whatever its result, and reads
+that job's report from an artifact it uploads, or from its outputs. It downloads the artifact
+with `continue-on-error`: a job that stopped before it wrote its report leaves none, and the
+script says so. Each script reads its inputs from its step's
 environment and builds its message with `slack.ts`, which escapes every value from the run, such as
 a branch name, so that it can neither ping, link nor format itself, checks the message with
 `validatePayload`, and posts it to the webhook that its secret holds, only when that is an

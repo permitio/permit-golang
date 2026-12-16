@@ -1,0 +1,44 @@
+{
+  "message": "mutation",
+  "case": "cancelled",
+  "channel": "rnd",
+  "when": "The run was cancelled after mutationgate passed.",
+  "payload": {
+    "text": ":rotating_light: permitio/permit-golang: the weekly mutation tests did not complete.",
+    "blocks": [
+      {
+        "type": "header",
+        "text": {
+          "type": "plain_text",
+          "text": ":rotating_light: Weekly mutation tests did not complete: permitio/permit-golang",
+          "emoji": true
+        }
+      },
+      {
+        "type": "section",
+        "text": {
+          "type": "mrkdwn",
+          "text": ":x: *The weekly mutation tests did not complete* (the mutation (weekly) job was cancelled). mutationgate passed, and then the job was cancelled; the job's log says why. Each module:"
+        }
+      },
+      {
+        "type": "section",
+        "text": {
+          "type": "mrkdwn",
+          "text": "• the root module: 91.96%, 36 of 448 mutants lived\n• `tools`: 94.12%, 117 of 1990 mutants lived\n• `tools/upgrade`: 95.05%, 5 of 101 mutants lived\n• `skills/permit-golang-v2-migration`: 96.25%, 3 of 80 mutants lived"
+        }
+      },
+      {
+        "type": "context",
+        "elements": [
+          {
+            "type": "mrkdwn",
+            "text": "Branch `master` · Commit <https://github.com/permitio/permit-golang/commit/0123456789abcdef0123456789abcdef01234567|0123456> · <https://github.com/permitio/permit-golang/actions/runs/42|View the run>"
+          }
+        ]
+      }
+    ],
+    "unfurl_links": false,
+    "unfurl_media": false
+  }
+}

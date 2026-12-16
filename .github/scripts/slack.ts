@@ -2,6 +2,8 @@
 // through runStep, which checks each one with validatePayload before it posts:
 // - ci-failure-slack.ts: that CI did not pass on a push to master, in ci.yml's
 //   notify-gate-failure job.
+// - mutation-slack.ts: the weekly mutation tests' efficacy by module, in ci.yml's
+//   mutation-weekly-notify job.
 // slack-previews.ts runs each of them over its cases. The one post not made here is the last
 // step of each job that posts, in bash, which says the run failed when the script's post did
 // not succeed; run-failed-step.ts runs it for the tests and the previews. Node 24 runs those
@@ -10,6 +12,8 @@
 //
 // The webhook is never printed: only an https://hooks.slack.com/services/ URL with no
 // user, password or port is posted to, and an error names the secret, never its value.
+
+import { readFile } from "node:fs/promises";
 
 export const SLACK_TIMEOUT_MS = 10_000;
 const SLACK_ATTEMPTS = 3;
@@ -481,6 +485,23 @@ export function optionalCount(env: Env, name: string): number | null {
     throw new InputError(`${name} is not a number.`);
   }
   return value === "" ? null : Number(value);
+}
+
+/**
+ * The text of the report file whose path the variable `name` holds, or null when there is no
+ * such file, as when the job that writes it stopped before it did. The variable must be set.
+ */
+export async function readReport(env: Env, name: string): Promise<string | null> {
+  const path = required(env, name);
+  try {
+    return await readFile(path, "utf8");
+  } catch (error) {
+    const code = error instanceof Error && "code" in error ? String(error.code) : "unknown";
+    if (code === "ENOENT") {
+      return null;
+    }
+    throw new InputError(`${name} names a file that cannot be read (${code}).`);
+  }
 }
 
 export function parseHttps(raw: string): URL | null {

@@ -333,3 +333,91 @@ func TestCheckSlackPosts(t *testing.T) {
 
 // notWrappedMessage is the start of the finding for a run: that does not stop workflow commands.
 const notWrappedMessage = "run: does not start with the three lines that stop workflow commands"
+
+// TestCheckSlackResultJob checks the if: of a job of the CI workflow that posts to Slack the result
+// of a job it needs, other than CI: always() && (<that job's if:>), whose inner if: the rules of
+// the job's list check.
+func TestCheckSlackResultJob(t *testing.T) {
+	const (
+		weeklyIf = "(!inputs.mode && github.event.schedule == '0 1 * * 1') || " +
+			"inputs.mode == 'weekly'"
+		resultIf  = "    if: always() && (" + weeklyIf + ")\n"
+		scheduled = "SCHEDULED_JOBS: weekly:weekly weekly-notify:weekly"
+		resultJob = "  weekly-notify:\n    needs: weekly\n" + resultIf +
+			"    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n" +
+			slackCheckout + slackPost + fallback
+	)
+	withResultJob := func(from, to string) []change {
+		return []change{
+			{file: ciYML, to: validWorkflow + strings.Replace(resultJob, from, to, 1)},
+			{file: slackScript, to: "process.exitCode = 0;\n"},
+			inCI("needs: [test, weekly]", "needs: [test, weekly, weekly-notify]"),
+			inCI("EXPECTED_JOBS: 2", "EXPECTED_JOBS: 3"),
+			inCI("SCHEDULED_JOBS: weekly:weekly", scheduled),
+		}
+	}
+	tests := []checkCase{
+		{
+			name: "a job that posts the result of a scheduled job", changes: withResultJob("", ""),
+			wantExit: exitPassed,
+		},
+		{
+			name:     "a job that posts the result of a scheduled job without always()",
+			changes:  withResultJob(resultIf, "    if: "+weeklyIf+"\n"),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: .github/workflows/ci.yml:75: job weekly-notify posts to Slack the " +
+					"result of the jobs it needs, so its if: must be always() && (<their if:>), " +
+					"to post in the runs that select them, a cancelled run included\n",
+			},
+		},
+		{
+			name: "a job that posts the result of a scheduled job, on a push too",
+			changes: append(withResultJob(resultIf, "    if: always() && ((!inputs.mode && "+
+				"(github.event_name == 'push' || github.event.schedule == '0 1 * * 1')) || "+
+				"inputs.mode == 'weekly')\n"),
+				inCI("ADVISORY_JOBS: \"\"", "ADVISORY_JOBS: weekly-notify")),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: .github/workflows/ci.yml:75: job weekly-notify posts the result of job " +
+					"weekly, so the if: inside its always() && (...) must be that job's: " +
+					weeklyIf + "\n",
+			},
+		},
+		{
+			name: "a job of the CI workflow that posts to Slack and needs no job",
+			changes: append(withResultJob("    needs: weekly\n"+resultIf, "    if: >-\n"+
+				"      (!inputs.mode && (github.event_name == 'pull_request' || "+
+				"github.event_name == 'push'))\n      || inputs.mode == 'pr' || "+
+				"inputs.mode == 'release'\n"),
+				inCI(scheduled, "SCHEDULED_JOBS: weekly:weekly")),
+			wantExit: exitPassed,
+		},
+		{
+			name: "a job that posts the result of a scheduled job, outside SCHEDULED_JOBS",
+			changes: append(withResultJob("", ""), inCI(
+				scheduled, "SCHEDULED_JOBS: weekly:weekly")),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: .github/workflows/ci.yml:75: job weekly-notify's if: depends on the " +
+					"schedule; list it in SCHEDULED_JOBS as weekly-notify:<mode>",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			workflows := writeRepository(t, withChanges(t, tt.changes))
+
+			exit, stdout, _ := runCicheck(t, "-workflows", workflows)
+
+			if exit != tt.wantExit {
+				t.Errorf("exit = %d, want %d; stdout:\n%s", exit, tt.wantExit, stdout)
+			}
+			for _, want := range tt.wantStdout {
+				if !strings.Contains(stdout, want) {
+					t.Errorf("stdout does not contain %q:\n%s", want, stdout)
+				}
+			}
+		})
+	}
+}

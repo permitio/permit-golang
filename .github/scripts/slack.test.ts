@@ -1,5 +1,8 @@
 // Tests for slack.ts: `node --test .github/scripts/slack.test.ts`.
 import assert from "node:assert/strict";
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 
 import { posted, recordingIo, RUNNER_ENV, WEBHOOK } from "./slack-testing.ts";
@@ -13,6 +16,7 @@ import {
   JOB_RESULTS,
   parseWebhookUrl,
   postToSlack,
+  readReport,
   runContext,
   runStep,
   section,
@@ -499,6 +503,32 @@ describe("runContext", () => {
       assert.throws(() => runContext({ ...RUNNER_ENV, [name]: value }), InputError);
     });
   }
+});
+
+describe("readReport", async () => {
+  // Under the system's temporary directory, which the system clears.
+  const dir = await mkdtemp(join(tmpdir(), "slack-test-"));
+  const report = join(dir, "report.txt");
+  await writeFile(report, "line one\nmutationgate: PASS\n");
+
+  it("reads the file that the variable names", async () => {
+    assert.equal(await readReport({ REPORT: report }, "REPORT"), "line one\nmutationgate: PASS\n");
+  });
+
+  it("gives null when there is no such file", async () => {
+    assert.equal(await readReport({ REPORT: join(dir, "missing.txt") }, "REPORT"), null);
+  });
+
+  it("throws an InputError when the variable is not set", async () => {
+    await assert.rejects(readReport({}, "REPORT"), new InputError("REPORT is not set."));
+  });
+
+  it("throws an InputError, naming the variable, when the file cannot be read", async () => {
+    await assert.rejects(
+      readReport({ REPORT: dir }, "REPORT"),
+      new InputError("REPORT names a file that cannot be read (EISDIR)."),
+    );
+  });
 });
 
 describe("runStep", () => {

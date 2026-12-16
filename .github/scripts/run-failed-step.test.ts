@@ -17,6 +17,12 @@ const POSTING_JOBS = [
     resultOf: "The CI job",
     result: "CI_RESULT",
   },
+  {
+    posting: { file: "ci.yml", job: "mutation-weekly-notify" },
+    secret: "PERMITIO_RND_SLACK_WEBHOOK_URL",
+    resultOf: "The mutation (weekly) job",
+    result: "MUTATION_RESULT",
+  },
 ] as const;
 
 const BASE_ENV = {

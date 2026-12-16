@@ -67,11 +67,9 @@ func (e *PathError) Error() string {
 //
 // It returns a *PathError when a value is empty; when it is . or ..; and, after those checks,
 // when it holds a /, a ?, a #, a %, a backslash, a byte under 0x20 or 0x7F, with the rule
-// [validate.PathSegmentUnsendable], as no escaping keeps such a value in one segment on the way
-// to the API: the API decodes an escaped / before it routes a request, and the PDP container
-// forwards the path that it decoded, so that an escaped ?, # or % cuts or splits it. It returns
-// an error when route is not a route template or values has another number of values than route
-// has placeholders.
+// [validate.PathSegmentUnsendable], as no escaping keeps such a value in one segment through
+// every server on the way to the API. It returns an error when route is not a route template or
+// values has another number of values than route has placeholders.
 func Path(route string, values ...string) (string, error) {
 	names, err := Placeholders(route)
 	if err != nil {

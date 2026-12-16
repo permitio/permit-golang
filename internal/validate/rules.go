@@ -388,15 +388,13 @@ var (
 	}
 
 	// PathSegmentUnsendable rejects a path parameter with a character that no escaping keeps in
-	// one segment on the way to the API: the API decodes an escaped / before it routes a request,
-	// the PDP container forwards the path that it decoded, so that an escaped ?, # or % cuts or
-	// splits it, a server may read a backslash as a /, and an ASCII control character is dropped
-	// or fails the request.
+	// one segment through every server on the way to the API, so that the request may not name
+	// the object that the call meant.
 	PathSegmentUnsendable = Rule{
 		ID: "path.segment.unsendable",
 		Message: "the path parameter holds a /, a ?, a #, a %, a backslash or an ASCII control " +
-			"character, which cannot be sent as one segment of the path, so the request would " +
-			"reach another route or object; pass the key or ID as the API returns it, not " +
+			"character, which cannot be sent as one segment of the path, so the request may not " +
+			"name the object that the call meant; pass the key or ID as the API returns it, not " +
 			"percent-encoded",
 	}
 

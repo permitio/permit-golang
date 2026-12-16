@@ -50,7 +50,7 @@ path.instance-id.detailed the instance is detailed, which names the route of the
 path.segment.characters the key or ID holds a character other than a letter, a digit or one of | @ + - . _, which could make the request name another object; pass the key of the object, or its ID when its key holds another character
 path.segment.dot the path parameter is . or .., which would change the route; pass the key or ID of the object
 path.segment.empty the path parameter is empty; pass the key or ID of the object
-path.segment.unsendable the path parameter holds a /, a ?, a #, a %, a backslash or an ASCII control character, which cannot be sent as one segment of the path, so the request would reach another route or object; pass the key or ID as the API returns it, not percent-encoded
+path.segment.unsendable the path parameter holds a /, a ?, a #, a %, a backslash or an ASCII control character, which cannot be sent as one segment of the path, so the request may not name the object that the call meant; pass the key or ID as the API returns it, not percent-encoded
 proxy-config.auth-mechanism.mismatch the auth mechanism names another branch of the secret than the one that it sets; leave AuthMechanism empty to send the mechanism of that branch, or set the branch that it names
 proxy-config.secret.many the secret sets more than one of Basic, Bearer and Headers; set only the one of the proxy config's auth mechanism
 proxy-config.secret.none the secret holds no credential: it sets none of Basic, Bearer and Headers, or the one that it sets is empty or has an empty value; set the one of the proxy config's auth mechanism, with values that are not empty

@@ -94,14 +94,6 @@ func collect[T any](t *testing.T, seq iter.Seq2[T, error]) ([]T, []error) {
 	return items, errs
 }
 
-// counted ranges over seq, as collect does, and returns the number of items and the errors that
-// it yields, for the tests of iterators of any type of item.
-func counted[T any](t *testing.T, seq iter.Seq2[T, error]) (int, []error) {
-	t.Helper()
-	items, errs := collect(t, seq)
-	return len(items), errs
-}
-
 // queries returns the query of each request that server received, in order.
 func queries(server *mockpermit.Server) []string {
 	var got []string

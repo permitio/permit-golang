@@ -115,8 +115,8 @@ func TestWriteFileSharesTheLock(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		syscall.ForkLock.RUnlock()
-		<-done
-		t.Fatal("WriteFile waited while another reader held syscall.ForkLock")
+		t.Fatalf("WriteFile waited while another reader held syscall.ForkLock, then returned %v",
+			<-done)
 	}
 }
 
@@ -129,15 +129,15 @@ func TestWriteFileWaitsWhileAProcessStarts(t *testing.T) {
 	done := make(chan error, 1)
 	syscall.ForkLock.Lock()
 	go func() { done <- execfile.WriteFile(name, []byte("#!/bin/sh\n"), 0o700) }()
-	returned := false
 	select {
-	case <-done:
-		returned = true
+	case err := <-done:
+		syscall.ForkLock.Unlock()
+		t.Fatalf("WriteFile returned %v while a process was starting", err)
 	case <-time.After(100 * time.Millisecond):
 	}
 	_, statErr := os.Stat(name)
 	syscall.ForkLock.Unlock()
-	if returned || !errors.Is(statErr, fs.ErrNotExist) {
+	if !errors.Is(statErr, fs.ErrNotExist) {
 		t.Fatalf("WriteFile wrote %s while a process was starting (stat: %v)", name, statErr)
 	}
 	if err := <-done; err != nil {

@@ -391,7 +391,10 @@ func TestConditionSetsAllYieldsAnErrorOnce(t *testing.T) {
 		t.Errorf("All yielded %d sets and the errors %v, want 30 and one error that matches "+
 			"ErrForbidden", len(items), errs)
 	}
-	for range seq {
+	for _, err := range seq {
+		if err != nil {
+			t.Errorf("another loop began with the error %v, want a set", err)
+		}
 		break
 	}
 	want := []string{

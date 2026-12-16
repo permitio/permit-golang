@@ -350,6 +350,11 @@ tokens and stops after a page without one, and yields an error for a token that 
 At the time of this release, the PDP container and the cloud PDP answer each search on one page,
 without a next token, and read neither the token nor the number of results of the request.
 
+At the time of this release, a search of subjects in the PDP container finds the users whom a role
+allows. It finds a user whom only an attribute-based rule allows only when the request's `Context`
+holds the key `enable_abac_authorized_users` with the value `true`. Permit leaves the key off by
+default, as it makes the PDP do much more work.
+
 At the time of this release, both PDPs answer the searches of resources and of actions from the
 roles of the subject on resource instances. A search of resources returns every instance of the
 type on which the subject has a role, whatever the action of the request, so ask `Evaluation` or

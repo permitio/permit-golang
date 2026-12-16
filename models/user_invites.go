@@ -155,10 +155,10 @@ type ElementsUserInviteRead struct {
 	ResourceInstanceID string `json:"resource_instance_id"`
 }
 
-// ElementsUserInviteApprove is the approval of a user invite: the email address and the key of
-// the invited user, as the invite holds them, and the attributes of the user. Each field is
-// required, and the request always holds it: UserInvitesService.Approve of the root package sends
-// {} for nil Attributes.
+// ElementsUserInviteApprove is the approval of a user invite: the email address of the invited
+// user, as the invite holds it, the key that the approval gives the user, and the attributes of
+// the user. Each field is required, and the request always holds it: UserInvitesService.Approve
+// of the root package sends {} for nil Attributes.
 type ElementsUserInviteApprove struct {
 	// Email is the email address of the invited user. The API's documentation says that the API
 	// answers 400 when it is not the email address of the invite.

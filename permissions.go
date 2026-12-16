@@ -390,6 +390,10 @@ const (
 // does: default unless [WithDefaultTenant] or [WithoutDefaultTenant] changes it. With
 // [WithDecisionContext], the call carries a context that the policy reads.
 //
+// At the time of this release, the PDP container lists a user whom only an attribute-based rule
+// allows only when that context holds the key enable_abac_authorized_users with the value true.
+// Permit leaves the key off by default, as it makes the PDP do much more work.
+//
 // AuthorizedUsers sends one request, POST /authorized_users, to the PDP at the PDP URL,
 // [WithPDPURL]: the PDP container and the cloud PDP both serve it. It needs an environment-level
 // API key. The call changes nothing, so it sends its request again as [Client.Check] does.

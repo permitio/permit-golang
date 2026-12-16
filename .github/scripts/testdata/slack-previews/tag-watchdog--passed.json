@@ -1,0 +1,7 @@
+{
+  "message": "tag-watchdog",
+  "case": "passed",
+  "channel": "security",
+  "when": "The watchdog passed, which the job's if: never runs the script for, so nothing is posted if it does.",
+  "payload": null
+}

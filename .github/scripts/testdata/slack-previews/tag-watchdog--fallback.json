@@ -1,0 +1,37 @@
+{
+  "message": "tag-watchdog",
+  "case": "fallback",
+  "channel": "security",
+  "when": "The tag watchdog alert did not succeed, here because Node could not be set up, so the job's last step posts this with bash, jq and curl.",
+  "payload": {
+    "text": ":rotating_light: Security alert: the tag watchdog failed",
+    "blocks": [
+      {
+        "type": "header",
+        "text": {
+          "type": "plain_text",
+          "text": ":rotating_light: Security alert: the tag watchdog failed",
+          "emoji": true
+        }
+      },
+      {
+        "type": "section",
+        "text": {
+          "type": "mrkdwn",
+          "text": "The tag watchdog of permitio/permit-golang (v2.1.0) could not post its result. The watchdog job failed."
+        }
+      },
+      {
+        "type": "context",
+        "elements": [
+          {
+            "type": "mrkdwn",
+            "text": "<https://github.com/permitio/permit-golang/actions/runs/42|View the run>"
+          }
+        ]
+      }
+    ],
+    "unfurl_links": false,
+    "unfurl_media": false
+  }
+}

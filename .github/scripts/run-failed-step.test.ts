@@ -47,6 +47,12 @@ const POSTING_JOBS = [
     resultOf: "The publish job",
     result: "PUBLISH_RESULT",
   },
+  {
+    posting: { file: "tag-watchdog.yml", job: "notify" },
+    secret: "PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL",
+    resultOf: "The watchdog job",
+    result: "WATCHDOG_RESULT",
+  },
 ] as const;
 
 const BASE_ENV = {

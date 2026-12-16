@@ -32,6 +32,7 @@ import {
 } from "./security-slack.ts";
 import { type Io, type SlackPayload, validatePayload } from "./slack.ts";
 import { posted, recordingIo, RUNNER_ENV, WEBHOOK } from "./slack-testing.ts";
+import { main as watchdogMain, SECRET_NAME as WATCHDOG_SECRET } from "./tag-watchdog-slack.ts";
 
 const TESTDATA = join(import.meta.dirname, "testdata");
 export const PREVIEWS_DIR = join(TESTDATA, "slack-previews");
@@ -788,6 +789,67 @@ export const MESSAGES: readonly PreviewMessage[] = [
           "The release post did not succeed, here because Node could not be set up, so the " +
           "job's last step posts this with bash, jq and curl.",
         main: runFailedStep({ file: "release.yml", job: "notify" }),
+      },
+    ],
+  },
+  {
+    message: "tag-watchdog",
+    channel: "security",
+    secretName: WATCHDOG_SECRET,
+    main: watchdogMain,
+    env: {
+      GITHUB_EVENT_NAME: "push",
+      GITHUB_REF_NAME: "v2.1.0",
+      WATCHDOG_RESULT: "failure",
+      CHECK_EXIT: "1",
+      TAGS: "v2.1.0",
+    },
+    cases: [
+      {
+        case: "found",
+        when:
+          "A push of a tag started the watchdog, which found a tag that the release rules did " +
+          "not publish.",
+      },
+      {
+        case: "not-checked",
+        when:
+          "The watchdog could not read or check the tags, the releases, the runs or the " +
+          "attestations.",
+        env: { CHECK_EXIT: "2", TAGS: "" },
+      },
+      {
+        case: "cancelled",
+        when: "The watchdog job was cancelled before releasecheck ended.",
+        env: { WATCHDOG_RESULT: "cancelled", CHECK_EXIT: "", TAGS: "" },
+      },
+      {
+        case: "passed",
+        when:
+          "The watchdog passed, which the job's if: never runs the script for, so nothing is " +
+          "posted if it does.",
+        env: { WATCHDOG_RESULT: "success", CHECK_EXIT: "0", TAGS: "" },
+      },
+      {
+        case: "worst-case",
+        when:
+          "A test of the limits, not a real run: a tag with special characters, more tags than " +
+          "the message names, and a long pushed tag.",
+        env: {
+          GITHUB_REF_NAME: LONG_BRANCH,
+          // The tags output is separated by spaces, so no tag holds one.
+          TAGS: [
+            SPECIAL.replaceAll(/\s+/g, ""),
+            ...Array.from({ length: 12 }, (_, n) => `v0.0.${n}`),
+          ].join(" "),
+        },
+      },
+      {
+        case: "fallback",
+        when:
+          "The tag watchdog alert did not succeed, here because Node could not be set up, so " +
+          "the job's last step posts this with bash, jq and curl.",
+        main: runFailedStep({ file: "tag-watchdog.yml", job: "notify" }),
       },
     ],
   },

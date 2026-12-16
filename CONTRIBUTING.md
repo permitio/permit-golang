@@ -1087,7 +1087,7 @@ post names the owner and the day, 7 days on, by which a pull request must fix it
 | --- | --- | --- |
 | `security-notify` | Mondays and Thursdays (`SECURITY_CRON`), and in a manual run with the mode `security`, after `security-scan` and `tag-watchdog`, unless every part ran and found nothing | `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` |
 | `security-scan` | When it fails: where each verified secret and new finding in the history is, from inside the job | `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` |
-| `tag-watchdog` | A push of a tag `v*`, when a tag was not published by the release rules or the check did not run; in `ci.yml`, `security-notify` posts its result | `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` |
+| `tag-watchdog-notify` of `tag-watchdog.yml` | A push of a tag `v*`, after its `tag-watchdog` job, when a tag was not published by the release rules or the check did not complete, the run cancelled included; in `ci.yml`, `security-notify` posts the watchdog's result | `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` |
 | `digest` | Mondays (`WEEKLY_CRON`), and in the mode `weekly` | `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` |
 | `mutation-weekly-notify` | After `mutation (weekly)`: Mondays, and in the mode `weekly` | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 | `spec-drift-notify` | After `spec-drift`: Mondays, and in the mode `weekly` | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
@@ -1095,7 +1095,7 @@ post names the owner and the day, 7 days on, by which a pull request must fix it
 | `notify-gate-failure` | After `CI`, when it did not pass on a push to `master`, such as when `e2e` failed or the run was cancelled; in a release, the `notify` job of `release.yml` posts the release's result instead | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 
 `notify-gate-failure`, `mutation-weekly-notify`, `spec-drift-notify`, `bench-notify`,
-`security-notify` and `security-scan` post with a Slack script, as
+`security-notify`, `security-scan` and `tag-watchdog-notify` post with a Slack script, as
 [Slack messages](#slack-messages) says. Each other post starts with one line,
 `<repo> <check>: <result>. <details>. <run URL>`, which `tools/cmd/notify` writes and posts; the
 digest puts its report under it. notify escapes the line for Slack, and does not follow a redirect or print the webhook.
@@ -1239,7 +1239,8 @@ command line or body is wrong. `go -C tools doc ./cmd/notify` describes it.
 
 ### Slack messages
 
-The scripts in `.github/scripts` whose names end in `-slack.ts` word and post Slack messages:
+The scripts in `.github/scripts` whose names end in `-slack.ts` word and post Slack messages,
+each from a job of `ci.yml` unless the table names another workflow:
 
 | Script | Job that runs it | What it posts |
 | --- | --- | --- |
@@ -1249,6 +1250,7 @@ The scripts in `.github/scripts` whose names end in `-slack.ts` word and post Sl
 | `bench-slack.ts` | `bench-notify` | Each regression that benchreport lists, from the report of `bench`; or that the report did not complete, and why. A report without a regression posts nothing. |
 | `security-slack.ts` | `security-notify`, and `security-scan` from inside the job | The security scan's results: an alert, a notice, or nothing when every part ran and found nothing; and, when `security-scan` fails, where each verified secret and new finding in the history is. |
 | `release-slack.ts` | `notify` of `release.yml` | The release, with its links and whether it is the Latest release or a release candidate, when every job passed; otherwise that it failed, how each job ended, and why `verify` did not pass. |
+| `tag-watchdog-slack.ts` | `tag-watchdog-notify` of `tag-watchdog.yml` | On a push of a tag, the tags that the release rules did not publish, or that the check did not complete and why. |
 
 A job that posts the result of another job needs that job, runs whatever its result, and reads
 that job's report from an artifact it uploads, or from its outputs. It downloads the artifact
@@ -2693,8 +2695,9 @@ published before these rules, v0 and v1 up to v1.2.8, each at its commit.
 
 On a finding, or when it could not read or check the tags, the releases, the runs or the
 attestations, it fails. In CI's run, its result is a part of the message that `security-notify`
-posts to `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL`; a run on a push of a tag posts there
-itself. As `draft`
+posts to `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL`; on a push of a tag, the workflow's job
+`tag-watchdog-notify` posts there, with `.github/scripts/tag-watchdog-slack.ts`, the tags that
+the release rules did not publish, or that the check did not complete. As `draft`
 attests the zip before `publish` creates the tag, a v2 tag that a release run published has its
 attestation, even when `verify` failed after it; for a v2 tag without one, when a run of
 `release.yml` for it completed, the watchdog names that run and its conclusion. After a tag

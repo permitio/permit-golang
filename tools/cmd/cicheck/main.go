@@ -55,10 +55,9 @@
 //     id: of the step that starts the PDP, so the PDP's spec is checked whatever the tests did.
 //   - A job or a step whose if: contains always() runs after a cancelled run too, so only these
 //     may use it: the CI job, a job that needs CI, a job that posts to Slack with a script and
-//     each of its steps, a step that runs a cleanup command of cleanupCalls, and a step of
-//     goNotifySteps that runs the Go notify tool. cleanupCalls and goNotifySteps are named lists
+//     each of its steps, and a step that runs a cleanup command of cleanupCalls, a named list
 //     beside the rule.
-//   - A step of inJobPosts, a named list beside goNotifySteps, posts from inside the job that did
+//   - A step of inJobPosts, a named list beside cleanupCalls, posts from inside the job that did
 //     the work, as what it posts must not leave that job: where a secret is. A job whose Slack
 //     steps are all such steps is not a job that posts to Slack, for the rules below: it does
 //     not run under always() and has no "Post that the run failed" step, so a cancelled scan
@@ -147,8 +146,7 @@
 //     step of a job that posts to Slack, "Post that the run failed", which prints only its own
 //     notices and errors, and no tool output.
 //   - A run: that stops workflow commands has at most 8 command lines after its three stop
-//     lines, except in a step of goNotifySteps that runs the Go notify tool; longer logic moves
-//     into a script of .github/scripts with a test.
+//     lines; longer logic moves into a script of .github/scripts with a test.
 //   - Every multi-line GITHUB_OUTPUT or GITHUB_ENV value, written as name<<delimiter in a run:
 //     or a script, takes its delimiter from a variable, so it can be random.
 //   - Every concurrency group starts with a literal prefix, and no workflow's prefix starts
@@ -410,8 +408,6 @@ var (
 	// scratchenvsDelete matches a command line that runs the delete command of the scratch
 	// environment tool, built to a binary or run with go run.
 	scratchenvsDelete = regexp.MustCompile(`(?:^|[\s/])scratchenvs"?\s+delete(?:\s|$)`)
-	// notifyCall matches a command line that runs the Go notify tool, which posts to Slack.
-	notifyCall = regexp.MustCompile(`^"?(?:[^\s"]*/)?notify"?\s`)
 	// slackScriptCall matches a run: that runs a Slack script of .github/scripts with node, and
 	// captures the script's name.
 	slackScriptCall = regexp.MustCompile(`\bnode \.github/scripts/([\w-]+-slack\.ts)\b`)
@@ -443,14 +439,6 @@ var inJobPosts = []workflowStep{
 		path: ".github/workflows/ci.yml", job: "security-scan",
 		step: "Post where the secrets are to Slack",
 	},
-}
-
-// goNotifySteps are the steps that still post to Slack with the Go notify tool, until a Slack
-// script of .github/scripts replaces each: the tag watchdog's. Each may run notify under
-// if: always() and with more than maxRunLines command lines. Take a step out when a Slack script
-// replaces it.
-var goNotifySteps = []workflowStep{
-	{path: ".github/workflows/tag-watchdog.yml", job: "watchdog", step: "Post the result"},
 }
 
 // pullRequestLanes are the workflows that run on pull requests outside the CI workflow, so
@@ -1620,16 +1608,6 @@ func (s jobStep) runsFailedPost() bool {
 	return s.postsToSlack && s.last && name == runFailedName
 }
 
-// postsWithNotify reports whether the step is one of goNotifySteps and runs the Go notify tool.
-func (s jobStep) postsWithNotify(path string) bool {
-	name, _ := scalar(field(s.step, "name"))
-	if !slices.Contains(goNotifySteps, workflowStep{path: path, job: s.job.key, step: name}) {
-		return false
-	}
-	script, _ := scalar(field(s.step, "run"))
-	return slices.ContainsFunc(commandLines(script), notifyCall.MatchString)
-}
-
 // checkStep checks a step's uses: and run:.
 func (c *checker) checkStep(w workflow, s jobStep, env map[string]envVar,
 	scripts map[string]string,
@@ -1663,7 +1641,7 @@ func (c *checker) checkStep(w workflow, s jobStep, env map[string]envVar,
 			"the variable")
 	}
 	if !s.runsFailedPost() {
-		c.checkStopCommands(w.path, runNode.Line, script, scripts, s.postsWithNotify(w.path))
+		c.checkStopCommands(w.path, runNode.Line, script, scripts)
 	}
 	for line := range strings.SplitSeq(script, "\n") {
 		c.checkHeredoc(w.path, runNode.Line, line)
@@ -1754,18 +1732,16 @@ func matrixValues(job *yaml.Node, key string) []*yaml.Node {
 }
 
 // checkStopCommands checks that a run: stops workflow commands itself, or only calls scripts
-// that do. postsWithNotify is set for a step of goNotifySteps that runs the Go notify tool.
+// that do.
 func (c *checker) checkStopCommands(path string, line int, script string,
-	scripts map[string]string, postsWithNotify bool,
+	scripts map[string]string,
 ) {
 	commands := commandLines(script)
 	if len(commands) == 0 {
 		return
 	}
 	if stopsCommands(commands) {
-		if !postsWithNotify {
-			c.checkRunLength(path, line, commands[stopLineCount:])
-		}
+		c.checkRunLength(path, line, commands[stopLineCount:])
 		return
 	}
 	for _, command := range commands {
@@ -1800,8 +1776,8 @@ func (c *checker) checkRunLength(path string, line int, body []string) {
 // stopLineCount is the number of lines that start a run: block and stop workflow commands.
 const stopLineCount = 3
 
-// maxRunLines is the most command lines a run: block may hold after its stop lines, unless it is
-// a step of goNotifySteps. Longer logic moves into a script of .github/scripts with a test.
+// maxRunLines is the most command lines a run: block may hold after its stop lines. Longer logic
+// moves into a script of .github/scripts with a test.
 const maxRunLines = 8
 
 // stopsCommands reports whether the command lines of a run: start with the three lines that stop
@@ -2352,11 +2328,10 @@ func (c *checker) checkAlwaysJob(path string, job pair, postsToSlack bool) {
 
 // checkAlwaysStep checks that a step under if: always() runs a cleanup command or posts to Slack,
 // the two things that must run after a cancelled run: it is a step of a job that posts to Slack
-// with a script, or of goNotifySteps. Any other step uses if: !cancelled().
+// with a script. Any other step uses if: !cancelled().
 func (c *checker) checkAlwaysStep(path string, s jobStep) {
 	cond, _ := scalar(field(s.step, "if"))
-	if !strings.Contains(expression(cond), "always()") || s.postsToSlack ||
-		s.postsWithNotify(path) {
+	if !strings.Contains(expression(cond), "always()") || s.postsToSlack {
 		return
 	}
 	script, _ := scalar(field(s.step, "run"))

@@ -1070,7 +1070,7 @@ github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestAPIDiff
 github.com/permitio/permit-golang/v2/tools/cmd/apisurface TestReleaseDidNotRun
 github.com/permitio/permit-golang/v2/tools/scripts TestScriptsFindTheirRootByLink
 
-github.com/permitio/permit-golang/v2/tools/cmd/cicheck TestCheckE2E
+github.com/permitio/permit-golang/v2/tools/cmd/cicheck TestCheckCalls
 github.com/permitio/permit-golang/v2/tools/cmd/cicheck TestCheckSecrets
 github.com/permitio/permit-golang/v2/tools/cmd/cicheck TestCheckSweep
 github.com/permitio/permit-golang/v2/tools/scripts TestE2EEnvCreate
@@ -1136,3 +1136,6 @@ github.com/permitio/permit-golang/v2/tools/cmd/cicheck TestCheckStopCommands
 github.com/permitio/permit-golang/v2/tools/cmd/cicheck TestCheckUntrackedFiles
 github.com/permitio/permit-golang/v2/tools/cmd/cicheck TestCheckFirstStage
 github.com/permitio/permit-golang/v2/tools/scripts TestPrekInstall
+github.com/permitio/permit-golang/v2/tools/cmd/cicheck TestCheckScheduled
+github.com/permitio/permit-golang/v2/tools/cmd/cicheck TestRepositoryReleaseCheckNames
+github.com/permitio/permit-golang/v2/tools/scripts TestCIAggregateNoKey

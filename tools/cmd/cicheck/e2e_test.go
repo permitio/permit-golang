@@ -6,48 +6,33 @@ import (
 	"testing"
 )
 
-// e2eJobs are the end-to-end jobs of the three legs, for the end of ci.yml, and lane is the pull
-// request lane that calls them. Both follow every rule.
-var (
-	//go:embed testdata/e2e-jobs.yml
-	e2eJobs string
-	//go:embed testdata/e2e-pr.yml
-	lane string
-)
+// e2eJobs are the end-to-end jobs of the three legs, for the end of ci.yml. They follow every rule.
+//
+//go:embed testdata/e2e-jobs.yml
+var e2eJobs string
 
 const (
-	laneFile   = ".github/workflows/e2e-pr.yml"
 	calledFile = ".github/workflows/called.yml"
 	// key is a read of the key of the CI project, the one secret of the end-to-end jobs.
 	key = "${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}"
 	// passKey passes the key to a call of the CI workflow.
 	passKey = "    secrets:\n      PERMITIO_SDK_CI_PROJECT_API_KEY: " + key + "\n"
-	// checks is the list of the jobs that check on a pull request what a scheduled job checks.
-	checks = "PULL_REQUEST_CHECKS: weekly:test"
 	// testEnv is the last line of the env of a step of the job test of ci.yml.
 	testEnv = "          GO_VERSION: ${{ env[matrix.go] }}\n"
 )
 
-// withE2E returns the changes that add e2eJobs and the pull request lane, followed by changes.
+// withE2E returns the changes that add e2eJobs, followed by changes.
 func withE2E(changes ...change) []change {
 	return append([]change{
 		{file: ciYML, to: validWorkflow + e2eJobs},
-		inCI("needs: [format, test, weekly]",
-			"needs: [format, test, weekly, e2e, e2e-latest, e2e-cloudpdp]"),
-		inCI("EXPECTED_JOBS: 3", "EXPECTED_JOBS: 6"),
+		inCI("needs: [format, test]", "needs: [format, test, e2e, e2e-latest, e2e-cloudpdp]"),
+		inCI("EXPECTED_JOBS: 2", "EXPECTED_JOBS: 5"),
 		inCI(`ADVISORY_JOBS: ""`, "E2E_JOBS: e2e e2e-latest e2e-cloudpdp\n"+
 			"          ADVISORY_JOBS: e2e-latest e2e-cloudpdp"),
-		inCI(checks, checks+" e2e:test e2e-latest:test e2e-cloudpdp:test"),
-		inCI(weeklyEnv, weeklyEnv+"  PDP_TAG: permitio/pdp-v2:0.9.17\n"),
+		inCI(goEnv, goEnv+"  PDP_TAG: permitio/pdp-v2:0.9.17\n"),
 		{file: ".github/scripts/e2e-env.sh", to: validScript},
 		{file: ".github/scripts/pdp-up.sh", to: validScript},
-		{file: laneFile, to: lane},
 	}, changes...)
-}
-
-// inLane replaces from with to in the pull request lane.
-func inLane(from, to string) change {
-	return change{file: laneFile, from: from, to: to}
 }
 
 // release is a release workflow that calls CI in the mode release, with more after the call.
@@ -56,45 +41,46 @@ func release(more string) change {
 		"    with:\n      mode: release\n"+more)
 }
 
-// TestCheckE2E checks the rules of the pull request lane outside the CI workflow, and of the jobs
-// that call the CI workflow.
-func TestCheckE2E(t *testing.T) {
+// TestCheckCalls checks the rules of the jobs that call a workflow, and that no workflow but the CI
+// one runs on pull requests.
+func TestCheckCalls(t *testing.T) {
 	t.Parallel()
 	const (
-		laneIf = "if: must be github.event.pull_request.head.repo.full_name == github.repository " +
-			"&& github.actor != 'dependabot[bot]'"
-		laneCheckMsg = ": the ruleset requires the check e2e / CI"
-		laneJobs     = "jobs:\n  e2e:\n"
-		shortJob     = "    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n"
-		wrapStep     = "    steps:\n      - run: .github/scripts/wrap.sh\n"
-		outsideCI    = "runs on pull_request outside the CI workflow, so outside the check CI"
+		shortJob  = "    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n"
+		wrapStep  = "    steps:\n      - run: .github/scripts/wrap.sh\n"
+		outsideCI = "runs on pull_request outside the CI workflow, so outside the check CI, the " +
+			"one check that the ruleset requires"
 	)
 	// testAsks makes the job test of ci.yml ask for two permissions.
 	testAsks := inCI("    timeout-minutes: 10\n    strategy:", "    timeout-minutes: 10\n"+
 		"    permissions:\n      contents: read\n      pull-requests: write\n    strategy:")
 	checkRepositories(t, []checkCase{
-		{name: "the end-to-end jobs and the pull request lane", changes: withE2E()},
+		{name: "the end-to-end jobs", changes: withE2E()},
 		{
 			// GitHub matches the names of secrets in any case.
-			name: "calls that grant what CI asks for and pass the key in lower case, one unnamed",
-			changes: withE2E(testAsks, inLane("permissions: {}\n", "permissions: write-all\n"),
-				inLane("    name: e2e\n", ""),
+			name: "a call that grants what CI asks for and passes the key in lower case",
+			changes: withE2E(testAsks,
 				release("    permissions:\n      contents: write\n      pull-requests: write\n"+
 					"    secrets:\n      permitio_sdk_ci_project_api_key: "+
 					"${{ secrets['permitio_sdk_ci_project_api_key'] }}\n")),
 		},
 		{
+			name:    "a call that grants every permission",
+			changes: withE2E(testAsks, release("    permissions: write-all\n"+passKey)),
+		},
+		{
 			name: "calls that do not grant a permission that CI asks for",
 			changes: withE2E(testAsks,
-				inLane("      mode: e2e\n", "      mode: e2e\n    permissions:\n"+
-					"      pull-requests: read\n"),
-				release(passKey),
+				release("    permissions:\n      pull-requests: read\n"+passKey+
+					"  again:\n    uses: ./.github/workflows/ci.yml\n    with:\n"+
+					"      mode: release\n"+passKey),
 				change{file: releaseYML, from: "permissions: {}\n", to: "permissions: read-all\n"}),
 			findings: []wantFinding{
-				{"  e2e:", "job e2e calls ./.github/workflows/ci.yml, whose job test asks for " +
-					"contents: read, which job e2e does not grant; GitHub refuses to start the"},
-				{"  e2e:", "job test asks for pull-requests: write, which job e2e does not grant"},
+				{"  gates:", "job gates calls ./.github/workflows/ci.yml, whose job test asks " +
+					"for contents: read, which job gates does not grant; GitHub refuses to start"},
 				{"  gates:", "job test asks for pull-requests: write, which job gates does not " +
+					"grant"},
+				{"  again:", "job test asks for pull-requests: write, which job again does not " +
 					"grant"},
 			},
 		},
@@ -111,49 +97,6 @@ func TestCheckE2E(t *testing.T) {
 					"directory holds no such workflow"},
 				{"  y:", "job y calls ./.github/workflows/called.yml, whose job z asks for " +
 					"contents: read, which job y does not grant"},
-			},
-		},
-		{
-			name: "the pull request lane for forks and in the mode pr",
-			changes: withE2E(
-				inLane("github.event.pull_request.head.repo.full_name == github.repository &&", ""),
-				inLane("      mode: e2e\n", "      mode: pr\n")),
-			findings: []wantFinding{
-				{"  e2e:", "job e2e of the pull request lane can read secrets, so its " + laneIf},
-				{"  e2e:", "job e2e of the pull request lane calls ./.github/workflows/ci.yml " +
-					"with mode: pr; pass mode: e2e, so that the called run is the end-to-end jobs"},
-				{"  e2e:", "job e2e passes the secret PERMITIO_SDK_CI_PROJECT_API_KEY to " +
-					"./.github/workflows/ci.yml in the mode pr, which runs no end-to-end job"},
-			},
-		},
-		{
-			name: "jobs of the lane in an environment or with a secret, without its if:",
-			changes: withE2E(change{
-				file: laneFile,
-				to: lane + "  one:\n    environment: release\n" + shortJob + wrapStep +
-					"  two:\n    environment:\n      name: release\n" + shortJob + wrapStep +
-					"  three:\n" + shortJob + wrapStep +
-					"        env:\n          A: ${{ secrets.A }}\n",
-			}),
-			findings: []wantFinding{
-				{"  one:", "job one of the pull request lane can read secrets, so its " + laneIf},
-				{"  two:", "job two of the pull request lane can read secrets, so its " + laneIf},
-				{"  three:", "job three of the pull request lane can read secrets, so its " +
-					laneIf},
-			},
-		},
-		{
-			name:    "the pull request lane with another id of its job",
-			changes: withE2E(inLane(laneJobs, "jobs:\n  live:\n")),
-			findings: []wantFinding{
-				{laneFile, "has no job e2e" + laneCheckMsg},
-			},
-		},
-		{
-			name:    "the pull request lane with another name of its job",
-			changes: withE2E(inLane("    name: e2e\n", "    name: live\n")),
-			findings: []wantFinding{
-				{"    name: live", "job e2e is named \"live\"" + laneCheckMsg},
 			},
 		},
 		{
@@ -251,16 +194,16 @@ func TestCheckSecrets(t *testing.T) {
 		{
 			name: "what the workflow's on: and env: give every job",
 			changes: []change{
-				inCI("        options: [pr, weekly]\n",
-					"        options: [pr, weekly]\n        default: ${{ secrets.SLACK_TOKEN }}\n"),
-				inCI(weeklyEnv, weeklyEnv+"  A: "+key+"\n  B: ${{ vars.PERMIT_ENV }}\n"),
+				inScheduled("        options: [weekly]\n",
+					"        options: [weekly]\n        default: ${{ secrets.SLACK_TOKEN }}\n"),
+				inCI(goEnv, goEnv+"  A: "+key+"\n  B: ${{ vars.PERMIT_ENV }}\n"),
 			},
 			findings: []wantFinding{
-				{"        default: ", "the workflow's on: reads the secret SLACK_TOKEN" +
-					noWebhook},
 				{"  A: ", "the workflow's env: reads the secret " + keyName + ", which would " +
 					"reach every job of the workflow; read it in the env of a step of an"},
 				{"  B: ", "the workflow's env: reads vars.PERMIT_ENV, which no workflow may read"},
+				{"        default: ", "the workflow's on: reads the secret SLACK_TOKEN" +
+					noWebhook},
 			},
 		},
 		{
@@ -293,8 +236,8 @@ func TestCheckSecrets(t *testing.T) {
 					"  webhook:\n    uses: ./.github/workflows/called.yml\n"+
 					"    secrets:\n      A: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}\n"+
 					"  no-mode:\n    uses: ./.github/workflows/ci.yml\n"+passKey+
-					"  weekly:\n    uses: ./.github/workflows/ci.yml\n    with:\n"+
-					"      mode: weekly\n"+passKey),
+					"  nightly:\n    uses: ./.github/workflows/ci.yml\n    with:\n"+
+					"      mode: nightly\n"+passKey),
 			},
 			findings: []wantFinding{
 				{"          A: ", "job x" + notE2E + "E2E_JOBS of the CI workflow names; an " +
@@ -303,46 +246,49 @@ func TestCheckSecrets(t *testing.T) {
 					" to ./.github/workflows/called.yml; only the end-to-end jobs of the CI"},
 				{"  all:", "job all passes secrets: inherit to ./.github/workflows/called.yml, " +
 					"which gives each of its jobs every secret"},
-				{"  weekly:", "job weekly passes the secret " + keyName +
-					" to ./.github/workflows/ci.yml in the mode weekly, which runs no end-to-end"},
+				{"  no-mode:", "job no-mode calls ./.github/workflows/ci.yml in the mode \"\"; " +
+					"pass mode: release, the one mode that the CI workflow takes"},
+				{"  nightly:", "job nightly calls ./.github/workflows/ci.yml in the mode " +
+					"\"nightly\"; pass mode: release"},
 			},
 		},
 		{
-			name:    "calls of CI in the modes e2e and release without the key",
-			changes: withE2E(inLane(passKey, ""), release("")),
+			name:    "a call of CI without the key",
+			changes: withE2E(release("")),
 			findings: []wantFinding{
-				{"  e2e:", "job e2e calls ./.github/workflows/ci.yml in the mode e2e " +
-					withoutKey},
-				{"  gates:", "job gates calls ./.github/workflows/ci.yml in the mode release " +
-					withoutKey},
+				{"  gates:", "job gates calls ./.github/workflows/ci.yml " + withoutKey},
 			},
 		},
 		{
-			name: "calls of CI with the key and more, and with the name of the key as its value",
-			changes: withE2E(
-				inLane(key, "${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY || secrets.OTHER }}"),
-				release(strings.Replace(passKey, key, "secrets."+keyName, 1))),
+			name: "a call of CI with the key and more",
+			changes: withE2E(release(strings.Replace(passKey, key,
+				"${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY || secrets.OTHER }}", 1))),
 			findings: []wantFinding{
-				{"  e2e:", "in the mode e2e " + withoutKey},
-				{"secrets.OTHER", "job e2e passes " + keyName + " to ./.github/workflows/ci.yml"},
-				{"  gates:", "in the mode release " + withoutKey},
+				{"  gates:", "job gates calls ./.github/workflows/ci.yml " + withoutKey},
+				{"secrets.OTHER", "job gates passes " + keyName + " to ./.github/workflows/ci.yml"},
+			},
+		},
+		{
+			name:    "a call of CI with the name of the key as its value",
+			changes: withE2E(release(strings.Replace(passKey, key, "secrets."+keyName, 1))),
+			findings: []wantFinding{
+				{"  gates:", withoutKey},
 				{"      " + keyName, "job gates passes " + keyName +
 					" to ./.github/workflows/ci.yml as \"secrets." + keyName + "\"; pass " + key},
 			},
 		},
 		{
 			name: "a call of CI with the key as an input, another secret as the key, and a webhook",
-			changes: withE2E(inLane("      mode: e2e\n"+passKey, "      mode: e2e\n"+
-				"      key: "+key+"\n    secrets:\n"+
-				"      PERMITIO_SDK_CI_PROJECT_API_KEY: ${{ secrets.OTHER }}\n"+
+			changes: withE2E(release("      key: " + key + "\n    secrets:\n" +
+				"      PERMITIO_SDK_CI_PROJECT_API_KEY: ${{ secrets.OTHER }}\n" +
 				"      HOOK: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}\n")),
 			findings: []wantFinding{
-				{"  e2e:", "in the mode e2e " + withoutKey},
-				{"      key: ", "job e2e reads the secret " + keyName + " in its with:; pass " +
+				{"  gates:", withoutKey},
+				{"      key: ", "job gates reads the secret " + keyName + " in its with:; pass " +
 					keyName + " under secrets:, not as an input"},
-				{"secrets.OTHER", "job e2e passes " + keyName +
+				{"secrets.OTHER", "job gates passes " + keyName +
 					" to ./.github/workflows/ci.yml as \"${{ secrets.OTHER }}\"; pass " + key},
-				{"      HOOK: ", "job e2e passes the secret HOOK to " +
+				{"      HOOK: ", "job gates passes the secret HOOK to " +
 					"./.github/workflows/ci.yml; a call of the CI workflow passes only " + keyName},
 			},
 		},
@@ -384,12 +330,12 @@ func TestCheckE2ELegs(t *testing.T) {
 	}
 	checkRepositories(t, []checkCase{
 		{
-			name: "an end-to-end job with the if: of the pull request checks",
-			changes: withE2E(inCI("(!inputs.mode && github.event_name == 'push')",
-				"(!inputs.mode && github.event_name == 'pull_request')")),
+			name:    "an end-to-end job that a run of Dependabot starts, without a key",
+			changes: withE2E(inCI(" &&\n      github.actor != 'dependabot[bot]')", ")")),
 			findings: []wantFinding{
-				{"  e2e:", "job e2e is in E2E_JOBS, so its if: must be (!inputs.mode && " +
-					"github.event_name == 'push') || inputs.mode == 'e2e' || inputs.mode =="},
+				{"  e2e:", "job e2e is in E2E_JOBS, so its if: must be github.event_name != " +
+					"'pull_request' || (github.event.pull_request.head.repo.full_name == " +
+					"github.repository && github.actor != 'dependabot[bot]')"},
 			},
 		},
 		{

@@ -1,6 +1,6 @@
 // Posts the result of the weekly spec drift check to the R&D channel, through slack.ts: the
-// spec-drift-notify job of ci.yml runs `node .github/scripts/spec-drift-slack.ts` after the
-// spec-drift job, whatever its result, the run cancelled included. That job compares the
+// spec-drift-notify job of scheduled.yml runs `node .github/scripts/spec-drift-slack.ts` after
+// the spec-drift job, whatever its result, the run cancelled included. That job compares the
 // published specs and the container PDP's latest image with the snapshots in tools/specs
 // (tools/cmd/specsnap -check-live), checks the models against the live specs (the tests of
 // tools/drift), and uploads what each printed; this script words them.

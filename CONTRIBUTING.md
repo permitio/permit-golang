@@ -160,12 +160,13 @@ or `advisory.txt` of `tools/e2e` lists it, as their headers say. To cover a meth
 3. Add the subtest to `.github/required-tests.txt`, and to `tools/e2e/required.txt` or
    `tools/e2e/required-cloudpdp.txt`, as `TestRequiredScenarios` says.
 
-Against Permit, CI runs the scenarios on a pull request from a branch of this repository, in the
-lane `.github/workflows/e2e-pr.yml`, on a push to `master` and in a release. The check of the lane,
-`e2e / CI`, fails when the job `e2e` does not succeed, which blocks the merge. A pull request from a
-fork, or a run that Dependabot triggered, gets no secrets: there CI runs only the dry run, and
-`e2e / CI` does not report. A maintainer pushes its commits to a branch of this repository, where
-the lane runs, and then merges it. A manual run of CI in the mode `e2e` works from any branch.
+Against Permit, CI runs the scenarios in its live tests: on a pull request, on a push to `master`,
+in a release and in a run by hand, which works from any branch. `CI` fails when the job with the
+pinned PDP, `e2e`, does not succeed. A pull request from a fork, or a run that Dependabot started,
+gets no secrets: there CI runs only the dry run, and `CI` fails and says what to do, so that
+nothing merges without the live tests. For a fork, a maintainer cherry-picks the commits onto a
+branch of this repository and opens a pull request from it. For Dependabot, a maintainer reviews
+the update and pushes a commit to its branch, such as an empty one.
 
 To run the scenarios against Permit yourself, you need Docker and a project-level API key, which can
 create environments:
@@ -439,42 +440,46 @@ message.
 
 ## CI
 
-`.github/workflows/ci.yml` runs every check, and the comment above each job says what it does. Its
-last job, `CI`, fails unless every job that the run selects succeeded, and only warns about an
-advisory one, such as `e2e-latest`. A maintainer can start a run by hand, in the mode `pr`, `e2e`,
-`security` or `weekly`.
+`.github/workflows/ci.yml` runs every check, once per push to a pull request, and the comment above
+each job says what it does. Its last job, `CI`, is the one check that a merge needs. It fails
+unless every job that the run selects succeeded, and only warns about an advisory one, such as
+`e2e-latest`. A maintainer can start a run by hand, which does what a push to `master` does.
 
-Formatting and linting run first: the jobs `prek` and `slack-lint`. Every other job of a pull
-request, a push to `master` or a release waits for both. When one of the two fails, no other job
-starts and `CI` fails, so run the hooks before you push. The end-to-end lane is a run of its own,
-which runs the two jobs again before its tests.
+Formatting and linting run first: the jobs `prek` and `slack-lint`. Every other job waits for both.
+When one of the two fails, no other job starts and `CI` fails, so run the hooks before you push.
 
-A merge needs two checks: `CI`, and `e2e / CI` of the [end-to-end lane](#end-to-end-tests), which
-GitHub names after the job `e2e` of `e2e-pr.yml` and the job `CI` that it calls. After a rename of
-either, every pull request would wait for a check that nothing reports, so change the ruleset first;
-cicheck fails on the rename.
+The ruleset requires the check by its name, `CI`. After a rename, every pull request would wait for
+a check that nothing reports, so change the ruleset first; cicheck fails on the rename.
 
-A pull request does not run every job, as some need a secret, hours or a published release. For each
-of them, `PULL_REQUEST_CHECKS` in the step of `CI` names the job that checks the same on a pull
-request, does a dry run of it or runs its tests:
+The jobs that take hours, or need a published release or a secret that no pull request gets, run in
+`.github/workflows/scheduled.yml`: twice a week in the mode `security` and once a week in the mode
+`weekly`. A maintainer can start either by hand, which posts to Slack:
 
-| Not on a pull request | What a pull request runs |
+```sh
+gh workflow run scheduled.yml --ref master -f mode=security
+```
+
+For each of them, `PULL_REQUEST_CHECKS` in that file names the job of `ci.yml` that checks the same
+on a pull request, does a dry run of it or runs its tests:
+
+| In `scheduled.yml` | What a pull request runs |
 | --- | --- |
 | `prek-upstream`, `security-scan`, `spec-drift` | `prek`, `security-scan-pr`, `spec-drift-pr` |
-| `mutation (weekly)` | `mutation`, on the changed lines |
+| `mutation-weekly` | `mutation`, on the changed lines |
 | `tag-watchdog` | `test`: the tests of releasecheck and of `watchdog-read.sh` |
-| `e2e`, `e2e-latest`, `e2e-cloudpdp` | `test`: the dry run. `e2e-pr.yml` runs them against Permit, except on a pull request from a fork or from Dependabot |
 | The jobs that post to Slack | `slack-scripts`: each message, and the step that posts it |
 
-Outside `ci.yml`, `release-dryrun` covers `release.yml`, and `test` runs the tests of the scripts
-and programs of `gitleaks-history.yml` and `scratch-env-sweep.yml`.
+Of the other workflows, `release-dryrun` covers `release.yml`, and `test` runs the tests of the
+scripts and programs of `gitleaks-history.yml` and `scratch-env-sweep.yml`.
 
 When you add a job:
 
-1. Add it to the `needs` of `CI` and raise `EXPECTED_JOBS`.
-2. Copy the `needs:` and the `if:` of a job of the same kind, and add the job to the list of its
-   kind beside `EXPECTED_JOBS`: first stage, pull requests only, scheduled, end-to-end or advisory.
-   When no pull request runs it, add it to `PULL_REQUEST_CHECKS` too.
+1. Add a job that a pull request runs to `ci.yml`, to the `needs` of `CI` there, and raise
+   `EXPECTED_JOBS`. Add one that runs on a schedule to `scheduled.yml`, and to `PULL_REQUEST_CHECKS`
+   there.
+2. Copy the `needs:` and the `if:` of a job of the same kind. Most jobs of `ci.yml` have no `if:`,
+   as they run in every run; add one that has to the list of its kind beside `EXPECTED_JOBS`: pull
+   requests only, or end-to-end.
 3. Start each `run:` that does more than call a script with the lines that stop workflow commands,
    as the other jobs do. Move longer logic to a script in `.github/scripts`, with a test in
    `tools/scripts`.
@@ -483,7 +488,7 @@ When you add a job:
    in that job.
 5. Run `bin/cicheck`, which checks these rules and the hardening of the workflows.
 
-When you add or remove a git hook, change `EXPECTED_HOOKS`.
+When you add or remove a git hook, change `EXPECTED_HOOKS` in `ci.yml` and `scheduled.yml`.
 
 ### Vulnerability scan
 
@@ -511,15 +516,15 @@ history with the security scan below.
 
 ### Security scan
 
-Twice a week, the `security-scan` job scans `master`, the latest release, the Dependabot alerts and
-the whole history, with gitleaks and TruffleHog, and `security-notify` posts what it found to the
-security channel. On a pull request, `security-scan-pr` runs the same scan without its secrets: it
-does not read the Dependabot alerts, and as it cannot tell which findings in the history are
-accepted, it gives their count in one line of the log and the job summary, without a warning;
-`security-scan` compares them. The `secrets` job fails on a secret in the pull request's own
-commits. A scan that did not complete, or a secret that TruffleHog verified, fails both scan jobs.
-The log of this public repository only counts the secrets; where each one is goes to Slack alone.
-To see it yourself, run the scan on a clone with the full history:
+Twice a week, the `security-scan` job of `scheduled.yml` scans `master`, the latest release, the
+Dependabot alerts and the whole history, with gitleaks and TruffleHog, and `security-notify` posts
+what it found to the security channel. On a pull request, `security-scan-pr` runs the same scan
+without its secrets: it does not read the Dependabot alerts, and as it cannot tell which findings
+in the history are accepted, it gives their count in one line of the log and the job summary,
+without a warning; `security-scan` compares them. The `secrets` job fails on a secret in the pull
+request's own commits. A scan that did not complete, or a secret that TruffleHog verified, fails
+both scan jobs. The log of this public repository only counts the secrets; where each one is goes
+to Slack alone. To see it yourself, run the scan on a clone with the full history:
 
 ```sh
 GITHUB_REPOSITORY=permitio/permit-golang LOCATIONS_FILE=bin/locations.txt \
@@ -584,6 +589,9 @@ gh variable delete SCRATCH_ENV_SWEEP -R permitio/permit-golang
 Dependabot opens pull requests into `master` every Monday, as `.github/dependabot.yml` says. A new
 version must be at least 7 days old, and a new major version of a Go module 14 days; a security
 update waits for nothing.
+
+`CI` fails on Dependabot's own run, which gets no key for the [live tests](#end-to-end-tests).
+Review the update, then push a commit to its branch: the run of your push has the key.
 
 On a pull request that changes the requirements of the root or of `tools/`, run
 `go -C consumer mod tidy` and `go -C tools/upgrade mod tidy` and push their changes, as both modules
@@ -721,8 +729,8 @@ One active ruleset protects the default branch, named as `~DEFAULT_BRANCH`, and 
   review thread resolved. After a push that follows an approval, someone other than the one who
   pushed approves again. A pull request that Copilot opens on its own, not for a person, needs one
   approval more.
-- The checks `CI` and `e2e / CI`, both from GitHub Actions, pass on the pull request's head, which
-  must be up to date with its base; see [CI](#ci).
+- The check `CI`, from GitHub Actions, passes on the pull request's head, which must be up to date
+  with its base; see [CI](#ci).
 - CodeQL reports no new alert of high or critical security severity, or of the severity error, and
   GitHub's code quality analysis no new finding of the severity error.
 - No commit of the pull request introduced a secret scanning alert for a provider's pattern that is

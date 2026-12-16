@@ -1,5 +1,5 @@
   security-scan:
-    if: (!inputs.mode && github.event.schedule == '0 1 * * 1') || inputs.mode == 'weekly'
+    if: github.event.schedule == '0 1 * * 1' || inputs.mode == 'weekly'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:

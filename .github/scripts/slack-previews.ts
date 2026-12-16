@@ -356,7 +356,7 @@ export const MESSAGES: readonly PreviewMessage[] = [
   },
   {
     message: "mutation",
-    job: { file: "ci.yml", job: "mutation-weekly-notify" },
+    job: { file: "scheduled.yml", job: "mutation-weekly-notify" },
     channel: "rnd",
     secretName: MUTATION_SECRET,
     main: mutationMain,
@@ -431,7 +431,7 @@ export const MESSAGES: readonly PreviewMessage[] = [
   },
   {
     message: "spec-drift",
-    job: { file: "ci.yml", job: "spec-drift-notify" },
+    job: { file: "scheduled.yml", job: "spec-drift-notify" },
     channel: "rnd",
     secretName: SPEC_DRIFT_SECRET,
     main: (io) => specDriftMain(io, SPEC_DRIFT_NOW),
@@ -541,7 +541,7 @@ export const MESSAGES: readonly PreviewMessage[] = [
   },
   {
     message: "security",
-    job: { file: "ci.yml", job: "security-notify" },
+    job: { file: "scheduled.yml", job: "security-notify" },
     channel: "security",
     secretName: SECURITY_SECRET,
     main: securityMain,
@@ -667,7 +667,7 @@ export const MESSAGES: readonly PreviewMessage[] = [
   },
   {
     message: "security-where-secrets",
-    job: { file: "ci.yml", job: "security-scan" },
+    job: { file: "scheduled.yml", job: "security-scan" },
     channel: "security",
     secretName: SECURITY_SECRET,
     main: securityMain,

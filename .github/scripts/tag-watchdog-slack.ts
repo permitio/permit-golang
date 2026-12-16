@@ -1,8 +1,8 @@
 // Posts the tag watchdog's result on a push of a tag to the security channel, through slack.ts:
 // the notify job of .github/workflows/tag-watchdog.yml runs
 // `node .github/scripts/tag-watchdog-slack.ts` after the watchdog job, on a push of a tag v*,
-// when that job did not pass, the run cancelled included. In ci.yml's run of the workflow the
-// result is a part of security-slack.ts's message instead, and this script does not run.
+// when that job did not pass, the run cancelled included. In scheduled.yml's run of the workflow
+// the result is a part of security-slack.ts's message instead, and this script does not run.
 //
 // - Tags that the release rules did not publish: releasecheck exited 1. An alert that names
 //   them and links what to do.
@@ -122,8 +122,8 @@ export function buildWatchdogMessage(run: WatchdogRun): SlackPayload | null {
       ),
       section(
         `:x: *The tags were not checked*: ${why}. There is no result, which is not a clean ` +
-          "one. Read the log, then run CI by hand in the mode `security`, which checks every " +
-          "tag from `master`.",
+          "one. Read the log, then run the workflow CI (scheduled) by hand in the mode " +
+          "`security`, which checks every tag from `master`.",
       ),
       section(`How the watchdog works: ${guide}.`),
     ];

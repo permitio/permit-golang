@@ -11,7 +11,7 @@
 #   does not move it or the toolchain line to new Go releases, and does not read
 #   tools/binaries.lock. The toolchain line, tools/binaries.lock and the Node version of
 #   .github/scripts/package.json move by hand to the newest release that is at least 7 days old;
-#   the security message of ci.yml's security-notify job reports newer releases
+#   the security message of scheduled.yml's security-notify job reports newer releases
 #   (.github/scripts/newer-releases.sh). A dependency update whose new
 #   version needs a newer Go does raise the go line; in the root module the Go 1.26.0 test leg
 #   then fails, and such a pull request is not merged as it is.

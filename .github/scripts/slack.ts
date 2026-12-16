@@ -2,12 +2,12 @@
 // through runStep, which checks each one with validatePayload before it posts:
 // - ci-failure-slack.ts: that CI did not pass on a push to master, in ci.yml's
 //   notify-gate-failure job.
-// - mutation-slack.ts: the weekly mutation tests' efficacy by module, in ci.yml's
+// - mutation-slack.ts: the weekly mutation tests' efficacy by module, in scheduled.yml's
 //   mutation-weekly-notify job.
-// - spec-drift-slack.ts: the weekly spec and model drift check's result, in ci.yml's
+// - spec-drift-slack.ts: the weekly spec and model drift check's result, in scheduled.yml's
 //   spec-drift-notify job.
-// - security-slack.ts: the security scan's results, in ci.yml's security-notify job; where the
-//   secrets are, from inside its security-scan job; and a scheduled scan of the history that
+// - security-slack.ts: the security scan's results, in scheduled.yml's security-notify job; where
+//   the secrets are, from inside its security-scan job; and a scheduled scan of the history that
 //   did not pass, in gitleaks-history.yml's notify job.
 // - release-slack.ts: a release's announcement, or that it failed, in release.yml's notify job.
 // - tag-watchdog-slack.ts: a tag that the release rules did not publish, or a check that did

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # newer-releases.sh finds, for each pinned version, a newer release that is at least 7 days old,
-# for the security message: the security-notify job of ci.yml runs it, and
+# for the security message: the security-notify job of scheduled.yml runs it, and
 # .github/scripts/security-slack.ts posts its report. It needs the network, gh, curl and jq, and
 # reads:
 #

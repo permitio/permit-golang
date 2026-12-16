@@ -1,6 +1,6 @@
 // Posts the result of the weekly mutation tests to the R&D channel, through slack.ts: the
-// mutation-weekly-notify job of ci.yml runs `node .github/scripts/mutation-slack.ts` after the
-// mutation (weekly) jobs, one for each module, whatever their result, the run cancelled
+// mutation-weekly-notify job of scheduled.yml runs `node .github/scripts/mutation-slack.ts` after
+// the mutation (weekly) jobs, one for each module, whatever their result, the run cancelled
 // included. Each of them runs tools/cmd/mutationgate on every Go file of its module with no
 // threshold, and uploads what it printed; the notify job joins these reports into one file, and
 // this script words it.
@@ -24,7 +24,7 @@
 // - MUTATION_RESULT: the mutation (weekly) jobs' result: success only when each of them succeeded.
 // - MUTATION_MODULES: the directories of the modules those jobs test, separated by spaces, so that
 //   the message names one whose report is missing. mutation-slack.test.ts compares them with the
-//   jobs of ci.yml.
+//   jobs of scheduled.yml.
 // - MUTATION_REPORT: the path of the joined reports. No file is there when they could not be
 //   joined.
 // - GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_SHA and GITHUB_REF_NAME come from

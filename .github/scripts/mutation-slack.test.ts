@@ -197,7 +197,7 @@ describe("mutation-slack.ts", () => {
 
   // A module of the matrix that MUTATION_MODULES leaves out could lose its report unseen.
   it("is given each module that mutation-weekly tests in a job of its own", async () => {
-    const workflow = join(import.meta.dirname, "..", "workflows", "ci.yml");
+    const workflow = join(import.meta.dirname, "..", "workflows", "scheduled.yml");
     const query =
       '[.jobs["mutation-weekly"].strategy.matrix.module, ' +
       '(.jobs["mutation-weekly-notify"].steps[].env.MUTATION_MODULES | select(.) | split(" "))]';

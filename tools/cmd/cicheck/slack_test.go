@@ -26,8 +26,7 @@ const (
 	// slackCall is the line of slackJob that runs slackScript.
 	slackCall = "          node " + slackScript + "\n"
 	// slackNeeds are the needs: and if: of slackJob.
-	slackNeeds = "    needs: ci\n    if: always() && !inputs.mode && " +
-		"github.event_name == 'push' && needs.ci.result != 'success'\n"
+	slackNeeds = "    needs: ci\n    if: " + afterCIIf + "\n"
 	// weeklyResultIf is the if: of a job that posts the result of the job weekly.
 	weeklyResultIf = "    if: always() && (" + weeklyIf + ")\n"
 )
@@ -70,7 +69,7 @@ func TestCheckSlackPosts(t *testing.T) {
 				{"  notify:", "job notify runs a Slack script in a step without the id post"},
 				{"  notify:", "job notify posts to Slack after the jobs it needs, so its if: " +
 					"must start with always(), to post after a cancelled run too"},
-				{"  notify:", "job notify needs CI, so it runs after CI to report a failure"},
+				{"  notify:", "job notify needs CI, to report a failure of it on master, so its "},
 				{"- name: Post the failure", "the step runs a Slack script with " + asPass},
 			},
 		},
@@ -165,34 +164,34 @@ func TestCheckSlackPosts(t *testing.T) {
 	})
 }
 
-// TestCheckSlackResultJob checks the if: of a job of the CI workflow that posts to Slack the result
-// of a job it needs, other than CI: always() && (<that job's if:>).
+// TestCheckSlackResultJob checks the if: of a job of scheduled.yml that posts to Slack the result
+// of a job it needs: always() && (<that job's if:>).
 func TestCheckSlackResultJob(t *testing.T) {
 	t.Parallel()
 	// withResultJob adds a job that posts the result of the job weekly, with lines as its needs:
-	// and if:, and scheduled as the jobs in SCHEDULED_JOBS.
-	withResultJob := func(lines, scheduled string) []change {
-		return withSlackJob(
-			inCI(slackNeeds, lines),
-			inCI("needs: [format, test, weekly]", "needs: [format, test, weekly, notify]"),
-			inCI("EXPECTED_JOBS: 3", "EXPECTED_JOBS: 4"),
-			inCI("SCHEDULED_JOBS: weekly:weekly", "SCHEDULED_JOBS: "+scheduled),
-			inCI(checks, "PULL_REQUEST_CHECKS: "+strings.ReplaceAll(scheduled, ":weekly", ":test")),
-		)
+	// and if:.
+	withResultJob := func(lines string) []change {
+		return []change{
+			{
+				file: scheduleYML,
+				to:   validScheduled + strings.Replace(slackJob, slackNeeds, lines, 1),
+			},
+			{file: slackScript, to: "process.exitCode = 0;\n"},
+			inScheduled(weeklyChecks, "  PULL_REQUEST_CHECKS: weekly:test notify:test\n"),
+		}
 	}
-	const both = "weekly:weekly notify:weekly"
 	checkRepositories(t, []checkCase{
 		{
 			name:    "a job that posts the result of a scheduled job",
-			changes: withResultJob("    needs: weekly\n"+weeklyResultIf, both),
+			changes: withResultJob("    needs: weekly\n" + weeklyResultIf),
 		},
 		{
 			name:    "a job that posts to Slack and needs no job",
-			changes: withResultJob(testGate, "weekly:weekly"),
+			changes: withResultJob("    if: " + weeklyIf + "\n"),
 		},
 		{
 			name:    "a job that posts the result of a scheduled job without always()",
-			changes: withResultJob("    needs: weekly\n    if: "+weeklyIf+"\n", both),
+			changes: withResultJob("    needs: weekly\n    if: " + weeklyIf + "\n"),
 			findings: []wantFinding{
 				{"  notify:", "job notify posts to Slack after the jobs it needs, so its if: " +
 					"must start"},
@@ -202,22 +201,19 @@ func TestCheckSlackResultJob(t *testing.T) {
 		},
 		{
 			name: "a job that posts the result of a scheduled job, or on any push",
-			changes: withResultJob("    needs: weekly\n    if: always() && ("+weeklyIf+") || "+
-				"github.event_name == 'push'\n", both),
+			changes: withResultJob("    needs: weekly\n    if: always() && (" + weeklyIf + ") || " +
+				"github.event_name == 'push'\n"),
 			findings: []wantFinding{
 				{"  notify:", "its if: must be always() && (<their if:>)"},
-				{"    if: always() && (", "job notify is in SCHEDULED_JOBS, so its if: must be"},
 			},
 		},
 		{
 			name: "a job that posts the result of a scheduled job, on a push too",
-			changes: withResultJob("    needs: weekly\n    if: always() && ("+
-				"github.event_name == 'push' || "+weeklyIf+")\n", both),
+			changes: withResultJob("    needs: weekly\n    if: always() && (" +
+				"github.event_name == 'push' || " + weeklyIf + ")\n"),
 			findings: []wantFinding{
 				{"  notify:", "job notify posts the result of job weekly, so the if: inside " +
 					"its always() && (...) must be that job's: " + weeklyIf},
-				{"    if: always() && (github", "job notify is in SCHEDULED_JOBS, so its if: " +
-					"must be"},
 			},
 		},
 	})
@@ -238,29 +234,25 @@ func TestCheckInJobPosts(t *testing.T) {
 	// withScan adds scanJob and the job that posts after it, followed by changes.
 	withScan := func(changes ...change) []change {
 		return append([]change{
-			{file: ciYML, to: validWorkflow + scanJob + notify},
+			{file: scheduleYML, to: validScheduled + scanJob + notify},
 			{file: scanScript, to: "process.exitCode = 0;\n"},
-			inCI("needs: [format, test, weekly]",
-				"needs: [format, test, weekly, security-scan, notify]"),
-			inCI("EXPECTED_JOBS: 3", "EXPECTED_JOBS: 5"),
-			inCI("SCHEDULED_JOBS: weekly:weekly",
-				"SCHEDULED_JOBS: weekly:weekly security-scan:weekly notify:weekly"),
-			inCI(checks, checks+" security-scan:test notify:test"),
+			inScheduled(weeklyChecks, "  PULL_REQUEST_CHECKS: weekly:test security-scan:test "+
+				"notify:test\n"),
 		}, changes...)
 	}
 	checkRepositories(t, []checkCase{
 		{name: "a job that posts where the secrets are, and a job after it", changes: withScan()},
 		{
 			name:    "a job that only posts, with the name of a step of inJobPosts",
-			changes: withScan(inCI("      - name: Post the failure to Slack\n", postStep)),
+			changes: withScan(inScheduled("      - name: Post the failure to Slack\n", postStep)),
 		},
 		{
 			name: "a step that runs after a cancel, hides a refused post and gives no outcome",
 			changes: withScan(
-				inCI("if: ${{ failure() }}\n", "if: ${{ failure() || cancelled() }}\n"+
+				inScheduled("if: ${{ failure() }}\n", "if: ${{ failure() || cancelled() }}\n"+
 					"        continue-on-error: true\n"),
-				inCI("        id: locations\n", "        id: post\n"),
-				inCI("${{ steps.locations.outcome }}", "${{ steps.locations.conclusion }}")),
+				inScheduled("        id: locations\n", "        id: post\n"),
+				inScheduled("${{ steps.locations.outcome }}", "${{ steps.locations.conclusion }}")),
 			findings: []wantFinding{
 				{"  security-scan:", "job security-scan posts with a step of inJobPosts, so it " +
 					"needs an output whose value is ${{ steps.locations.outcome }}"},
@@ -274,8 +266,12 @@ func TestCheckInJobPosts(t *testing.T) {
 		{
 			name: "a job with continue-on-error, whose step runs two Slack scripts, one missing",
 			changes: withScan(
-				inCI("  security-scan:\n", "  security-scan:\n    continue-on-error: true\n"),
-				inCI(scanCall, scanCall+"          node .github/scripts/gone-slack.ts\n")),
+				inScheduled(
+					"  security-scan:\n",
+					"  security-scan:\n    continue-on-error: true\n",
+				),
+				inScheduled(scanCall, scanCall+"          node .github/scripts/gone-slack.ts\n"),
+			),
 			findings: []wantFinding{
 				{"- name: Post where", "the step of inJobPosts runs 2 Slack scripts; run one"},
 				{"- name: Post where", "the step runs .github/scripts/gone-slack.ts, which " +
@@ -286,8 +282,10 @@ func TestCheckInJobPosts(t *testing.T) {
 		},
 		{
 			name: "the job runs another Slack script too",
-			changes: withScan(inCI(postStep, "      - name: Post the result\n        id: post\n"+
-				"        if: ${{ always() }}\n        run: node "+scanScript+"\n"+postStep)),
+			changes: withScan(
+				inScheduled(postStep, "      - name: Post the result\n        id: post\n"+
+					"        if: ${{ always() }}\n        run: node "+scanScript+"\n"+postStep),
+			),
 			findings: []wantFinding{
 				{"  security-scan:", "job security-scan posts to Slack, so its last step must be"},
 				{"  security-scan:", "job security-scan posts from inside the job with a step " +
@@ -300,7 +298,7 @@ func TestCheckInJobPosts(t *testing.T) {
 		{
 			name: "no job that posts to Slack needs the job",
 			changes: withScan(
-				inCI("    needs: [security-scan]\n", "    needs: [weekly]\n")),
+				inScheduled("    needs: [security-scan]\n", "    needs: [weekly]\n")),
 			findings: []wantFinding{
 				{"  security-scan:", "job security-scan posts with a step of inJobPosts, so a " +
 					"job that posts to Slack with a script must need it, to report a post that"},
@@ -308,7 +306,7 @@ func TestCheckInJobPosts(t *testing.T) {
 		},
 		{
 			name:    "an entry of inJobPosts whose step runs no Slack script",
-			changes: withScan(inCI(scanCall, "          .github/scripts/wrap.sh\n")),
+			changes: withScan(inScheduled(scanCall, "          .github/scripts/wrap.sh\n")),
 			findings: []wantFinding{
 				{"    if: ", "inJobPosts names the step \"Post where the secrets are to " +
 					"Slack\" of job security-scan, which runs no Slack script; remove the entry"},

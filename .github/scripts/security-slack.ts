@@ -1,7 +1,7 @@
 // Posts the Slack messages of the security scan to the security channel, through slack.ts:
-// `node .github/scripts/security-slack.ts`. ci.yml's security-notify job runs it after the
-// security-scan and tag-watchdog jobs, whatever their result, twice a week and in the
-// security mode; the security-scan job runs it to post where the secrets are; and the notify
+// `node .github/scripts/security-slack.ts`. scheduled.yml's security-notify job runs it after the
+// security-scan and tag-watchdog jobs, whatever their result, twice a week, in the mode
+// security; the security-scan job runs it to post where the secrets are; and the notify
 // job of gitleaks-history.yml runs it when the scheduled scan of the history did not pass.
 //
 // SLACK_NOTICE picks the message:

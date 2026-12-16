@@ -2,9 +2,9 @@
 # security-scan.sh --trufflehog run|skip runs the scheduled security scan and writes its report to
 # the job summary, the summary that the security message is built from to a file, and the counts
 # of its private sources to the step's outputs. The security-scan job in
-# .github/workflows/ci.yml runs it twice a week and in the security mode, and its security-notify
-# job posts the message; it runs the same way on any clone with the full history. It needs the
-# network, jq, gh and Go, and reads these variables:
+# .github/workflows/scheduled.yml runs it twice a week, in the mode security, and its
+# security-notify job posts the message; it runs the same way on any clone with the full history.
+# It needs the network, jq, gh and Go, and reads these variables:
 #
 #   GITHUB_REPOSITORY               owner/name of the repository, which the report names and
 #                                   whose Dependabot alerts it reads; required

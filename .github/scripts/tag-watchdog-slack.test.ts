@@ -87,8 +87,8 @@ describe("tag-watchdog-slack.ts", () => {
         ":rotating_light: Security alert: the tag watchdog did not complete in " +
           "permitio/permit-golang",
         `:x: *The tags were not checked*: ${why}. There is no result, which is not a clean one. ` +
-          "Read the log, then run CI by hand in the mode `security`, which checks every tag " +
-          "from `master`.",
+          "Read the log, then run the workflow CI (scheduled) by hand in the mode `security`, " +
+          "which checks every tag from `master`.",
         `How the watchdog works: ${GUIDE}.`,
       ]);
     });

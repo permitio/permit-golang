@@ -6,8 +6,8 @@
 #   validate  checks the tag, the commit, CI, the changelog, the end-to-end states and the
 #             harness evidence with tools/cmd/releasecheck, and the version with gorelease
 #             through apisurface -mode release;
-#   gates     calls ci.yml with the mode release: the pull request checks and the end-to-end
-#             jobs, the upgrade test included;
+#   gates     calls ci.yml with the mode release: every check that a push to master runs, and the
+#             end-to-end jobs, the upgrade test included;
 #   coverage  checks that the end-to-end job of gates proved the release, and the API coverage of
 #             the release, scans for vulnerabilities to archive the report with the release, and
 #             writes the CycloneDX SBOM of go.mod;
@@ -130,10 +130,8 @@ jobs:
       PERMITIO_SDK_CI_PROJECT_API_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
     permissions:
       contents: read
-      pull-requests: write  # vuln, which comments only on a pull request, and three skipped jobs
+      pull-requests: write  # vuln, which comments only on a pull request, and two skipped jobs
       checks: read  # the mutation job, which the mode release skips
-      actions: read  # the tag-watchdog job, which the mode release skips
-      attestations: read  # the tag-watchdog job, which the mode release skips
 
   # Runs after gates whatever its result: a failed advisory job fails the called run but not its
   # CI job, so releasecheck e2e reads the result of each job of the run with the job's token, and

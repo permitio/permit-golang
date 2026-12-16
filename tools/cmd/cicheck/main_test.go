@@ -13,22 +13,28 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"go.yaml.in/yaml/v3"
 )
 
 const (
 	checkoutSHA = "3d3c42e5aac5ba805825da76410c181273ba90b1"
 	setupGoSHA  = "b7ad1dad31e06c5925ef5d2fc7ad053ef454303e"
 	ciYML       = ".github/workflows/ci.yml"
+	scheduleYML = ".github/workflows/scheduled.yml"
 	otherYML    = ".github/workflows/other.yml"
 	releaseYML  = ".github/workflows/release.yml"
 	wrapScript  = ".github/scripts/wrap.sh"
 )
 
-// validWorkflow is a workflow that follows every rule. The tests break the rules by replacing
-// parts of it.
-//
-//go:embed testdata/ci.yml
-var validWorkflow string
+// validWorkflow is a CI workflow that follows every rule, and validScheduled the workflow of the
+// periodic jobs beside it. The tests break the rules by replacing parts of them.
+var (
+	//go:embed testdata/ci.yml
+	validWorkflow string
+	//go:embed testdata/scheduled.yml
+	validScheduled string
+)
 
 // validScript wraps its output in stop-commands and writes a multi-line value with a random
 // delimiter.
@@ -44,12 +50,10 @@ done <<<"$listed"
 
 // Parts of validWorkflow that the tests replace.
 const (
-	// weeklyIf is the if: of the job weekly, and weeklyEnv the line that declares its cron.
-	weeklyIf  = "(!inputs.mode && github.event.schedule == '0 1 * * 1') || inputs.mode == 'weekly'"
-	weeklyEnv = "  WEEKLY_CRON: \"0 1 * * 1\"\n"
-	// testGate is the if: of the job test, and testCommand the last line of the job.
-	testGate = "    if: >-\n      (!inputs.mode && (github.event_name == 'pull_request' || " +
-		"github.event_name == 'push'))\n      || inputs.mode == 'pr' || inputs.mode == 'release'\n"
+	// testNeeds is the start of the job test, testCommand its last line, and goEnv the last line
+	// of the workflow's env.
+	testNeeds   = "  test:\n    needs: format\n"
+	goEnv       = "  GO_NEW: \"1.27.1\"\n"
 	testCommand = "          go test ./...\n"
 	// ciRun is the run: of the job ci.
 	ciRun = "        run: .github/scripts/wrap.sh\n"
@@ -93,6 +97,7 @@ var acceptedFingerprint = strings.Repeat("ab", 20) + ":internal/x_test.go:generi
 func validFiles() map[string]string {
 	return map[string]string{
 		ciYML:                           validWorkflow,
+		scheduleYML:                     validScheduled,
 		wrapScript:                      validScript,
 		".github/scripts/no-version.sh": "echo 127.0.0.1\n",
 		lockFile:                        validLock,
@@ -115,6 +120,11 @@ type change struct {
 // inCI replaces from with to in ci.yml.
 func inCI(from, to string) change {
 	return change{file: ciYML, from: from, to: to}
+}
+
+// inScheduled replaces from with to in scheduled.yml.
+func inScheduled(from, to string) change {
+	return change{file: scheduleYML, from: from, to: to}
 }
 
 // testSteps adds steps at the end of the job test of ci.yml.
@@ -276,7 +286,7 @@ func TestCheckCounts(t *testing.T) {
 	exit, stdout, stderr := runCicheck(t, "-workflows", writeRepository(t, validFiles()))
 
 	want := "cicheck: checked 2 Go modules and 3 Dependabot entries\n" +
-		"cicheck: checked 1 workflows, 4 jobs, 7 steps and 2 scripts\ncicheck: PASS\n"
+		"cicheck: checked 2 workflows, 4 jobs, 7 steps and 2 scripts\ncicheck: PASS\n"
 	if exit != exitPassed || stdout != want || stderr != "" {
 		t.Errorf("exit = %d, stderr = %q, stdout:\n%s\nwant exit 0, stdout:\n%s", exit, stderr,
 			stdout, want)
@@ -286,22 +296,21 @@ func TestCheckCounts(t *testing.T) {
 func TestCheck(t *testing.T) {
 	t.Parallel()
 	const (
-		gate = "(!inputs.mode && (github.event_name == 'pull_request' || " +
-			"github.event_name == 'push')) || inputs.mode == 'pr' || inputs.mode == 'release'"
-		pullRequestGate = "!inputs.mode && github.event_name == 'pull_request'"
-		cron            = "    - cron: \"0 1 * * 1\"\n"
-		checkout        = "      - uses: actions/checkout@" + checkoutSHA + "  # v7.0.1\n"
-		expected        = "EXPECTED_JOBS: "
-		callCI          = "    uses: ./.github/workflows/ci.yml\n"
-		target          = "runs on pull_request_target, which runs with the base repository's"
+		checkout = "      - uses: actions/checkout@" + checkoutSHA + "  # v7.0.1\n"
+		expected = "EXPECTED_JOBS: "
+		noIf     = " runs in every run of this workflow, so it must have no if:; only a " +
+			"job in PULL_REQUEST_JOBS or E2E_JOBS, or one that needs CI, has one"
+		callCI = "    uses: ./.github/workflows/ci.yml\n    with:\n" +
+			"      mode: release\n" + passKey
+		target = "runs on pull_request_target, which runs with the base repository's"
 	)
 	checkRepositories(t, []checkCase{
 		{
 			name: "jobs and files in other forms that the rules allow",
 			changes: []change{
 				inCI("if: always()", "if: ${{ always() }}"),
-				inCI(testGate, "    if: ${{ "+gate+" }}\n"),
-				inCI("  weekly:\n", "  weekly:\n    concurrency: ci-weekly\n"),
+				inScheduled("  weekly:\n", "  weekly:\n    concurrency: scheduled-weekly\n"),
+				inScheduled(weeklyIf, "${{ "+weeklyIf+" }}"),
 				{file: ".github/workflows/old.yml/README.md", to: "not a workflow\n"},
 				{file: ".github/scripts/lib/helper.sh", to: "gitleaks git\n"},
 				{file: ".github/scripts/package.json", to: "{\"typescript\": \"7.0.2\"}\n"},
@@ -327,35 +336,31 @@ func TestCheck(t *testing.T) {
 			name: "a job in PULL_REQUEST_JOBS",
 			changes: []change{
 				inCI(`PULL_REQUEST_JOBS: ""`, "PULL_REQUEST_JOBS: test"),
-				inCI(testGate, "    if: \""+pullRequestGate+"\"\n"),
+				inCI(testNeeds, testNeeds+"    if: "+pullRequestIf+"\n"),
 			},
 		},
 		{
-			name: "a job that CI does not need",
-			changes: []change{
-				inCI("needs: [format, test, weekly]", "needs: [format, test]"),
-			},
+			name:    "a job that CI does not need",
+			changes: []change{inCI("needs: [format, test]", "needs: [format]")},
 			findings: []wantFinding{
-				{"  weekly:", "CI's needs does not list job weekly, so CI would pass whatever " +
-					"it does"},
-				{"  weekly:", "job weekly's if: depends on the schedule; list it in " +
-					"SCHEDULED_JOBS as weekly:<mode>"},
-				{expected, "EXPECTED_JOBS is \"3\", but CI needs 2 jobs"},
-				{expected, "SCHEDULED_JOBS names weekly, which CI does not need"},
-				{expected, "PULL_REQUEST_CHECKS names weekly, which is in neither"},
+				{"  test:", "CI's needs does not list job test, so CI would pass whatever it does"},
+				{expected, "EXPECTED_JOBS is \"2\", but CI needs 1 jobs"},
+				{
+					"  PULL_REQUEST_CHECKS",
+					"gives job weekly the check test, which CI does not need",
+				},
 			},
 		},
 		{
 			name: "CI's needs with a job twice, a job that does not exist and CI itself",
 			changes: []change{
-				inCI("needs: [format, test, weekly]",
-					"needs: [format, test, weekly, test, lint, ci]"),
+				inCI("needs: [format, test]", "needs: [format, test, lint, test, ci]"),
 			},
 			findings: []wantFinding{
-				{"    needs: ", "CI's needs lists test twice"},
 				{"    needs: ", "CI's needs lists lint, which is not another job of this workflow"},
+				{"    needs: ", "CI's needs lists test twice"},
 				{"    needs: ", "CI's needs lists ci, which is not another job of this workflow"},
-				{expected, "EXPECTED_JOBS is \"3\", but CI needs 5 jobs"},
+				{expected, "EXPECTED_JOBS is \"2\", but CI needs 4 jobs"},
 			},
 		},
 		{
@@ -382,7 +387,7 @@ func TestCheck(t *testing.T) {
 			},
 			findings: []wantFinding{
 				{"  ci:", "job ci is named \"Aggregate\"; name it CI: the ruleset requires the " +
-					"checks CI and e2e / CI, and every pull request would wait for them forever"},
+					"check CI, and every pull request would wait for it forever"},
 				{"  ci:", "job ci needs if: always()"},
 			},
 		},
@@ -393,6 +398,8 @@ func TestCheck(t *testing.T) {
 				{".github/workflows", "no workflow has a job \"ci\" named \"CI\""},
 				{ciYML, "runs on pull_request outside the CI workflow"},
 				{"  aggregate:", "job aggregate runs under if: always()"},
+				{"  PULL_REQUEST_CHECKS", "PULL_REQUEST_CHECKS gives job weekly the check test, " +
+					"which CI does not need"},
 			},
 		},
 		{
@@ -414,7 +421,7 @@ func TestCheck(t *testing.T) {
 					"      - if: always()\n        run: .github/scripts/wrap.sh down\n",
 					stopStep("      - if: always()\n        ", "node .github/scripts/report.ts")),
 				inCI("      - name: Test\n", "      - name: Test\n        if: always()\n"),
-				inCI("    if: "+weeklyIf, "    if: always()"),
+				inScheduled(weeklyIf, "always()"),
 			},
 			findings: []wantFinding{
 				{"- name: Test", "a step under if: always() runs neither a cleanup nor a Slack " +
@@ -424,37 +431,30 @@ func TestCheck(t *testing.T) {
 				{"- if: always()", "a step under if: always() runs neither a cleanup"},
 				{"  weekly:", "job weekly runs under if: always(), which only the CI job, a " +
 					"job that needs CI and a job that posts to Slack may use"},
-				{"    if: always()", "job weekly is in SCHEDULED_JOBS, so its if: must be"},
+				{"  weekly:", "job weekly needs the if: github.event.schedule == '<cron>' || "},
 			},
 		},
 		{
 			// cicheck checks the runner of every job before the if: of any.
-			name: "a pull request check without an if:, above a job on another runner",
+			name: "a check that does not run on every event, above a job on another runner",
 			changes: []change{
-				inCI(testGate, ""),
-				inCI(weeklyIf+"\n    runs-on: ubuntu-24.04",
-					weeklyIf+"\n    runs-on: ubuntu-latest"),
+				inCI(testNeeds, testNeeds+"    if: github.event_name == 'push'\n"),
+				inCI(
+					"  format:\n    runs-on: ubuntu-24.04",
+					"  format:\n    runs-on: ubuntu-latest",
+				),
 			},
 			findings: []wantFinding{
-				{"  test:", "job test is outside SCHEDULED_JOBS and PULL_REQUEST_JOBS, so its " +
-					"if: must be " + gate},
-				{"  weekly:", "job weekly runs on \"ubuntu-latest\"; use ubuntu-24.04"},
+				{"  test:", "job test" + noIf},
+				{"  format:", "job format runs on \"ubuntu-latest\"; use ubuntu-24.04"},
 			},
 		},
 		{
-			name:    "a pull request check that runs on the schedule",
-			changes: []change{inCI(testGate, "    if: github.event_name == 'schedule'\n")},
-			findings: []wantFinding{
-				{"  test:", "job test's if: depends on the schedule; list it in SCHEDULED_JOBS " +
-					"as test:<mode>"},
-			},
-		},
-		{
-			name:    "a job in PULL_REQUEST_JOBS with the if: of the pull request checks",
+			name:    "a job in PULL_REQUEST_JOBS that runs on every event",
 			changes: []change{inCI(`PULL_REQUEST_JOBS: ""`, "PULL_REQUEST_JOBS: test")},
 			findings: []wantFinding{
 				{"  test:", "job test is in PULL_REQUEST_JOBS, so its if: must be " +
-					pullRequestGate},
+					pullRequestIf},
 			},
 		},
 		{
@@ -467,85 +467,6 @@ func TestCheck(t *testing.T) {
 				{expected, "PULL_REQUEST_JOBS names lint, which CI does not need"},
 				{expected, "E2E_JOBS names later, which CI does not need"},
 				{expected, "ADVISORY_JOBS names live, which CI does not need"},
-			},
-		},
-		{
-			name: "SCHEDULED_JOBS entries that are not job:mode",
-			changes: []change{
-				inCI("SCHEDULED_JOBS: weekly:weekly", `SCHEDULED_JOBS: "weekly :weekly weekly:"`),
-			},
-			findings: []wantFinding{
-				{"  weekly:", "job weekly's if: depends on the schedule"},
-				{expected, "SCHEDULED_JOBS entry \"weekly\" is not job:mode"},
-				{expected, "SCHEDULED_JOBS entry \":weekly\" is not job:mode"},
-				{expected, "SCHEDULED_JOBS entry \"weekly:\" is not job:mode"},
-				{expected, "PULL_REQUEST_CHECKS names weekly, which is in neither"},
-			},
-		},
-		{
-			name: "a periodic job that a called run selects by its caller's cron",
-			changes: []change{
-				inCI(weeklyIf, "github.event.schedule == '0 1 * * 1' || inputs.mode == 'weekly'"),
-			},
-			findings: []wantFinding{
-				{"    if: github.event.schedule", "job weekly is in SCHEDULED_JOBS, so its if: " +
-					"must be (!inputs.mode && github.event.schedule == '<WEEKLY_CRON>') ||"},
-			},
-		},
-		{
-			name: "an advisory periodic job that runs on a push too",
-			changes: []change{
-				inCI(weeklyIf, weeklyIf+" || github.event_name == 'push'"),
-				inCI(`ADVISORY_JOBS: ""`, "ADVISORY_JOBS: weekly"),
-			},
-			findings: []wantFinding{
-				{"    if: (!inputs", "job weekly is in SCHEDULED_JOBS, so its if: must be"},
-			},
-		},
-		{
-			name:    "a periodic job that names another mode",
-			changes: []change{inCI("inputs.mode == 'weekly'", "inputs.mode == 'pr'")},
-			findings: []wantFinding{
-				{"    if: (!inputs", "job weekly is in SCHEDULED_JOBS for mode weekly, but its " +
-					"if: names mode pr"},
-			},
-		},
-		{
-			name: "a periodic job that names a cron its mode does not declare",
-			changes: []change{
-				inCI("event.schedule == '0 1 * * 1'", "event.schedule == '0 3 * * 1'"),
-			},
-			findings: []wantFinding{
-				{"    if: (!inputs", "job weekly's if: names the cron \"0 3 * * 1\", but " +
-					"WEEKLY_CRON is \"0 1 * * 1\""},
-			},
-		},
-		{
-			name: "a periodic job in a mode without a cron",
-			changes: []change{
-				inCI("SCHEDULED_JOBS: weekly:weekly", "SCHEDULED_JOBS: weekly:security"),
-				inCI("inputs.mode == 'weekly'", "inputs.mode == 'security'"),
-			},
-			findings: []wantFinding{
-				{"    if: (!inputs", "job weekly runs in mode security, but the workflow env " +
-					"has no SECURITY_CRON"},
-			},
-		},
-		{
-			name: "crons that on.schedule and the env do not both have once",
-			changes: []change{
-				inCI(cron, cron+cron+"    - cron: \"0 0 * * *\"\n"),
-				inCI(weeklyEnv, weeklyEnv+
-					"  E2E_CRON: \"0 1 * * 1\"\n  DRIFT_CRON: \"0 2 * * 4\"\n"+
-					"  DAILY_CRON_OLD: \"0 0 * * *\"\n"),
-			},
-			findings: []wantFinding{
-				{"- cron: \"0 1", "on.schedule lists the cron \"0 1 * * 1\" twice"},
-				{"- cron: \"0 0", "on.schedule has the cron \"0 0 * * *\", which no " +
-					"<MODE>_CRON variable in the workflow env declares"},
-				{"  WEEKLY_CRON", "declares the cron \"0 1 * * 1\" as both E2E_CRON and " +
-					"WEEKLY_CRON"},
-				{"  DRIFT_CRON", "DRIFT_CRON = \"0 2 * * 4\", which on.schedule does not list"},
 			},
 		},
 		{
@@ -615,9 +536,9 @@ func TestCheck(t *testing.T) {
 				{file: ".github/scripts/no-version.sh", remove: true},
 			},
 			findings: []wantFinding{
-				{"- run: |", "run: runs .github/scripts/wrap.sh, which does not exist"},
 				{"run: .github/scripts/wrap.sh", "runs .github/scripts/wrap.sh, which does not " +
 					"exist"},
+				{"- run: |", "run: runs .github/scripts/wrap.sh, which does not exist"},
 			},
 		},
 		{
@@ -721,6 +642,7 @@ func TestCheck(t *testing.T) {
 			name: "a script that breaks a rule and a workflow without jobs",
 			changes: []change{
 				{file: ciYML, to: "on: push\n"},
+				{file: scheduleYML, remove: true},
 				{file: wrapScript, from: "report<<$delimiter", to: "report<<EOF"},
 			},
 			findings: []wantFinding{
@@ -881,12 +803,14 @@ func TestCheckDidNotRun(t *testing.T) {
 		{
 			name: "no workflows directory", want: ".github/workflows: no such file or directory\n",
 			changes: []change{
-				{file: ciYML, remove: true}, {file: ".github/workflows/README.md", remove: true},
+				{file: ciYML, remove: true},
+				{file: scheduleYML, remove: true},
+				{file: ".github/workflows/README.md", remove: true},
 			},
 		},
 		{
 			name:    "no workflow in the directory",
-			changes: []change{{file: ciYML, remove: true}},
+			changes: []change{{file: ciYML, remove: true}, {file: scheduleYML, remove: true}},
 			want:    "holds no .yml or .yaml workflow\n",
 		},
 		{
@@ -906,7 +830,7 @@ func TestCheckDidNotRun(t *testing.T) {
 		},
 		{
 			name:    "a workflow without jobs",
-			changes: []change{{file: ciYML, to: "on: push\n"}},
+			changes: []change{{file: ciYML, to: "on: push\n"}, {file: scheduleYML, remove: true}},
 			want: "cicheck: checked 1 workflows, 0 jobs, 0 steps and 2 scripts\n" +
 				"cicheck: DID NOT RUN: the workflows have no jobs\n",
 		},
@@ -1054,14 +978,14 @@ func TestPrintPins(t *testing.T) {
 
 	exit, stdout, _ := runCicheck(t, "-workflows", workflows, "-print-pins")
 
-	want := "action actions/checkout v7.0.1 " + checkoutSHA + " .github/workflows/ci.yml:34\n" +
-		"action actions/setup-go v7.0.0 " + setupGoSHA + " .github/workflows/ci.yml:37\n" +
-		"action actions/setup-go v7.0.0 " + setupGoSHA + " .github/workflows/ci.yml:54\n" +
+	want := "action actions/checkout v7.0.1 " + checkoutSHA + " .github/workflows/ci.yml:25\n" +
+		"action actions/setup-go v7.0.0 " + setupGoSHA + " .github/workflows/ci.yml:28\n" +
 		"action octo/repo/.github/workflows/w.yml v1.0.0 " + checkoutSHA +
 		" .github/workflows/other.yml:4\n" +
 		"action octo/tools/setup v2.0.0 " + setupGoSHA + " .github/workflows/other.yml:10\n" +
 		"action octo/b v1.1.0 " + setupGoSHA + " .github/workflows/other.yml:11\n" +
 		"action octo/a (no version comment) " + checkoutSHA + " .github/workflows/other.yml:12\n" +
+		"action actions/setup-go v7.0.0 " + setupGoSHA + " .github/workflows/scheduled.yml:23\n" +
 		"binary fake-tool 1.2.3 tools/binaries.lock:2\n"
 	if exit != exitPassed || stdout != want {
 		t.Errorf("exit = %d, stdout:\n%s\nwant exit 0, stdout:\n%s", exit, stdout, want)
@@ -1085,7 +1009,7 @@ func TestPrintAllowedActions(t *testing.T) {
 	gitIn(t, root, "add", "--all")
 	gitIn(t, root, "commit", "--quiet", "-m", "scan")
 	gitIn(t, root, "checkout", "--quiet", "-b", "empty", "main")
-	gitIn(t, root, "rm", "--quiet", ciYML, otherYML)
+	gitIn(t, root, "rm", "--quiet", ciYML, otherYML, scheduleYML)
 	gitIn(t, root, "commit", "--quiet", "-m", "no workflows")
 	gitIn(t, root, "checkout", "--quiet", "main")
 	// allowed is the request body that allows the actions and workflows patterns.
@@ -1191,6 +1115,40 @@ func TestRepositoryMutationCheckName(t *testing.T) {
 	}
 	if len(callers) != 1 {
 		t.Errorf("jobs that call mutation-range.sh: %q; want exactly one", callers)
+	}
+}
+
+// TestRepositoryReleaseCheckNames checks that release.yml asks releasecheck e2e for the jobs of
+// ci.yml by the names that they have: GitHub names a job of a called workflow after the job that
+// calls it and the name: of the job. A release would otherwise fail after hours of checks.
+func TestRepositoryReleaseCheckNames(t *testing.T) {
+	root := filepath.Join("..", "..", "..")
+	workflows, err := readWorkflows(filepath.Join(root, ".github", "workflows"), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobs := map[string]*yaml.Node{}
+	for _, w := range workflows {
+		jobs[w.path] = field(w.doc, "jobs")
+	}
+	const caller = "gates"
+	if uses, _ := scalar(field(field(jobs[releaseYML], caller), "uses")); uses != "./"+ciYML ||
+		field(field(jobs[releaseYML], caller), "name") != nil {
+		t.Fatalf("%s: job %s does not call %s, or has a name:", releaseYML, caller, ciYML)
+	}
+	var command string
+	for _, step := range items(field(field(jobs[releaseYML], "coverage"), "steps")) {
+		if run, _ := scalar(field(step, "run")); strings.Contains(run, "releasecheck e2e ") {
+			command = run
+		}
+	}
+	for name, id := range map[string]string{"-ci-job": ciJob, "-e2e-job": pinnedE2EJob} {
+		checkName, _ := scalar(field(field(jobs[ciYML], id), "name"))
+		want := name + " \"" + caller + " / " + checkName + "\""
+		if !strings.Contains(command, want) {
+			t.Errorf("%s: the step that runs releasecheck e2e does not pass %s:\n%s", releaseYML,
+				want, command)
+		}
 	}
 }
 

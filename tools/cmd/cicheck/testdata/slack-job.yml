@@ -1,6 +1,6 @@
   notify:
     needs: ci
-    if: always() && !inputs.mode && github.event_name == 'push' && needs.ci.result != 'success'
+    if: always() && github.event_name == 'push' && needs.ci.result != 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

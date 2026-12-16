@@ -3,23 +3,21 @@ package main
 import "testing"
 
 // TestCheckFirstStage checks the rules of FIRST_STAGE_JOBS, the jobs that check formatting and
-// linting before any other job of a pull request, a push, a release or the mode e2e starts.
+// linting before any other job of the CI workflow starts.
 func TestCheckFirstStage(t *testing.T) {
 	t.Parallel()
 	const (
-		list      = "FIRST_STAGE_JOBS: format"
-		at        = "EXPECTED_JOBS: "
-		testNeeds = "  test:\n    needs: format\n"
-		waits     = ", so that it does not run when formatting or linting fails"
+		list  = "FIRST_STAGE_JOBS: format"
+		at    = "EXPECTED_JOBS: "
+		waits = ", so that it does not run when formatting or linting fails"
 	)
 	// withLint adds lint, a second job of the first stage, followed by changes.
 	withLint := func(changes ...change) []change {
 		return append([]change{
-			inCI("  format:\n", "  lint:\n    if: "+firstStageIf+"\n    runs-on: ubuntu-24.04\n"+
-				"    timeout-minutes: 5\n    steps:\n      - run: .github/scripts/wrap.sh\n"+
-				"  format:\n"),
-			inCI("needs: [format, test, weekly]", "needs: [format, lint, test, weekly]"),
-			inCI("EXPECTED_JOBS: 3", "EXPECTED_JOBS: 4"),
+			inCI("  format:\n", "  lint:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n"+
+				"    steps:\n      - run: .github/scripts/wrap.sh\n  format:\n"),
+			inCI("needs: [format, test]", "needs: [format, lint, test]"),
+			inCI("EXPECTED_JOBS: 2", "EXPECTED_JOBS: 3"),
 			inCI(list, "FIRST_STAGE_JOBS: format lint"),
 		}, changes...)
 	}
@@ -49,32 +47,24 @@ func TestCheckFirstStage(t *testing.T) {
 			// With a status function in its if:, a job runs whatever the jobs it needs did.
 			name: "jobs that run after a first stage that failed",
 			changes: withE2E(
-				inCI(testGate, "    if: ${{ !cancelled() && ("+gateIf+") }}\n"),
-				inCI("  e2e:\n    needs: format\n    if: >-\n      (!inputs.mode",
-					"  e2e:\n    needs: format\n    if: >-\n      !cancelled() && (!inputs.mode")),
+				inCI(testNeeds, testNeeds+"    if: ${{ !cancelled() }}\n"),
+				inCI("  e2e:\n    needs: format\n    if: >-\n      github",
+					"  e2e:\n    needs: format\n    if: >-\n      !cancelled() || github")),
 			findings: []wantFinding{
-				{"  test:", "job test is outside SCHEDULED_JOBS and PULL_REQUEST_JOBS, so its " +
-					"if: must be " + gateIf},
+				{"  test:", "job test runs in every run of this workflow, so it must have no if:"},
 				{"  e2e:", "job e2e is in E2E_JOBS, so its if: must be " + e2eIf},
 			},
 		},
 		{
-			name:    "a periodic job that needs the first stage, which its mode does not run",
-			changes: []change{inCI("  weekly:\n", "  weekly:\n    needs: format\n")},
-			findings: []wantFinding{
-				{"  weekly:", "job weekly is in SCHEDULED_JOBS and needs format, a job in " +
-					"FIRST_STAGE_JOBS, which its mode does not run, so it would never run"},
-			},
-		},
-		{
-			name: "a first stage that the mode e2e does not run and that needs a job",
+			name: "a first stage that only pull requests run and that needs a job",
 			changes: []change{
-				inCI(" || inputs.mode == 'e2e'\n", "\n    needs: weekly\n"),
+				inCI("  format:\n", "  format:\n    needs: test\n    if: "+pullRequestIf+"\n"),
+				inCI(`PULL_REQUEST_JOBS: ""`, "PULL_REQUEST_JOBS: format"),
 			},
 			findings: []wantFinding{
-				{"  format:", "job format is in FIRST_STAGE_JOBS, so its if: must be " +
-					firstStageIf},
 				{"  format:", "job format is in FIRST_STAGE_JOBS, so it must need no job"},
+				{"  format:", "job format runs in every run of this workflow, so it must have no " +
+					"if:"},
 			},
 		},
 		{
@@ -82,17 +72,15 @@ func TestCheckFirstStage(t *testing.T) {
 			changes: []change{inCI(`ADVISORY_JOBS: ""`, "ADVISORY_JOBS: format")},
 			findings: []wantFinding{
 				{at, "ADVISORY_JOBS names format, a job in FIRST_STAGE_JOBS, which every other " +
-					"job of a pull request waits for"},
+					"job waits for"},
 			},
 		},
 		{
 			name:    "no first stage",
 			changes: []change{inCI("          "+list+"\n", "")},
 			findings: []wantFinding{
-				{"  format:", "job format is outside SCHEDULED_JOBS and PULL_REQUEST_JOBS, so " +
-					"its if: must be " + gateIf},
 				{at, "FIRST_STAGE_JOBS names no job; list the jobs that check formatting and " +
-					"linting, which every other job of a pull request waits for"},
+					"linting, which every other job waits for"},
 			},
 		},
 		{

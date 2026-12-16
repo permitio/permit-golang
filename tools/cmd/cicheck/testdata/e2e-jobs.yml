@@ -4,8 +4,9 @@
   e2e:
     needs: format
     if: >-
-      (!inputs.mode && github.event_name == 'push') || inputs.mode == 'e2e'
-      || inputs.mode == 'release'
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -49,8 +50,9 @@
   e2e-latest:
     needs: [format]
     if: >-
-      (!inputs.mode && github.event_name == 'push') || inputs.mode == 'e2e'
-      || inputs.mode == 'release'
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -100,8 +102,9 @@
   e2e-cloudpdp:
     needs: format
     if: >-
-      (!inputs.mode && github.event_name == 'push') || inputs.mode == 'e2e'
-      || inputs.mode == 'release'
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:

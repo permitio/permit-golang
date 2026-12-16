@@ -34,8 +34,8 @@
 # The work to do is the number of commits in the range, from git rev-list --count; gitleaks' own
 # count cannot be relied on, as it can log 0 commits scanned for a range of commits it scanned.
 # A range without a commit did not run, unless --if-empty notice is given: then the script prints
-# a notice and passes. CI gives it on a push and in the pr mode, whose ranges may hold no commit,
-# and not on a pull request or in the release mode. A range from --since-last-tag holds head.
+# a notice and passes. CI gives it on a push and in a manual run, whose ranges may hold no commit,
+# and not on a pull request or in a release. A range from --since-last-tag holds head.
 #
 # Each finding is printed with its file, line, rule and commit, never its secret: gitleaks runs
 # with --redact. Everything is printed with workflow commands stopped, except the annotation that

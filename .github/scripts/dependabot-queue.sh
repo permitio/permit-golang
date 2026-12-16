@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # dependabot-queue.sh counts the open Dependabot pull requests and how many days the oldest has
-# been open, for the security message (the security-notify job of ci.yml, which
+# been open, for the security message (the security-notify job of scheduled.yml, which
 # .github/scripts/security-slack.ts posts). It reads:
 #
 #   GH_TOKEN           a token with pull-requests: read

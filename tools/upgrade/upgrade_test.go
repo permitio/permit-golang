@@ -55,8 +55,9 @@ const teardownTimeout = 5 * time.Minute
 // TestUpgrade runs the steps of steps in a scratch environment, in order: each writes objects
 // with v1, reads each of them with v2, and checks with upgrade.Diff that v2 read each field that
 // v1 wrote. A step whose write fails stops the run, as the steps after it need what it writes.
-// Each object is registered in the run's ledger before v1 writes it, and the ledger tears the
-// objects down at the end, the last written first, and must reconcile.
+// Each object is registered in the run's ledger before v1 writes it. A dry run tears the ledger
+// down at its end, the last written first, and must reconcile it; a live run leaves the objects to
+// the deletion of the scratch environment, which the end-to-end job deletes after the test.
 func TestUpgrade(t *testing.T) {
 	r := start(t)
 	old := r.v1Client()
@@ -80,7 +81,7 @@ type run struct {
 	// apiURL is the URL of the Permit API: in a dry run, the fake's.
 	apiURL string
 
-	// env is the scratch environment, and api, with its API key, removes what the run writes in
+	// env is the scratch environment, and api, with its API key, removes what a dry run writes in
 	// it and checks that it is gone, as ledger, the run's ledger, says.
 	env    framework.Environment
 	api    *framework.API
@@ -95,8 +96,8 @@ type run struct {
 }
 
 // start starts a run on t: in a dry run, with a fake of the Permit API and a scratch environment
-// that it creates; in a live run, in the scratch environment of the end-to-end job. It skips t
-// when neither is set up, and registers the teardown of the run's ledger on t.
+// that it creates, with the teardown of the run's ledger registered on t; in a live run, in the
+// scratch environment of the end-to-end job. It skips t when neither is set up.
 func start(t *testing.T) *run {
 	t.Helper()
 	httpClient := &http.Client{Timeout: time.Minute}
@@ -136,7 +137,6 @@ func start(t *testing.T) *run {
 		r.apiURL = getenv(envAPIURL)
 		r.env = framework.ExistingEnvironment(getenv(envProjectID), getenv(envEnvID), "",
 			getenv(envEnvAPIKey))
-		r.registerTeardown(t)
 	}
 	api, err := framework.NewAPI(r.apiURL, r.env.APIKey(), httpClient)
 	if err != nil {

@@ -303,20 +303,20 @@ that acts on the environment of the client's scope, and those of the tenants one
 5. Document the errors that the method returns, how its request is sent again, and the phrases that
    `docRules` (`doc_test.go`) asks for. A new service type and a new decision method need an Example
    with an output comment, whose routes `TestMain` (`main_test.go`) registers.
-6. Add its wire case, and the API's reply as
+6. Add its wire case to `<area>_wire_test.go`, with the method's usual error, such as a 404 for a
+   Get or a 409 for a Create, and the API's reply as
    `testdata/replies/<operationId>.<status>[.<variant>].json`, kept small, as applications download
-   it. The cases of an area send keys that the path escapes, such as `a b` and `50|é`, and a key
-   with a leading dot, and give each method its usual error: a 404 for a Get, a 409 for a Create, a
-   422 whose `Detail` names the field. Check in `<area>_test.go` what one case cannot, and add each
-   test to `.github/required-tests.txt`:
-   - All reads past the first page, with `collect` and `arrayOf` of `page_test.go`;
-   - an empty key, `.`, `..` and a key with a `/` or a `%` fail before any request;
-   - the bodies of creates and updates match `testdata/golden` byte for byte, with each state of an
-     `Optional`;
-   - the retries, whose waits take no time in a `testing/synctest` bubble, as in `retry_test.go`;
-     `WithRetry(RetryPolicy{})` turns them off for another test;
-   - a `DeleteSelf` delete returns nil for a 404, a reply in 200-299 that is not the model is an
-     error, and every call returns `ErrClosed` after `Close`.
+   it. The tests of `wireshared_test.go` and `facts_cases_test.go` then check, without a new test,
+   its keys, pages, options, retries, scope and waits for sync, a 404, a reply that does not hold
+   the model, and a call after `Close`. Add the cases function of a new file to `wireCaseLists`, an
+   All method to `listForms`, a new service with a `WaitForSync` method to `waitForSync` and
+   `checkWaitOfACopy`, and an operation that differs on purpose to a table such as
+   `resendExceptions`.
+
+   Write in `<area>_test.go` only what is left, and add each test to `.github/required-tests.txt`:
+   - the bodies that the wire case does not send, with `checkGoldenBodies`: each state of an
+     `Optional`, which is unset, null, empty or a value;
+   - what only this method does, such as a rule for its arguments.
 7. Write the [generated files](#files-that-a-test-writes) again, mark the operation's row of
    `tools/specs/coverage.yaml` covered, and run the [API coverage](#api-coverage) report.
 8. Cover the method in an [end-to-end scenario](#end-to-end-tests), or list it in

@@ -14,7 +14,8 @@ import (
 // the configs, reading every page, rename the config, and delete it. The routes of the configs are
 // in early access. The calls of ElementsConfigsService act on the environment of the client's
 // scope: WithScope gives it here, and without it, the client looks up the scope of its
-// environment-level API key.
+// environment-level API key. The webhook URL is a placeholder: the API takes only a host that
+// resolves to public addresses, so give the URL of your own server.
 func ExampleElementsConfigsService() {
 	client, err := permit.New(
 		permit.WithAPIKey(exampleAPIKey),

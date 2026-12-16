@@ -5,8 +5,10 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"reflect"
+	"slices"
 	"testing"
 
 	permit "github.com/permitio/permit-golang/v2"
@@ -22,7 +24,9 @@ import (
 // check, as the user's only role is in a tenant. For a second user, whose role is in the tenant
 // default, which each environment has, the PDPs differ on such a check: the PDP container gives
 // the user no role of a tenant and denies it, and the cloud PDP decides it in the tenant default
-// and allows it.
+// and allows it. The PDP container reads the roles of a user for a check and for AuthorizedUsers
+// from two copies of the role assignments, which reach it in separate updates, so the scenario
+// awaits AuthorizedUsers too, after the check that its seed allows.
 func defaultTenant(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		const tenant, user, role = "dt-tenant", "dt-reader", "dt-sheet-reader"
@@ -56,10 +60,16 @@ func defaultTenant(s *suite) func(t *testing.T) {
 			t.Errorf("BulkCheck of the resource without a tenant and in default = %v, %v; want "+
 				"[true false]", decisions, err)
 		}
-		result, err := inTenant.AuthorizedUsers(ctx, "read", sheet)
-		if err != nil || result.Tenant != tenant || len(result.Users[user]) == 0 {
-			t.Errorf("AuthorizedUsers of the resource without a tenant = %+v, %v; want %s "+
-				"among its users, in %s", result, err, user, tenant)
+		var result permit.AuthorizedUsersResult
+		await(t, s, "the users of AuthorizedUsers of the resource without a tenant",
+			[]string{user}, func(ctx context.Context) ([]string, error) {
+				var err error
+				result, err = inTenant.AuthorizedUsers(ctx, "read", sheet)
+				return slices.Sorted(maps.Keys(result.Users)), err
+			})
+		if result.Tenant != tenant {
+			t.Errorf("AuthorizedUsers of the resource without a tenant is in %q, want %q",
+				result.Tenant, tenant)
 		}
 
 		plain := s.client(t, s.env.APIKey())

@@ -12,8 +12,14 @@ import {
   readBenchRun,
   SECRET_NAME,
 } from "./bench-slack.ts";
-import { JOB_RESULTS, type JobResult, runContext, type SlackPayload, validatePayload } from
-  "./slack.ts";
+import {
+  ended,
+  JOB_RESULTS,
+  type JobResult,
+  runContext,
+  type SlackPayload,
+  validatePayload,
+} from "./slack.ts";
 import { posted, recordingIo, RUNNER_ENV, WEBHOOK } from "./slack-testing.ts";
 
 /** What benchreport prints: its table, then its verdict. */
@@ -259,6 +265,31 @@ describe("main", () => {
       assert.equal(recorded.calls.length, 0);
       assert.deepEqual(recorded.lines, [`Nothing to post: benchreport: ${verdict}`]);
     });
+  }
+
+  for (const [what, verdict] of [
+    ["PASS", PASS_VERDICT],
+    ["NO PREVIOUS RESULT", NO_PREVIOUS_VERDICT],
+  ] as const) {
+    for (const job of ["failure", "cancelled"] as const) {
+      it(`alerts when the bench job ${ended(job)} after benchreport's ${what}`, async () => {
+        const { io, recorded } = recordingIo({
+          ...(await env(benchreport(verdict))),
+          BENCH_RESULT: job,
+        });
+
+        assert.equal(await main(io), 0);
+        assert.deepEqual(recorded.lines, ["Posted the benchmark alert to Slack."]);
+        const [payload] = posted(recorded);
+        assert.ok(payload !== undefined);
+        assert.deepEqual(texts(payload), [
+          ":rotating_light: Benchmark report did not complete: permitio/permit-golang",
+          ":x: *The benchmark report did not complete*: benchreport passed, and then a later " +
+            "step did not succeed, such as the upload of the result that the next run compares " +
+            `with; the run's log says why. The bench job ${ended(job)}.`,
+        ]);
+      });
+    }
   }
 
   it("posts nothing on PASS without the webhook, on permitio/permit-golang too", async () => {

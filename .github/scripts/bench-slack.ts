@@ -4,11 +4,13 @@
 // with the previous result on master through tools/cmd/benchreport, and uploads what benchreport
 // printed; this script words it.
 //
-// - No regression, or no previous result to compare with: nothing is posted.
+// - No regression, or no previous result to compare with, in a job that passed: nothing is
+//   posted.
 // - A regression: an alert that lists each one.
 // - benchreport did not run: an alert that gives its reason.
-// - Anything else, such as a job that stopped before benchreport ran: an alert that the report
-//   did not complete, and why.
+// - Anything else, such as a job that stopped before benchreport ran, or failed after it passed,
+//   as when the upload of the result failed: an alert that the report did not complete, and why.
+//   The mutation and spec drift messages alert on a job that failed after its check passed too.
 // Every message ends with the branch, the commit and a link to the run.
 //
 // benchreport's last line is its verdict: "benchreport: <verdict>: <detail>", where the verdict is
@@ -62,6 +64,11 @@ const MAX_DETAIL_CHARS = 300;
 const MAX_REGRESSIONS = 20;
 
 const VERDICT = /^benchreport: (PASS|REGRESSION|NO PREVIOUS RESULT|DID NOT RUN):\s*(.*)$/;
+// Why a report that passed, in a job that did not, is posted: the next run may have no result,
+// or an older one, to compare with.
+const PASSED_THEN_FAILED =
+  "benchreport passed, and then a later step did not succeed, such as the upload of the result " +
+  "that the next run compares with; the run's log says why";
 const REGRESSION = /^(\S+) (\S+) (\S+) \((\S+) -> (\S+)\)$/;
 
 /** What the report says: no regression, the regressions, or no result and why. */
@@ -199,11 +206,14 @@ export async function readBenchRun(env: Env): Promise<BenchRun> {
 
 async function build(env: Env): Promise<Message | { readonly nothing: string }> {
   const run = await readBenchRun(env);
-  if (run.report.state === "passed") {
-    return { nothing: `Nothing to post: benchreport: ${run.report.verdict}` };
+  const { report } = run;
+  if (report.state === "passed" && run.job === "success") {
+    return { nothing: `Nothing to post: benchreport: ${report.verdict}` };
   }
+  const alert: BenchAlert =
+    report.state === "passed" ? { state: "no-result", why: PASSED_THEN_FAILED } : report;
   return {
-    payload: buildBenchAlert({ ...run, report: run.report }),
+    payload: buildBenchAlert({ ...run, report: alert }),
     what: "the benchmark alert",
     secretName: SECRET_NAME,
     notConfigured:
@@ -212,7 +222,10 @@ async function build(env: Env): Promise<Message | { readonly nothing: string }> 
   };
 }
 
-/** Builds the benchmark alert and posts it, or posts nothing when there is none. */
+/**
+ * Builds the benchmark alert and posts it, or posts nothing when benchreport passed in a job that
+ * passed.
+ */
 export async function main(io: Io): Promise<number> {
   return runStep(io, () => build(io.env));
 }

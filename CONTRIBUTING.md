@@ -696,7 +696,7 @@ requires: it fails unless every job it needs succeeded, or was not selected for 
 | `spec-drift` | Weekly: compares the published specs and the container PDP's latest image with the snapshots in `tools/specs`, checks the models against the published specs, and uploads what both checks printed as the artifact `spec-drift-report`; it also reports the API coverage against the published specs. See [Spec snapshots](#spec-snapshots) and [Model drift](#model-drift). |
 | `spec-drift-notify` | After `spec-drift`, whatever its result: posts its result to Slack with `.github/scripts/spec-drift-slack.ts`; see [Spec snapshots](#spec-snapshots). |
 | `bench` | On a push to `master` and weekly: runs the benchmarks of the decision calls, compares them with the previous result on `master`, writes the report to the job summary and uploads it as the artifact `bench-report`. Advisory: it never fails CI. See [Benchmarks](#benchmarks). |
-| `bench-notify` | After `bench`, whatever its result: posts a regression, or a report that did not complete, to Slack with `.github/scripts/bench-slack.ts`; a report without a regression posts nothing. Advisory, as `bench` is: it never fails CI. See [Benchmarks](#benchmarks). |
+| `bench-notify` | After `bench`, whatever its result: posts a regression, or a report that did not complete, to Slack with `.github/scripts/bench-slack.ts`; a report without a regression posts nothing when `bench` passed. Advisory, as `bench` is: it never fails CI. See [Benchmarks](#benchmarks). |
 | `e2e` | On a push to `master`, in the mode `e2e` and in a release: the end-to-end scenarios against Permit in a scratch environment, with the container PDP pinned by digest, then the [upgrade test](#the-upgrade-test) in the same environment. See [Against Permit](#against-permit). |
 | `e2e-latest` | When `e2e` runs: the same scenarios with the candidate release of the container PDP, pinned by digest, and its spec compared with the snapshot of the pinned image. Advisory: it never fails CI. See [Against Permit](#against-permit). |
 | `e2e-cloudpdp` | When `e2e` runs: the scenarios of the cloud PDP's leg, against the cloud PDP. Advisory: it never fails CI. See [Against Permit](#against-permit). |
@@ -945,7 +945,10 @@ and the change. A change marked `over 20%` is a regression, a median more than 2
 It exits 0, 1 on a regression and 2 when it did not run. The `bench` job writes the report to its
 job summary and uploads it as the artifact `bench-report`, and `bench-notify` posts a regression,
 or a report that did not complete, to Slack with `.github/scripts/bench-slack.ts`; a missing
-previous result passes, and posts nothing. Both jobs are in `ADVISORY_JOBS`, so neither fails CI.
+previous result passes, and posts nothing when the job passed. A job that failed after benchreport
+passed, as when the upload of the result failed, posts that the report did not complete, since
+the next run may have no result to compare with. Both jobs are in `ADVISORY_JOBS`, so neither
+fails CI.
 `ns/op` varies with the runner that a run gets, so a regression in `ns/op` alone can be noise: run
 the job again before you look for a cause. `allocs/op` hardly varies within one Go version; as the
 artifact's name holds the version, the first run on a new Go version has no previous result.
@@ -1236,7 +1239,7 @@ each from a job of `ci.yml` unless the table names another workflow:
 | `ci-failure-slack.ts` | `notify-gate-failure` | That `CI` failed, was cancelled or did not run on a push to `master`. |
 | `mutation-slack.ts` | `mutation-weekly-notify` | Each module's efficacy and count of mutants that lived, from the report of `mutation (weekly)`; or that the tests did not complete, and why. |
 | `spec-drift-slack.ts` | `spec-drift-notify` | That the specs and the models match; or the drift, with the owner and the day, 7 days on, by which to fix it; or which check did not complete, and why. |
-| `bench-slack.ts` | `bench-notify` | Each regression that benchreport lists, from the report of `bench`; or that the report did not complete, and why. A report without a regression posts nothing. |
+| `bench-slack.ts` | `bench-notify` | Each regression that benchreport lists, from the report of `bench`; or that the report did not complete, and why, as when `bench` failed after it. A report without a regression posts nothing when `bench` passed. |
 | `security-slack.ts` | `security-notify`; `security-scan` from inside the job; and `gitleaks-history-notify` of `gitleaks-history.yml` | The security scan's results: an alert, a notice, or nothing when every part ran and found nothing; when `security-scan` fails, where each verified secret and new finding in the history is; and, when the scheduled scan of `gitleaks-history.yml` does not pass, that its report did not reach code scanning. |
 | `release-slack.ts` | `notify` of `release.yml` | The release, with its links and whether it is the Latest release or a release candidate, when every job passed; otherwise that it failed, how each job ended, and why `verify` did not pass. |
 | `tag-watchdog-slack.ts` | `tag-watchdog-notify` of `tag-watchdog.yml` | On a push of a tag, the tags that the release rules did not publish, or that the check did not complete and why. |

@@ -552,6 +552,17 @@ export const MESSAGES: readonly PreviewMessage[] = [
         },
       },
       {
+        case: "passed-then-failed",
+        when: "No benchmark regressed, but the upload of the result failed after it.",
+        env: { BENCH_RESULT: "failure" },
+        files: {
+          BENCH_REPORT: benchOutput(
+            "PASS: no median more than 20% higher in ns/op or allocs/op in the 4 benchmarks " +
+              "compared",
+          ),
+        },
+      },
+      {
         case: "regression",
         when: "Two medians are more than 20% above the previous result on master.",
         files: {

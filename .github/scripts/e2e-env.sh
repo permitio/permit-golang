@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# e2e-env.sh {create | delete} <leg> creates or deletes the scratch environment of one leg of the
-# end-to-end jobs of .github/workflows/ci.yml: the environment gosdk-ci-<run>-<attempt>-<leg> of
-# the Permit project of PERMIT_E2E_PROJECT_KEY, which the leg's container PDP and its tests use,
-# and which the leg deletes at its end. <run> and <attempt> are GITHUB_RUN_ID and
+# e2e-env.sh create <leg> creates the scratch environment of one leg of the end-to-end jobs of
+# .github/workflows/ci.yml: the environment gosdk-ci-<run>-<attempt>-<leg> of the Permit project of
+# PERMIT_E2E_PROJECT_KEY, which the leg's container PDP and its tests use, and which the leg's last
+# step deletes with scratchenvs. <run> and <attempt> are GITHUB_RUN_ID and
 # GITHUB_RUN_ATTEMPT; <leg> is 1 to 16 lower-case letters and digits that start with a letter,
 # such as pinned, as the run prefix of tools/e2e/framework takes it. It reads:
 #
@@ -11,34 +11,27 @@
 #   PERMIT_E2E_API_URL      the URL of the Permit API, which ci.yml sets in its env
 #   GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, and for create GITHUB_ENV, which the runner sets
 #
-# Both commands read the project from the key's scope, GET /v2/api-key/scope, as scratchenvs
-# does, and refuse a key whose scope is not a project, such as an environment-level or an
+# It reads the project from the key's scope, GET /v2/api-key/scope, as scratchenvs does, and
+# refuses a key whose scope is not a project, such as an environment-level or an
 # organization-level key.
 #
-# create: without PERMIT_E2E_PROJECT_KEY it fails on every trigger, so that no job passes without
+# Without PERMIT_E2E_PROJECT_KEY it fails on every trigger, so that no job passes without
 # the tests: the lane of a pull request from a branch of this repository gets the key, and a
 # fork's or Dependabot's pull request never reaches this script. With the key, it creates the
 # environment with POST /v2/projects/<project>/envs and reads its API key with
 # GET /v2/api-key/<project ID>/<environment ID>. It masks the API key with ::add-mask:: before
 # anything else, and only then appends PERMIT_E2E_ENV_API_KEY, PERMIT_E2E_ENV_ID and
 # PERMIT_E2E_PROJECT_ID to GITHUB_ENV, for the later steps of the job. Before the create, it
-# appends the environment's key, PERMIT_E2E_ENV_KEY, to GITHUB_ENV, for the job's delete step. A
-# 401 or 403 to either request says which key level the lane needs.
-#
-# delete: deletes the environment with DELETE /v2/projects/<project>/envs/<key>. A 404 means
-# that it is gone already or was never created; without PERMIT_E2E_PROJECT_KEY the leg created
-# none. Any other reply, or no reply, to the delete or to the read of the scope leaves the
-# environment behind: the script warns that it leaked, and passes, as the daily sweep,
-# .github/workflows/scratch-env-sweep.yml, lists it once it is 6 hours old.
+# appends the environment's key, PERMIT_E2E_ENV_KEY, to GITHUB_ENV, for scratchenvs to delete the
+# environment by it. A 401 or 403 to either request says which key level the lane needs.
 #
 # Replies are printed with workflow commands stopped; only the script's own annotations and the
 # ::add-mask:: line are printed with them on. The API key goes to curl in a header file, not on
 # its command line, and is never printed.
 #
-# Exit codes: 0 when the environment was created or deleted, or a delete leaked the environment;
-# 2 when the script did not run: the arguments or a setting are wrong, jq or curl is missing, the
-# key is missing or is not project-level, a request of create fails or its reply is not what the
-# API documents, or the exports cannot be written.
+# Exit codes: 0 when the environment was created; 2 when the script did not run: the arguments or
+# a setting are wrong, jq or curl is missing, the key is missing or is not project-level, a request
+# fails or its reply is not what the API documents, or the exports cannot be written.
 set -euo pipefail
 
 work=''
@@ -67,9 +60,7 @@ fail() {
   exit 2
 }
 
-[[ $# -eq 2 && ($1 == create || $1 == delete) ]] ||
-  fail "usage: e2e-env.sh {create | delete} <leg>"
-command=$1
+[[ $# -eq 2 && $1 == create ]] || fail "usage: e2e-env.sh create <leg>"
 leg=$2
 [[ $leg =~ ^[a-z][a-z0-9]{0,15}$ ]] ||
   fail "the leg is not 1 to 16 lower-case letters and digits that start with a letter"
@@ -79,10 +70,6 @@ done
 
 key=${PERMIT_E2E_PROJECT_KEY:-}
 if [[ -z $key ]]; then
-  if [[ $command == delete ]]; then
-    echo "e2e-env: PERMIT_E2E_PROJECT_KEY is not set, so the leg created no environment"
-    exit 0
-  fi
   fail "PERMIT_E2E_PROJECT_KEY is not set, and no run passes the end-to-end jobs without the" \
     "tests; the jobs read it from the organization secret PERMITIO_SDK_CI_PROJECT_API_KEY," \
     "which a workflow that calls CI passes"
@@ -100,7 +87,7 @@ attempt=${GITHUB_RUN_ATTEMPT:-}
 [[ $run =~ ^[0-9]{1,20}$ && $attempt =~ ^[0-9]{1,20}$ ]] ||
   fail "GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT must be decimal numbers"
 env_key=gosdk-ci-$run-$attempt-$leg
-if [[ $command == create && -z ${GITHUB_ENV:-} ]]; then
+if [[ -z ${GITHUB_ENV:-} ]]; then
   fail "GITHUB_ENV is not set, so nothing can be exported"
 fi
 
@@ -136,8 +123,7 @@ cannot() {
     "and read their API keys; an environment-level key cannot"
 }
 
-# The project is the one that the key's scope names. A scope that cannot be read fails create,
-# and makes delete warn that the environment may have leaked.
+# The project is the one that the key's scope names.
 scope=/v2/api-key/scope
 request GET "$scope"
 unread=''
@@ -145,21 +131,11 @@ case $status in
 200)
   jq -e 'type == "object"' "$work/reply" >/dev/null 2>&1 || unread="did not reply with a scope"
   ;;
-401 | 403)
-  [[ $command == delete ]] || cannot "GET $scope" "read its scope"
-  unread="answered $status"
-  ;;
+401 | 403) cannot "GET $scope" "read its scope" ;;
 *) unread="answered $status" ;;
 esac
 if [[ -n $unread ]]; then
   show "GET $scope"
-  if [[ $command == delete ]]; then
-    resume
-    echo "::warning title=e2e environment leaked::The scratch environment $env_key may have" \
-      "leaked: GET $scope $unread, so its project is not known. The sweep at the start of a" \
-      "later e2e job deletes it once it is 24 hours old."
-    exit 0
-  fi
   fail "GET $scope $unread, so the project of PERMIT_E2E_PROJECT_KEY is not known"
 fi
 project=$(jq -r 'if (.project_id | type) == "string" and .environment_id == null
@@ -170,26 +146,10 @@ project=$(jq -r 'if (.project_id | type) == "string" and .environment_id == null
     "create, read and delete the environments of its project and read their API keys"
 
 envs=/v2/projects/$project/envs
-if [[ $command == delete ]]; then
-  request DELETE "$envs/$env_key"
-  case $status in
-  200 | 204) echo "e2e-env: deleted the environment $env_key" ;;
-  404) echo "e2e-env: the environment $env_key is gone already, or was never created" ;;
-  *)
-    show "DELETE $envs/$env_key"
-    resume
-    echo "::warning title=e2e environment leaked::The scratch environment $env_key of the" \
-      "project $project leaked: DELETE answered $status. The sweep at the start of a later e2e" \
-      "job deletes it once it is 24 hours old."
-    ;;
-  esac
-  exit 0
-fi
-
 jq -n --arg key "$env_key" --arg description "A scratch environment of the Go SDK's tests" \
   '{key: $key, name: $key, description: $description}' >"$work/create.json" ||
   fail "writing the request body failed"
-# The key goes to GITHUB_ENV before the create, so that the job's delete step can delete the
+# The key goes to GITHUB_ENV before the create, so that scratchenvs can delete the
 # environment by its key when the reply is lost or the job stops before the exports below.
 echo "PERMIT_E2E_ENV_KEY=$env_key" >>"$GITHUB_ENV" ||
   fail "writing the environment's key to GITHUB_ENV failed"

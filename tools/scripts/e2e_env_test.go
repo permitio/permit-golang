@@ -285,7 +285,7 @@ func TestE2EEnvCreate(t *testing.T) {
 }
 
 // keyLine is what create appends to GITHUB_ENV before it sends the create: the key of the
-// scratch environment, which the job's delete step reads when the create fails or the job stops.
+// scratch environment, which scratchenvs reads when the create fails or the job stops.
 const keyLine = "PERMIT_E2E_ENV_KEY=gosdk-ci-1234-2-pinned\n"
 
 // TestE2EEnvMasksBeforeExport checks that the API key is masked before the script writes it to
@@ -319,7 +319,7 @@ func TestE2EEnvMasksBeforeExport(t *testing.T) {
 }
 
 // TestE2EEnvRecordsTheKeyFirst checks that create appends the environment's key to GITHUB_ENV
-// before it sends the create, so that the job's delete step has the key when the reply is lost
+// before it sends the create, so that scratchenvs has the key when the reply is lost
 // or the job stops before the script exports the rest.
 func TestE2EEnvRecordsTheKeyFirst(t *testing.T) {
 	t.Parallel()
@@ -537,7 +537,7 @@ func TestE2EEnvCreateFails(t *testing.T) {
 	}
 }
 
-// TestE2EEnvRefusesAKeyNotOfAProject checks that create and delete refuse a key whose scope is
+// TestE2EEnvRefusesAKeyNotOfAProject checks that create refuses a key whose scope is
 // not one project, an environment-level or an organization-level key: they do not run, and send
 // nothing after the scope, as they would not know which project's environments they may touch.
 func TestE2EEnvRefusesAKeyNotOfAProject(t *testing.T) {
@@ -552,30 +552,28 @@ func TestE2EEnvRefusesAKeyNotOfAProject(t *testing.T) {
 			"environment_id": null}`,
 	}
 	for name, scope := range scopes {
-		for _, command := range []string{"create", "delete"} {
-			t.Run(command+" with "+name, func(t *testing.T) {
-				t.Parallel()
-				fake, url := startFakePermit(t, withScope(scope, permitReplies(nil)))
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			fake, url := startFakePermit(t, withScope(scope, permitReplies(nil)))
 
-				run := runE2EEnv(t, url, nil, command, "pinned")
+			run := runE2EEnv(t, url, nil, "create", "pinned")
 
-				want := "::error title=e2e environment::PERMIT_E2E_PROJECT_KEY is not a " +
-					"project-level API key: its scope names no project, or names an environment " +
-					"too. The end-to-end jobs need a project-level API key"
-				if run.exit != 2 || !strings.Contains(run.stdout, want) {
-					t.Errorf("exit = %d, want 2 with %q; stdout:\n%s", run.exit, want, run.stdout)
-				}
-				if got, want := fake.received(), []string{"GET " + scopePath}; !slices.Equal(got,
-					want) {
-					t.Errorf("requests = %q, want %q", got, want)
-				}
-				if run.githubEnv != "" || run.githubOutput != "" {
-					t.Errorf("GITHUB_ENV = %q, GITHUB_OUTPUT = %q; want neither written",
-						run.githubEnv, run.githubOutput)
-				}
-				assertNoSecret(t, run.scriptResult)
-			})
-		}
+			want := "::error title=e2e environment::PERMIT_E2E_PROJECT_KEY is not a " +
+				"project-level API key: its scope names no project, or names an environment " +
+				"too. The end-to-end jobs need a project-level API key"
+			if run.exit != 2 || !strings.Contains(run.stdout, want) {
+				t.Errorf("exit = %d, want 2 with %q; stdout:\n%s", run.exit, want, run.stdout)
+			}
+			if got, want := fake.received(), []string{"GET " + scopePath}; !slices.Equal(got,
+				want) {
+				t.Errorf("requests = %q, want %q", got, want)
+			}
+			if run.githubEnv != "" || run.githubOutput != "" {
+				t.Errorf("GITHUB_ENV = %q, GITHUB_OUTPUT = %q; want neither written",
+					run.githubEnv, run.githubOutput)
+			}
+			assertNoSecret(t, run.scriptResult)
+		})
 	}
 }
 
@@ -677,74 +675,6 @@ func TestE2EEnvWithoutTheSecret(t *testing.T) {
 	}
 }
 
-// TestE2EEnvDelete checks that delete removes the environment of the project of the key's
-// scope, that a 404 means it is gone, and that any other reply, or a scope that cannot be read,
-// warns that it leaked and passes.
-func TestE2EEnvDelete(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name     string
-		statuses map[string]int
-		vars     map[string]string
-		want     string
-		requests []string
-	}{
-		{
-			name: "deleted", want: "e2e-env: deleted the environment gosdk-ci-1234-2-pinned\n",
-			requests: []string{"GET " + scopePath, "DELETE " + envPath},
-		},
-		{
-			name:     "gone already",
-			statuses: map[string]int{"DELETE " + envPath: 404},
-			want:     "environment gosdk-ci-1234-2-pinned is gone already, or was never created",
-			requests: []string{"GET " + scopePath, "DELETE " + envPath},
-		},
-		{
-			name: "leaked", statuses: map[string]int{"DELETE " + envPath: 500},
-			want: "::warning title=e2e environment leaked::The scratch environment " +
-				"gosdk-ci-1234-2-pinned of the project project-id-1 leaked: DELETE answered 500.",
-			requests: []string{"GET " + scopePath, "DELETE " + envPath},
-		},
-		{
-			name: "a 500 to the scope", statuses: map[string]int{"GET " + scopePath: 500},
-			want: "::warning title=e2e environment leaked::The scratch environment " +
-				"gosdk-ci-1234-2-pinned may have leaked: GET " + scopePath + " answered 500, so " +
-				"its project is not known.",
-			requests: []string{"GET " + scopePath},
-		},
-		{
-			name: "a 403 to the scope", statuses: map[string]int{"GET " + scopePath: 403},
-			want:     "may have leaked: GET " + scopePath + " answered 403",
-			requests: []string{"GET " + scopePath},
-		},
-		{
-			name: "no API", vars: map[string]string{"PERMIT_E2E_API_URL": "http://127.0.0.1:9"},
-			want: "may have leaked: GET " + scopePath + " answered 000",
-		},
-		{
-			name: "no key", vars: map[string]string{"PERMIT_E2E_PROJECT_KEY": ""},
-			want: "PERMIT_E2E_PROJECT_KEY is not set, so the leg created no environment",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			fake, url := startFakePermit(t, permitReplies(tt.statuses))
-
-			run := runE2EEnv(t, url, tt.vars, "delete", "pinned")
-
-			if run.exit != 0 || !strings.Contains(run.stdout, tt.want) {
-				t.Errorf("exit = %d, want 0 with %q; stdout:\n%s\nstderr:\n%s", run.exit, tt.want,
-					run.stdout, run.stderr)
-			}
-			if got := fake.received(); !slices.Equal(got, tt.requests) {
-				t.Errorf("requests = %q, want %q", got, tt.requests)
-			}
-			assertNoSecret(t, run.scriptResult)
-		})
-	}
-}
-
 // TestE2EEnvDidNotRun checks the arguments and settings without which the script does not run,
 // and that it sends no request then.
 func TestE2EEnvDidNotRun(t *testing.T) {
@@ -755,10 +685,14 @@ func TestE2EEnvDidNotRun(t *testing.T) {
 		vars map[string]string
 		want string
 	}{
-		{name: "no arguments", want: "usage: e2e-env.sh {create | delete} <leg>"},
+		{name: "no arguments", want: "usage: e2e-env.sh create <leg>"},
 		{
 			name: "another command", args: []string{"list", "pinned"},
-			want: "usage: e2e-env.sh {create | delete} <leg>",
+			want: "usage: e2e-env.sh create <leg>",
+		},
+		{
+			name: "the delete command, which scratchenvs runs", args: []string{"delete", "pinned"},
+			want: "usage: e2e-env.sh create <leg>",
 		},
 		{
 			name: "a leg with an upper-case letter", args: []string{"create", "Pinned"},
@@ -771,11 +705,6 @@ func TestE2EEnvDidNotRun(t *testing.T) {
 				"its env, and a local run sets it as CONTRIBUTING.md says",
 		},
 		{
-			name: "no API URL to delete in", args: []string{"delete", "pinned"},
-			vars: map[string]string{"PERMIT_E2E_API_URL": ""},
-			want: "PERMIT_E2E_API_URL is not set",
-		},
-		{
 			name: "an API URL with a path", args: []string{"create", "pinned"},
 			vars: map[string]string{"PERMIT_E2E_API_URL": "https://api.example.com/v2"},
 			want: "PERMIT_E2E_API_URL is not an http or https URL of a host",
@@ -786,7 +715,7 @@ func TestE2EEnvDidNotRun(t *testing.T) {
 			want: "GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT must be decimal numbers",
 		},
 		{
-			name: "no attempt", args: []string{"delete", "pinned"},
+			name: "no attempt", args: []string{"create", "pinned"},
 			vars: map[string]string{"GITHUB_RUN_ATTEMPT": ""},
 			want: "GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT must be decimal numbers",
 		},

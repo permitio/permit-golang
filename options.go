@@ -84,6 +84,10 @@ type settings struct {
 
 	// syncWait is the wait for sync that WithWaitForSync gave, or nil.
 	syncWait *syncWait
+
+	// defaultTenant is the tenant that WithDefaultTenant gave, the empty string after
+	// WithoutDefaultTenant, or nil when neither was given.
+	defaultTenant *string
 }
 
 // WithAPIKey sets the Permit API key that the client sends with each request. Without it, [New]
@@ -497,6 +501,9 @@ func (s *settings) resolve() error {
 	}
 	if s.retry == nil {
 		s.retry = &transport.Policy{MaxRetries: defaultMaxRetries, MaxBackoff: defaultMaxBackoff}
+	}
+	if s.defaultTenant == nil {
+		s.defaultTenant = new(defaultTenant)
 	}
 	return nil
 }

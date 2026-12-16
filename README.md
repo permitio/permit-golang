@@ -77,7 +77,10 @@ func run(ctx context.Context) error {
 ```
 
 `Check` returns `false` only when the PDP denies; a failure, such as a PDP that does not answer,
-is an error. A `Client` is safe for concurrent use: build one and share it.
+is an error. `client.BulkCheck` asks for many decisions in one request, and
+`permit.FilterObjects` returns the values of a slice of your own type that the PDP allows; with
+`permit.WithDecisionContext`, their checks share a context, which each check's own context is
+merged over. A `Client` is safe for concurrent use: build one and share it.
 
 ## Configuration
 
@@ -100,6 +103,7 @@ setting twice, the last one wins.
 | `WithScope(project, environment)` | | The scope of the API key, as [API key levels](#api-key-levels) says. |
 | `WithFactsViaPDP()` | | Facts go to the Permit API, as [Facts through the PDP container](#facts-through-the-pdp-container) says. |
 | `WithWaitForSync(d, opts...)` | | None: the container waits its own default, as [Facts through the PDP container](#facts-through-the-pdp-container) says. |
+| `WithDefaultTenant(tenant)`, `WithoutDefaultTenant()` | | The tenant `default`, as [The default tenant](#the-default-tenant) says. |
 
 A URL uses `http` or `https` and has a host, and has no user name or password, query or fragment.
 A path after the host, such as `/permit` in `https://proxy.example.com/permit`, is kept and
@@ -156,11 +160,11 @@ documentation of each method on
 | `client.BulkCheck` | PDP URL |
 | `client.Check` | PDP URL |
 | `client.CheckURL` | PDP URL |
-| `client.FilterObjects` | PDP URL |
 | `client.LocalRoleAssignments` | PDP URL |
 | `client.LocalRoleAssignmentsAll` | PDP URL |
 | `client.UserPermissions` | PDP URL |
 | `client.UserTenants` | PDP URL |
+| `permit.FilterObjects` | PDP URL |
 | `client.APIKeys.*` | API URL |
 | `client.AuditLogs.*` | API URL |
 | `client.ConditionSetRules.*` | API URL |
@@ -282,6 +286,26 @@ matches `permit.ErrContainerPDPOnly`, not `permit.ErrNotFound`:
 
 With `WithFactsViaPDP`, the calls of the facts API go to the PDP too, and only the PDP container
 serves them.
+
+## The default tenant
+
+A decision about a `permit.Resource` without a `Tenant` is sent with the client's default
+tenant, `default`, the key of the default tenant of an environment, as the other SDKs of Permit
+send it. `client.Check`, `client.BulkCheck`, `permit.FilterObjects`, `client.AllTenantsCheck`
+and `client.AuthorizedUsers` send it for such a resource, and `client.CheckURL` for an empty
+tenant; a resource with a `Tenant` keeps its own.
+
+- `permit.WithDefaultTenant("tenant-a")` sends the tenant `tenant-a` in place of `default`, for
+  an application whose users all work in one tenant. An empty tenant is an error that matches
+  `permit.ErrInvalidConfig`.
+- `permit.WithoutDefaultTenant()` sends such a resource without a tenant, and the PDP decides it
+  as its policy decides a resource without a tenant. `client.CheckURL` needs a tenant then: an
+  empty one is an error that matches `permit.ErrInvalidConfig`, and sends no request.
+
+The SDK sends the tenant only as the tenant of the resource. Some other SDKs of Permit copy it
+into the resource's context too; the PDPs and the policies that Permit generates read the tenant
+of a resource and not its context, so this SDK leaves the copy out. A policy of your own that
+reads the tenant from the context gets it when you set it in `Resource.Context`.
 
 ## Facts through the PDP container
 
@@ -661,7 +685,8 @@ func run(ctx context.Context) error {
 A `List` method returns one page, a `*permit.Page`: its items in `Data`, and the total count and
 the page count when the reply reports them. Its options pick the page and the number of items on
 it, `permit.ListOptions{Page: 2, PerPage: 50}`; without them, it returns the first page with the
-API's default number of items.
+API's default number of items. `client.LocalRoleAssignments` asks for 100 items without a
+`PerPage`, the most that the PDP container gives on a page, rather than its default of 30.
 
 An `All` method returns an iterator over the items of the list, for a range loop. It reads the
 pages in turn from the page of its options, or the first, each with `PerPage` items, or by

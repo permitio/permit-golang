@@ -801,25 +801,45 @@ connection too, as [M-wire-5](#M-wire-5) says.
 - v1: `enforcement.NewBulkCheckRequestParameterized`
 - v2: `permit.Client.BulkCheck`
 
-`Client.BulkCheck(ctx, checks)` takes a `[]permit.CheckRequest`, which you build as a slice
-literal, and returns the decisions in the order of the checks, with the errors of
+`Client.BulkCheck(ctx, checks, opts...)` takes a `[]permit.CheckRequest`, which you build as a
+slice literal, and returns the decisions in the order of the checks, with the errors of
 [M-checks-1](#M-checks-1). A reply that does not hold a decision for each check is an error that
 matches `permit.ErrMalformedDecision`. A call without checks sends no request and returns an empty
-slice. It sends one request for all the checks, as [M-checks-14](#M-checks-14) says.
+slice. It sends one request for all the checks, as [M-checks-14](#M-checks-14) says. With
+`permit.WithDecisionContext`, the checks share a context, and each check sends its own `Context`
+merged over it: the keys of both, the check's value where both hold a key, and two objects merged
+key by key at every depth.
 
 <a id="M-checks-3"></a>
-### M-checks-3: FilterObjects takes and returns Resource values
+### M-checks-3: FilterObjects filters values of your own type
 
 - v1: `permit.Client.FilterObjects`
 - v1: `enforcement.PermitEnforcer.FilterObjects`
 - v1: `enforcement.ResourceI`
-- v2: `permit.Client.FilterObjects`
+- v2: `permit.FilterObjects`
 
-`Client.FilterObjects(ctx, user, action, resources, opts...)` takes a `[]permit.Resource` and
-returns the resources that the PDP allows, each as it was given, in their order. The context of
-the checks moves from a parameter to `permit.WithDecisionContext`. v2 has no `ResourceI`
-interface: each resource is a `permit.Resource`, whose key, tenant, attributes and context reach
-the PDP, so that each instance of a type gets its own decision.
+`permit.FilterObjects(ctx, client, items, check, opts...)` is a generic function rather than a
+method, as a method of Go cannot have type parameters. It takes a slice of values of any type of
+yours, calls `check` for the `permit.CheckRequest` of each value, its user, action and resource,
+and returns the values that the PDP allows, each as it was given, in their order:
+
+```go
+docs, err := permit.FilterObjects(ctx, client, documents,
+	func(d Document) permit.CheckRequest {
+		return permit.CheckRequest{
+			User:     permit.User{Key: "alice"},
+			Action:   "read",
+			Resource: permit.Resource{Type: "document", Key: d.ID, Tenant: d.Tenant},
+		}
+	})
+```
+
+The context of the checks moves from a parameter to `permit.WithDecisionContext`, which each
+check's own `Context` is merged over, as [M-checks-2](#M-checks-2) says. v2 has no `ResourceI`
+interface: the check of each value names a `permit.Resource`, whose key, tenant, attributes and
+context reach the PDP, so that each instance of a type gets its own decision. A nil `check` is an
+error that matches `permit.ErrInvalidConfig`, and an error of a check names the value, such as
+`FilterObjects: items[2].user`.
 
 <a id="M-checks-4"></a>
 ### M-checks-4: The decisions move from the enforcer to the client
@@ -874,16 +894,15 @@ Permit. Assign roles with role assignments.
 - v1: `enforcement.Resource.GetContext`
 - v1: `enforcement.Resource.GetTenant`
 - v1: `enforcement.Resource.GetType`
-- v1: `enforcement.DefaultTenant`
 - v2: `permit.Resource`
 
 Build a resource as a struct literal, such as
 `permit.Resource{Type: "document", Key: "2026-report", Tenant: "tenant-a"}`, instead of with
 `ResourceBuilder` and its methods, and read its fields instead of the getters. `Context` holds
 values of any JSON type, rather than strings. A resource without a type is an error that matches
-`permit.ErrInvalidConfig`. A check of a resource whose `Tenant` is empty sends the tenant
-`default`, the value of v1's `DefaultTenant`, as v1's `Build` set it; `Client.FilterObjects`
-returns such a resource with its `Tenant` still empty.
+`permit.ErrInvalidConfig`. A check of a resource whose `Tenant` is empty sends the client's
+default tenant, `default` unless an option changes it, as [M-checks-26](#M-checks-26) says;
+`permit.FilterObjects` returns each value as it was given.
 
 <a id="M-checks-8"></a>
 ### M-checks-8: A resource has a key and no ID
@@ -1112,6 +1131,22 @@ returns the permissions of a user in each tenant, under the key `__tenant:<tenan
 `Client.AllTenantsCheck` returns the tenants that the PDP allows as a `[]permit.TenantDetails`: the
 SDK reads the decision of each tenant of the PDP's reply itself, and returns an error when one is
 not `true` or `false`.
+
+<a id="M-checks-26"></a>
+### M-checks-26: DefaultTenant becomes WithDefaultTenant
+
+- v1: `enforcement.DefaultTenant`
+- v2: `permit.WithDefaultTenant`
+
+v1's `DefaultTenant` was the constant `default`: `Resource.Build` set it as the tenant of a
+resource without one, and `FilterObjects` built each of its resources so, while a resource built
+as a struct literal, without `Build`, was sent without a tenant. Nothing could change it. v2
+sends the tenant `default` for each resource without a tenant, in each decision, and a client
+option changes it: `permit.WithDefaultTenant("tenant-a")` sends the tenant `tenant-a` instead,
+and `permit.WithoutDefaultTenant()` sends no tenant, as a v1 struct literal did. They are the
+counterparts of `multi_tenancy.default_tenant` and `multi_tenancy.use_default_tenant_if_empty` in
+Permit's Python SDK. Unlike that SDK, v2 does not copy the tenant into the context of the
+resource, as [The default tenant](README.md#the-default-tenant) says.
 
 <a id="M-projects-1"></a>
 ### M-projects-1: Projects becomes Client.Projects
@@ -4434,8 +4469,8 @@ timeout in the same form.
 
 v1 sent the checks of `BulkCheck` in a request for each tenant of their resources. v2 sends all
 the checks in one request, whatever their tenants, in the order of the slice, and the PDP answers
-each in that order; `FilterObjects` does the same with its resources. A proxy or a log that counts
-requests sees one request for a call.
+each in that order; `FilterObjects` does the same with the checks of its values. A proxy or a log
+that counts requests sees one request for a call.
 
 <a id="M-checks-22"></a>
 ### M-checks-22: UserPermissions sends the context and each filter it is given
@@ -4460,8 +4495,8 @@ says.
 v1's `permit.Client.AllTenantsCheck` sent no context, so a policy that reads the context saw none.
 v2 sends the context of `permit.WithDecisionContext` in `context`, with values of any JSON type,
 such as numbers, booleans and nested objects, and leaves out a nil or empty one, as a check does.
-The rest of the body is that of `Client.Check`: a resource without a tenant is sent with the tenant
-`default`.
+The rest of the body is that of `Client.Check`: a resource without a tenant is sent with the
+client's default tenant, as [M-checks-26](#M-checks-26) says.
 
 <a id="M-users-9"></a>
 ### M-users-9: Sync sends one PUT in place of a read and a PATCH or a POST

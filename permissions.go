@@ -329,11 +329,11 @@ type AuthorizedUsersRequest struct {
 	Context map[string]any `json:"context,omitzero"`
 }
 
-// sent returns r as the body of a request holds it: with the tenant default for a resource
-// without a tenant, and with each of its maps of attributes or of context that is empty left
-// out.
-func (r AuthorizedUsersRequest) sent() AuthorizedUsersRequest {
-	r.Resource = r.Resource.sent()
+// sent returns r as the body of a request holds it: with tenant, the client's default tenant, for
+// a resource without a tenant, and with each of its maps of attributes or of context that is
+// empty left out.
+func (r AuthorizedUsersRequest) sent(tenant string) AuthorizedUsersRequest {
+	r.Resource = r.Resource.sent(tenant)
 	r.Context = nonEmpty(r.Context)
 	return r
 }
@@ -386,7 +386,8 @@ const (
 // AuthorizedUsers returns the users that the PDP allows to do action on resource, such as the
 // users that may read the document 2026-report, each with the role assignments that allow it. A
 // resource with a Key asks about that instance of its type, and one without about the type; a
-// resource without a Tenant is asked about in the tenant default, as [Client.Check] does. With
+// resource without a Tenant is asked about in the client's default tenant, as [Client.Check]
+// does: default unless [WithDefaultTenant] or [WithoutDefaultTenant] changes it. With
 // [WithDecisionContext], the call carries a context that the policy reads.
 //
 // AuthorizedUsers sends one request, POST /authorized_users, to the PDP at the PDP URL,
@@ -417,7 +418,7 @@ func (c *Client) AuthorizedUsers(ctx context.Context, action string, resource Re
 	}
 	body := AuthorizedUsersRequest{Action: action, Resource: resource, Context: s.context}
 	op, reply, err := c.exchange(ctx, request{
-		op: opAuthorizedUsers, target: pdpTarget, body: body.sent(),
+		op: opAuthorizedUsers, target: pdpTarget, body: body.sent(c.defaultTenant),
 	}, true)
 	if err != nil {
 		return AuthorizedUsersResult{}, err

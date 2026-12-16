@@ -35,6 +35,14 @@ var (
 		Message: "no API key; pass WithAPIKey, or set PERMIT_API_KEY",
 	}
 
+	// DefaultTenantEmpty rejects a default tenant that WithDefaultTenant gives as the empty
+	// string.
+	DefaultTenantEmpty = Rule{
+		ID: "config.default-tenant.empty",
+		Message: "the default tenant is empty; give the key of a tenant, leave the option out " +
+			"to send the tenant default, or pass WithoutDefaultTenant to send none",
+	}
+
 	// HTTPClientNil rejects a nil *http.Client.
 	HTTPClientNil = Rule{
 		ID: "config.http-client.nil",
@@ -172,6 +180,14 @@ var (
 // The rules of the arguments of a decision, which the SDK checks before it sends the request to
 // the PDP. The error of such a rule names the method and the argument before the message.
 var (
+	// DecisionCheckNil rejects a nil function that returns the check of an item, which
+	// FilterObjects calls for each item that it filters.
+	DecisionCheckNil = Rule{
+		ID: "decision.check.nil",
+		Message: "the function that returns the check of an item is nil; pass one that returns " +
+			"the CheckRequest of each item",
+	}
+
 	// DecisionFilterEmpty rejects a filter of the permissions of a user without keys, such as
 	// WithTenants(), which would send no filter, and so ask for the permissions in every tenant.
 	DecisionFilterEmpty = Rule{
@@ -200,6 +216,15 @@ var (
 		ID: "decision.resource-type.empty",
 		Message: "the resource type is empty; give the key of the resource type, such as " +
 			"document, as the PDP rejects a request without one",
+	}
+
+	// DecisionTenantEmpty rejects a check of a URL without a tenant from a client that sends no
+	// default tenant, as the PDP checks a URL in one tenant.
+	DecisionTenantEmpty = Rule{
+		ID: "decision.tenant.empty",
+		Message: "the tenant is empty, and the client sends no default tenant, as " +
+			"WithoutDefaultTenant says; give the key of the tenant, as the PDP checks a URL in " +
+			"one tenant",
 	}
 
 	// DecisionURLEmpty rejects a check of an empty URL, which the PDP rejects.
@@ -408,6 +433,7 @@ var rules = []Rule{
 	ConditionSetUserSetResource,
 	APIKeyEmpty,
 	APIKeyMissing,
+	DefaultTenantEmpty,
 	HTTPClientNil,
 	OptionZero,
 	RetryMaxBackoffNegative,
@@ -427,10 +453,12 @@ var rules = []Rule{
 	URLScheme,
 	URLUserinfo,
 	ConfigWaitForSyncFactsViaAPI,
+	DecisionCheckNil,
 	DecisionFilterEmpty,
 	DecisionOptionNil,
 	DecisionOptionZero,
 	DecisionResourceTypeEmpty,
+	DecisionTenantEmpty,
 	DecisionURLEmpty,
 	DecisionUserKeyEmpty,
 	ListAttributeFilterNameEmpty,

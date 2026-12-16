@@ -717,9 +717,13 @@ func clientServices() map[string]string {
 
 // callName returns method, such as UsersService.Create or Client.Check, as an application calls
 // it on a client named client, such as client.Users.Create or client.Check, with services, the
-// fields of Client by the service types they hold, and false when no field holds the type.
+// fields of Client by the service types they hold, and false when no field holds the type. A
+// function of the package, such as FilterObjects, is called as permit.FilterObjects.
 func callName(method string, services map[string]string) (string, bool) {
-	typ, name, _ := strings.Cut(method, ".")
+	typ, name, isMethod := strings.Cut(method, ".")
+	if !isMethod {
+		return "permit." + method, true
+	}
 	if typ == "Client" {
 		return "client." + name, true
 	}
@@ -756,8 +760,9 @@ func methodModes(cases []wireCase) map[string]string {
 // one whose cases list modes that serverURLs does not name; and one that calls an operation that
 // registry does not hold.
 //
-// The servers table has a row for each method of Client, and one for each service whose methods
-// all use one URL, such as client.Users.*, or else one for each of its methods; the rows are in
+// The servers table has a row for each method of Client and each function of the package, such
+// as permit.FilterObjects, and one for each service whose methods all use one URL, such as
+// client.Users.*, or else one for each of its methods; the rows are in
 // the order of serverOrder, then of their calls. The container-only table has a row for each
 // method that calls an operation that is ContainerOnly, and the waits-for-sync table one for each
 // method that calls one that is WaitsForSync, with its route as the PDP container serves it; their
@@ -802,7 +807,7 @@ func readmeTables(cases []wireCase, registry *rest.Registry, services map[string
 	for typ, list := range byType {
 		shared := modes[list[0]]
 		uniform := !slices.ContainsFunc(list, func(m string) bool { return modes[m] != shared })
-		if typ != "Client" && uniform {
+		if _, isService := services[typ]; isService && uniform {
 			addServer("client."+services[typ]+".*", shared)
 			continue
 		}
@@ -1309,6 +1314,7 @@ var tablesCases = []wireCase{
 	{Method: "ThingsService.Create", Op: "t_create_thing", Modes: []wireMode{apiMode}},
 	{Method: "MixedService.Read", Op: "t_read", Modes: []wireMode{apiMode}},
 	{Method: "MixedService.Decide", Op: "t_check", Modes: []wireMode{pdpMode}},
+	{Method: "Filter", Op: "t_check", Modes: []wireMode{pdpMode}},
 }
 
 // tablesServices are the fields of Client by the service types of tablesCases.
@@ -1363,6 +1369,7 @@ func TestReadmeTablesFromCases(t *testing.T) {
 			"| `client.Check` | PDP URL |",
 			"| `client.Local` | PDP URL |",
 			"| `client.Mixed.Decide` | PDP URL |",
+			"| `permit.Filter` | PDP URL |",
 			"| `client.Mixed.Read` | API URL |",
 			"| `client.Scope` | API URL |",
 			"| `client.Things.*` | API URL, or PDP URL with `WithFactsViaPDP` |",
@@ -1428,6 +1435,7 @@ func TestReadmeCallNames(t *testing.T) {
 	for method, want := range map[string]string{
 		"Client.Check":        "client.Check",
 		"UsersService.Create": "client.Users.Create",
+		"FilterObjects":       "permit.FilterObjects",
 	} {
 		if got, ok := callName(method, services); got != want || !ok {
 			t.Errorf("callName(%q) = %q, %v; want %q, true", method, got, ok, want)

@@ -16,7 +16,7 @@ import (
 
 // roleOnOneInstance checks the decisions on two instances of a resource, of which a user has a
 // resource role on the first only: Check allows the first and denies the second, and
-// FilterObjects keeps the first only.
+// FilterObjects, of values of a type of the scenario's own, keeps the value of the first only.
 func roleOnOneInstance(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		const tenant, user = "instance-tenant", "instance-user"
@@ -49,8 +49,15 @@ func roleOnOneInstance(s *suite) func(t *testing.T) {
 			t.Errorf("Check of doc-2, on which the user has no role, = %t, %v; want false",
 				allowed, err)
 		}
-		kept, err := c.FilterObjects(ctx, who, "read", []permit.Resource{doc1, doc2})
-		if err != nil || !reflect.DeepEqual(kept, []permit.Resource{doc1}) {
+		type document struct {
+			title    string
+			resource permit.Resource
+		}
+		documents := []document{{"first", doc1}, {"second", doc2}}
+		kept, err := permit.FilterObjects(ctx, c, documents, func(d document) permit.CheckRequest {
+			return permit.CheckRequest{User: who, Action: "read", Resource: d.resource}
+		})
+		if err != nil || !reflect.DeepEqual(kept, documents[:1]) {
 			t.Errorf("FilterObjects of doc-1 and doc-2 = %+v, %v; want doc-1 only", kept, err)
 		}
 	}
@@ -100,7 +107,8 @@ func decisionContext(s *suite) func(t *testing.T) {
 }
 
 // twoTenantsBulk checks the decisions of six checks of one request, of a user who reads in one
-// tenant and reads and writes in another, which BulkCheck returns in the order of the checks.
+// tenant and reads and writes in another, which BulkCheck returns in the order of the checks. The
+// checks share a context, which each check sends with its own context merged over it.
 func twoTenantsBulk(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		const user = "bulk-user"
@@ -119,7 +127,8 @@ func twoTenantsBulk(s *suite) func(t *testing.T) {
 				{User: user, Role: "ledger-writer", Tenant: "bulk-tenant-b"},
 			},
 		})
-		c := s.client(t, s.env.APIKey())
+		log := &requestLog{}
+		c := s.client(t, s.env.APIKey(), permit.WithHTTPClient(&http.Client{Transport: log}))
 		check := func(action, tenant string) permit.CheckRequest {
 			return permit.CheckRequest{
 				User: permit.User{Key: user}, Action: action,
@@ -131,9 +140,40 @@ func twoTenantsBulk(s *suite) func(t *testing.T) {
 			check("read", "bulk-tenant-b"), check("write", "bulk-tenant-b"),
 			check("delete", "bulk-tenant-a"), check("delete", "bulk-tenant-b"),
 		}
+		checks[1].Context = map[string]any{"request": map[string]any{"path": "/ledger"}}
+		checks[4].Context = map[string]any{"source": "check"}
+		shared := permit.WithDecisionContext(map[string]any{
+			"source": "e2e", "request": map[string]any{"ip": "192.0.2.1"},
+		})
 
 		await(t, s, "BulkCheck of six checks in two tenants",
 			[]bool{true, false, true, true, false, false},
-			func(ctx context.Context) ([]bool, error) { return c.BulkCheck(ctx, checks) })
+			func(ctx context.Context) ([]bool, error) { return c.BulkCheck(ctx, checks, shared) })
+
+		sharedOnly := map[string]any{"source": "e2e", "request": map[string]any{"ip": "192.0.2.1"}}
+		want := []map[string]any{
+			sharedOnly,
+			{"source": "e2e", "request": map[string]any{"ip": "192.0.2.1", "path": "/ledger"}},
+			sharedOnly, sharedOnly,
+			{"source": "check", "request": map[string]any{"ip": "192.0.2.1"}},
+			sharedOnly,
+		}
+		bulk := log.to("/allowed/bulk")
+		if len(bulk) == 0 {
+			t.Fatal("BulkCheck sent no request to /allowed/bulk")
+		}
+		var body []struct {
+			Context map[string]any `json:"context"`
+		}
+		if err := json.Unmarshal(bulk[len(bulk)-1].body, &body); err != nil {
+			t.Fatalf("the body of the bulk check does not decode: %v", err)
+		}
+		got := make([]map[string]any, len(body))
+		for i, sentCheck := range body {
+			got[i] = sentCheck.Context
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("the checks sent the contexts %v, want %v", got, want)
+		}
 	}
 }

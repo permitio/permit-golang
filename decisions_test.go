@@ -3,6 +3,7 @@ package permit
 import (
 	"context"
 	"errors"
+	"maps"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -51,6 +52,12 @@ var (
 	alice    = User{Key: "alice"}
 	document = Resource{Type: "document", Key: "2026-report"}
 )
+
+// readCheck returns the check whether alice may read resource, which the tests of FilterObjects
+// give it for a []Resource.
+func readCheck(resource Resource) CheckRequest {
+	return CheckRequest{User: alice, Action: "read", Resource: resource}
+}
 
 // TestCheckBodies checks the body that Check sends for each kind of input: every field of the
 // user and of the resource, values of every JSON type in the maps of attributes and of context,
@@ -225,9 +232,9 @@ func TestBulkCheckSendsOneRequestInOrder(t *testing.T) {
 	api.AssertUntouched()
 }
 
-// TestFilterObjectsKeepsEachResource checks that FilterObjects sends one check for each resource,
-// with the resource's own key, tenant, attributes and context and the context of the call, and
-// returns the resources that the PDP allows as they were given.
+// TestFilterObjectsKeepsEachResource checks that FilterObjects of a []Resource sends one check for
+// each resource, with the resource's own key, tenant, attributes and context and the context of
+// the call, and returns the resources that the PDP allows as they were given.
 func TestFilterObjectsKeepsEachResource(t *testing.T) {
 	api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
 	pdp.Handle(bulkCheckRoute, mockpermit.Reply{Body: `{"allow":[{"allow":false},{"allow":true}]}`})
@@ -238,7 +245,7 @@ func TestFilterObjectsKeepsEachResource(t *testing.T) {
 		},
 		{Type: "document", Key: "b", Tenant: "t2", Attributes: map[string]any{}},
 	}
-	got, err := decisionClient(t, api, pdp).FilterObjects(t.Context(), alice, "read", resources,
+	got, err := FilterObjects(t.Context(), decisionClient(t, api, pdp), resources, readCheck,
 		WithDecisionContext(map[string]any{"now": 1}))
 	if err != nil {
 		t.Fatalf("FilterObjects returned %v", err)
@@ -260,11 +267,315 @@ func TestFilterObjectsKeepsEachResource(t *testing.T) {
 func TestFilterObjectsWhenNoneIsAllowed(t *testing.T) {
 	api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
 	pdp.Handle(bulkCheckRoute, mockpermit.Reply{Body: `{"allow":[{"allow":false}]}`})
-	got, err := decisionClient(t, api, pdp).FilterObjects(t.Context(), alice, "read",
-		[]Resource{document})
+	got, err := FilterObjects(t.Context(), decisionClient(t, api, pdp), []Resource{document},
+		readCheck)
 	if err != nil || len(got) != 0 {
 		t.Errorf("FilterObjects returned %v, %v; want no resource and no error", got, err)
 	}
+}
+
+// report is a type of an application's own, whose values the tests of FilterObjects filter: a
+// document with an ID, in a tenant, with a number of pages.
+type report struct {
+	ID     string
+	Tenant string
+	Pages  int
+}
+
+// reportCheck returns the check whether alice may read r: the instance r.ID of document in the
+// tenant of r, with its pages as an attribute.
+func reportCheck(r report) CheckRequest {
+	return CheckRequest{User: alice, Action: "read", Resource: Resource{
+		Type: "document", Key: r.ID, Tenant: r.Tenant, Attributes: map[string]any{"pages": r.Pages},
+	}}
+}
+
+// TestFilterObjectsReturnsTheCallersValues checks that FilterObjects of values of a type of the
+// caller's calls check once for each value, in order, sends the checks in one request, and returns
+// the values whose checks the PDP allows, in their order, as they were given.
+func TestFilterObjectsReturnsTheCallersValues(t *testing.T) {
+	api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
+	pdp.Handle(bulkCheckRoute, mockpermit.Reply{
+		Body: `{"allow":[{"allow":false},{"allow":true},{"allow":true}]}`,
+	})
+	reports := []report{
+		{ID: "q1", Tenant: "t1", Pages: 3},
+		{ID: "q2", Tenant: "t2", Pages: 12},
+		{ID: "q3", Tenant: "t1", Pages: 1},
+	}
+	var called []string
+	got, err := FilterObjects(t.Context(), decisionClient(t, api, pdp), reports,
+		func(r report) CheckRequest {
+			called = append(called, r.ID)
+			return reportCheck(r)
+		})
+	if err != nil {
+		t.Fatalf("FilterObjects returned %v", err)
+	}
+	if diff := cmp.Diff(reports[1:], got); diff != "" {
+		t.Errorf("FilterObjects returned reports that differ (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{"q1", "q2", "q3"}, called); diff != "" {
+		t.Errorf("FilterObjects called check for the reports (-want +got):\n%s", diff)
+	}
+	onlyRequest(t, pdp).ExpectJSON(t, `[
+		{"user":{"key":"alice"},"action":"read","resource":{"type":"document","key":"q1",
+			"tenant":"t1","attributes":{"pages":3}}},
+		{"user":{"key":"alice"},"action":"read","resource":{"type":"document","key":"q2",
+			"tenant":"t2","attributes":{"pages":12}}},
+		{"user":{"key":"alice"},"action":"read","resource":{"type":"document","key":"q3",
+			"tenant":"t1","attributes":{"pages":1}}}
+	]`)
+	api.AssertUntouched()
+}
+
+// TestFilterObjectsOfPointers checks that FilterObjects of pointers returns the pointers that it
+// was given, not copies of what they point to.
+func TestFilterObjectsOfPointers(t *testing.T) {
+	api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
+	pdp.Handle(bulkCheckRoute, mockpermit.Reply{Body: `{"allow":[{"allow":true},{"allow":false}]}`})
+	first, second := &report{ID: "q1"}, &report{ID: "q2"}
+	got, err := FilterObjects(t.Context(), decisionClient(t, api, pdp), []*report{first, second},
+		func(r *report) CheckRequest { return reportCheck(*r) })
+	if err != nil || len(got) != 1 || got[0] != first {
+		t.Errorf("FilterObjects returned %v, %v; want the pointer to q1 only", got, err)
+	}
+}
+
+// TestDecisionsMergeTheSharedContext checks that BulkCheck and FilterObjects send the context of
+// WithDecisionContext with the context of each check merged over it: as it is for a check without
+// a context, and else with the keys of both, the check's value where both have a key, and the
+// maps inside merged key by key. Neither the shared context nor a check's context changes.
+func TestDecisionsMergeTheSharedContext(t *testing.T) {
+	shared := func() map[string]any {
+		return map[string]any{
+			"now": 1, "flags": []any{"a"},
+			"request": map[string]any{"ip": "192.0.2.1", "headers": map[string]any{"agent": "x"}},
+		}
+	}
+	own := func() []map[string]any {
+		return []map[string]any{
+			nil,
+			{"now": 2},
+			{"request": map[string]any{"headers": map[string]any{"lang": "en"}, "path": "/r"}},
+			{"request": "none", "flags": []any{"b"}, "extra": nil},
+		}
+	}
+	const body = `[
+		{"user":{"key":"alice"},"action":"read","resource":{"type":"document","key":"q1",
+			"tenant":"t1","attributes":{"pages":1}},
+			"context":{"now":1,"flags":["a"],
+				"request":{"ip":"192.0.2.1","headers":{"agent":"x"}}}},
+		{"user":{"key":"alice"},"action":"read","resource":{"type":"document","key":"q2",
+			"tenant":"t1","attributes":{"pages":2}},
+			"context":{"now":2,"flags":["a"],
+				"request":{"ip":"192.0.2.1","headers":{"agent":"x"}}}},
+		{"user":{"key":"alice"},"action":"read","resource":{"type":"document","key":"q3",
+			"tenant":"t1","attributes":{"pages":3}},
+			"context":{"now":1,"flags":["a"],
+				"request":{"ip":"192.0.2.1","headers":{"agent":"x","lang":"en"},"path":"/r"}}},
+		{"user":{"key":"alice"},"action":"read","resource":{"type":"document","key":"q4",
+			"tenant":"t1","attributes":{"pages":4}},
+			"context":{"now":1,"flags":["b"],"request":"none","extra":null}}
+	]`
+	reports := []report{
+		{ID: "q1", Tenant: "t1", Pages: 1},
+		{ID: "q2", Tenant: "t1", Pages: 2},
+		{ID: "q3", Tenant: "t1", Pages: 3},
+		{ID: "q4", Tenant: "t1", Pages: 4},
+	}
+	const reply = `{"allow":[{"allow":true},{"allow":true},{"allow":false},{"allow":true}]}`
+	for name, call := range map[string]func(c *Client, s map[string]any,
+		contexts []map[string]any) error{
+		"BulkCheck": func(c *Client, s map[string]any, contexts []map[string]any) error {
+			checks := make([]CheckRequest, len(reports))
+			for i, r := range reports {
+				checks[i] = reportCheck(r)
+				checks[i].Context = contexts[i]
+			}
+			got, err := c.BulkCheck(t.Context(), checks, WithDecisionContext(s))
+			if diff := cmp.Diff([]bool{true, true, false, true}, got); err == nil && diff != "" {
+				t.Errorf("BulkCheck returned decisions that differ (-want +got):\n%s", diff)
+			}
+			return err
+		},
+		"FilterObjects": func(c *Client, s map[string]any, contexts []map[string]any) error {
+			i := 0
+			got, err := FilterObjects(t.Context(), c, reports, func(r report) CheckRequest {
+				check := reportCheck(r)
+				check.Context = contexts[i]
+				i++
+				return check
+			}, WithDecisionContext(s))
+			want := []report{reports[0], reports[1], reports[3]}
+			if diff := cmp.Diff(want, got); err == nil && diff != "" {
+				t.Errorf("FilterObjects returned reports that differ (-want +got):\n%s", diff)
+			}
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
+			pdp.Handle(bulkCheckRoute, mockpermit.Reply{Body: reply})
+			s, contexts := shared(), own()
+			if err := call(decisionClient(t, api, pdp), s, contexts); err != nil {
+				t.Fatalf("%s returned %v", name, err)
+			}
+			onlyRequest(t, pdp).ExpectJSON(t, body)
+			if diff := cmp.Diff(shared(), s); diff != "" {
+				t.Errorf("%s changed the shared context (-before +after):\n%s", name, diff)
+			}
+			if diff := cmp.Diff(own(), contexts); diff != "" {
+				t.Errorf("%s changed the contexts of the checks (-before +after):\n%s", name,
+					diff)
+			}
+			api.AssertUntouched()
+		})
+	}
+}
+
+// TestMergeContext checks the context that a check sends, its own context merged over the shared
+// context of its call: the keys of both; for a key of both, two maps merged key by key at every
+// depth, and else the check's value, a null, a list, a nil map and a map of another type too; the
+// shared context for a check without a context, and the check's own for a call without one.
+func TestMergeContext(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		shared, own map[string]any
+		want        map[string]any
+	}{
+		{name: "neither", want: nil},
+		{name: "two empty maps", shared: map[string]any{}, own: map[string]any{}, want: nil},
+		{
+			name: "the shared context alone", shared: map[string]any{"a": 1},
+			want: map[string]any{"a": 1},
+		},
+		{
+			name: "the shared context and an empty map", shared: map[string]any{"a": 1},
+			own: map[string]any{}, want: map[string]any{"a": 1},
+		},
+		{name: "the own context alone", own: map[string]any{"a": 1}, want: map[string]any{"a": 1}},
+		{
+			name: "keys of one each", shared: map[string]any{"a": 1}, own: map[string]any{"b": 2},
+			want: map[string]any{"a": 1, "b": 2},
+		},
+		{
+			name: "a key of both", shared: map[string]any{"a": 1, "b": "x"},
+			own: map[string]any{"a": 2}, want: map[string]any{"a": 2, "b": "x"},
+		},
+		{
+			name: "maps at every depth",
+			shared: map[string]any{
+				"a": map[string]any{"b": map[string]any{"c": 1, "d": 1}, "e": 1},
+			},
+			own: map[string]any{"a": map[string]any{"b": map[string]any{"d": 2, "f": 2}}},
+			want: map[string]any{
+				"a": map[string]any{"b": map[string]any{"c": 1, "d": 2, "f": 2}, "e": 1},
+			},
+		},
+		{
+			name:   "an empty map over a map",
+			shared: map[string]any{"a": map[string]any{"b": 1}},
+			own:    map[string]any{"a": map[string]any{}},
+			want:   map[string]any{"a": map[string]any{"b": 1}},
+		},
+		{
+			name: "a map over an empty map", shared: map[string]any{"a": map[string]any{}},
+			own:  map[string]any{"a": map[string]any{"b": 1}},
+			want: map[string]any{"a": map[string]any{"b": 1}},
+		},
+		{
+			name: "a value over a map", shared: map[string]any{"a": map[string]any{"b": 1}},
+			own: map[string]any{"a": "x"}, want: map[string]any{"a": "x"},
+		},
+		{
+			name: "a map over a value", shared: map[string]any{"a": "x"},
+			own:  map[string]any{"a": map[string]any{"b": 1}},
+			want: map[string]any{"a": map[string]any{"b": 1}},
+		},
+		{
+			name: "null over a map", shared: map[string]any{"a": map[string]any{"b": 1}},
+			own: map[string]any{"a": nil}, want: map[string]any{"a": nil},
+		},
+		{
+			name: "a nil map over a map", shared: map[string]any{"a": map[string]any{"b": 1}},
+			own:  map[string]any{"a": map[string]any(nil)},
+			want: map[string]any{"a": map[string]any(nil)},
+		},
+		{
+			name: "a map over a nil map", shared: map[string]any{"a": map[string]any(nil)},
+			own:  map[string]any{"a": map[string]any{"b": 1}},
+			want: map[string]any{"a": map[string]any{"b": 1}},
+		},
+		{
+			name: "a list over a list", shared: map[string]any{"a": []any{1, 2}},
+			own: map[string]any{"a": []any{3}}, want: map[string]any{"a": []any{3}},
+		},
+		{
+			name:   "a map of another type over a map",
+			shared: map[string]any{"a": map[string]any{"b": 1}},
+			own:    map[string]any{"a": map[string]string{"c": "x"}},
+			want:   map[string]any{"a": map[string]string{"c": "x"}},
+		},
+		{
+			name:   "a map over a map of another type",
+			shared: map[string]any{"a": map[string]string{"c": "x"}},
+			own:    map[string]any{"a": map[string]any{"b": 1}},
+			want:   map[string]any{"a": map[string]any{"b": 1}},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := mergeContext(tc.shared, tc.own)
+			if diff := cmp.Diff(tc.want, nonEmpty(got)); diff != "" {
+				t.Errorf("mergeContext(%v, %v) differs (-want +got):\n%s", tc.shared, tc.own,
+					diff)
+			}
+		})
+	}
+}
+
+// deepMergeOracle merges own over shared as the deep merge of a dict does, the reference that
+// FuzzMergeContext compares mergeContext with: each key of own replaces the value of shared,
+// unless both values are maps, which it merges in the same way. It returns a new map, also for
+// two empty maps, and a new map for each pair of maps that it merges. A nil map is not a map here,
+// as JSON writes it as null.
+func deepMergeOracle(shared, own map[string]any) map[string]any {
+	merged := map[string]any{}
+	maps.Copy(merged, shared)
+	for key, value := range own {
+		sharedMap, sharedOK := merged[key].(map[string]any)
+		ownMap, ownOK := value.(map[string]any)
+		if sharedOK && ownOK && sharedMap != nil && ownMap != nil {
+			merged[key] = deepMergeOracle(sharedMap, ownMap)
+		} else {
+			merged[key] = value
+		}
+	}
+	return merged
+}
+
+// FuzzMergeContext checks mergeContext against deepMergeOracle for two JSON objects, and that it
+// changes neither of them.
+func FuzzMergeContext(f *testing.F) {
+	f.Add(`{"a":{"b":{"c":1,"d":1},"e":1},"f":[1]}`, `{"a":{"b":{"d":2,"f":2}},"f":{"g":null}}`)
+	f.Add(`{"a":{"b":1}}`, `{"a":null}`)
+	f.Add(`{"a":{}}`, `{"a":{"b":{}}}`)
+	f.Add(`{}`, `{"a":1}`)
+	f.Add(`{"a":1}`, `{}`)
+	f.Fuzz(func(t *testing.T, sharedJSON, ownJSON string) {
+		shared, own := fuzzObject(sharedJSON), fuzzObject(ownJSON)
+		got := nonEmpty(mergeContext(shared, own))
+		want := nonEmpty(deepMergeOracle(shared, own))
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("mergeContext(%s, %s) differs (-want +got):\n%s", sharedJSON, ownJSON, diff)
+		}
+		if diff := cmp.Diff(fuzzObject(sharedJSON), shared); diff != "" {
+			t.Errorf("mergeContext changed the shared context %s:\n%s", sharedJSON, diff)
+		}
+		if diff := cmp.Diff(fuzzObject(ownJSON), own); diff != "" {
+			t.Errorf("mergeContext changed the own context %s:\n%s", ownJSON, diff)
+		}
+	})
 }
 
 // TestDecisionsSendTheDefaultTenant checks that each method sends a resource without a tenant in
@@ -316,8 +627,7 @@ func TestDecisionsSendTheDefaultTenant(t *testing.T) {
 		api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
 		pdp.Handle(bulkCheckRoute, mockpermit.Reply{Body: `{"allow":[{"allow":true},` +
 			`{"allow":true}]}`})
-		got, err := decisionClient(t, api, pdp).FilterObjects(t.Context(), alice, "read",
-			resources)
+		got, err := FilterObjects(t.Context(), decisionClient(t, api, pdp), resources, readCheck)
 		if err != nil {
 			t.Fatalf("FilterObjects returned %v", err)
 		}
@@ -358,7 +668,7 @@ var decisionCalls = []decisionCall{
 		return err
 	}},
 	{"FilterObjects", opBulkCheck, bulkCheckRoute, func(ctx context.Context, c *Client) error {
-		_, err := c.FilterObjects(ctx, alice, "read", []Resource{document})
+		_, err := FilterObjects(ctx, c, []Resource{document}, readCheck)
 		return err
 	}},
 }
@@ -524,7 +834,7 @@ func TestDecisionRepliesAddNoCredential(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BulkCheck returned %v", err)
 	}
-	_, err = c.FilterObjects(t.Context(), alice, "read", []Resource{document},
+	_, err = FilterObjects(t.Context(), c, []Resource{document}, readCheck,
 		WithDecisionContext(map[string]any{"token": echoed[2]}))
 	if err != nil {
 		t.Fatalf("FilterObjects returned %v", err)
@@ -603,8 +913,8 @@ func TestMalformedBulkDecisions(t *testing.T) {
 			return err
 		},
 		"FilterObjects": func(c *Client) error {
-			_, err := c.FilterObjects(t.Context(), alice, "read",
-				[]Resource{two[0].Resource, two[1].Resource})
+			_, err := FilterObjects(t.Context(), c, []Resource{two[0].Resource, two[1].Resource},
+				readCheck)
 			return err
 		},
 	}
@@ -671,7 +981,7 @@ func TestBulkReplyWithoutDecisionsHasAHint(t *testing.T) {
 			return err
 		}},
 		"FilterObjects": {bulkCheckRoute, func(c *Client) error {
-			_, err := c.FilterObjects(t.Context(), alice, "read", []Resource{document, document})
+			_, err := FilterObjects(t.Context(), c, []Resource{document, document}, readCheck)
 			return err
 		}},
 	}
@@ -756,6 +1066,8 @@ func TestInvalidDecisions(t *testing.T) {
 			"document, as the PDP rejects a request without one"
 		noOption = "the CheckOption is the zero value; build options with the With functions, " +
 			"such as WithDecisionContext"
+		noCheck = "the function that returns the check of an item is nil; pass one that " +
+			"returns the CheckRequest of each item"
 	)
 	ok := CheckRequest{User: alice, Action: "read", Resource: document}
 	for _, tc := range []struct {
@@ -783,16 +1095,34 @@ func TestInvalidDecisions(t *testing.T) {
 			_, err := c.BulkCheck(ctx, []CheckRequest{ok, ok, {User: alice, Action: "read"}})
 			return err
 		}},
-		{"FilterObjects: user: " + noKey, func(ctx context.Context, c *Client) error {
-			_, err := c.FilterObjects(ctx, User{}, "read", []Resource{document})
+		{"BulkCheck: option 1: " + noOption, func(ctx context.Context, c *Client) error {
+			_, err := c.BulkCheck(ctx, []CheckRequest{ok}, CheckOption{})
 			return err
 		}},
-		{"FilterObjects: resources[1]: " + noType, func(ctx context.Context, c *Client) error {
-			_, err := c.FilterObjects(ctx, alice, "read", []Resource{document, {Tenant: "t"}})
+		{"BulkCheck: option 2: " + noOption, func(ctx context.Context, c *Client) error {
+			_, err := c.BulkCheck(ctx, nil, WithDecisionContext(nil), CheckOption{})
+			return err
+		}},
+		{"FilterObjects: items[0].user: " + noKey, func(ctx context.Context, c *Client) error {
+			_, err := FilterObjects(ctx, c, []Resource{document}, func(r Resource) CheckRequest {
+				return CheckRequest{Action: "read", Resource: r}
+			})
+			return err
+		}},
+		{"FilterObjects: items[1].resource: " + noType, func(ctx context.Context, c *Client) error {
+			_, err := FilterObjects(ctx, c, []Resource{document, {Tenant: "t"}}, readCheck)
 			return err
 		}},
 		{"FilterObjects: option 1: " + noOption, func(ctx context.Context, c *Client) error {
-			_, err := c.FilterObjects(ctx, alice, "read", []Resource{document}, CheckOption{})
+			_, err := FilterObjects(ctx, c, []Resource{document}, readCheck, CheckOption{})
+			return err
+		}},
+		{"FilterObjects: check: " + noCheck, func(ctx context.Context, c *Client) error {
+			_, err := FilterObjects[Resource](ctx, c, []Resource{document}, nil)
+			return err
+		}},
+		{"FilterObjects: check: " + noCheck, func(ctx context.Context, c *Client) error {
+			_, err := FilterObjects[Resource](ctx, c, nil, nil)
 			return err
 		}},
 	} {
@@ -823,7 +1153,7 @@ func TestDecisionBodyThatIsNotJSON(t *testing.T) {
 			return err
 		}},
 		{"FilterObjects", opBulkCheck, bulkCheckRoute, func(ctx context.Context, c *Client) error {
-			_, err := c.FilterObjects(ctx, alice, "read", []Resource{document}, nan)
+			_, err := FilterObjects(ctx, c, []Resource{document}, readCheck, nan)
 			return err
 		}},
 	} {
@@ -839,29 +1169,37 @@ func TestDecisionBodyThatIsNotJSON(t *testing.T) {
 }
 
 // TestNoChecksSendNothing checks that BulkCheck and FilterObjects of no checks send no request
-// and return an empty list, and after Close an error that matches ErrClosed, as Check does.
+// and return an empty list, with a context of the call too, and after Close an error that matches
+// ErrClosed, as Check does. FilterObjects calls check for no item.
 func TestNoChecksSendNothing(t *testing.T) {
 	api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
 	c := decisionClient(t, api, pdp)
+	shared := WithDecisionContext(map[string]any{"now": 1})
 	for _, checks := range [][]CheckRequest{nil, {}} {
-		if got, err := c.BulkCheck(t.Context(), checks); err != nil || got == nil ||
+		if got, err := c.BulkCheck(t.Context(), checks, shared); err != nil || got == nil ||
 			len(got) != 0 {
 			t.Errorf("BulkCheck(%#v) returned %#v, %v; want an empty list", checks, got, err)
 		}
 	}
-	for _, resources := range [][]Resource{nil, {}} {
-		got, err := c.FilterObjects(t.Context(), alice, "read", resources)
+	calls := 0
+	for _, items := range [][]report{nil, {}} {
+		got, err := FilterObjects(t.Context(), c, items, func(r report) CheckRequest {
+			calls++
+			return reportCheck(r)
+		}, shared)
 		if err != nil || got == nil || len(got) != 0 {
-			t.Errorf("FilterObjects(%#v) returned %#v, %v; want an empty list", resources, got,
-				err)
+			t.Errorf("FilterObjects(%#v) returned %#v, %v; want an empty list", items, got, err)
 		}
+	}
+	if calls != 0 {
+		t.Errorf("FilterObjects of no items called check %d times, want none", calls)
 	}
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
 	}
 	_, checkErr := c.Check(t.Context(), alice, "read", document)
 	_, bulkErr := c.BulkCheck(t.Context(), nil)
-	_, filterErr := c.FilterObjects(t.Context(), alice, "read", nil)
+	_, filterErr := FilterObjects(t.Context(), c, nil, readCheck)
 	for name, err := range map[string]error{
 		"Check": checkErr, "BulkCheck": bulkErr, "FilterObjects": filterErr,
 	} {
@@ -937,7 +1275,7 @@ func FuzzCheckBody(f *testing.F) {
 			},
 			Context: fuzzObject(o[3]),
 		}
-		body, err := wire.Encode(check.sent())
+		body, err := wire.Encode(check.sent(defaultTenant))
 		if err != nil {
 			t.Fatalf("encoding %#v: %v", check, err)
 		}

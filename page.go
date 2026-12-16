@@ -22,7 +22,8 @@ type ListOptions struct {
 	Page int
 
 	// PerPage is the number of items on a page. With 0, a List method leaves it to the API's
-	// default, and an All method asks for the largest number that the route accepts. The client
+	// default, unless its documentation names a number, as [Client.LocalRoleAssignments] does,
+	// and an All method asks for the largest number that the route accepts. The client
 	// sends a PerPage that is not 0 as it is, without a limit of its own, also when it is above
 	// the route's limit: the API may then reject the request, or give fewer items on a page.
 	PerPage int

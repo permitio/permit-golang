@@ -24,19 +24,21 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
 
 - `permit.New(opts ...permit.Option)` builds a `*permit.Client` from the options `WithAPIKey`,
   `WithAPIURL`, `WithPDPURL`, `WithHTTPClient`, `WithTimeout`, `WithAPITimeout`,
-  `WithPDPTimeout`, `WithRetry`, `WithLogger`, `WithTLSConfig`, `WithScope`, `WithFactsViaPDP`
-  and `WithWaitForSync`, and returns an error when the configuration is not one the SDK can use.
+  `WithPDPTimeout`, `WithRetry`, `WithLogger`, `WithTLSConfig`, `WithScope`, `WithFactsViaPDP`,
+  `WithWaitForSync`, `WithDefaultTenant` and `WithoutDefaultTenant`, and returns an error when
+  the configuration is not one the SDK can use.
 - A setting that no option gives comes from the environment variables `PERMIT_API_KEY`,
   `PERMIT_API_URL` and `PERMIT_PDP_URL`, and else from its default: `https://api.permit.io` for
   the API, `http://localhost:7766` for the PDP and 30 seconds for the timeout. A variable that is
   set to the empty string counts as unset. There is no default API key.
 - `New` sends no request. It returns an error that matches `ErrInvalidConfig`, and names the
   option or the variable, when there is no API key; when an option gives an empty key or URL, a
-  nil `*http.Client`, a timeout of zero or less, or a `MaxRetries` or `MaxBackoff` of less than
-  zero; when a URL does not use `http` or `https` (in any case), has no host, or has a user name
-  or a password, a query or a fragment; for `WithWaitForSync` without `WithFactsViaPDP`, with the
-  rule `config.wait-for-sync.facts-via-api`, or with a `SyncOption` that is not valid; and for the
-  zero `Option`. A path after the host of a URL is kept, and one slash at its end is removed.
+  nil `*http.Client`, a timeout of zero or less, a `MaxRetries` or `MaxBackoff` of less than
+  zero, or an empty default tenant; when a URL does not use `http` or `https` (in any case), has
+  no host, or has a user name or a password, a query or a fragment; for `WithWaitForSync` without
+  `WithFactsViaPDP`, with the rule `config.wait-for-sync.facts-via-api`, or with a `SyncOption`
+  that is not valid; and for the zero `Option`. A path after the host of a URL is kept, and one
+  slash at its end is removed.
 - `WithTimeout` sets the longest that a call may take, across all the requests it sends. When the
   context of a call has a deadline, the deadline bounds the call instead. A call that runs out of
   time returns an error that matches `context.DeadlineExceeded`.
@@ -119,18 +121,28 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
 ### Decisions
 
 - `Client.Check(ctx, user, action, resource, opts...)` asks the PDP for one decision with
-  `POST /allowed`. `Client.BulkCheck(ctx, checks)` asks for the decisions of many checks, of any
-  users, actions, resources and tenants, with one `POST /allowed/bulk` request, and returns them
-  in the order of the checks. `Client.FilterObjects(ctx, user, action, resources, opts...)`
-  returns the resources that the PDP allows, each as it was given, with one `POST /allowed/bulk`
-  request. The PDP container and the cloud PDP both serve these routes. A call without checks or
-  resources sends no request.
+  `POST /allowed`. `Client.BulkCheck(ctx, checks, opts...)` asks for the decisions of many
+  checks, of any users, actions, resources and tenants, with one `POST /allowed/bulk` request,
+  and returns them in the order of the checks. `permit.FilterObjects(ctx, client, items, check,
+  opts...)` is a generic function: it calls `check` for the `CheckRequest` of each value of
+  `items`, a slice of any type of yours, and returns the values that the PDP allows, each as it
+  was given, with one `POST /allowed/bulk` request. A nil `check` is an error that matches
+  `ErrInvalidConfig`. With `WithDecisionContext`, the checks of `BulkCheck` and `FilterObjects`
+  share a context, and each check sends its own context merged over it: the keys of both, the
+  check's value where both hold a key, and two objects merged key by key at every depth. The PDP
+  container and the cloud PDP both serve these routes. A call without checks or values sends no
+  request.
 - `permit.User`, `permit.Resource` and `permit.CheckRequest` are built as struct literals. A
   resource has a `Key`, which makes the check one of that instance, and no ID, and each check
   sends the key, the tenant, the attributes and the context of its resource as given; a resource
-  without a tenant is sent with the tenant `default`. `WithDecisionContext(map[string]any)` gives
-  the checks of a call their context, with values of any JSON type. A nil or empty map of
+  without a tenant is sent with the client's default tenant. `WithDecisionContext(map[string]any)`
+  gives the checks of a call their context, with values of any JSON type. A nil or empty map of
   attributes or of context is left out of the body, never sent as `null`.
+- The default tenant is `default` unless an option changes it: `WithDefaultTenant(tenant)` sends
+  the key of another tenant for each resource without one, and `WithoutDefaultTenant()` sends such
+  a resource without a tenant. Both apply to `Check`, `BulkCheck`, `FilterObjects`,
+  `AllTenantsCheck` and `AuthorizedUsers`, and the first to `CheckURL`. A check sends the tenant
+  only as the tenant of its resource, never in the resource's context.
 - A call returns a decision only when the PDP's reply holds one: a reply in 200-299 that is not a
   JSON object with one key `allow` whose value is a boolean, such as `{}`, `{"allow": null}` or
   `{"Allow": true}`, or that does not hold such a decision for each check, is an error that
@@ -154,8 +166,8 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
 - `Client.AuthorizedUsers(ctx, action, resource, opts...)` is new: it returns the users that the
   PDP allows to do an action on a resource instance or a resource type, each with the role
   assignments that allow it, with one `POST /authorized_users` request, and takes its context
-  from `WithDecisionContext`. A resource without a tenant is sent with the tenant `default`, as
-  in a check.
+  from `WithDecisionContext`. A resource without a tenant is sent with the client's default
+  tenant, as in a check.
 - The PDP container and the cloud PDP both serve these two routes. A reply in 200-299 that is not
   a list of the expected shape, such as `null`, the permissions inside another object, or a reply
   of authorized users without `users`, is an error that matches `ErrMalformedDecision`, never an
@@ -174,8 +186,9 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
 - `Client.CheckURL(ctx, user, method, url, tenant, opts...)` is new: it asks the PDP, with one
   `POST /allowed_url` request, whether a user may send a request with an HTTP method to a URL in a
   tenant, by the mapping rules that map URLs to resources and actions, and returns the decision
-  as a `bool`. It takes its context from `WithDecisionContext`. An empty tenant is sent as
-  `default`, and an empty URL is an error that matches `ErrInvalidConfig`, with no request.
+  as a `bool`. It takes its context from `WithDecisionContext`. An empty tenant is sent as the
+  client's default tenant, and an empty URL, or an empty tenant after `WithoutDefaultTenant`, is
+  an error that matches `ErrInvalidConfig`, with no request.
 - Only the PDP container serves the routes of `AllTenantsCheck` and `CheckURL`; the cloud PDP
   serves that of `UserTenants` too. The cloud PDP answers each of the two with 404 and an empty
   body, which the call returns, after that one request, as an error that matches
@@ -190,8 +203,9 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   `GET /local/role_assignments` request, and `Client.LocalRoleAssignmentsAll(ctx, opts)` reads
   every page. `permit.LocalRoleAssignmentsOptions` embeds `ListOptions` and filters by `User`,
   `Role`, `Tenant`, `Resource` (a resource type) and `ResourceInstance`; an empty filter is not
-  sent. The PDP gives 30 role assignments on a page unless `PerPage` is set, and at most 100,
-  which `LocalRoleAssignmentsAll` asks for. A role in a tenant has a nil `ResourceInstance`. Only
+  sent. Without a `PerPage`, `LocalRoleAssignments` asks for 100 role assignments on a page, the
+  most that the PDP gives, rather than the PDP's default of 30, and `LocalRoleAssignmentsAll`
+  asks for 100 too. A role in a tenant has a nil `ResourceInstance`. Only
   the PDP container serves the route: the cloud PDP's 404 with an empty body is an error that
   matches `ErrContainerPDPOnly` and names the route. A reply in 200-299 that is not a JSON array,
   or that holds an item with a field of another type, is an error, never an empty page; an item

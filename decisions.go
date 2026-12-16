@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"strconv"
 	"strings"
 
+	"github.com/permitio/permit-golang/v2/internal/redact"
 	"github.com/permitio/permit-golang/v2/internal/rest"
 	"github.com/permitio/permit-golang/v2/internal/transport"
 	"github.com/permitio/permit-golang/v2/internal/validate"
@@ -21,9 +23,44 @@ const (
 	opBulkCheck = "is_allowed_bulk_allowed_bulk_post"
 )
 
-// defaultTenant is the tenant that a check sends for a resource without one: the key of the
-// default tenant of an environment, which the other SDKs of Permit send too.
+// defaultTenant is the tenant that a check sends for a resource without one when no option
+// changes it: the key of the default tenant of an environment, which the other SDKs of Permit
+// send too.
 const defaultTenant = "default"
+
+// WithDefaultTenant sets the default tenant of the client's decisions: the key of the tenant that
+// a decision sends for a resource whose Tenant is empty, in place of default, the key of the
+// default tenant of an environment. [Client.Check], [Client.BulkCheck], [FilterObjects],
+// [Client.AllTenantsCheck] and [Client.AuthorizedUsers] send it for each such resource, and
+// [Client.CheckURL] for an empty tenant; a resource with a Tenant keeps its own. The SDK sends the
+// key as it is given, and does not check that the environment has a tenant with that key.
+//
+// An empty tenant is an error that matches [ErrInvalidConfig]: leave the option out to send
+// default, or give [WithoutDefaultTenant] to send none. When the client gets WithDefaultTenant and
+// WithoutDefaultTenant, the last one wins.
+func WithDefaultTenant(tenant string) Option {
+	shown := strconv.Quote(redact.ScrubString(nil, tenant))
+	return Option{name: "WithDefaultTenant", shown: shown, apply: func(s *settings) error {
+		if tenant == "" {
+			return &configError{setting: "WithDefaultTenant", rule: validate.DefaultTenantEmpty}
+		}
+		s.defaultTenant = &tenant
+		return nil
+	}}
+}
+
+// WithoutDefaultTenant makes the client's decisions send a resource whose Tenant is empty without
+// a tenant, rather than in the tenant default: [Client.Check], [Client.BulkCheck],
+// [FilterObjects], [Client.AllTenantsCheck] and [Client.AuthorizedUsers] then leave the
+// tenant out of the body, and the PDP decides the resource as its policy decides one without a
+// tenant. The request of [Client.CheckURL] needs a tenant, so a call of it with an empty tenant
+// then returns an error that matches [ErrInvalidConfig], and sends no request.
+func WithoutDefaultTenant() Option {
+	return Option{name: "WithoutDefaultTenant", apply: func(s *settings) error {
+		s.defaultTenant = new("")
+		return nil
+	}}
+}
 
 // User is the user that a check, [Client.UserPermissions] or [Client.UserTenants] asks about, as
 // the PDP gets it. Build it as a struct literal, such as permit.User{Key: "alice"}. The PDP
@@ -65,9 +102,10 @@ type Resource struct {
 	// of the resource type.
 	Key string `json:"key,omitzero"`
 
-	// Tenant is the key of the tenant of the resource. Empty sends default, the key of the
-	// default tenant of an environment, as the other SDKs of Permit do, so that a check always
-	// names a tenant. [Client.FilterObjects] returns a resource without a tenant as it was given.
+	// Tenant is the key of the tenant of the resource. Empty sends the client's default tenant:
+	// default, the key of the default tenant of an environment, as the other SDKs of Permit do,
+	// the tenant of [WithDefaultTenant], or no tenant with [WithoutDefaultTenant].
+	// [FilterObjects] returns each value as it was given, a resource without a tenant too.
 	Tenant string `json:"tenant,omitzero"`
 
 	// Attributes are the attributes of the resource for the check: any JSON values, which reach
@@ -78,11 +116,18 @@ type Resource struct {
 	// as they are. Nil or empty sends none. The PDP container reads it; the spec of the cloud PDP
 	// has no context in a resource, so give the context that the cloud PDP reads with
 	// [WithDecisionContext] or [CheckRequest.Context].
+	//
+	// The SDK sends the tenant only in Tenant: unlike some other SDKs of Permit, it does not copy
+	// it into Context as tenant. The PDPs and the policies that Permit generates read the tenant
+	// of a resource from its tenant field and not from its context, so the copy changes no
+	// decision. A policy of your own that reads the tenant from the context gets it when you set
+	// it in Context.
 	Context map[string]any `json:"context,omitzero"`
 }
 
-// CheckRequest is one check of [Client.BulkCheck]: whether User may do Action on Resource, with
-// the Context of the check. Build it as a struct literal.
+// CheckRequest is one check of [Client.BulkCheck], or the check of a value of [FilterObjects]:
+// whether User may do Action on Resource, with the Context of the check. Build it as a struct
+// literal.
 type CheckRequest struct {
 	// User is the user that the check asks about.
 	User User `json:"user"`
@@ -95,25 +140,28 @@ type CheckRequest struct {
 
 	// Context is the context of the check, which the PDP passes to the policy: any JSON values,
 	// such as numbers, booleans, null and nested objects and arrays, which reach the PDP as they
-	// are, as [WithDecisionContext] gives it to [Client.Check]. Nil or empty sends none.
+	// are, as [WithDecisionContext] gives it to [Client.Check]. Nil or empty sends none, or the
+	// context that [WithDecisionContext] gives the call, which a Context that is not empty is
+	// merged over, as [Client.BulkCheck] describes.
 	Context map[string]any `json:"context,omitzero"`
 }
 
-// sent returns r as the body of a request holds it: the tenant default for a resource without a
-// tenant, and each of its maps of attributes or of context that is empty left out, as a nil one
-// is, rather than sent as {}. No PDP takes null for one.
-func (r CheckRequest) sent() CheckRequest {
+// sent returns r as the body of a request holds it: tenant, the client's default tenant, for a
+// resource without a tenant, and each of its maps of attributes or of context that is empty left
+// out, as a nil one is, rather than sent as {}. No PDP takes null for one.
+func (r CheckRequest) sent(tenant string) CheckRequest {
 	r.User.Attributes = nonEmpty(r.User.Attributes)
-	r.Resource = r.Resource.sent()
+	r.Resource = r.Resource.sent(tenant)
 	r.Context = nonEmpty(r.Context)
 	return r
 }
 
-// sent returns r as the body of a request holds it: with the tenant default when it has no
-// tenant, and with each of its maps of attributes or of context that is empty left out.
-func (r Resource) sent() Resource {
+// sent returns r as the body of a request holds it: with tenant, the client's default tenant,
+// when it has no tenant, which leaves it without one when tenant is empty too, and with each of
+// its maps of attributes or of context that is empty left out.
+func (r Resource) sent(tenant string) Resource {
 	if r.Tenant == "" {
-		r.Tenant = defaultTenant
+		r.Tenant = tenant
 	}
 	r.Attributes = nonEmpty(r.Attributes)
 	r.Context = nonEmpty(r.Context)
@@ -128,11 +176,11 @@ func nonEmpty(m map[string]any) map[string]any {
 	return m
 }
 
-// CheckOption changes a call that asks the PDP for decisions: [Client.Check],
-// [Client.FilterObjects], [Client.AllTenantsCheck], [Client.CheckURL], [Client.AuthorizedUsers]
-// and [Client.UserTenants], and, as a [PermissionsOption], [Client.UserPermissions]. Build one
-// with [WithDecisionContext]. The zero CheckOption is not valid: a call that gets one returns an
-// error that matches [ErrInvalidConfig] and sends no request.
+// CheckOption changes a call that asks the PDP for decisions: [Client.Check], [Client.BulkCheck],
+// [FilterObjects], [Client.AllTenantsCheck], [Client.CheckURL], [Client.AuthorizedUsers] and
+// [Client.UserTenants], and, as a [PermissionsOption], [Client.UserPermissions]. Build one with
+// [WithDecisionContext]. The zero CheckOption is not valid: a call that gets one returns an error
+// that matches [ErrInvalidConfig] and sends no request.
 type CheckOption struct {
 	// apply sets what the option changes in s.
 	apply func(s *checkSettings)
@@ -148,8 +196,9 @@ type checkSettings struct {
 // passes to the policy beside the user, the action and the resource, such as the time of the
 // request: a map of any JSON values, such as numbers, booleans, null and nested objects and
 // arrays, which reach the PDP as they are. It gives [Client.AuthorizedUsers],
-// [Client.UserPermissions] and [Client.UserTenants] their context too. Nil or an empty map sends
-// none. When a call gets the option more than once, the last one wins.
+// [Client.UserPermissions] and [Client.UserTenants] their context too. [Client.BulkCheck] and
+// [FilterObjects] send it with the Context of each check merged over it, as BulkCheck describes.
+// Nil or an empty map sends none. When a call gets the option more than once, the last one wins.
 func WithDecisionContext(decisionContext map[string]any) CheckOption {
 	return CheckOption{apply: func(s *checkSettings) { s.context = decisionContext }}
 }
@@ -191,8 +240,9 @@ func resourceError(setting string, resource Resource) error {
 // Check asks the PDP whether user may do action on resource, such as whether the user alice may
 // read the document 2026-report, and returns true when the PDP allows it and false when it denies
 // it. A resource with a Key is checked as that instance of its type, and one without as its type;
-// a resource without a Tenant is checked in the tenant default. With [WithDecisionContext], the
-// check carries a context that the policy reads.
+// a resource without a Tenant is checked in the client's default tenant, default unless
+// [WithDefaultTenant] or [WithoutDefaultTenant] changes it. With [WithDecisionContext], the check
+// carries a context that the policy reads.
 //
 // Check sends one request, POST /allowed, to the PDP at the PDP URL, [WithPDPURL]: the PDP
 // container and the cloud PDP both serve it. It needs an environment-level API key, the key of
@@ -226,7 +276,7 @@ func (c *Client) Check(ctx context.Context, user User, action string, resource R
 	}
 	check := CheckRequest{User: user, Action: action, Resource: resource, Context: s.context}
 	op, reply, err := c.exchange(ctx, request{
-		op: opCheck, target: pdpTarget, body: check.sent(),
+		op: opCheck, target: pdpTarget, body: check.sent(c.defaultTenant),
 	}, true)
 	if err != nil {
 		return false, err
@@ -238,6 +288,14 @@ func (c *Client) Check(ctx context.Context, user User, action string, resource R
 // order of checks: true where the PDP allows the check, and false where it denies it. Each check
 // has its own user, action, resource and context, and the resources may be of different tenants.
 //
+// With [WithDecisionContext], the checks share a context, and each check sends its own Context
+// merged over it: the merged context holds the keys of both; where both hold a key and both
+// values are a map[string]any, the two maps are merged in the same way, key by key and at every
+// depth; and else the value of the check's Context wins, a nil value too, and a nil
+// map[string]any or a map of another type, such as a map[string]string, which do not merge. A
+// check without a Context sends the shared context. The merge changes neither the shared context
+// nor the check, nor any map inside them.
+//
 // BulkCheck sends one request for all the checks, POST /allowed/bulk, to the PDP at the PDP URL,
 // [WithPDPURL], and sends none for no checks: the PDP container and the cloud PDP both serve it.
 // It needs an environment-level API key. It sends its request again as [Client.Check] does, and
@@ -245,9 +303,66 @@ func (c *Client) Check(ctx context.Context, user User, action string, resource R
 // without a key or a resource without a type. A reply that does not hold a decision, true or
 // false, for each check, in a JSON object whose allow is a list, each under one key allow as
 // Check reads it, is an [Error] that matches [ErrMalformedDecision].
-func (c *Client) BulkCheck(ctx context.Context, checks []CheckRequest) ([]bool, error) {
+func (c *Client) BulkCheck(ctx context.Context, checks []CheckRequest, opts ...CheckOption,
+) ([]bool, error) {
+	s, err := settingsOf("BulkCheck", opts)
+	if err != nil {
+		return nil, err
+	}
+	return c.bulkCheck(ctx, "BulkCheck: checks", checks, s.context)
+}
+
+// FilterObjects returns the values of items whose checks the PDP allows, in their order, each as
+// it was given, such as the documents of an application that a user may read. check returns the
+// check of a value: the user, the action and the resource, with the resource's key, tenant,
+// attributes and context, so that each instance of a type gets its own decision, and the
+// context of the check. With [WithDecisionContext], the checks share a context, which each check
+// sends with its own Context merged over it, as [Client.BulkCheck] merges them. FilterObjects is
+// a function that takes the client c, rather than a method of [Client], as a method of Go cannot
+// have type parameters.
+//
+// FilterObjects calls check once for each value, in order, and then sends one request for all
+// the values, POST /allowed/bulk, to the PDP at the PDP URL of c, [WithPDPURL], and sends none
+// for no values: the PDP container and the cloud PDP both serve it. It needs an
+// environment-level API key. It sends its request again as [Client.Check] does, and returns the
+// errors that [Client.BulkCheck] returns, naming the value, such as items[2].user, whose check
+// has a user without a key or a resource without a type. A nil check is an error that matches
+// [ErrInvalidConfig], and sends no request.
+func FilterObjects[T any](ctx context.Context, c *Client, items []T,
+	check func(item T) CheckRequest, opts ...CheckOption,
+) ([]T, error) {
+	s, err := settingsOf("FilterObjects", opts)
+	if err != nil {
+		return nil, err
+	}
+	if check == nil {
+		return nil, &configError{setting: "FilterObjects: check", rule: validate.DecisionCheckNil}
+	}
+	checks := make([]CheckRequest, len(items))
+	for i, item := range items {
+		checks[i] = check(item)
+	}
+	allowed, err := c.bulkCheck(ctx, "FilterObjects: items", checks, s.context)
+	if err != nil {
+		return nil, err
+	}
+	kept := make([]T, 0, len(items))
+	for i, item := range items {
+		if allowed[i] {
+			kept = append(kept, item)
+		}
+	}
+	return kept, nil
+}
+
+// bulkCheck returns the error of the first of checks that has a user without a key or a resource
+// without a type, which names the check after list, such as BulkCheck: checks[2].user; or else
+// the decisions of checks, each with its own context merged over shared, as decide returns them.
+func (c *Client) bulkCheck(ctx context.Context, list string, checks []CheckRequest,
+	shared map[string]any,
+) ([]bool, error) {
 	for i, check := range checks {
-		at := "BulkCheck: checks[" + strconv.Itoa(i) + "]."
+		at := list + "[" + strconv.Itoa(i) + "]."
 		if err := userError(at+"user", check.User); err != nil {
 			return nil, err
 		}
@@ -255,47 +370,52 @@ func (c *Client) BulkCheck(ctx context.Context, checks []CheckRequest) ([]bool, 
 			return nil, err
 		}
 	}
-	return c.decide(ctx, checks)
+	return c.decide(ctx, withSharedContext(checks, shared))
 }
 
-// FilterObjects returns the resources of resources on which the PDP allows user to do action, in
-// their order, each as it was given. It checks each resource as [Client.Check] does, with its
-// key, tenant, attributes and context, so that the instances of a type each get their own
-// decision. With [WithDecisionContext], each check carries the context.
-//
-// FilterObjects sends one request for all the resources, POST /allowed/bulk, to the PDP at the
-// PDP URL, [WithPDPURL], and sends none for no resources: the PDP container and the cloud PDP both
-// serve it. It needs an environment-level API key. It returns the errors that [Client.BulkCheck]
-// returns, naming the resource, such as resources[2], that has no type.
-func (c *Client) FilterObjects(ctx context.Context, user User, action string,
-	resources []Resource, opts ...CheckOption,
-) ([]Resource, error) {
-	s, err := settingsOf("FilterObjects", opts)
-	if err != nil {
-		return nil, err
+// withSharedContext returns checks with the context of each merged over shared, as mergeContext
+// merges them: checks itself when shared is empty, and else a copy, so that checks keeps its own
+// contexts.
+func withSharedContext(checks []CheckRequest, shared map[string]any) []CheckRequest {
+	if len(shared) == 0 {
+		return checks
 	}
-	if err = userError("FilterObjects: user", user); err != nil {
-		return nil, err
+	merged := make([]CheckRequest, len(checks))
+	for i, check := range checks {
+		check.Context = mergeContext(shared, check.Context)
+		merged[i] = check
 	}
-	checks := make([]CheckRequest, len(resources))
-	for i, resource := range resources {
-		at := "FilterObjects: resources[" + strconv.Itoa(i) + "]"
-		if err = resourceError(at, resource); err != nil {
-			return nil, err
-		}
-		checks[i] = CheckRequest{User: user, Action: action, Resource: resource, Context: s.context}
+	return merged
+}
+
+// mergeContext returns own, the context of a check, merged over shared, the context that the
+// checks of a call share, as [Client.BulkCheck] describes: shared when own is empty, own when
+// shared is empty, and else a new map. It changes neither map, nor any map inside them.
+func mergeContext(shared, own map[string]any) map[string]any {
+	if len(own) == 0 {
+		return shared
 	}
-	allowed, err := c.decide(ctx, checks)
-	if err != nil {
-		return nil, err
+	if len(shared) == 0 {
+		return own
 	}
-	kept := make([]Resource, 0, len(resources))
-	for i, resource := range resources {
-		if allowed[i] {
-			kept = append(kept, resource)
+	merged := maps.Clone(shared)
+	for key, value := range own {
+		sharedObject, sharedIsObject := jsonObject(merged[key])
+		ownObject, ownIsObject := jsonObject(value)
+		if sharedIsObject && ownIsObject {
+			merged[key] = mergeContext(sharedObject, ownObject)
+		} else {
+			merged[key] = value
 		}
 	}
-	return kept, nil
+	return merged
+}
+
+// jsonObject returns value as a map[string]any, and false when it is not one or is nil, which JSON
+// writes as null rather than as an object.
+func jsonObject(value any) (map[string]any, bool) {
+	object, ok := value.(map[string]any)
+	return object, ok && object != nil
 }
 
 // decide sends checks to the PDP in one request, POST /allowed/bulk, and returns the decision of
@@ -310,7 +430,7 @@ func (c *Client) decide(ctx context.Context, checks []CheckRequest) ([]bool, err
 	}
 	body := make([]CheckRequest, len(checks))
 	for i, check := range checks {
-		body[i] = check.sent()
+		body[i] = check.sent(c.defaultTenant)
 	}
 	op, reply, err := c.exchange(ctx, request{op: opBulkCheck, target: pdpTarget, body: body}, true)
 	if err != nil {

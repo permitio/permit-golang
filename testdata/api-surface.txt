@@ -1196,11 +1196,13 @@ permit: const SyncPolicyFail SyncPolicy = "fail"
 permit: const SyncPolicyIgnore SyncPolicy = "ignore"
 permit: const Version = "2.0.0"
 permit: func AttributeEquals[T string | bool | int | int64 | float64](name string, value T) AttributeFilter
+permit: func FilterObjects[T any](ctx context.Context, c *Client, items []T, check func(item T) CheckRequest, opts ...CheckOption) ([]T, error)
 permit: func New(opts ...Option) (*Client, error)
 permit: func WithAPIKey(apiKey string) Option
 permit: func WithAPITimeout(timeout time.Duration) Option
 permit: func WithAPIURL(apiURL string) Option
 permit: func WithDecisionContext(decisionContext map[string]any) CheckOption
+permit: func WithDefaultTenant(tenant string) Option
 permit: func WithFactsViaPDP() Option
 permit: func WithHTTPClient(httpClient *http.Client) Option
 permit: func WithLogger(logger *slog.Logger) Option
@@ -1215,6 +1217,7 @@ permit: func WithTLSConfig(config *tls.Config) Option
 permit: func WithTenants(tenants ...string) PermissionsOption
 permit: func WithTimeout(timeout time.Duration) Option
 permit: func WithWaitForSync(timeout time.Duration, opts ...SyncOption) Option
+permit: func WithoutDefaultTenant() Option
 permit: method (*APIKeysService) All(ctx context.Context, opts *APIKeysListOptions) iter.Seq2[models.APIKeyRead, error]
 permit: method (*APIKeysService) Create(ctx context.Context, key models.APIKeyCreate) (*models.APIKeyRead, error)
 permit: method (*APIKeysService) Delete(ctx context.Context, apiKeyID string) error
@@ -1227,11 +1230,10 @@ permit: method (*AuditLogsService) Get(ctx context.Context, logID string) (*mode
 permit: method (*AuditLogsService) List(ctx context.Context, opts *AuditLogsListOptions) (*Page[models.AuditLogModel], error)
 permit: method (*Client) AllTenantsCheck(ctx context.Context, user User, action string, resource Resource, opts ...CheckOption) ([]TenantDetails, error)
 permit: method (*Client) AuthorizedUsers(ctx context.Context, action string, resource Resource, opts ...CheckOption) (AuthorizedUsersResult, error)
-permit: method (*Client) BulkCheck(ctx context.Context, checks []CheckRequest) ([]bool, error)
+permit: method (*Client) BulkCheck(ctx context.Context, checks []CheckRequest, opts ...CheckOption) ([]bool, error)
 permit: method (*Client) Check(ctx context.Context, user User, action string, resource Resource, opts ...CheckOption) (bool, error)
 permit: method (*Client) CheckURL(ctx context.Context, user User, method string, url string, tenant string, opts ...CheckOption) (bool, error)
 permit: method (*Client) Close() error
-permit: method (*Client) FilterObjects(ctx context.Context, user User, action string, resources []Resource, opts ...CheckOption) ([]Resource, error)
 permit: method (*Client) Format(f fmt.State, verb rune)
 permit: method (*Client) GoString() string
 permit: method (*Client) LocalRoleAssignments(ctx context.Context, opts *LocalRoleAssignmentsOptions) (*Page[LocalRoleAssignment], error)

@@ -45,9 +45,6 @@
     "Client.CheckURL": [
       "is_allowed_url_allowed_url_post"
     ],
-    "Client.FilterObjects": [
-      "is_allowed_bulk_allowed_bulk_post"
-    ],
     "Client.LocalRoleAssignments": [
       "list_role_assignments_local_role_assignments_get"
     ],
@@ -155,6 +152,9 @@
     ],
     "EnvironmentsService.Update": [
       "update_environment"
+    ],
+    "FilterObjects": [
+      "is_allowed_bulk_allowed_bulk_post"
     ],
     "GroupsService.All": [
       "list_direct_group"

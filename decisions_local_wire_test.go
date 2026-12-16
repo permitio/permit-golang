@@ -45,8 +45,9 @@ func firstAssignments(seq iter.Seq2[permit.LocalRoleAssignment, error], n int,
 }
 
 // localCases returns the wire cases of the role assignments that the PDP container holds: a page,
-// and the first page of the iterator, which reads the role assignments of that page and asks for
-// no other. They go to the PDP and never to the API.
+// a page without options, which asks for 100 role assignments, and the first page of the
+// iterator, which reads the role assignments of that page and asks for no other. They go to the
+// PDP and never to the API.
 func localCases() []wireCase {
 	perPageErr := &permit.Error{
 		Op: "list_role_assignments_local_role_assignments_get", Method: http.MethodGet,
@@ -80,6 +81,29 @@ func localCases() []wireCase {
 			},
 			WantResult: &permit.Page[permit.LocalRoleAssignment]{
 				Data: localAssignments(), Page: 2, PerPage: 10,
+			},
+			ErrorReply: mockpermit.Reply{
+				Status: http.StatusUnprocessableEntity, Body: pdpPerPageBody,
+			},
+			WantErr: perPageErr,
+		},
+		{
+			Method: "Client.LocalRoleAssignments",
+			Op:     "list_role_assignments_local_role_assignments_get",
+			Route:  "GET /local/role_assignments",
+			Modes:  []wireMode{pdpMode},
+			Call: func(ctx context.Context, c *permit.Client) (any, error) {
+				return c.LocalRoleAssignments(ctx, nil)
+			},
+			Request: wireRequest{
+				RawPath:  "/local/role_assignments",
+				RawQuery: "per_page=100",
+			},
+			Reply: mockpermit.Reply{
+				Body: replyFixture("list_role_assignments_local_role_assignments_get.200.json"),
+			},
+			WantResult: &permit.Page[permit.LocalRoleAssignment]{
+				Data: localAssignments(), Page: 1, PerPage: 100,
 			},
 			ErrorReply: mockpermit.Reply{
 				Status: http.StatusUnprocessableEntity, Body: pdpPerPageBody,

@@ -26,8 +26,16 @@ var (
 	wireMemo = permit.Resource{Type: "document", Key: "memo", Tenant: "tenant-b"}
 )
 
+// wireDocument is a type of an application's own, whose values the wire case of FilterObjects
+// filters: a document with a title, and the resource that a check of it names.
+type wireDocument struct {
+	Title    string
+	Resource permit.Resource
+}
+
 // decisionCases returns the wire cases of the PDP's decisions, which go to the PDP and never to
-// the API.
+// the API: a bulk check with and without a context of the call, which each check's own context
+// is merged over, and a filter of values of an application's own type.
 func decisionCases() []wireCase {
 	return []wireCase{
 		{
@@ -95,13 +103,60 @@ func decisionCases() []wireCase {
 			},
 		},
 		{
-			Method: "Client.FilterObjects",
+			Method: "Client.BulkCheck",
 			Op:     "is_allowed_bulk_allowed_bulk_post",
 			Route:  "POST /allowed/bulk",
 			Modes:  []wireMode{pdpMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.FilterObjects(ctx, permit.User{Key: "alice"}, "read",
-					[]permit.Resource{wireReport, wireMemo},
+				return c.BulkCheck(ctx, []permit.CheckRequest{
+					{User: permit.User{Key: "alice"}, Action: "read", Resource: wireReport},
+					{
+						User: permit.User{Key: "bob"}, Action: "edit", Resource: wireMemo,
+						Context: map[string]any{
+							"ip": "192.0.2.1", "request": map[string]any{"path": "/memo"},
+						},
+					},
+				}, permit.WithDecisionContext(map[string]any{
+					"now": 1730000000, "ip": "198.51.100.7",
+					"request": map[string]any{"method": "GET"},
+				}))
+			},
+			Request: wireRequest{
+				RawPath: "/allowed/bulk",
+				Body: `[{"user":{"key":"alice"},"action":"read","resource":{"type":"document",` +
+					`"key":"2026-report","tenant":"tenant-a","attributes":{"pages":12}},` +
+					`"context":{"now":1730000000,"ip":"198.51.100.7",` +
+					`"request":{"method":"GET"}}},` +
+					`{"user":{"key":"bob"},"action":"edit","resource":{"type":"document",` +
+					`"key":"memo","tenant":"tenant-b"},"context":{"now":1730000000,` +
+					`"ip":"192.0.2.1","request":{"method":"GET","path":"/memo"}}}]`,
+			},
+			Reply: mockpermit.Reply{
+				Body: replyFixture("is_allowed_bulk_allowed_bulk_post.200.json"),
+			},
+			WantResult: []bool{true, false},
+			ErrorReply: mockpermit.Reply{Status: http.StatusBadRequest, Body: pdpBadRequestBody},
+			WantErr: &permit.Error{
+				Op: "is_allowed_bulk_allowed_bulk_post", Method: http.MethodPost,
+				Route: "/allowed/bulk", StatusCode: http.StatusBadRequest,
+				Detail: "the query is not valid", Body: []byte(pdpBadRequestBody),
+			},
+		},
+		{
+			Method: "FilterObjects",
+			Op:     "is_allowed_bulk_allowed_bulk_post",
+			Route:  "POST /allowed/bulk",
+			Modes:  []wireMode{pdpMode},
+			Call: func(ctx context.Context, c *permit.Client) (any, error) {
+				documents := []wireDocument{
+					{Title: "Report", Resource: wireReport}, {Title: "Memo", Resource: wireMemo},
+				}
+				return permit.FilterObjects(ctx, c, documents,
+					func(d wireDocument) permit.CheckRequest {
+						return permit.CheckRequest{
+							User: permit.User{Key: "alice"}, Action: "read", Resource: d.Resource,
+						}
+					},
 					permit.WithDecisionContext(map[string]any{"now": 1730000000}))
 			},
 			Request: wireRequest{
@@ -115,7 +170,7 @@ func decisionCases() []wireCase {
 			Reply: mockpermit.Reply{
 				Body: replyFixture("is_allowed_bulk_allowed_bulk_post.200.json"),
 			},
-			WantResult: []permit.Resource{wireReport},
+			WantResult: []wireDocument{{Title: "Report", Resource: wireReport}},
 			ErrorReply: mockpermit.Reply{
 				Status: http.StatusUnprocessableEntity, Body: pdpValidationBody,
 			},

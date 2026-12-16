@@ -196,8 +196,9 @@ phrases of `docRules`, and a count sentinel:
   suffix that starts with a lower-case letter; `Example<Type>_<Method>` is the Example of the
   method and does not count for the type. When `Client` is not a struct type, such as an alias,
   the test fails, as it cannot read the fields of `Client`. The decision methods are listed in
-  `decisionMethods`, and each has an Example `Example<Type>_<Method>`. An Example that calls the
-  API runs against the `mockpermit` servers that the package's `TestMain` starts; see
+  `decisionMethods`, and each has an Example `Example<Type>_<Method>`, or `Example<Function>` for
+  a function that takes a `*Client`, such as `FilterObjects`. An Example that calls the API runs
+  against the `mockpermit` servers that the package's `TestMain` starts; see
   [Wire tests](#wire-tests).
 - `TestDocRules`: `docRules` derives the rules of each public method that a wire case binds to
   an operation from the operations of the [operation registry](#operation-registry) that its
@@ -346,16 +347,18 @@ for the error reply, must carry `User-Agent`, `X-Permit-Sdk-Language`, `X-Permit
 case of an operation with `Facts` lists `api` and `facts-via-pdp`, and no other case lists
 `facts-via-pdp`. The tests below check the cases too:
 
-- the registry rejects a case whose method is not `<Type>.<Method>` with exported names, or that
-  has no operationId, a malformed route or one with an empty segment, no mode, an unknown or
-  repeated mode, a request path that does not start with `/`, no result, an error reply without a
-  status from 400 to 599 and a body, or no error;
-- `TestEveryPublicMethodHasAWireCase` fails when a public method has no case, a case names no
-  public method, `Client` or a type whose name ends in `Service` embeds a type of another package
-  or `error`, whose methods `internal/surface` cannot list (declare the methods on the type
-  instead), such a type is an interface, whose methods `internal/surface` lists as members of
-  the interface (declare a struct with the methods instead), or the counts do not add up: public
-  methods = methods with a case + exempt methods;
+- the registry rejects a case whose method is neither `<Type>.<Method>` with exported names nor
+  the exported name of a function, such as `FilterObjects`, or that has no operationId, a
+  malformed route or one with an empty segment, no mode, an unknown or repeated mode, a request
+  path that does not start with `/`, no result, an error reply without a status from 400 to 599
+  and a body, or no error;
+- `TestEveryPublicMethodHasAWireCase` fails when a public method, which includes an exported
+  function that takes a `*Client`, has no case, a case names no public method, `Client` or a
+  type whose name ends in `Service` embeds a type of another package or `error`, whose methods
+  `internal/surface` cannot list (declare the methods on the type instead), such a type is an
+  interface, whose methods `internal/surface` lists as members of the interface (declare a struct
+  with the methods instead), or the counts do not add up: public methods = methods with a case +
+  exempt methods;
 - `TestRouteParamOrder` fails unless the placeholders of each case's route name the method's
   parameters in the route's order. A placeholder names the parameter with the same stem:
   `{resource_id}` names `resourceKey` or `resourceID`. `{proj_id}` and `{env_id}` name
@@ -879,7 +882,7 @@ weekly job tests every Go file of both modules, of `tools/upgrade` and of
 ## Benchmarks
 
 `decisions_bench_test.go` holds the benchmarks of the decision calls, the SDK's hot path:
-`Client.Check`, `Client.BulkCheck` of 10 and of 100 checks, and `Client.FilterObjects` of 100
+`Client.Check`, `Client.BulkCheck` of 10 and of 100 checks, and `permit.FilterObjects` of 100
 resources. Each client sends its requests through an in-memory `http.RoundTripper` that answers
 as the PDP does, with no network, and logs at Debug, through the client's redacting handler, to a
 handler that writes to `io.Discard`. So `ns/op` and `allocs/op` count what the client adds to a
@@ -1656,13 +1659,13 @@ seed builder, each with keys of its own, as the scenarios of a run share its scr
 
 | Scenario | What it checks |
 | --- | --- |
-| `role_on_one_instance` | A resource role on one of two instances: `Check` allows the first and denies the second, and `FilterObjects` keeps the first only. |
+| `role_on_one_instance` | A resource role on one of two instances: `Check` allows the first and denies the second, and `FilterObjects`, of values of a type of the scenario's own, keeps the value of the first only. |
 | `decision_context` | The body of a check with a context, as a `RoundTripper` given with `WithHTTPClient` sees it: numbers keep their digits and booleans their values, and the PDP answers 200 with a decision. Its subtest `abac_allow_and_deny` skips, with an entry in both lists of allowed skips, until an attribute-based rule reaches the PDP. |
-| `two_tenants_bulk_check` | Six checks in two tenants in one `BulkCheck`, whose decisions come back in the order of the checks. |
+| `two_tenants_bulk_check` | Six checks in two tenants in one `BulkCheck`, whose decisions come back in the order of the checks, with a context that the checks share, which each check sends with its own context merged over it. |
 | `user_permissions` | `UserPermissions` of a user with a role in two tenants and a resource role on an instance, with the filters of tenants and of resource types and a context. |
 | `authorized_users` | `AuthorizedUsers` of an instance: a user with a role in its tenant and one with a resource role on it, each with that role assignment, and not a user with the role in another tenant. Each PDP names the resource role `<type>#<role>`; the PDP container names the role in the tenant by its key, and the cloud PDP `__tenant#<role>`. |
 | `user_tenants` | `UserTenants` of a user with a role in two of three tenants, which the PDP container and the cloud PDP both serve. |
-| `tenants_and_local_role_assignments` | The routes that only the PDP container serves: `AllTenantsCheck`, `LocalRoleAssignments` and `LocalRoleAssignmentsAll`. |
+| `tenants_and_local_role_assignments` | The routes that only the PDP container serves: `AllTenantsCheck`, `LocalRoleAssignments`, which asks for 100 role assignments on a page without a `PerPage`, and `LocalRoleAssignmentsAll`. |
 | `container_only_routes_on_cloud_pdp` | Each route that only the PDP container serves, against the cloud PDP: one request, and an error that matches `ErrContainerPDPOnly`, not `ErrNotFound`, and names the route. `CheckURL` is called too, and stays pending until a scenario checks its decisions. |
 
 A live PDP gets the seed from the Permit API after a while, so a scenario with a seed first

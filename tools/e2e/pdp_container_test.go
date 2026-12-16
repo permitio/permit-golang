@@ -50,8 +50,9 @@ func tenantKey(tenant permit.TenantDetails) string {
 
 // tenantsAndLocalRoleAssignments checks the routes that only the PDP container serves, for a
 // user with a role in two of three tenants: AllTenantsCheck returns those two, and
-// LocalRoleAssignments and LocalRoleAssignmentsAll, a page of one at a time, the two role
-// assignments, which takes LocalRoleAssignmentsAll three pages, the last one empty.
+// LocalRoleAssignments, which asks for 100 role assignments on a page without a PerPage, and
+// LocalRoleAssignmentsAll, a page of one at a time, the two role assignments, which takes
+// LocalRoleAssignmentsAll three pages, the last one empty.
 func tenantsAndLocalRoleAssignments(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		const user, role = "auditor", "sheet-auditor"
@@ -79,10 +80,17 @@ func tenantsAndLocalRoleAssignments(s *suite) func(t *testing.T) {
 		ctx := s.ctx(t)
 		want := []localAssignment{{user, role, "audit-1"}, {user, role, "audit-2"}}
 		page, err := c.LocalRoleAssignments(ctx, &permit.LocalRoleAssignmentsOptions{User: user})
-		if err != nil {
+		listed := log.to("/local/role_assignments")
+		switch {
+		case err != nil:
 			t.Errorf("LocalRoleAssignments of the user: %v", err)
-		} else if got := localAssignments(page.Data); !slices.Equal(got, want) {
-			t.Errorf("LocalRoleAssignments of the user = %+v, want %+v", got, want)
+		case !slices.Equal(localAssignments(page.Data), want):
+			t.Errorf("LocalRoleAssignments of the user = %+v, want %+v",
+				localAssignments(page.Data), want)
+		case page.PerPage != 100 || len(listed) == 0 ||
+			listed[len(listed)-1].query.Get("per_page") != "100":
+			t.Errorf("LocalRoleAssignments without a PerPage returned the PerPage %d and sent %v, "+
+				"want per_page=100", page.PerPage, listed)
 		}
 		var all []permit.LocalRoleAssignment
 		opts := &permit.LocalRoleAssignmentsOptions{

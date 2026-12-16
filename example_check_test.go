@@ -78,9 +78,11 @@ func ExampleClient_BulkCheck() {
 	// [true false]
 }
 
-// Keep the documents that a user may read, each checked as its own instance, in one request to
-// the PDP. FilterObjects returns the allowed resources as they were given.
-func ExampleClient_FilterObjects() {
+// Give the checks of a bulk check a context that they share, such as where the request comes
+// from. Each check sends the shared context with its own Context merged over it, key by key and
+// into nested maps: here the second check sends
+// {"request": {"ip": "192.0.2.1", "path": "/memo"}, "business_hours": false}.
+func ExampleClient_BulkCheck_sharedContext() {
 	client, err := permit.New(
 		permit.WithAPIKey(exampleAPIKey),
 		permit.WithAPIURL(exampleAPIURL),
@@ -92,19 +94,73 @@ func ExampleClient_FilterObjects() {
 	}
 	defer client.Close()
 
-	documents := []permit.Resource{
-		{Type: "document", Key: "2026-report", Tenant: "tenant-a"},
-		{Type: "document", Key: "memo", Tenant: "tenant-a"},
-	}
-	readable, err := client.FilterObjects(context.Background(), permit.User{Key: "alice"},
-		"read", documents)
+	alice := permit.User{Key: "alice"}
+	decisions, err := client.BulkCheck(context.Background(), []permit.CheckRequest{
+		{
+			User:     alice,
+			Action:   "read",
+			Resource: permit.Resource{Type: "document", Key: "2026-report", Tenant: "tenant-a"},
+		},
+		{
+			User:     alice,
+			Action:   "edit",
+			Resource: permit.Resource{Type: "document", Key: "memo", Tenant: "tenant-a"},
+			Context: map[string]any{
+				"request":        map[string]any{"path": "/memo"},
+				"business_hours": false,
+			},
+		},
+	}, permit.WithDecisionContext(map[string]any{
+		"request": map[string]any{"ip": "192.0.2.1"},
+	}))
 	if err != nil {
 		fmt.Println(err)
 		return
 	}
-	for _, document := range readable {
-		fmt.Println(document.Key)
+	fmt.Println(decisions)
+	// Output:
+	// [true false]
+}
+
+// Keep the documents that a user may read, each checked as its own instance, in one request to
+// the PDP. FilterObjects takes values of the application's own type, here document, with a
+// function that returns the check of each, and returns the allowed values as they were given.
+func ExampleFilterObjects() {
+	client, err := permit.New(
+		permit.WithAPIKey(exampleAPIKey),
+		permit.WithAPIURL(exampleAPIURL),
+		permit.WithPDPURL(examplePDPURL),
+	)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer client.Close()
+
+	type document struct {
+		ID     string
+		Title  string
+		Tenant string
+	}
+	documents := []document{
+		{ID: "2026-report", Title: "The 2026 report", Tenant: "tenant-a"},
+		{ID: "memo", Title: "A memo", Tenant: "tenant-a"},
+	}
+	readable, err := permit.FilterObjects(context.Background(), client, documents,
+		func(d document) permit.CheckRequest {
+			return permit.CheckRequest{
+				User:     permit.User{Key: "alice"},
+				Action:   "read",
+				Resource: permit.Resource{Type: "document", Key: d.ID, Tenant: d.Tenant},
+			}
+		})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	for _, d := range readable {
+		fmt.Println(d.Title)
 	}
 	// Output:
-	// 2026-report
+	// The 2026 report
 }

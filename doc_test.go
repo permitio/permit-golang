@@ -42,11 +42,12 @@ var sdkModule = docModule{
 }
 
 // decisionMethods are the methods that make an authorization decision, as <Type>.<Method>, such
-// as Client.Check. Each needs an Example with an output comment, like each service type. The
-// commits that add the methods add them here.
+// as Client.Check, and the functions that do, as their names, such as FilterObjects. Each needs
+// an Example with an output comment, like each service type. The commits that add the methods
+// add them here.
 var decisionMethods = []string{
 	"Client.AllTenantsCheck", "Client.AuthorizedUsers", "Client.BulkCheck", "Client.Check",
-	"Client.CheckURL", "Client.FilterObjects", "Client.UserPermissions", "Client.UserTenants",
+	"Client.CheckURL", "Client.UserPermissions", "Client.UserTenants", "FilterObjects",
 }
 
 // docRule requires a phrase in the doc comment of a method, or forbids it.
@@ -775,9 +776,13 @@ func localTypeName(expr ast.Expr) string {
 }
 
 // findMethod returns the method of p that name names as <Type>.<Method>, also one the type
-// promotes, or nil when p has no such method.
+// promotes, or the function of p that name names without a dot, such as FilterObjects, or nil
+// when p has no such method or function.
 func findMethod(p *doc.Package, name string) *doc.Func {
-	typeName, methodName, _ := strings.Cut(name, ".")
+	typeName, methodName, isMethod := strings.Cut(name, ".")
+	if !isMethod {
+		return findFunc(p, name)
+	}
 	for _, t := range p.Types {
 		if t.Name != typeName {
 			continue
@@ -786,6 +791,21 @@ func findMethod(p *doc.Package, name string) *doc.Func {
 			if m.Name == methodName {
 				return m
 			}
+		}
+	}
+	return nil
+}
+
+// findFunc returns the function of p named name, also one that go/doc lists under the type that
+// it returns, or nil when p has no such function.
+func findFunc(p *doc.Package, name string) *doc.Func {
+	funcs := slices.Clone(p.Funcs)
+	for _, t := range p.Types {
+		funcs = append(funcs, t.Funcs...)
+	}
+	for _, f := range funcs {
+		if f.Name == name {
+			return f
 		}
 	}
 	return nil
@@ -1116,7 +1136,9 @@ func TestDocCommentsCountWhatSurfaceLists(t *testing.T) {
 
 func TestDocExamplesThatAreMissing(t *testing.T) {
 	_, pkgs := readFixture(t, "examples", ".")
-	got := exampleProblems(pkgs[0], []string{"Client.Check", "Client.Allowed", "Client.Missing"})
+	got := exampleProblems(pkgs[0], []string{
+		"Client.Check", "Client.Allowed", "Client.Missing", "New", "Missing",
+	})
 	const dir = "testdata/doccheck/examples/"
 	want := []string{
 		dir + "internal_test.go:5: ExampleClient has no // Output: comment, so go test compiles " +
@@ -1136,6 +1158,7 @@ func TestDocExamplesThatAreMissing(t *testing.T) {
 		dir + "sdk.go:29: decision method Client.Allowed has no Example with an output " +
 			"comment in package sdk_test; add ExampleClient_Allowed",
 		"decisionMethods lists Client.Missing, which is not a method of package sdk",
+		"decisionMethods lists Missing, which is not a method of package sdk",
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("the Example problems differ (-want +got):\n%s", diff)

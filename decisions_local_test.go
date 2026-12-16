@@ -40,9 +40,9 @@ func assignments(from, to int) []LocalRoleAssignment {
 
 // TestLocalRoleAssignmentsQueries checks the exact query of each kind of options: each filter
 // alone and all of them together, as given, escaped, and none for an empty filter or nil options;
-// the page and the per_page of the options when set; and, for the first page of the iterator, the
-// same filters with page 1 and per_page 100, the most role assignments that the container gives
-// on a page, unless the options give others. Nothing reaches the API.
+// the page of the options when set, and their per_page, or else per_page 100, the most role
+// assignments that the container gives on a page; and, for the first page of the iterator, the
+// same filters with page 1 and the same per_page. Nothing reaches the API.
 func TestLocalRoleAssignmentsQueries(t *testing.T) {
 	const (
 		every = "resource=document&resource_instance=document%3A2026-report&role=editor&" +
@@ -56,31 +56,32 @@ func TestLocalRoleAssignmentsQueries(t *testing.T) {
 		// LocalRoleAssignmentsAll.
 		list, all string
 	}{
-		{name: "nil options", list: "", all: "page=1&per_page=100"},
+		{name: "nil options", list: "per_page=100", all: "page=1&per_page=100"},
 		{
-			name: "the zero options", opts: &LocalRoleAssignmentsOptions{}, list: "",
-			all: "page=1&per_page=100",
+			name: "the zero options", opts: &LocalRoleAssignmentsOptions{},
+			list: "per_page=100", all: "page=1&per_page=100",
 		},
 		{
 			name: "a user", opts: &LocalRoleAssignmentsOptions{User: "alice"},
-			list: "user=alice", all: "page=1&per_page=100&user=alice",
+			list: "per_page=100&user=alice", all: "page=1&per_page=100&user=alice",
 		},
 		{
 			name: "a role", opts: &LocalRoleAssignmentsOptions{Role: "editor"},
-			list: "role=editor", all: "page=1&per_page=100&role=editor",
+			list: "per_page=100&role=editor", all: "page=1&per_page=100&role=editor",
 		},
 		{
 			name: "a tenant", opts: &LocalRoleAssignmentsOptions{Tenant: "tenant-a"},
-			list: "tenant=tenant-a", all: "page=1&per_page=100&tenant=tenant-a",
+			list: "per_page=100&tenant=tenant-a", all: "page=1&per_page=100&tenant=tenant-a",
 		},
 		{
 			name: "a resource type", opts: &LocalRoleAssignmentsOptions{Resource: "document"},
-			list: "resource=document", all: "page=1&per_page=100&resource=document",
+			list: "per_page=100&resource=document",
+			all:  "page=1&per_page=100&resource=document",
 		},
 		{
 			name: "a resource instance",
 			opts: &LocalRoleAssignmentsOptions{ResourceInstance: "document:2026-report"},
-			list: "resource_instance=document%3A2026-report",
+			list: "per_page=100&resource_instance=document%3A2026-report",
 			all:  "page=1&per_page=100&resource_instance=document%3A2026-report",
 		},
 		{
@@ -94,12 +95,12 @@ func TestLocalRoleAssignmentsQueries(t *testing.T) {
 		{
 			name: "values to escape",
 			opts: &LocalRoleAssignmentsOptions{User: "a b&c=d/é", Tenant: "?#% "},
-			list: escaped, all: "page=1&per_page=100&" + escaped,
+			list: "per_page=100&" + escaped, all: "page=1&per_page=100&" + escaped,
 		},
 		{
 			name: "a page alone",
 			opts: &LocalRoleAssignmentsOptions{ListOptions: ListOptions{Page: 2}},
-			list: "page=2", all: "page=2&per_page=100",
+			list: "page=2&per_page=100", all: "page=2&per_page=100",
 		},
 		{
 			name: "a per_page alone",
@@ -212,9 +213,9 @@ func TestLocalRoleAssignmentsAllReadsTheOptionsOnce(t *testing.T) {
 }
 
 // TestLocalRoleAssignmentsReturnsAPage checks the page that LocalRoleAssignments returns: its role
-// assignments in the order of the reply, the page and the per_page that it asked for, page 1 when
-// the options give none, and no counts, as the reply reports none. A page without role
-// assignments has an empty list, not nil.
+// assignments in the order of the reply, the page and the per_page that it asked for, page 1 and
+// per_page 100 when the options give none, and no counts, as the reply reports none. A page
+// without role assignments has an empty list, not nil.
 func TestLocalRoleAssignmentsReturnsAPage(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -232,7 +233,7 @@ func TestLocalRoleAssignmentsReturnsAPage(t *testing.T) {
 						ResourceInstance: new("document:2026-report"),
 					},
 				},
-				Page: 1,
+				Page: 1, PerPage: 100,
 			},
 		},
 		{

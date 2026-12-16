@@ -273,7 +273,7 @@ var cloudScenarios = []scenario{
 		run: userInviteLifecycle,
 	},
 	{
-		name: "role_on_one_instance", methods: []string{"Client.Check", "Client.FilterObjects"},
+		name: "role_on_one_instance", methods: []string{"Client.Check", "FilterObjects"},
 		run: roleOnOneInstance,
 	},
 	{name: "decision_context", methods: []string{"Client.Check"}, run: decisionContext},
@@ -284,6 +284,11 @@ var cloudScenarios = []scenario{
 	},
 	{name: "authorized_users", methods: []string{"Client.AuthorizedUsers"}, run: authorizedUsers},
 	{name: "user_tenants", methods: []string{"Client.UserTenants"}, run: userTenants},
+	{
+		name:    "default_tenant",
+		methods: []string{"Client.Check", "Client.BulkCheck", "Client.AuthorizedUsers"},
+		run:     defaultTenant,
+	},
 	{
 		name: "tenants_and_local_role_assignments", methods: containerOnlyMethods,
 		pdp: containerPDP, run: tenantsAndLocalRoleAssignments,

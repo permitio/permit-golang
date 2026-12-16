@@ -31,8 +31,9 @@ const (
 // tenants the user alice may read documents, and returns those tenants, in the order of the
 // PDP's reply, or an empty list when the PDP allows none. It sends the check as [Client.Check]
 // does: a resource with a Key is checked as that instance of its type, and one without as its
-// type, and a resource without a Tenant is sent with the tenant default. With
-// [WithDecisionContext], the check carries a context that the policy reads.
+// type, and a resource without a Tenant is sent with the client's default tenant, default unless
+// [WithDefaultTenant] or [WithoutDefaultTenant] changes it. With [WithDecisionContext], the check
+// carries a context that the policy reads.
 //
 // AllTenantsCheck is container PDP only: it sends one request, POST /allowed/all-tenants, to the
 // PDP at the PDP URL, [WithPDPURL], which only the PDP container serves. The cloud PDP answers it
@@ -70,7 +71,7 @@ func (c *Client) AllTenantsCheck(ctx context.Context, user User, action string, 
 	}
 	check := CheckRequest{User: user, Action: action, Resource: resource, Context: s.context}
 	op, reply, err := c.exchange(ctx, request{
-		op: opAllTenantsCheck, target: pdpTarget, body: check.sent(),
+		op: opAllTenantsCheck, target: pdpTarget, body: check.sent(c.defaultTenant),
 	}, true)
 	if err != nil {
 		return nil, err
@@ -238,7 +239,8 @@ type CheckURLRequest struct {
 	// URL is the URL of the request that the check asks about.
 	URL string `json:"url"`
 
-	// Tenant is the key of the tenant of the check: default when the call is given none.
+	// Tenant is the key of the tenant of the check: the client's default tenant when the call is
+	// given none, default unless [WithDefaultTenant] changes it.
 	Tenant string `json:"tenant"`
 
 	// Context is the context of the check, of [WithDecisionContext], which the PDP passes to the
@@ -246,12 +248,12 @@ type CheckURLRequest struct {
 	Context map[string]any `json:"context,omitzero"`
 }
 
-// sent returns r as the body of a request holds it: with the tenant default when it has no
-// tenant, and with each of its maps of attributes or of context that is empty left out, as a
-// nil one is, rather than sent as {}.
-func (r CheckURLRequest) sent() CheckURLRequest {
+// sent returns r as the body of a request holds it: with tenant, the client's default tenant,
+// when it has no tenant, and with each of its maps of attributes or of context that is empty left
+// out, as a nil one is, rather than sent as {}.
+func (r CheckURLRequest) sent(tenant string) CheckURLRequest {
 	if r.Tenant == "" {
-		r.Tenant = defaultTenant
+		r.Tenant = tenant
 	}
 	r.User.Attributes = nonEmpty(r.User.Attributes)
 	r.Context = nonEmpty(r.Context)
@@ -262,10 +264,12 @@ func (r CheckURLRequest) sent() CheckURLRequest {
 // GET, to url, such as https://app.example.com/documents/2026-report, in the tenant whose key is
 // tenant, and returns true when the PDP allows it and false when it denies it. The PDP decides by
 // the mapping rules of the environment, which map a URL and an HTTP method to a resource and an
-// action. An empty tenant sends default, the key of the default tenant of an environment, as a
-// check of a resource without a tenant does. The method and the URL are sent as they are given:
-// the SDK checks only that the URL is not empty. With [WithDecisionContext], the check carries a
-// context that the policy reads.
+// action. An empty tenant sends the client's default tenant, as a check of a resource without a
+// tenant does: default, the key of the default tenant of an environment, unless
+// [WithDefaultTenant] gives another. The PDP checks a URL in one tenant, so after
+// [WithoutDefaultTenant] an empty tenant is an error. The method and the URL are sent as they are
+// given: the SDK checks only that the URL is not empty. With [WithDecisionContext], the check
+// carries a context that the policy reads.
 //
 // CheckURL is container PDP only: it sends one request, POST /allowed_url, to the PDP at the PDP
 // URL, [WithPDPURL], which only the PDP container serves. The cloud PDP answers it with 404 and
@@ -275,8 +279,9 @@ func (r CheckURLRequest) sent() CheckURLRequest {
 //
 // CheckURL returns false only for a decision that denies; it returns every failure as an error:
 //
-//   - a user without a key, an empty URL, or the zero CheckOption: an error that matches
-//     [ErrInvalidConfig], and no request;
+//   - a user without a key, an empty URL, an empty tenant from a client with
+//     WithoutDefaultTenant, or the zero CheckOption: an error that matches [ErrInvalidConfig],
+//     and no request;
 //   - a reply with an error status, such as 404 or 422, or 429 after the retries: an [Error] with
 //     the status and the body of the reply;
 //   - a reply in 200-299 that is not a decision, a JSON object with one key allow, spelled so,
@@ -297,11 +302,16 @@ func (c *Client) CheckURL(ctx context.Context, user User, method, url, tenant st
 	if url == "" {
 		return false, &configError{setting: "CheckURL: url", rule: validate.DecisionURLEmpty}
 	}
+	if tenant == "" && c.defaultTenant == "" {
+		return false, &configError{
+			setting: "CheckURL: tenant", rule: validate.DecisionTenantEmpty,
+		}
+	}
 	body := CheckURLRequest{
 		User: user, HTTPMethod: method, URL: url, Tenant: tenant, Context: s.context,
 	}
 	op, reply, err := c.exchange(ctx, request{
-		op: opCheckURL, target: pdpTarget, body: body.sent(),
+		op: opCheckURL, target: pdpTarget, body: body.sent(c.defaultTenant),
 	}, true)
 	if err != nil {
 		return false, err

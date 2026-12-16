@@ -806,9 +806,9 @@ func TestFactsModeProblems(t *testing.T) {
 // checkWireCase returns what the case lacks or gets wrong, or nil when it is complete.
 func checkWireCase(c wireCase) []string {
 	var problems []string
-	if !isMethodName(c.Method) {
-		problems = append(problems,
-			"Method must name a method as <Type>.<Method>, such as UsersService.Get")
+	if !isMethodName(c.Method) && !isFuncName(c.Method) {
+		problems = append(problems, "Method must name a method as <Type>.<Method>, such as "+
+			"UsersService.Get, or a function that takes a *Client, such as FilterObjects")
 	}
 	if c.Op == "" {
 		problems = append(problems,
@@ -857,6 +857,11 @@ func isMethodName(s string) bool {
 		token.IsIdentifier(name) && token.IsExported(name)
 }
 
+// isFuncName reports whether s names an exported function, such as FilterObjects.
+func isFuncName(s string) bool {
+	return token.IsIdentifier(s) && token.IsExported(s)
+}
+
 // routePlaceholders returns the names of the placeholders of route in order, or an error when
 // route is not a method, a space and a path of segments that are not empty, whose placeholders
 // are whole segments.
@@ -890,16 +895,26 @@ func routePlaceholders(route string) ([]string, error) {
 
 // publicMethods returns the methods that need a wire case, by their names such as
 // UsersService.Get: the methods of Client and of the types whose names end in Service, also those
-// they promote from the types of the package that they embed. New and the With options are
-// functions, not methods, so they are not among them.
+// they promote from the types of the package that they embed; and the functions that take a
+// *Client, by their names such as FilterObjects, which stand in for methods of Client with type
+// parameters, which Go does not have. New and the With options take no *Client, so they are not
+// among them.
 func publicMethods(items []surface.Item) map[string]surface.Item {
 	methods := make(map[string]surface.Item)
 	for _, item := range items {
-		if item.Kind == surface.Method && isServiceType(item.Recv) {
+		switch {
+		case item.Kind == surface.Method && isServiceType(item.Recv):
 			methods[item.Recv+"."+item.Name] = item
+		case item.Kind == surface.Func && takesClient(item.Params):
+			methods[item.Name] = item
 		}
 	}
 	return methods
+}
+
+// takesClient reports whether params has a parameter of the type *Client.
+func takesClient(params []surface.Param) bool {
+	return slices.ContainsFunc(params, func(p surface.Param) bool { return p.Type == "*Client" })
 }
 
 // isServiceType reports whether the type name is Client or ends in Service, whose methods need
@@ -1248,6 +1263,28 @@ func TestPublicMethods(t *testing.T) {
 	got := slices.Sorted(maps.Keys(publicMethods(readSynthetic(t, syntheticSDK))))
 	want := []string{
 		"Client.Scope",
+		"ImplicitGrantsService.Delete",
+		"UsersService.Delete",
+		"UsersService.Get",
+		"UsersService.WaitForSync",
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("publicMethods differs (-want +got):\n%s", diff)
+	}
+}
+
+// TestPublicMethodsOfFunctions checks that a function that takes a *Client needs a wire case, by
+// its name, and that one that does not take a *Client does not.
+func TestPublicMethodsOfFunctions(t *testing.T) {
+	src := syntheticSDK + `
+func Filter[T any](ctx context.Context, c *Client, items []T) ([]T, error) { return items, nil }
+
+func Wrap(c Client) *Client { return &c }
+`
+	got := slices.Sorted(maps.Keys(publicMethods(readSynthetic(t, src))))
+	want := []string{
+		"Client.Scope",
+		"Filter",
 		"ImplicitGrantsService.Delete",
 		"UsersService.Delete",
 		"UsersService.Get",
@@ -1619,7 +1656,7 @@ func TestCheckWireCase(t *testing.T) {
 		want   string
 	}{
 		{"no method", func(c *wireCase) { c.Method = "" }, "Method must name a method"},
-		{"a method without its type", func(c *wireCase) { c.Method = "Get" }, "Method must name"},
+		{"an unexported function", func(c *wireCase) { c.Method = "get" }, "Method must name"},
 		{"an unexported type", func(c *wireCase) { c.Method = "usersService.Get" }, "Method must"},
 		{"an unexported method", func(c *wireCase) { c.Method = "Users.get" }, "Method must"},
 		{"a method of three parts", func(c *wireCase) { c.Method = "A.B.C" }, "Method must name"},

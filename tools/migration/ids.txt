@@ -254,3 +254,4 @@ M-instructions-1
 M-stress-1
 M-facts-7
 M-policy-guards-1
+M-checks-26

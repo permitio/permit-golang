@@ -145,8 +145,8 @@ func BenchmarkBulkCheck(b *testing.B) {
 	}
 }
 
-// BenchmarkFilterObjects measures Client.FilterObjects of 100 resources, which it checks in one
-// request, POST /allowed/bulk, and of which the PDP allows half.
+// BenchmarkFilterObjects measures FilterObjects of 100 resources, which it checks in one request,
+// POST /allowed/bulk, and of which the PDP allows half.
 func BenchmarkFilterObjects(b *testing.B) {
 	const n = 100
 	b.Run("resources="+strconv.Itoa(n), func(b *testing.B) {
@@ -155,10 +155,13 @@ func BenchmarkFilterObjects(b *testing.B) {
 		for i := range resources {
 			resources[i] = benchResource(i)
 		}
+		check := func(resource Resource) CheckRequest {
+			return CheckRequest{User: benchUser, Action: "read", Resource: resource}
+		}
 		ctx := b.Context()
 		b.ReportAllocs()
 		for b.Loop() {
-			kept, err := c.FilterObjects(ctx, benchUser, "read", resources)
+			kept, err := FilterObjects(ctx, c, resources, check)
 			if err != nil || len(kept) != n/2 {
 				b.Fatalf("FilterObjects kept %d resources and returned %v; want %d and nil",
 					len(kept), err, n/2)

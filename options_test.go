@@ -181,6 +181,18 @@ var optionEffects = map[string]optionEffect{
 		want:    syncWait{timeout: 2 * time.Second, policy: SyncPolicyFail},
 		needs:   []Option{WithFactsViaPDP()},
 	},
+	"WithDefaultTenant": {
+		option:  WithDefaultTenant("effect-tenant"),
+		setting: func(c *Client) any { return c.defaultTenant },
+		want:    "effect-tenant",
+		// The tenant default is the default.
+		unset: []Option{WithDefaultTenant("default")},
+	},
+	"WithoutDefaultTenant": {
+		option:  WithoutDefaultTenant(),
+		setting: func(c *Client) any { return c.defaultTenant },
+		want:    "",
+	},
 }
 
 // timeouts returns the timeouts of c: of its calls to the API, and of its calls to the PDP.
@@ -799,6 +811,15 @@ func TestInvalidConfiguration(t *testing.T) {
 			name: "an environment that is .", opts: []Option{WithScope("my-project", ".")},
 			setting: "WithScope: environment", rule: validate.PathSegmentDot,
 		},
+		{
+			name: "an empty default tenant", opts: []Option{WithDefaultTenant("")},
+			setting: "WithDefaultTenant", rule: validate.DefaultTenantEmpty,
+		},
+		{
+			name:    "an empty default tenant after WithoutDefaultTenant",
+			opts:    []Option{WithoutDefaultTenant(), WithDefaultTenant("")},
+			setting: "WithDefaultTenant", rule: validate.DefaultTenantEmpty,
+		},
 		// The three valid options come first, so the zero Option is the fifth.
 		{
 			name: "a zero Option", opts: []Option{WithTimeout(time.Second), {}},
@@ -903,6 +924,10 @@ func TestOptionsPrintNoKey(t *testing.T) {
 		{WithScope("", "a\"b"), `permit.WithScope("", "a\"b")`},
 		{WithScope(key, "env-"+key), `permit.WithScope("[REDACTED]", "env-[REDACTED]")`},
 		{WithFactsViaPDP(), "permit.WithFactsViaPDP()"},
+		{WithDefaultTenant("tenant-a"), `permit.WithDefaultTenant("tenant-a")`},
+		{WithDefaultTenant(""), `permit.WithDefaultTenant("")`},
+		{WithDefaultTenant("t-" + key), `permit.WithDefaultTenant("t-[REDACTED]")`},
+		{WithoutDefaultTenant(), "permit.WithoutDefaultTenant()"},
 		{Option{}, "permit.Option{}"},
 	} {
 		if got := tc.option.String(); got != tc.want {

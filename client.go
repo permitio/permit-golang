@@ -203,6 +203,11 @@ type Client struct {
 	// WithFactsViaPDP says.
 	factsViaPDP bool
 
+	// defaultTenant is the key of the tenant that the decisions send for a resource without one:
+	// default, or the tenant of WithDefaultTenant; empty after WithoutDefaultTenant, so that they
+	// send none.
+	defaultTenant string
+
 	closed atomic.Bool
 }
 
@@ -222,7 +227,9 @@ type Client struct {
 //   - the scope, [WithScope], by default the scope of the API key, which the client looks up
 //     once, as [Client.Scope] describes;
 //   - where the calls of the facts API go, [WithFactsViaPDP], by default to the Permit API;
-//   - the wait for sync of the facts writes, [WithWaitForSync], by default none.
+//   - the wait for sync of the facts writes, [WithWaitForSync], by default none;
+//   - the tenant that a decision sends for a resource without one, [WithDefaultTenant] or
+//     [WithoutDefaultTenant], by default the tenant default.
 //
 // New sends no request. It returns an error that matches [ErrInvalidConfig], and no Client, when
 // the configuration breaks a rule that an option's documentation states, such as a URL without
@@ -257,6 +264,8 @@ func New(opts ...Option) (*Client, error) {
 		secrets:    redact.NewSet(s.apiKey.Value()),
 		httpClient: s.httpClient,
 		registry:   rest.Default(),
+
+		defaultTenant: *s.defaultTenant,
 	}
 	c.attachServices()
 	c.factsViaPDP = s.factsViaPDP

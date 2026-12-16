@@ -115,6 +115,8 @@ func (c *Client) WithScope(project, environment string) (*Client, error) {
 		registry:    c.registry,
 		scope:       scope.Known(scope.Scope{Project: project, Environment: environment}),
 		factsViaPDP: c.factsViaPDP,
+
+		defaultTenant: c.defaultTenant,
 	}
 	d.attachServices()
 	return d, nil

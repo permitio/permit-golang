@@ -210,7 +210,7 @@ describe("listFindings", () => {
     );
   });
 
-  it("links only an https URL with no character that ends a Slack link", () => {
+  it("links only an https URL with no character that ends a Slack link or pings", () => {
     const tree = {
       name: "tools",
       exit: 1,
@@ -222,12 +222,13 @@ describe("listFindings", () => {
           { id: "A", package: "p", version: "", fix: "", severity: "", url: "http://x.test" },
           { id: "B", package: "p", version: "", fix: "", severity: "", url: "https://x|y" },
           { id: "C", package: "p", version: "", fix: "", severity: "", url: "https://x.test" },
+          { id: "D", package: "p", version: "", fix: "", severity: "", url: "https://x/@Here" },
         ],
       },
     };
     assert.deepEqual(
       listFindings([tree], "trivy").map((finding) => finding.url),
-      ["", "", "https://x.test"],
+      ["", "", "https://x.test", ""],
     );
   });
 });
@@ -623,6 +624,23 @@ describe("buildScanMessage", () => {
     assert.doesNotMatch(text, /<!channel>|@here|<https:\/\/evil/);
     assert.match(text, /&lt;!channel&gt; @​here/);
     assert.deepEqual(validatePayload(payload), payload);
+  });
+
+  it("links an advisory whose URL has an &, escaped as mrkdwn wants it", () => {
+    const finding = {
+      id: "CVE-2026-0001",
+      package: "p",
+      version: "1.0.0",
+      fix: "1.0.1",
+      severity: "high",
+      url: "https://x.test/advisory?a=1&b=2",
+    };
+    const trees = clean.trees.map((tree, index) =>
+      index === 0 ? { ...tree, exit: 1, trivy: { exit: 0, findings: [finding] } } : tree,
+    );
+    const { level, text } = message(cleanRun(withTrees(clean, { trees })));
+    assert.equal(level, "alert");
+    includes(text, "• HIGH <https://x.test/advisory?a=1&amp;b=2|CVE-2026-0001> `p` 1.0.0");
   });
 
   it("cuts a long list and says how many were left out", () => {

@@ -99,7 +99,10 @@ const ACCEPT_WARNING_DAYS = 30;
 const DAY_MS = 86_400_000;
 const STDLIB = "stdlib";
 const ACCEPTED_FIX = "accepted until ";
+// A finding's link: an https URL with no character that ends a Slack link, and no ping. Its `&`
+// is escaped when the link is written.
 const SAFE_URL = /^https:\/\/[^\s<>|]+$/;
+const URL_PING = /@(?:channel|here|everyone)/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"] as const;
@@ -434,7 +437,7 @@ export function listFindings(
       if (SEVERITIES.indexOf(severity) < SEVERITIES.indexOf(entry.listed.severity)) {
         entry.listed = { ...entry.listed, severity };
       }
-      if (entry.listed.url === "" && SAFE_URL.test(finding.url)) {
+      if (entry.listed.url === "" && SAFE_URL.test(finding.url) && !URL_PING.test(finding.url)) {
         entry.listed = { ...entry.listed, url: finding.url };
       }
       addUnique(entry.versions, finding.version);
@@ -959,7 +962,8 @@ function newerReleasesField(report: NewerReport): string {
 /** One finding: its severity, advisory, package and versions, fix and trees. */
 function findingLine(finding: Listed): string {
   const id = escapeMrkdwn(finding.id);
-  const advisory = finding.url === "" ? id : `<${finding.url}|${id}>`;
+  const advisory =
+    finding.url === "" ? id : `<${finding.url.replaceAll("&", "&amp;")}|${id}>`;
   const versions = finding.versions.map((version) => escapeMrkdwn(version, 60)).join(", ");
   const fix =
     finding.fixes.length === 0

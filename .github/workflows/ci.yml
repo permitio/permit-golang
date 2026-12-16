@@ -454,11 +454,12 @@ jobs:
         if: inputs.mode == 'release'
         run: .github/scripts/gitleaks-range.sh --since-last-tag HEAD
 
-  # The type check, the format check and the tests of the Slack scripts, .github/scripts/*.ts,
-  # which word and post the Slack messages of the workflows, and slack-format.test.ts, which
-  # checks each message against its preview in .github/scripts/testdata/slack-previews. The
-  # workflows run the scripts with Node alone; TypeScript, the types of Node and oxfmt come from
-  # .github/scripts/pnpm-lock.yaml, installed with a frozen lockfile and no install scripts
+  # The type check, the format check, the linter and the tests of the Slack scripts,
+  # .github/scripts/*.ts, which word and post the Slack messages of the workflows, and
+  # slack-format.test.ts, which checks each message against its preview in
+  # .github/scripts/testdata/slack-previews. The workflows run the scripts with Node alone;
+  # TypeScript, the types of Node, oxfmt and oxlint come from .github/scripts/pnpm-lock.yaml,
+  # installed with a frozen lockfile and no install scripts
   # (.github/scripts/pnpm-workspace.yaml), and corepack runs the pnpm that package.json pins,
   # checked against its hash. run-failed-step.test.ts runs the last step of each job that posts
   # with the bash, jq and yq of the runner, and a stand-in curl.
@@ -501,6 +502,12 @@ jobs:
           echo "::stop-commands::$token"
           trap 'echo "::$token::"' EXIT
           pnpm exec oxfmt --check ./*.ts
+      - name: Lint
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          pnpm exec oxlint --deny-warnings ./*.ts
       - name: Run the tests
         run: |
           token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')

@@ -173,7 +173,7 @@ describe("the post that the run failed", () => {
         // cuts a text over Slack's limit, which would show TRUNCATED.
         assert.deepEqual(validatePayload(payload), payload);
         assert.ok(!JSON.stringify(payload).includes(TRUNCATED));
-        assert.doesNotMatch(sectionText(payload), /[\n\t\u0007\u202E]|[^@]\u200B/u);
+        assert.doesNotMatch(sectionText(payload), /[\p{Cc}\u202E]|[^@]\u200B/u);
       });
     }
 
@@ -259,7 +259,7 @@ describe("the post that the run failed", () => {
     assert.ok(payload !== undefined);
     assert.deepEqual(validatePayload(payload), payload);
     assert.match(sectionText(payload), /^The release run of &lt;!channel&gt; @​here &amp; /);
-    assert.doesNotMatch(sectionText(payload), /[\n\t\u0007‮]/u);
+    assert.doesNotMatch(sectionText(payload), /[\p{Cc}\u202E]/u);
   });
 
   it("takes the webhook that slack.ts takes, and refuses those it refuses", () => {

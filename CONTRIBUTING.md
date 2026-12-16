@@ -682,7 +682,7 @@ requires: it fails unless every job it needs succeeded, or was not selected for 
 | `api-coverage` | Runs the root package's tests offline with the request record on, and checks the record and `tools/specs/coverage.yaml` with apicoverage, which writes its report to the job summary; see [API coverage](#api-coverage). |
 | `vuln` | Scans the SDK and `tools/` for known vulnerabilities through `.github/scripts/vuln.sh`; see [Vulnerability scan](#vulnerability-scan). |
 | `secrets` | Scans the commits that are new in the run for secrets with gitleaks, through `.github/scripts/gitleaks-range.sh`; see [Secret scan and dependency review](#secret-scan-and-dependency-review). |
-| `slack-scripts` | Named Slack Script Tests: checks the types and the format of the Slack scripts in `.github/scripts` and runs their tests, which check each message against its preview and run the last step of each job that posts; see [Slack messages](#slack-messages). |
+| `slack-scripts` | Named Slack Script Tests: checks the types and the format of the Slack scripts in `.github/scripts`, lints them, and runs their tests, which check each message against its preview and run the last step of each job that posts; see [Slack messages](#slack-messages). |
 | `mutation` | Pull requests only: mutation tests of the Go lines the pull request changed, in both modules, in `tools/upgrade` and in `skills/permit-golang-v2-migration`, as [Mutation tests](#mutation-tests) describes. Fails when the tests detect fewer than 90% of the mutants that ran. |
 | `dependency-review` | Pull requests only: fails when the pull request adds a dependency with a known vulnerability of high or critical severity; see [Secret scan and dependency review](#secret-scan-and-dependency-review). |
 | `api-surface` | Pull requests only: checks that `MIGRATION.md` covers the v1 API while the base is v1, and otherwise fails on a breaking change to the API without the `breaking` label; see [Public surface and migration](#public-surface-and-migration). |
@@ -1267,17 +1267,18 @@ that does other work, where the secrets are, is a step of cicheck's `inJobPosts`
 `locations`, and the job that posts the job's result needs it and reports that outcome.
 
 Node runs the scripts as they are, stripping their types; `.nvmrc` names its version. Only the
-type check and the formatter need packages: TypeScript, the types of Node and oxfmt, at the exact
-versions of `.github/scripts/package.json` and `pnpm-lock.yaml`. `pnpm-workspace.yaml` takes only
-releases at least 7 days old and runs no install scripts, and corepack runs the pnpm that
-`package.json` pins, checked against its hash. Run the checks of the `slack-scripts` job from
-`.github/scripts`:
+type check, the formatter and the linter need packages: TypeScript, the types of Node, oxfmt and
+oxlint, at the exact versions of `.github/scripts/package.json` and `pnpm-lock.yaml`.
+`pnpm-workspace.yaml` takes only releases at least 7 days old and runs no install scripts, and
+corepack runs the pnpm that `package.json` pins, checked against its hash. Run the checks of the
+`slack-scripts` job from `.github/scripts`:
 
 ```sh
 corepack enable pnpm
 pnpm install --frozen-lockfile
 pnpm exec tsc -p .
 pnpm exec oxfmt --check ./*.ts
+pnpm exec oxlint --deny-warnings ./*.ts
 node --test ./*.test.ts
 ```
 
@@ -2164,7 +2165,7 @@ into `master`:
 | `gomod` in `/skills/permit-golang-v2-migration` | The requirements in `skills/permit-golang-v2-migration/go.mod`: none, as the scanner uses only the standard library, so nothing until it requires a module. | `deps-dev` | `minor-and-patch`, `security` |
 | `github-actions` in `/` | The actions in `.github/workflows`, pinned to commit SHAs with version comments. | `deps-dev` | `tooling`, `security` |
 | `pre-commit` in `/` | The hooks in `.pre-commit-config.yaml`, pinned to commit SHAs with `# frozen:` comments. | `deps-dev` | `tooling` |
-| `npm` in `/.github/scripts` | The packages of the type check and the formatter of the Slack scripts, in `.github/scripts/package.json` and `pnpm-lock.yaml`, at exact versions, but `@types/node`, which moves by hand with the Node version of `.nvmrc`; see [Slack messages](#slack-messages). | `deps-dev` | `tooling`, `security` |
+| `npm` in `/.github/scripts` | The packages of the type check, the formatter and the linter of the Slack scripts, in `.github/scripts/package.json` and `pnpm-lock.yaml`, at exact versions, but `@types/node`, which moves by hand with the Node version of `.nvmrc`; see [Slack messages](#slack-messages). | `deps-dev` | `tooling`, `security` |
 
 - A new version gets a pull request only once it is at least 7 days old (the cooldown), and a new
   major version of a Go module once it is 14 days old. A group takes the minor and patch updates

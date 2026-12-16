@@ -325,10 +325,14 @@ describe("main", () => {
       SPECS_OUTCOME: "failure",
       SPECS_REPORT: await reportFile(SPECS_DRIFT),
     });
-    const day = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    // The day in 7 days, read before and after main, which reads the clock between: a run that
+    // crosses 00:00 UTC gives either.
+    const dayIn7 = () => new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const before = dayIn7();
 
     assert.equal(await main(io), 0);
-    assert.ok(JSON.stringify(posted(recorded)).includes(`by *${day}*`));
+    const json = JSON.stringify(posted(recorded));
+    assert.ok([before, dayIn7()].some((day) => json.includes(`by *${day}*`)), json);
   });
 
   it("fails without the webhook on permitio/permit-golang, and posts nothing", async () => {

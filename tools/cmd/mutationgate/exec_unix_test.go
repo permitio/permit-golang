@@ -215,10 +215,10 @@ func TestSuperviseTestStops(t *testing.T) {
 // childScript is a shell script, run as sh -c childScript sh FILE, that starts a
 // child which sleeps for a minute, writes the child's PID to FILE, and then runs
 // rest. The PID file appears whole, so it holds the PID once it exists. The shell's
-// own messages are dropped: when the group is killed, the child can die first, and
-// the shell may say so before it is killed too.
+// own messages are dropped: when the group is killed, the child or mv can die first,
+// and the shell may say so before it is killed too.
 func childScript(rest string) string {
-	return `sleep 60 & echo $! > "$1.tmp" && mv "$1.tmp" "$1"; exec 2>/dev/null; ` + rest
+	return `sleep 60 & exec 2>/dev/null; echo $! > "$1.tmp" && mv "$1.tmp" "$1"; ` + rest
 }
 
 // exists reports whether the file at path exists.

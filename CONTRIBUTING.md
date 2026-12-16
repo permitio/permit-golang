@@ -283,22 +283,6 @@ that name them. It reads `.github/workflows/ci.yml`, which the module zip leaves
 outside the repository; CI requires it, so a skip there fails. Change those sentences together
 with the `go` line or the pins.
 
-`llms.txt` is the index of the SDK's documents for language models, as
-[llmstxt.org](https://llmstxt.org) describes it. It links the documents and the API reference on
-pkg.go.dev rather than holding them, so that the module zip stays small. `TestDocLLMsTxt`, in
-`doc_test.go`, fails when:
-
-- `llms.txt` does not start with its title;
-- a link names neither a file of the module zip, by its path from the root, nor the API reference
-  of a package of the SDK on pkg.go.dev. A file under `tools/`, `consumer/`, `skills/` or another
-  directory with a `go.mod` of its own is not in the zip, so a reader of the module's copy of
-  `llms.txt` cannot open it;
-- it holds a link that the test cannot read. The test reads inline links, `[text](target)`, with
-  an optional title after the target, whose text may span lines; a reference definition,
-  `[label]: target`, and a `](` outside an inline link fail;
-- it does not link `README.md`, `MIGRATION.md`, `CHANGELOG.md`, `SECURITY.md` and the API
-  reference of each package of the SDK. Add a package's link when you add a package.
-
 The `test` job in [CI](#ci) runs these tests with the rest of the root package's. The `tests`
 analyzer of golangci-lint's govet reports an Example whose name names no identifier, and the
 [consumer module](#the-consumer-module) runs `go doc -all` on the SDK's packages. Run the tests
@@ -598,7 +582,7 @@ it. It checks the whole repository from any directory in it. It fails when:
 - a file has a name that a module zip cannot hold, such as `testdata/aux.json` (Windows reserves
   `aux`) or a name with `:`; the module proxy cannot serve such a commit;
 - a file is not on the allow list: Go source files, files in `testdata` directories, `go.mod`,
-  `go.sum`, `LICENSE`, `README.md`, `MIGRATION.md`, `CHANGELOG.md` and `llms.txt` at the root,
+  `go.sum`, `LICENSE`, `README.md`, `MIGRATION.md` and `CHANGELOG.md` at the root,
   `AGENTS.md`, `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md` and `SECURITY.md`, and the configuration
   files at the root (dotfiles and `_typos.toml`);
 - a file is an image or an API specification, or is under `.github/`, `tools/`, `consumer/` or

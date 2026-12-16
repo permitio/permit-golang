@@ -60,7 +60,6 @@ func validFiles() map[string]string {
 		"ignored.go":                      "package m\n",
 		"internal/x/testdata/golden.json": "{}\n",
 		"internal/x/x_test.go":            "package x\n",
-		"llms.txt":                        "# m\n",
 		"subst.go":                        substGo,
 		"testdata/blob.bin":               "\x00\xff binary\n",
 		"tools/go.mod":                    "module example.com/m/v2/tools\n",
@@ -78,7 +77,7 @@ var validZip = []string{
 	".editorconfig", ".gitattributes", "AGENTS.md", "CHANGELOG.md", "CODE_OF_CONDUCT.md",
 	"CONTRIBUTING.md", "LICENSE", "MIGRATION.md", "README.md", "SECURITY.md", "_typos.toml",
 	"doc.go", "go.mod", "go.sum", "ignored.go", "internal/x/testdata/golden.json",
-	"internal/x/x_test.go", "llms.txt", "subst.go", "testdata/blob.bin",
+	"internal/x/x_test.go", "subst.go", "testdata/blob.bin",
 }
 
 // zipContent returns the content of the file name of the module zip data of version.
@@ -375,7 +374,7 @@ func TestRunPasses(t *testing.T) {
 	exit, stdout := runZipcheck(t, dir, testLimits)
 
 	assertResult(t, exit, exitPassed, stdout,
-		"zipcheck: example.com/m/v2@v2.0.0: 20 files, ",
+		"zipcheck: example.com/m/v2@v2.0.0: 19 files, ",
 		" bytes compressed, of a budget of 1048576 bytes\n"+
 			"zipcheck: the 10 largest files, in bytes uncompressed and compressed:\n"+
 			"zipcheck:         47 ")
@@ -734,7 +733,6 @@ func TestDisallowed(t *testing.T) {
 		"README.md":                      "",
 		"MIGRATION.md":                   "",
 		"CHANGELOG.md":                   "",
-		"llms.txt":                       "",
 		"AGENTS.md":                      "",
 		"CODE_OF_CONDUCT.md":             "",
 		"CONTRIBUTING.md":                "",

@@ -102,9 +102,9 @@ func TestRunCountsTheZipAsBuiltWithoutAVersion(t *testing.T) {
 		t.Fatalf("the zip of v2.0.0-dryrun has %d bytes, %d more than that of v2.0.0, want %d "+
 			"more: 2 x %d files x 7 bytes", longer, longer-base, want, len(validZip))
 	}
-	baseLine := fmt.Sprintf("zipcheck: example.com/m/v2@v2.0.0: 20 files, %d bytes compressed, "+
+	baseLine := fmt.Sprintf("zipcheck: example.com/m/v2@v2.0.0: 19 files, %d bytes compressed, "+
 		"of a budget of ", base)
-	longerLine := fmt.Sprintf("zipcheck: example.com/m/v2@v2.0.0-dryrun: 20 files, %d bytes "+
+	longerLine := fmt.Sprintf("zipcheck: example.com/m/v2@v2.0.0-dryrun: 19 files, %d bytes "+
 		"compressed, %d as built for v2.0.0, of a budget of ", longer, base)
 	runs := []struct {
 		name string
@@ -160,7 +160,7 @@ func TestRunChecksAGivenZip(t *testing.T) {
 	exit := run(t.Context(), []string{"-zip", out}, &stdout, &stderr, testLimits)
 
 	assertResult(t, exit, exitPassed, stdout.String(), hashLine+"\n",
-		"zipcheck: example.com/m/v2@v2.1.0: 20 files, ")
+		"zipcheck: example.com/m/v2@v2.1.0: 19 files, ")
 
 	data, err := os.ReadFile(out)
 	if err != nil {

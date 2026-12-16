@@ -31,7 +31,7 @@
 //     with an element that Windows reserves, such as aux, or a character such as ':'. The module
 //     proxy cannot serve a commit with such a file, and zipcheck checks no other rule then.
 //   - Every file is on the allow list: Go source files, files in testdata directories, go.mod,
-//     go.sum, LICENSE, README.md, MIGRATION.md, CHANGELOG.md and llms.txt, the governance files
+//     go.sum, LICENSE, README.md, MIGRATION.md and CHANGELOG.md, the governance files
 //     AGENTS.md, CODE_OF_CONDUCT.md, CONTRIBUTING.md and SECURITY.md, and the configuration
 //     files at the root (each file whose name starts with a dot, and _typos.toml). All but the
 //     Go sources and testdata are at the root only.
@@ -111,7 +111,7 @@ const largestShown = 10
 // rootFiles are the files the zip may hold at its root, besides Go source files and the files
 // whose name starts with a dot.
 var rootFiles = []string{
-	"go.mod", "go.sum", "LICENSE", "README.md", "MIGRATION.md", "CHANGELOG.md", "llms.txt",
+	"go.mod", "go.sum", "LICENSE", "README.md", "MIGRATION.md", "CHANGELOG.md",
 	// Governance: how to take part, report a vulnerability, and work in the repository.
 	"AGENTS.md", "CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "SECURITY.md",
 	// The configuration of typos, which reads it from the root under this name.

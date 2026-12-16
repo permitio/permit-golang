@@ -528,9 +528,6 @@ github.com/permitio/permit-golang/v2 TestDocRulesThatFail
 github.com/permitio/permit-golang/v2 TestDocIdentifierSentinel
 github.com/permitio/permit-golang/v2 TestDocSurfaceDeclarations
 github.com/permitio/permit-golang/v2 TestDocReadPackageFailsWithoutAPackage
-github.com/permitio/permit-golang/v2 TestDocLLMsTxt
-github.com/permitio/permit-golang/v2 TestDocLLMsTxtThatIsStale
-github.com/permitio/permit-golang/v2 TestDocIsFile
 github.com/permitio/permit-golang/v2 TestReadmeBlocksCompile
 github.com/permitio/permit-golang/v2 TestReadmeBlocksCompileAFixture
 github.com/permitio/permit-golang/v2 TestReadmeBlocksThatDoNotCompile

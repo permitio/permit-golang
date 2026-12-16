@@ -988,7 +988,6 @@ The first checks the build provenance, the second the SBOM; each exits with a st
 - [CHANGELOG.md](CHANGELOG.md): what each release changes.
 - [SECURITY.md](SECURITY.md): the supported versions, and how to report a vulnerability.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to build, test and change the SDK.
-- [llms.txt](llms.txt): an index of these documents for language models.
 
 ## License
 

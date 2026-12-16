@@ -52,7 +52,7 @@ func publicTextProblems(name, text string, bans []publicTextBan) []string {
 }
 
 // publicTextFiles returns the Markdown documents at the root of the repository, which the module
-// zip holds, and llms.txt. CLAUDE.md is a link to AGENTS.md, so it is left out.
+// zip holds. CLAUDE.md is a link to AGENTS.md, so it is left out.
 func publicTextFiles(t *testing.T) []string {
 	t.Helper()
 	names, err := filepath.Glob("*.md")
@@ -60,7 +60,7 @@ func publicTextFiles(t *testing.T) []string {
 		t.Fatal(err)
 	}
 	var files []string
-	for _, name := range append(names, llmsFile) {
+	for _, name := range names {
 		info, err := os.Lstat(name)
 		if err != nil {
 			t.Fatal(err)
@@ -83,7 +83,7 @@ func TestPublicTextBans(t *testing.T) {
 			t.Error(problem)
 		}
 	}
-	if want := 8; len(files) < want {
+	if want := 7; len(files) < want {
 		t.Errorf("count sentinel: the test read %d documents %v, want at least %d", len(files),
 			files, want)
 	}

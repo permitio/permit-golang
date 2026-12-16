@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -180,6 +181,26 @@ func TestSweepLeaks(t *testing.T) {
 	if !strings.Contains(r.summary, "| `gosdk-ci-100-1-pinned` | `e1` | 2026-12-15T06:00:00Z | "+
 		"30h0m0s | may still exist: "+why+" |") {
 		t.Errorf("summary:\n%s", r.summary)
+	}
+}
+
+// TestSweepHidesTheKey checks that the warning and the row in the summary of an environment that
+// may still exist, which give the last error, do not show a key that the error quotes from a reply.
+func TestSweepHidesTheKey(t *testing.T) {
+	fake := newFake(sweepEnvs()...)
+	redirect := answer{status: http.StatusFound, location: "%" + fakeKey}
+	fake.scripted["DELETE "+envsPath+"/e1"] = slices.Repeat([]answer{redirect}, 20)
+
+	r := runTool(t, fake, deletesOn, deleteSweep...)
+
+	if r.exit != exitLeft || r.output != "mode=delete\nfound=2\ndeleted=1\nfailed=1\nexit=1\n" {
+		t.Errorf("exit = %d, outputs %q", r.exit, r.output)
+	}
+	if got := commands(t, r.stdout); len(got) != 1 || !strings.Contains(got[0], `"%25[key]"`) {
+		t.Errorf("commands = %q, want the leak's warning with [key] in the key's place", got)
+	}
+	if !strings.Contains(r.summary, `"%[key]"`) {
+		t.Errorf("summary:\n%s\nwant a row with [key] in the key's place", r.summary)
 	}
 }
 

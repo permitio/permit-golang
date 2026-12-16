@@ -61,7 +61,7 @@ func runDelete(ctx context.Context, args []string, out *printer, sys system) int
 		if *summary != "" {
 			line := "- The scratch environment `" + env.key + "` may still exist: " +
 				err.Error() + ".\n"
-			if err := appendFile(*summary, line); err != nil {
+			if err := out.appendFile(*summary, line); err != nil {
 				out.logf("writing the summary: %v", err)
 			}
 		}

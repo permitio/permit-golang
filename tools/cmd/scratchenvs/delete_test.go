@@ -167,17 +167,20 @@ func TestDeleteGivesUp(t *testing.T) {
 	}
 }
 
-// TestDeleteWarningHidesTheKey checks that the leak's warning, which gives the last error, does
-// not show a key that the error quotes from a reply.
-func TestDeleteWarningHidesTheKey(t *testing.T) {
+// TestDeleteHidesTheKey checks that the leak's warning and its line in the summary, which give the
+// last error, do not show a key that the error quotes from a reply.
+func TestDeleteHidesTheKey(t *testing.T) {
 	fake := newFake(pinnedEnvs()...)
 	redirect := answer{status: http.StatusFound, location: "%" + fakeKey}
 	fake.scripted["DELETE "+byID] = slices.Repeat([]answer{redirect}, 20)
 
-	r := runTool(t, fake, nil, "delete", "-leg", "pinned")
+	r := runTool(t, fake, nil, deleteArgs...)
 
-	if got := commands(t, r.stdout); len(got) != 1 || !strings.Contains(got[0], "%25[key]") {
-		t.Errorf("commands %q; want the leak's warning with [key] in the key's place", got)
+	if got := commands(t, r.stdout); len(got) != 1 || !strings.Contains(got[0], `"%25[key]"`) {
+		t.Errorf("commands = %q, want the leak's warning with [key] in the key's place", got)
+	}
+	if !strings.Contains(r.summary, `"%[key]"`) {
+		t.Errorf("summary = %q, want the leak's line with [key] in the key's place", r.summary)
 	}
 }
 

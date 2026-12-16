@@ -19,9 +19,9 @@
 //     CI, and a step's env sets EXPECTED_JOBS to the number of jobs it needs. PULL_REQUEST_JOBS,
 //     E2E_JOBS and ADVISORY_JOBS name only jobs CI needs, as does SCHEDULED_JOBS, whose entries
 //     are job:mode.
-//   - A job that needs CI runs after it, to post a notice when CI failed on a push or in a
-//     release: its if: is failure() && ((!inputs.mode && github.event_name == 'push') ||
-//     inputs.mode == 'release'), and CI does not need it.
+//   - A job that needs CI runs after it, to post when CI did not pass on a push, the run
+//     cancelled included: its if: is always() && !inputs.mode && github.event_name == 'push' &&
+//     needs.ci.result != 'success', and CI does not need it.
 //   - A job in E2E_JOBS, an end-to-end job, has the if: (!inputs.mode && github.event_name ==
 //     'push') || inputs.mode == 'e2e' || inputs.mode == 'release', which no pull request of the
 //     CI workflow matches, and every job of that workflow that runs in the integration
@@ -50,9 +50,22 @@
 //     decide. When a job runs pdp-up.sh up, a step after the first such step runs specsnap
 //     -check-pdp with the if: !cancelled() && steps.<id>.outcome == 'success', where <id> is the
 //     id: of the step that starts the PDP, so the PDP's spec is checked whatever the tests did.
-//   - A job or a step whose if: contains always() runs after a cancelled run too, so only the
-//     CI job, and a step that runs a cleanup command or posts to Slack, may use it: the commands
-//     of cleanupCalls and slackCalls, which are named lists beside the rule.
+//   - A job or a step whose if: contains always() runs after a cancelled run too, so only these
+//     may use it: the CI job, a job that needs CI, a job that posts to Slack with a script and
+//     each of its steps, a step that runs a cleanup command of cleanupCalls, and a step of
+//     goNotifySteps that runs the Go notify tool. cleanupCalls and goNotifySteps are named lists
+//     beside the rule.
+//   - Every Slack post is a script of .github/scripts that exists, run as
+//     node .github/scripts/<name>-slack.ts, and no step uses slackapi/slack-github-action.
+//     Neither such a step nor its job has continue-on-error, which would turn a post that Slack
+//     refused into a pass. A job that runs one, a job that posts to Slack, runs it in one step,
+//     with the id post; each of its steps has an if: that starts with always(), as
+//     ${{ always() }} or ${{ always() && <condition> }} write it; when it needs other jobs, its
+//     own if: starts with always(); and its last step is "Post that the run failed", with the
+//     if: ${{ always() && steps.post.outcome != 'success' }}, no continue-on-error, no uses:
+//     and no .github/ in its run:, whose bash is the same in every job that posts, and whose env
+//     sets SECRET_NAME to one of the organization's two Slack webhooks and WEBHOOK, as the post
+//     sets the variable of that name, to ${{ secrets.<SECRET_NAME> }}.
 //   - Only a job in the integration environment that E2E_JOBS of the CI workflow names, an
 //     end-to-end job, reads the organization secret PERMITIO_SDK_CI_PROJECT_API_KEY, the
 //     project-level API key of the CI project, and only in the env: of a step, so that only the
@@ -104,13 +117,19 @@
 //   - No run: contains ${{; values reach a script through env: only.
 //   - Every run: stops workflow commands before it runs anything, as described below, or only
 //     calls scripts in .github/scripts that print a ::stop-commands:: line whose token is a
-//     variable, so tool output cannot issue workflow commands.
+//     variable, so tool output cannot issue workflow commands. The one exception is the last
+//     step of a job that posts to Slack, "Post that the run failed", which prints only its own
+//     notices and errors, and no tool output.
+//   - A run: that stops workflow commands has at most 8 command lines after its three stop
+//     lines, except in a step of goNotifySteps that runs the Go notify tool; longer logic moves
+//     into a script of .github/scripts with a test.
 //   - Every multi-line GITHUB_OUTPUT or GITHUB_ENV value, written as name<<delimiter in a run:
 //     or a script, takes its delimiter from a variable, so it can be random.
 //   - Every concurrency group starts with a literal prefix, and no workflow's prefix starts
 //     another workflow's prefix, so a called workflow and its caller never share a group.
-//   - No script in .github/scripts hard-codes a version such as 1.2.3 outside a comment line;
-//     scripts read versions from tools/binaries.lock.
+//   - No shell script in .github/scripts, a *.sh file, hard-codes a version such as 1.2.3
+//     outside a comment line; scripts read versions from tools/binaries.lock. The package.json
+//     and lock of the Slack scripts pin exact versions.
 //   - No file under .github holds a string shaped like a gitleaks fingerprint,
 //     <commit>:<path>:<rule>:<line>.
 //   - No committed file, one that git ls-files lists, is named trivy.yaml, .trivyignore or
@@ -209,10 +228,11 @@ const (
 		"github.event_name == 'push')) || inputs.mode == 'pr' || inputs.mode == 'release'"
 	// pullRequestIf is the if: of a job in PULL_REQUEST_JOBS, which runs on pull_request only.
 	pullRequestIf = "!inputs.mode && github.event_name == 'pull_request'"
-	// afterCIIf is the if: of a job that needs CI: it runs when CI failed on a push or in a
-	// release. A scheduled job posts its own result.
-	afterCIIf = "failure() && ((!inputs.mode && github.event_name == 'push') || " +
-		"inputs.mode == 'release')"
+	// afterCIIf is the if: of a job that needs CI: it runs when CI did not pass on a push, the
+	// run cancelled included. A scheduled job posts its own result, and release.yml the
+	// release's.
+	afterCIIf = "always() && !inputs.mode && github.event_name == 'push' && " +
+		"needs.ci.result != 'success'"
 	// e2eIf is the if: of a job in E2E_JOBS, an end-to-end job: it runs on a push, in the mode
 	// e2e and in a release, and never on a pull request of the CI workflow.
 	e2eIf = "(!inputs.mode && github.event_name == 'push') || inputs.mode == 'e2e' || " +
@@ -246,6 +266,13 @@ const (
 	// specLockFile is the lock of the spec snapshots, whose pdp-cloud entry has the url of the
 	// cloud PDP's spec.
 	specLockFile = "tools/specs/lock.json"
+	// slackAction is the action that posts to Slack, which no workflow uses: a Slack script of
+	// .github/scripts words and posts every message, and fails its job when Slack refuses it.
+	slackAction = "slackapi/slack-github-action@"
+	// runFailedName is the name of the last step of a job that posts to Slack, which posts that
+	// the run failed when the script's post did not succeed, and runFailedIf its if:.
+	runFailedName = "Post that the run failed"
+	runFailedIf   = "${{ always() && steps.post.outcome != 'success' }}"
 	// stopLines lists, for messages, the three lines that start a run: that stops workflow
 	// commands.
 	stopLines = `token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n'), ` +
@@ -324,23 +351,39 @@ var (
 	// scratchenvsDelete matches a command line that runs the delete command of the scratch
 	// environment tool, built to a binary or run with go run.
 	scratchenvsDelete = regexp.MustCompile(`(?:^|[\s/])scratchenvs"?\s+delete(?:\s|$)`)
-	// notifyCall matches a command line that runs the notify tool, which posts to Slack.
+	// notifyCall matches a command line that runs the Go notify tool, which posts to Slack.
 	notifyCall = regexp.MustCompile(`^"?(?:[^\s"]*/)?notify"?\s`)
+	// slackScriptCall matches a run: that runs a Slack script of .github/scripts with node, and
+	// captures the script's name.
+	slackScriptCall = regexp.MustCompile(`\bnode \.github/scripts/([\w-]+-slack\.ts)\b`)
+	// startsWithAlways matches the if: of a step of a job that posts to Slack: always() alone,
+	// or before the step's own condition.
+	startsWithAlways = regexp.MustCompile(`^\$\{\{ always\(\)(?: && .+)? \}\}$`)
 )
 
 // cleanupCalls match the command lines that a step under if: always() may run: the removal of the
 // PDP, and the deletion of a scratch environment, by e2e-env.sh or by scratchenvs, which must run
-// after a cancelled run too. slackCalls match the command lines that post a result to Slack, which
-// such a step may run as well. These two named lists are the rule's whole vocabulary: retarget
-// them when a command changes.
-var (
-	cleanupCalls = []func(command string) bool{
-		func(command string) bool { return runsScript(command, "pdp-up.sh", "down") },
-		func(command string) bool { return runsScript(command, "e2e-env.sh", "delete") },
-		scratchenvsDelete.MatchString,
-	}
-	slackCalls = []func(command string) bool{notifyCall.MatchString}
-)
+// after a cancelled run too. Retarget them when a command changes.
+var cleanupCalls = []func(command string) bool{
+	func(command string) bool { return runsScript(command, "pdp-up.sh", "down") },
+	func(command string) bool { return runsScript(command, "e2e-env.sh", "delete") },
+	scratchenvsDelete.MatchString,
+}
+
+// workflowStep is a step of a job, by the workflow's path, the job's id and the step's name.
+type workflowStep struct{ path, job, step string }
+
+// goNotifySteps are the steps that still post to Slack with the Go notify tool, until a Slack
+// script of .github/scripts replaces each: the weekly R&D checks of the CI workflow, the
+// release's check and the tag watchdog. Each may run notify under if: always() and with more
+// than maxRunLines command lines. Take a step out when a Slack script replaces it.
+var goNotifySteps = []workflowStep{
+	{path: ".github/workflows/ci.yml", job: "mutation-weekly", step: "Post the result"},
+	{path: ".github/workflows/ci.yml", job: "spec-drift", step: "Post the result"},
+	{path: ".github/workflows/ci.yml", job: "bench", step: "Post the result"},
+	{path: ".github/workflows/release.yml", job: "verify", step: "Post the result"},
+	{path: ".github/workflows/tag-watchdog.yml", job: "watchdog", step: "Post the result"},
+}
 
 // pullRequestLanes are the workflows that run on pull requests outside the CI workflow, so
 // outside the check the ruleset requires, by path, with what each is. Their jobs that read
@@ -765,7 +808,12 @@ type checker struct {
 	// the jobs that E2E_JOBS of the CI workflow names, by workflow and job.
 	keyReads []keyRead
 	e2eJobs  map[workflowJob]bool
+	// runFailed is the first "Post that the run failed" step, whose bash every other copy has.
+	runFailed runFailedCopy
 }
+
+// runFailedCopy is the bash of a "Post that the run failed" step, and where the step is.
+type runFailedCopy struct{ bash, where string }
 
 // workflowJob is a job of a workflow, by the workflow's path and the job's id.
 type workflowJob struct{ path, job string }
@@ -1339,7 +1387,9 @@ func (c *checker) checkPrefixes() {
 func (c *checker) checkJob(w workflow, job pair, env map[string]envVar,
 	scripts map[string]string,
 ) {
-	c.checkAlwaysJob(w.path, job)
+	steps := items(field(job.value, "steps"))
+	posts := slackPosts(steps)
+	c.checkAlwaysJob(w.path, job, len(posts) > 0)
 	c.collectPrefix(w.path, field(job.value, "concurrency"))
 	c.checkSettings(w.path, job)
 	if uses := field(job.value, "uses"); uses != nil {
@@ -1353,19 +1403,54 @@ func (c *checker) checkJob(w workflow, job pair, env map[string]envVar,
 	if minutes, err := strconv.Atoi(timeout); err != nil || minutes <= 0 {
 		c.add(w.path, job.line, "job %s has no timeout-minutes", job.key)
 	}
-	for _, step := range items(field(job.value, "steps")) {
+	for i, step := range steps {
 		c.steps++
-		c.checkStep(w, job.value, step, env, scripts)
+		c.checkStep(w, jobStep{
+			job: job, step: step, postsToSlack: len(posts) > 0, last: i == len(steps)-1,
+		}, env, scripts)
+	}
+	if len(posts) > 0 {
+		c.checkSlackJob(w.path, job, steps, posts, scripts)
 	}
 }
 
+// jobStep is a step of a job, with what the rules for a step need to know of its job.
+type jobStep struct {
+	job  pair
+	step *yaml.Node
+	// postsToSlack is set when the job runs a Slack script, and last when the step is the last.
+	postsToSlack, last bool
+}
+
+// runsFailedPost reports whether the step is the last step of a job that posts to Slack, named
+// "Post that the run failed", which checkSlackJob checks.
+func (s jobStep) runsFailedPost() bool {
+	name, _ := scalar(field(s.step, "name"))
+	return s.postsToSlack && s.last && name == runFailedName
+}
+
+// postsWithNotify reports whether the step is one of goNotifySteps and runs the Go notify tool.
+func (s jobStep) postsWithNotify(path string) bool {
+	name, _ := scalar(field(s.step, "name"))
+	if !slices.Contains(goNotifySteps, workflowStep{path: path, job: s.job.key, step: name}) {
+		return false
+	}
+	script, _ := scalar(field(s.step, "run"))
+	return slices.ContainsFunc(commandLines(script), notifyCall.MatchString)
+}
+
 // checkStep checks a step's uses: and run:.
-func (c *checker) checkStep(w workflow, job, step *yaml.Node, env map[string]envVar,
+func (c *checker) checkStep(w workflow, s jobStep, env map[string]envVar,
 	scripts map[string]string,
 ) {
-	c.checkAlwaysStep(w.path, step)
+	step := s.step
+	c.checkAlwaysStep(w.path, s)
 	if uses := field(step, "uses"); uses != nil {
 		c.checkUses(w.path, uses)
+		if strings.HasPrefix(uses.Value, slackAction) {
+			c.add(w.path, uses.Line, "the step posts with %s; post through a .github/scripts "+
+				"*-slack.ts script instead", strings.TrimSuffix(slackAction, "@"))
+		}
 		with := field(step, "with")
 		switch action, _, _ := strings.Cut(uses.Value, "@"); action {
 		case "actions/checkout":
@@ -1374,7 +1459,7 @@ func (c *checker) checkStep(w workflow, job, step *yaml.Node, env map[string]env
 					"later steps cannot use the token it stores")
 			}
 		case "actions/setup-go":
-			c.checkSetupGo(w.path, uses.Line, job, with, env)
+			c.checkSetupGo(w.path, uses.Line, s.job.value, with, env)
 		}
 	}
 	runNode := field(step, "run")
@@ -1386,7 +1471,9 @@ func (c *checker) checkStep(w workflow, job, step *yaml.Node, env map[string]env
 		c.add(w.path, runNode.Line, "run: contains ${{; pass the value through env: and use "+
 			"the variable")
 	}
-	c.checkStopCommands(w.path, runNode.Line, script, scripts)
+	if !s.runsFailedPost() {
+		c.checkStopCommands(w.path, runNode.Line, script, scripts, s.postsWithNotify(w.path))
+	}
 	for line := range strings.SplitSeq(script, "\n") {
 		c.checkHeredoc(w.path, runNode.Line, line)
 	}
@@ -1476,16 +1563,18 @@ func matrixValues(job *yaml.Node, key string) []*yaml.Node {
 }
 
 // checkStopCommands checks that a run: stops workflow commands itself, or only calls scripts
-// that do.
+// that do. postsWithNotify is set for a step of goNotifySteps that runs the Go notify tool.
 func (c *checker) checkStopCommands(path string, line int, script string,
-	scripts map[string]string,
+	scripts map[string]string, postsWithNotify bool,
 ) {
 	commands := commandLines(script)
 	if len(commands) == 0 {
 		return
 	}
 	if stopsCommands(commands) {
-		c.checkRunLength(path, line, commands[stopLineCount:])
+		if !postsWithNotify {
+			c.checkRunLength(path, line, commands[stopLineCount:])
+		}
 		return
 	}
 	for _, command := range commands {
@@ -1508,16 +1597,10 @@ func (c *checker) checkStopCommands(path string, line int, script string,
 }
 
 // checkRunLength reports a run: block with more than maxRunLines command lines after its stop
-// lines, unless one of them posts to Slack. Such a block moves into a script of .github/scripts
-// with a test.
+// lines. Such a block moves into a script of .github/scripts with a test.
 func (c *checker) checkRunLength(path string, line int, body []string) {
 	if len(body) <= maxRunLines {
 		return
-	}
-	for _, command := range body {
-		if matchesAny(command, slackCalls) {
-			return
-		}
 	}
 	c.add(path, line, "run: has %d command lines after its stop lines, more than %d; move them "+
 		"into a script in .github/scripts with a test", len(body), maxRunLines)
@@ -1526,8 +1609,8 @@ func (c *checker) checkRunLength(path string, line int, body []string) {
 // stopLineCount is the number of lines that start a run: block and stop workflow commands.
 const stopLineCount = 3
 
-// maxRunLines is the most command lines a run: block may hold after its stop lines, unless it posts
-// to Slack. Longer logic moves into a script of .github/scripts with a test.
+// maxRunLines is the most command lines a run: block may hold after its stop lines, unless it is
+// a step of goNotifySteps. Longer logic moves into a script of .github/scripts with a test.
 const maxRunLines = 8
 
 // stopsCommands reports whether the command lines of a run: start with the three lines that stop
@@ -1884,34 +1967,154 @@ func (c *checker) checkPDPSpec(path string, job pair) {
 	}
 }
 
-// checkAlwaysJob checks that only the CI job runs under if: always(), the job that reports the
-// result of every job it needs, and so must run after a cancelled run.
-func (c *checker) checkAlwaysJob(path string, job pair) {
-	if job.key == ciJob {
+// checkAlwaysJob checks that only the jobs that must run after a cancelled run use if: always():
+// the CI job, which reports the result of every job it needs, a job that needs CI, whose if:
+// checkCI fixes, and a job that posts to Slack with a script, which checkSlackJob checks.
+func (c *checker) checkAlwaysJob(path string, job pair, postsToSlack bool) {
+	needsCI := slices.ContainsFunc(items(field(job.value, "needs")), func(need *yaml.Node) bool {
+		return need.Value == ciJob
+	})
+	if job.key == ciJob || needsCI || postsToSlack {
 		return
 	}
 	cond, _ := scalar(field(job.value, "if"))
 	if strings.Contains(expression(cond), "always()") {
-		c.add(path, job.line, "job %s runs under if: always(), which only the CI job may use; "+
-			"use if: !cancelled(), which still runs after a failure", job.key)
+		c.add(path, job.line, "job %s runs under if: always(), which only the CI job, a job "+
+			"that needs CI and a job that posts to Slack may use; use if: !cancelled(), which "+
+			"still runs after a failure", job.key)
 	}
 }
 
 // checkAlwaysStep checks that a step under if: always() runs a cleanup command or posts to Slack,
-// the two things that must run after a cancelled run. Any other step uses if: !cancelled().
-func (c *checker) checkAlwaysStep(path string, step *yaml.Node) {
-	cond, _ := scalar(field(step, "if"))
-	if !strings.Contains(expression(cond), "always()") {
+// the two things that must run after a cancelled run: it is a step of a job that posts to Slack
+// with a script, or of goNotifySteps. Any other step uses if: !cancelled().
+func (c *checker) checkAlwaysStep(path string, s jobStep) {
+	cond, _ := scalar(field(s.step, "if"))
+	if !strings.Contains(expression(cond), "always()") || s.postsToSlack ||
+		s.postsWithNotify(path) {
 		return
 	}
-	script, _ := scalar(field(step, "run"))
+	script, _ := scalar(field(s.step, "run"))
 	for _, command := range commandLines(script) {
-		if matchesAny(command, cleanupCalls) || matchesAny(command, slackCalls) {
+		if matchesAny(command, cleanupCalls) {
 			return
 		}
 	}
-	c.add(path, step.Line, "a step under if: always() runs neither a cleanup nor a Slack post, "+
-		"so a cancelled run would still run it; use if: !cancelled() instead")
+	c.add(path, s.step.Line, "a step under if: always() runs neither a cleanup nor a Slack "+
+		"post, so a cancelled run would still run it; use if: !cancelled() instead")
+}
+
+// slackPosts returns the steps that run a Slack script of .github/scripts.
+func slackPosts(steps []*yaml.Node) []*yaml.Node {
+	var posts []*yaml.Node
+	for _, step := range steps {
+		if script, _ := scalar(field(step, "run")); slackScriptCall.MatchString(script) {
+			posts = append(posts, step)
+		}
+	}
+	return posts
+}
+
+// refusedAsPass ends the findings for a continue-on-error on a job or step that posts to Slack.
+const refusedAsPass = "which would turn a post that Slack refused into a pass"
+
+// checkSlackJob checks a job that posts to Slack with a script: posts holds the steps of steps
+// that run one. Each script exists, neither the job nor those steps has continue-on-error, one
+// step posts, with the id post, every step runs whatever came before, and the last step is the
+// one that posts that the run failed.
+func (c *checker) checkSlackJob(path string, job pair, steps, posts []*yaml.Node,
+	scripts map[string]string,
+) {
+	if field(job.value, "continue-on-error") != nil {
+		c.add(path, job.line, "job %s runs a Slack script with continue-on-error, %s", job.key,
+			refusedAsPass)
+	}
+	for _, step := range posts {
+		if field(step, "continue-on-error") != nil {
+			c.add(path, step.Line, "the step runs a Slack script with continue-on-error, %s",
+				refusedAsPass)
+		}
+		script, _ := scalar(field(step, "run"))
+		for _, m := range slackScriptCall.FindAllStringSubmatch(script, -1) {
+			if _, ok := scripts[m[1]]; !ok {
+				c.add(path, step.Line, "the step runs .github/scripts/%s, which does not exist",
+					m[1])
+			}
+		}
+	}
+	var post *yaml.Node
+	switch id, _ := scalar(field(posts[0], "id")); {
+	case len(posts) > 1:
+		c.add(path, job.line, "job %s runs a Slack script in %d steps; post from one step, "+
+			"with the id post", job.key, len(posts))
+	case id != "post":
+		c.add(path, job.line, "job %s runs a Slack script in a step without the id post; give "+
+			"that step id: post, which its last step reads", job.key)
+	default:
+		post = posts[0]
+	}
+	if len(items(field(job.value, "needs"))) > 0 {
+		cond, _ := scalar(field(job.value, "if"))
+		if !strings.HasPrefix(expression(cond), "always()") {
+			c.add(path, job.line, "job %s posts to Slack after the jobs it needs, so its if: "+
+				"must start with always(), to post after a cancelled run too", job.key)
+		}
+	}
+	for _, step := range steps {
+		if cond, _ := scalar(field(step, "if")); !startsWithAlways.MatchString(cond) {
+			c.add(path, step.Line, "the steps of a job that posts to Slack need an if: that "+
+				"starts with always(), such as ${{ always() }}, so the post runs whatever came "+
+				"before")
+		}
+	}
+	last := steps[len(steps)-1]
+	if name, _ := scalar(field(last, "name")); name != runFailedName {
+		c.add(path, job.line, "job %s posts to Slack, so its last step must be %q, which posts "+
+			"when the script did not", job.key, runFailedName)
+		return
+	}
+	c.checkRunFailedStep(path, job, last, post)
+}
+
+// checkRunFailedStep checks the step that posts that the run failed, the last step of a job that
+// posts to Slack: post is the job's step with the id post, or nil when it has none. The step
+// runs whenever post did not succeed, needs nothing from the checkout, has the bash of every
+// other copy, which run-failed-step.test.ts runs, and posts to post's webhook.
+func (c *checker) checkRunFailedStep(path string, job pair, step, post *yaml.Node) {
+	name := strconv.Quote(runFailedName)
+	if cond, _ := scalar(field(step, "if")); cond != runFailedIf {
+		c.add(path, step.Line, "%s needs the if: %s, so it posts whenever the script's post did "+
+			"not succeed", name, runFailedIf)
+	}
+	if field(step, "continue-on-error") != nil {
+		c.add(path, step.Line, "%s has continue-on-error, %s", name, refusedAsPass)
+	}
+	bash, _ := scalar(field(step, "run"))
+	if field(step, "uses") != nil || strings.Contains(bash, ".github/") {
+		c.add(path, step.Line, "%s reads .github/ or uses an action; it must need nothing that "+
+			"the checkout brings, as it posts when the checkout failed too", name)
+	}
+	switch {
+	case c.runFailed.where == "":
+		c.runFailed = runFailedCopy{bash: bash, where: path + ", job " + job.key}
+	case bash != c.runFailed.bash:
+		c.add(path, step.Line, "the bash of %s differs from that of %s; keep one bash in every "+
+			"copy, which run-failed-step.test.ts runs", name, c.runFailed.where)
+	}
+	env := field(step, "env")
+	secret, _ := scalar(field(env, "SECRET_NAME"))
+	if secret != rndWebhook && secret != securityWebhook {
+		c.add(path, step.Line, "%s sets SECRET_NAME to %q; name %s or %s", name, secret,
+			rndWebhook, securityWebhook)
+		return
+	}
+	want := "${{ secrets." + secret + " }}"
+	webhook, _ := scalar(field(env, "WEBHOOK"))
+	posted, _ := scalar(field(field(post, "env"), secret))
+	if post != nil && (webhook != want || posted != want) {
+		c.add(path, step.Line, "%s must post to the webhook of the script's post: its WEBHOOK, "+
+			"and the post's %s, must both be %s", name, secret, want)
+	}
 }
 
 // matchesAny reports whether one of the matches accepts the command line.
@@ -2108,6 +2311,9 @@ func (c *checker) checkScripts(scripts map[string]string) {
 				continue
 			}
 			c.checkHeredoc(path, i+1, line)
+			if !strings.HasSuffix(name, ".sh") {
+				continue
+			}
 			if m := hardVersion.FindStringSubmatch(line); m != nil {
 				c.add(path, i+1, "hard-codes the version %s; read versions from %s", m[1],
 					lockFile)

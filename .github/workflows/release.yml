@@ -117,8 +117,8 @@ jobs:
   # ask for, those that the mode release skips too; cicheck checks that this job does. A called
   # workflow gets only the secrets that its caller passes, so this job passes the key of the
   # end-to-end jobs, the organization secret PERMITIO_SDK_CI_PROJECT_API_KEY, by name, and no
-  # webhook: the called notify-gate-failure warns that it has none, and notify-failure below
-  # posts instead.
+  # webhook. The called notify-gate-failure runs on a push only, so a release skips it, and
+  # notify-failure below posts instead.
   gates:
     needs: validate
     # The workflow of the release's own commit, by its path, which cicheck and actionlint read.
@@ -324,14 +324,14 @@ jobs:
           SHA: ${{ github.sha }}
         run: .github/scripts/release-github.sh publish "$TAG" "$SHA"
 
-  # As an application gets the version: release-verify.sh downloads it from proxy.golang.org,
-  # which checks it against sum.golang.org, and checks that the zip's hash is the one draft
-  # built, and the zip with zipcheck. As a user checks the release, but stricter: gh attestation
-  # verify checks the build provenance and the SBOM attestations of the release's zip asset,
-  # signed by this workflow, by its exact identity at refs/heads/master, for this run's commit.
-  # The result goes to the ops channel, SLACK_WEBHOOK_URL, from the script's exit code: a version
-  # that does not verify, exit 1, cannot change, and must be retracted in the next patch release;
-  # a check that did not run, exit 2, such as when sum.golang.org does not answer, says nothing of
+  # As an application gets the version: release-verify.sh downloads it from proxy.golang.org, which
+  # checks it against sum.golang.org, and checks that the zip's hash is the one draft built, and
+  # the zip with zipcheck. As a user checks the release, but stricter: gh attestation verify checks
+  # the build provenance and the SBOM attestations of the release's zip asset, signed by this
+  # workflow, by its exact identity at refs/heads/master, for this run's commit. The result goes to
+  # the R&D channel, PERMITIO_RND_SLACK_WEBHOOK_URL, from the script's exit code: a version that
+  # does not verify, exit 1, cannot change, and must be retracted in the next patch release; a
+  # check that did not run, exit 2, such as when sum.golang.org does not answer, says nothing of
   # the version, and verify is run again.
   verify:
     name: verify
@@ -428,10 +428,11 @@ jobs:
             -run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           [[ $result == PASS ]]
 
-  # When a job before verify failed: posts one line to the ops channel, SLACK_WEBHOOK_URL. Until
-  # publish succeeds nothing is public, and the draft of a failed run stays a draft. verify posts
-  # its own result. A failed gates alone is no failure of the release: an advisory job fails the
-  # called run, and coverage, which runs whatever gates did, fails when CI or the e2e job did.
+  # When a job before verify failed: posts one line to the R&D channel,
+  # PERMITIO_RND_SLACK_WEBHOOK_URL. Until publish succeeds nothing is public, and the draft of a
+  # failed run stays a draft. verify posts its own result. A failed gates alone is no failure of
+  # the release: an advisory job fails the called run, and coverage, which runs whatever gates did,
+  # fails when CI or the e2e job did.
   notify-failure:
     name: notify-failure
     needs: [validate, gates, coverage, draft, publish]

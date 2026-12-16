@@ -270,6 +270,7 @@ github.com/permitio/permit-golang/v2/tools/cmd/vulnscan TestConsumer
 github.com/permitio/permit-golang/v2/tools/cmd/vulnscan TestFindingsFile
 github.com/permitio/permit-golang/v2/tools/cmd/vulnscan TestPartialArgs
 github.com/permitio/permit-golang/v2/tools/cmd/cicheck TestCheckJobAfterCI
+github.com/permitio/permit-golang/v2/tools/cmd/cicheck TestCheckSlackPosts
 github.com/permitio/permit-golang/v2/tools/scripts TestSecurityScan
 github.com/permitio/permit-golang/v2/tools/scripts TestSecurityScanHistoryDigests
 github.com/permitio/permit-golang/v2/tools/scripts TestSecurityScanGitleaksRules

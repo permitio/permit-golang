@@ -38,7 +38,8 @@ done <<<"$listed"
 `
 
 // alwaysCleanupStep is a step under always() that removes a scratch environment, and
-// alwaysSlackStep one that posts its result to Slack, each with the stop-commands lines.
+// alwaysSlackStep one that posts its result to Slack with the Go notify tool, each with the
+// stop-commands lines.
 const (
 	alwaysCleanupStep = "      - name: Remove the scratch environment\n" +
 		"        if: always()\n        run: |\n" +
@@ -89,17 +90,17 @@ const thirdParty = "on: push\njobs:\n" +
 // validFiles returns the files of a repository that follows every rule.
 func validFiles() map[string]string {
 	return map[string]string{
-		ciYML:                         validWorkflow,
-		".github/scripts/wrap.sh":     validScript,
-		".github/scripts/no-version":  "echo 127.0.0.1\n",
-		".github/zizmor.yml":          "rules: {}\n",
-		"tools/binaries.lock":         validLock,
-		specLock:                      validSpecLock,
-		".github/workflows/README.md": "not a workflow\n",
-		"go.mod":                      "module example.com/sdk\n",
-		"tools/go.mod":                "module example.com/sdk/tools\n",
-		dependabotFile:                validDependabot,
-		hooksFile:                     validHooks,
+		ciYML:                           validWorkflow,
+		".github/scripts/wrap.sh":       validScript,
+		".github/scripts/no-version.sh": "echo 127.0.0.1\n",
+		".github/zizmor.yml":            "rules: {}\n",
+		"tools/binaries.lock":           validLock,
+		specLock:                        validSpecLock,
+		".github/workflows/README.md":   "not a workflow\n",
+		"go.mod":                        "module example.com/sdk\n",
+		"tools/go.mod":                  "module example.com/sdk/tools\n",
+		dependabotFile:                  validDependabot,
+		hooksFile:                       validHooks,
 	}
 }
 
@@ -324,12 +325,6 @@ func TestCheck(t *testing.T) {
 			wantExit: exitPassed,
 		},
 		{
-			name: "a step under always() that posts to Slack",
-			changes: []change{inCI("          go test ./...\n  weekly:\n",
-				"          go test ./...\n"+alwaysSlackStep+"  weekly:\n")},
-			wantExit: exitPassed,
-		},
-		{
 			name: "a run block with more than eight command lines after its stop lines",
 			changes: []change{inCI("          go test ./...\n  weekly:\n",
 				"          go test ./...\n"+longRunStep(9)+"  weekly:\n")},
@@ -346,13 +341,6 @@ func TestCheck(t *testing.T) {
 			wantExit: exitPassed,
 		},
 		{
-			name: "a run block over eight command lines that posts to Slack",
-			changes: []change{inCI("          go test ./...\n  weekly:\n",
-				"          go test ./...\n"+longRunStep(8)+
-					"          \"$RUNNER_TEMP/notify\" -channel ops -result PASS\n  weekly:\n")},
-			wantExit: exitPassed,
-		},
-		{
 			name: "a job under always() other than CI",
 			changes: []change{inCI(
 				"  weekly:\n    if: (!inputs.mode && github.event.schedule == '0 1 * * 1') || "+
@@ -360,7 +348,8 @@ func TestCheck(t *testing.T) {
 				"  weekly:\n    if: always()\n")},
 			wantExit: exitFailed,
 			wantStdout: []string{
-				"job weekly runs under if: always(), which only the CI job may use",
+				"job weekly runs under if: always(), which only the CI job, a job that needs CI " +
+					"and a job that posts to Slack may use",
 			},
 		},
 		{
@@ -686,7 +675,7 @@ func TestCheck(t *testing.T) {
 			name: "no .github/scripts directory",
 			changes: []change{
 				{file: ".github/scripts/wrap.sh", remove: true},
-				{file: ".github/scripts/no-version", remove: true},
+				{file: ".github/scripts/no-version.sh", remove: true},
 			},
 			wantExit: exitFailed,
 			wantStdout: []string{
@@ -1213,6 +1202,15 @@ func TestCheck(t *testing.T) {
 				"cicheck: .github/scripts/fetch.sh:3: hard-codes the version v0.5.5; read " +
 					"versions from tools/binaries.lock\n",
 			},
+		},
+		{
+			// The type check's package.json and lock of the Slack scripts pin exact versions.
+			name: "a version in a file of .github/scripts that is not a shell script",
+			changes: []change{{
+				file: ".github/scripts/package.json",
+				to:   "{\"devDependencies\": {\"typescript\": \"7.0.2\"}}\n",
+			}},
+			wantExit: exitPassed,
 		},
 		{
 			name: "findings in the order of their files and lines",

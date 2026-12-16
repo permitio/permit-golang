@@ -677,6 +677,7 @@ requires: it fails unless every job it needs succeeded, or was not selected for 
 | `api-coverage` | Runs the root package's tests offline with the request record on, and checks the record and `tools/specs/coverage.yaml` with apicoverage, which writes its report to the job summary; see [API coverage](#api-coverage). |
 | `vuln` | Scans the SDK and `tools/` for known vulnerabilities through `.github/scripts/vuln.sh`; see [Vulnerability scan](#vulnerability-scan). |
 | `secrets` | Scans the commits that are new in the run for secrets with gitleaks, through `.github/scripts/gitleaks-range.sh`; see [Secret scan and dependency review](#secret-scan-and-dependency-review). |
+| `slack-scripts` | Named Slack Script Tests: checks the types of the Slack scripts in `.github/scripts` and runs their tests, which check each message against its preview and run the last step of each job that posts; see [Slack messages](#slack-messages). |
 | `mutation` | Pull requests only: mutation tests of the Go lines the pull request changed, in both modules, in `tools/upgrade` and in `skills/permit-golang-v2-migration`, as [Mutation tests](#mutation-tests) describes. Fails when the tests detect fewer than 90% of the mutants that ran. |
 | `dependency-review` | Pull requests only: fails when the pull request adds a dependency with a known vulnerability of high or critical severity; see [Secret scan and dependency review](#secret-scan-and-dependency-review). |
 | `api-surface` | Pull requests only: checks that `MIGRATION.md` covers the v1 API while the base is v1, and otherwise fails on a breaking change to the API without the `breaking` label; see [Public surface and migration](#public-surface-and-migration). |
@@ -692,12 +693,13 @@ requires: it fails unless every job it needs succeeded, or was not selected for 
 | `e2e-latest` | When `e2e` runs: the same scenarios with the candidate release of the container PDP, pinned by digest, and its spec compared with the snapshot of the pinned image. Advisory: it never fails CI. See [Against Permit](#against-permit). |
 | `e2e-cloudpdp` | When `e2e` runs: the scenarios of the cloud PDP's leg, against the cloud PDP. Advisory: it never fails CI. See [Against Permit](#against-permit). |
 | `CI` | Decides the result with `.github/scripts/ci-aggregate.sh`. |
-| `notify-gate-failure` | After `CI`, when it failed on a push to `master` or in a release: on `master`, posts one line to Slack; in a release, which passes no webhook to the CI it calls, it only warns, and the `notify-failure` job of `release.yml` posts the failure. `CI` does not need it. |
+| `notify-gate-failure` | After `CI`, on a push to `master` when `CI` did not pass, the run cancelled included: posts to Slack that `CI` failed, was cancelled or did not run, with `.github/scripts/ci-failure-slack.ts`; see [Slack messages](#slack-messages). A release skips it, and the `notify-failure` job of `release.yml` posts the failure. `CI` does not need it. |
 
 Which jobs a run selects depends on its mode:
 
 - A pull request into any branch and a push to `master` run the pull request checks: `prek`,
-  `test`, `crossbuild`, `consumer`, `docs`, `zipcheck`, `api-coverage`, `vuln` and `secrets`. A
+  `test`, `crossbuild`, `consumer`, `docs`, `zipcheck`, `api-coverage`, `vuln`, `secrets` and
+  `slack-scripts`. A
   pull request runs `mutation`, `dependency-review`, `api-surface` and `release-dryrun` too, and a
   push to `master` runs `bench`, `e2e`, `e2e-latest` and `e2e-cloudpdp`.
 - A manual run (`workflow_dispatch`) takes a mode: `pr` runs the pull request checks, `weekly` the
@@ -746,8 +748,9 @@ that. Give the job the
 
 A job that needs `CI` runs after it, so `CI` does not need it; only `notify-gate-failure` does,
 and its `if:` is
-`failure() && ((!inputs.mode && github.event_name == 'push') || inputs.mode == 'release')`. A
-scheduled job posts its own result, and a failed scheduled run is red in Actions.
+`always() && !inputs.mode && github.event_name == 'push' && needs.ci.result != 'success'`,
+so that it posts after a cancelled run too. A scheduled job posts its own result, and a failed
+scheduled run is red in Actions; `release.yml` posts the failure of a release.
 
 When you add or remove a git hook, change `EXPECTED_HOOKS`.
 
@@ -1070,9 +1073,10 @@ post names the owner and the day, 7 days on, by which a pull request must fix it
 | `mutation (weekly)` | Mondays, and in the mode `weekly` | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 | `spec-drift` | Mondays, and in the mode `weekly` | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 | `bench` | A push to `master`, Mondays and the mode `weekly`, when the benchmarks regressed or their report did not complete | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
-| `notify-gate-failure` | After `CI`, when it failed on a push to `master`, such as when `e2e` failed; in a release, the `notify-failure` job of `release.yml` posts the failure instead | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
+| `notify-gate-failure` | After `CI`, when it did not pass on a push to `master`, such as when `e2e` failed or the run was cancelled; in a release, the `notify-failure` job of `release.yml` posts the failure instead | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 
-Each post starts with one line, `<repo> <check>: <result>. <details>. <run URL>`, which
+`notify-gate-failure` posts with a Slack script, as [Slack messages](#slack-messages) says. Each
+other post starts with one line, `<repo> <check>: <result>. <details>. <run URL>`, which
 `tools/cmd/notify` writes and posts; the security scan and the digest put their report under it,
 and the weekly mutation tests give each module's efficacy and count of mutants that lived as the
 details. notify escapes the line for Slack, and does not follow a redirect or print the webhook.
@@ -1187,6 +1191,43 @@ SLACK_WEBHOOK_URL=... bin/notify -channel ops -repo permitio/permit-golang -chec
 `SLACK_WEBHOOK_URL`; `-body <file>` adds a report that its writer escaped for Slack. notify exits
 0 when Slack accepted the post or the webhook is not set, 1 when the post failed, and 2 when its
 command line or body is wrong. `go -C tools doc ./cmd/notify` describes it.
+
+### Slack messages
+
+The scripts in `.github/scripts` whose names end in `-slack.ts` word and post Slack messages: for
+now `ci-failure-slack.ts`, which `notify-gate-failure` runs. Each reads its inputs from its step's
+environment and builds its message with `slack.ts`, which escapes every value from the run, such as
+a branch name, so that it can neither ping, link nor format itself, checks the message with
+`validatePayload`, and posts it to the webhook that its secret holds, only when that is an
+`https://hooks.slack.com/services/` URL. A script exits 0 when it posted, had nothing to post, or
+found no webhook on a fork or a pull request, which it says in a notice; 1 when Slack refused the
+post, the webhook is not such a URL, or it is not set on `permitio/permit-golang`; and 2 when an
+input is missing or invalid, or the message is not valid Block Kit.
+
+The step that runs the script has the id `post`, and resumes workflow commands before it starts
+Node, as the script prints notices and errors of its own. The last step of each job that posts,
+`Post that the run failed`, posts that the run failed when that step did not succeed, with bash,
+jq and curl alone, so that it needs nothing from the checkout. Its bash is the same in every job
+that posts; cicheck checks that, and the other rules of these jobs.
+
+Node runs the scripts as they are, stripping their types; `.nvmrc` names its version. Only the
+type check needs packages: TypeScript and the types of Node, at the exact versions of
+`.github/scripts/package.json` and `pnpm-lock.yaml`. `pnpm-workspace.yaml` takes only releases at
+least 7 days old and runs no install scripts, and corepack runs the pnpm that `package.json` pins,
+checked against its hash. Run the checks of the `slack-scripts` job from `.github/scripts`:
+
+```sh
+corepack enable pnpm
+pnpm install --frozen-lockfile
+pnpm exec tsc -p .
+node --test ./*.test.ts
+```
+
+`slack-format.test.ts` checks each message against its preview, one JSON file per message and
+case in `.github/scripts/testdata/slack-previews`. After you change a message, run
+`node slack-previews.ts`, which writes the previews again and prints a link to each in Slack's
+Block Kit Builder, and commit the previews with the change. `run-failed-step.test.ts` runs the
+last step of each job that posts, and needs bash, jq and yq (mikefarah v4).
 
 ## Spec snapshots
 
@@ -1976,6 +2017,7 @@ into `master`:
 | `gomod` in `/skills/permit-golang-v2-migration` | The requirements in `skills/permit-golang-v2-migration/go.mod`: none, as the scanner uses only the standard library, so nothing until it requires a module. | `deps-dev` | `minor-and-patch`, `security` |
 | `github-actions` in `/` | The actions in `.github/workflows`, pinned to commit SHAs with version comments. | `deps-dev` | `tooling`, `security` |
 | `pre-commit` in `/` | The hooks in `.pre-commit-config.yaml`, pinned to commit SHAs with `# frozen:` comments. | `deps-dev` | `tooling` |
+| `npm` in `/.github/scripts` | The packages of the type check of the Slack scripts, in `.github/scripts/package.json` and `pnpm-lock.yaml`, at exact versions, but `@types/node`, which moves by hand with the Node version of `.nvmrc`; see [Slack messages](#slack-messages). | `deps-dev` | `tooling`, `security` |
 
 - A new version gets a pull request only once it is at least 7 days old (the cooldown), and a new
   major version of a Go module once it is 14 days old. A group takes the minor and patch updates
@@ -1988,7 +2030,8 @@ into `master`:
   does not move it or the `toolchain` line to new Go releases, and does not read
   `tools/binaries.lock`. Move the `toolchain` line and `tools/binaries.lock` by hand to the
   newest release that is at least 7 days old; the weekly [digest](#scheduled-scans-and-alerts)
-  reports newer releases. A dependency update whose new version needs a newer Go raises
+  reports newer releases. Move `.nvmrc` and `@types/node` in `.github/scripts/package.json` the
+  same way, together, and run `pnpm install` in `.github/scripts` to update its lock. A dependency update whose new version needs a newer Go raises
   the `go` line: the Go 1.26.0 test leg then fails, and the pull request is not merged as it is.
 - `consumer/go.sum` records the sums of the SDK's requirements too, and Dependabot does not update
   it with the root module's. On a pull request that changes the root's requirements, run
@@ -2393,7 +2436,7 @@ Its jobs run in order, and each stops the release when it fails, except `gates`,
 | `draft` | Builds the module zip of the commit for the tag with `zipcheck -version -out`, which checks it and prints its `h1:` hash; writes the notes from the version's section of `CHANGELOG.md`, and `SHA256SUMS` of the zip and of the SBOM and the vulnerability report that `coverage` wrote; attests with `actions/attest` the build provenance of the zip and the SBOM, and the SBOM of the zip; and creates a draft release at the commit with these assets, through `.github/scripts/release-github.sh draft`. An attestation that fails fails `draft`, so `publish` never runs and nothing is public. A draft creates no tag, and its assets can be checked before publishing locks them. |
 | `publish` | Publishes the draft with the token of the release GitHub App, through `release-github.sh publish`, which creates the tag at the commit: a release candidate as a prerelease that is never the latest release, any other version as the latest. |
 | `verify` | Checks the version as an application gets it, through `.github/scripts/release-verify.sh`; checks the build provenance and the SBOM attestations of the release's zip with `gh attestation verify`, as a user does but by the exact signer identity, `release.yml` at `refs/heads/master`, and for the run's commit; and posts the result to Slack: a version that does not verify, which must be retracted, or a check that did not run, such as when `sum.golang.org` does not answer, after which the `verify` job is run again. The tag watchdog checks a v2 tag by the provenance attestation of its zip; see [Tags created by hand](#tags-created-by-hand). |
-| `notify-failure` | When a job before `verify` failed, `coverage` on a failure of `CI` or the `e2e` job included: posts the failure to Slack, which the `notify-gate-failure` job of the called CI, without a webhook, does not. |
+| `notify-failure` | When a job before `verify` failed, `coverage` on a failure of `CI` or the `e2e` job included: posts the failure to Slack, which the `notify-gate-failure` job of the called CI, which runs on a push only, does not. |
 
 The workflow reads these settings by name: the `release` environment, which deploys only from
 the branch `master`, so `draft` and `publish` run from no other ref, and whose reviewers,

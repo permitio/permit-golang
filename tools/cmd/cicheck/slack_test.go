@@ -1,0 +1,335 @@
+package main
+
+import (
+	"strings"
+	"testing"
+)
+
+// slackJob is a job that posts to Slack with a script of .github/scripts, as the CI workflow's
+// notify-gate-failure does: every step under always(), slackPost with the id post, and fallback,
+// the step that posts that the run failed, last, whose bash has more than maxRunLines lines and
+// no stop-commands lines.
+const (
+	slackPostRun = "        run: |\n" +
+		"          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \\n')\n" +
+		"          echo \"::stop-commands::$token\"\n" +
+		"          trap 'echo \"::$token::\"' EXIT\n" +
+		"          echo \"::$token::\"\n          trap - EXIT\n" +
+		"          node .github/scripts/ci-failure-slack.ts\n"
+	slackPost = "      - name: Post the failure to Slack\n        id: post\n" +
+		"        if: ${{ always() }}\n        env:\n" +
+		"          PERMITIO_RND_SLACK_WEBHOOK_URL:" +
+		" ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}\n" +
+		slackPostRun
+	fallbackIf  = "        if: ${{ always() && steps.post.outcome != 'success' }}\n"
+	fallbackRun = "        run: |\n          set -euo pipefail\n" +
+		"          echo 1\n          echo 2\n          echo 3\n          echo 4\n" +
+		"          echo 5\n          echo 6\n          echo 7\n          echo 8\n          echo 9\n"
+	fallback = "      - name: Post that the run failed\n" + fallbackIf + "        env:\n" +
+		"          WEBHOOK: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}\n" +
+		"          SECRET_NAME: PERMITIO_RND_SLACK_WEBHOOK_URL\n" + fallbackRun
+	slackCheckout = "      - name: Checkout\n        if: ${{ always() }}\n" +
+		"        uses: actions/checkout@" + checkoutSHA + "  # v7.0.1\n" +
+		"        with:\n          persist-credentials: false\n"
+	slackNeeds = "    needs: ci\n" +
+		"    if: always() && !inputs.mode && github.event_name == 'push' && " +
+		"needs.ci.result != 'success'\n"
+	slackJob = "  notify:\n" + slackNeeds +
+		"    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n" +
+		slackCheckout + slackPost + fallback
+	slackScript = ".github/scripts/ci-failure-slack.ts"
+)
+
+// withSlackJob returns the changes that add slackJob, with from replaced by to, to the CI
+// workflow, and the Slack script it runs to the scripts.
+func withSlackJob(from, to string) []change {
+	return []change{
+		{file: ciYML, to: validWorkflow + strings.Replace(slackJob, from, to, 1)},
+		{file: slackScript, to: "process.exitCode = 0;\n"},
+	}
+}
+
+// TestCheckSlackPosts checks the rules for a job that posts to Slack with a script of
+// .github/scripts, and for its last step, which posts that the run failed when the script did
+// not post.
+func TestCheckSlackPosts(t *testing.T) {
+	const (
+		release    = ".github/workflows/release.yml"
+		goNotify   = "          \"$RUNNER_TEMP/notify\" -channel ops -result PASS\n"
+		slackNotes = "on: push\njobs:\n  verify:\n    runs-on: ubuntu-24.04\n" +
+			"    timeout-minutes: 5\n    steps:\n"
+	)
+	tests := []checkCase{
+		{
+			name: "a job that posts to Slack with a script", changes: withSlackJob("", ""),
+			wantExit: exitPassed,
+			wantStdout: []string{
+				"cicheck: checked 1 workflows, 4 jobs, 9 steps and 3 scripts\ncicheck: PASS\n",
+			},
+		},
+		{
+			name: "a step that posts with the Slack action",
+			changes: withSlackJob(slackCheckout, slackCheckout+
+				"      - if: ${{ always() }}\n        uses: slackapi/slack-github-action@"+
+				checkoutSHA+"  # v3.0.1\n"),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"posts with slackapi/slack-github-action; post through a .github/scripts " +
+					"*-slack.ts script instead",
+			},
+		},
+		{
+			name: "a Slack script's step with continue-on-error",
+			changes: withSlackJob("        id: post\n",
+				"        id: post\n        continue-on-error: true\n"),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: .github/workflows/ci.yml:86: the step runs a Slack script with " +
+					"continue-on-error, which would turn a post that Slack refused into a pass\n",
+			},
+		},
+		{
+			name: "a job that posts to Slack with continue-on-error",
+			changes: withSlackJob("    timeout-minutes: 5\n",
+				"    timeout-minutes: 5\n    continue-on-error: true\n"),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: .github/workflows/ci.yml:75: job notify runs a Slack script with " +
+					"continue-on-error, which would turn a post that Slack refused into a pass\n",
+			},
+		},
+		{
+			name: "a job that posts to Slack after CI without always()",
+			changes: withSlackJob("    if: always() && !inputs.mode",
+				"    if: failure() && !inputs.mode"),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: .github/workflows/ci.yml:75: job notify posts to Slack after the jobs " +
+					"it needs, so its if: must start with always(), to post after a cancelled " +
+					"run too\n",
+			},
+		},
+		{
+			name:     "a Slack script's step without the id post",
+			changes:  withSlackJob("        id: post\n", "        id: slack\n"),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: .github/workflows/ci.yml:75: job notify runs a Slack script in a step " +
+					"without the id post; give that step id: post, which its last step reads\n",
+			},
+		},
+		{
+			name: "a job with two steps that run a Slack script",
+			changes: withSlackJob(slackPost, slackPost+strings.Replace(slackPost,
+				"        id: post\n", "", 1)),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: .github/workflows/ci.yml:75: job notify runs a Slack script in 2 " +
+					"steps; post from one step, with the id post\n",
+			},
+		},
+		{
+			name:     "a job that posts to Slack without the step that posts that the run failed",
+			changes:  withSlackJob(fallback, ""),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: .github/workflows/ci.yml:75: job notify posts to Slack, so its last " +
+					"step must be \"Post that the run failed\", which posts when the script did " +
+					"not\n",
+			},
+		},
+		{
+			name:     "a step after the one that posts that the run failed",
+			changes:  withSlackJob(fallbackRun, fallbackRun+slackCheckout),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"job notify posts to Slack, so its last step must be \"Post that the run failed\"",
+			},
+		},
+		{
+			name: "the step that posts that the run failed with another if:",
+			changes: withSlackJob(fallbackIf,
+				"        if: ${{ always() && steps.post.outcome == 'failure' }}\n"),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: .github/workflows/ci.yml:98: \"Post that the run failed\" needs the " +
+					"if: ${{ always() && steps.post.outcome != 'success' }}, so it posts " +
+					"whenever the script's post did not succeed\n",
+			},
+		},
+		{
+			name: "the step that posts that the run failed with continue-on-error",
+			changes: withSlackJob(fallbackIf,
+				fallbackIf+"        continue-on-error: true\n"),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: .github/workflows/ci.yml:98: \"Post that the run failed\" has " +
+					"continue-on-error, which would turn a post that Slack refused into a pass\n",
+			},
+		},
+		{
+			name: "the step that posts that the run failed runs a script of .github",
+			changes: withSlackJob("          set -euo pipefail\n",
+				"          set -euo pipefail\n          .github/scripts/wrap.sh\n"),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: .github/workflows/ci.yml:98: \"Post that the run failed\" reads " +
+					".github/ or uses an action; it must need nothing that the checkout brings, " +
+					"as it posts when the checkout failed too\n",
+			},
+		},
+		{
+			name: "the step that posts that the run failed uses an action",
+			changes: withSlackJob(fallbackIf, fallbackIf+
+				"        uses: actions/checkout@"+checkoutSHA+"  # v7.0.1\n"),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"\"Post that the run failed\" reads .github/ or uses an action",
+			},
+		},
+		{
+			name: "two steps that post that the run failed with different bash",
+			changes: append(withSlackJob("", ""), change{
+				file: release,
+				to: "on: push\njobs:\n" + strings.Replace(
+					strings.Replace(slackJob, slackNeeds, "", 1),
+					"          echo 1\n", "          echo 0\n", 1),
+			}),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: .github/workflows/release.yml:24: the bash of \"Post that the run " +
+					"failed\" differs from that of .github/workflows/ci.yml, job notify; keep " +
+					"one bash in every copy, which run-failed-step.test.ts runs\n",
+			},
+		},
+		{
+			name: "the step that posts that the run failed with another webhook than the post",
+			changes: withSlackJob(
+				"          WEBHOOK: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}\n",
+				"          WEBHOOK: ${{ secrets.PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL }}\n"),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: .github/workflows/ci.yml:98: \"Post that the run failed\" must post " +
+					"to the webhook of the script's post: its WEBHOOK, and the post's " +
+					"PERMITIO_RND_SLACK_WEBHOOK_URL, must both be " +
+					"${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}\n",
+			},
+		},
+		{
+			name: "the step that posts that the run failed names another secret",
+			changes: withSlackJob("          SECRET_NAME: PERMITIO_RND_SLACK_WEBHOOK_URL\n",
+				"          SECRET_NAME: OTHER_WEBHOOK\n"),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: .github/workflows/ci.yml:98: \"Post that the run failed\" sets " +
+					"SECRET_NAME to \"OTHER_WEBHOOK\"; name " + rndWebhook + " or " +
+					securityWebhook + "\n",
+			},
+		},
+		{
+			name: "a step of a job that posts to Slack without always()",
+			changes: withSlackJob("      - name: Checkout\n        if: ${{ always() }}\n",
+				"      - name: Checkout\n        if: success()\n"),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: .github/workflows/ci.yml:81: the steps of a job that posts to Slack " +
+					"need an if: that starts with always(), such as ${{ always() }}, so the post " +
+					"runs whatever came before\n",
+			},
+		},
+		{
+			name: "a step of a job that posts to Slack with always() after another function",
+			changes: withSlackJob("      - name: Checkout\n        if: ${{ always() }}\n",
+				"      - name: Checkout\n        if: ${{ failure() && always() }}\n"),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: .github/workflows/ci.yml:81: the steps of a job that posts to Slack",
+			},
+		},
+		{
+			name:     "a Slack script that does not exist",
+			changes:  withSlackJob("ci-failure-slack.ts", "ci-failures-slack.ts"),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: .github/workflows/ci.yml:86: the step runs " +
+					".github/scripts/ci-failures-slack.ts, which does not exist\n",
+			},
+		},
+		{
+			name: "a second Slack script in the step that does not exist",
+			changes: withSlackJob("          node .github/scripts/ci-failure-slack.ts\n",
+				"          node .github/scripts/ci-failure-slack.ts\n"+
+					"          node .github/scripts/bench-slack.ts\n"),
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"cicheck: .github/workflows/ci.yml:86: the step runs " +
+					".github/scripts/bench-slack.ts, which does not exist\n",
+			},
+		},
+		{
+			name: "a job that posts to Slack and needs no job, with an if: without always()",
+			changes: append(withSlackJob("", ""), change{
+				file: release,
+				to: "on: push\njobs:\n" + strings.Replace(slackJob, slackNeeds,
+					"    if: github.event_name == 'push'\n", 1),
+			}),
+			wantExit: exitPassed,
+		},
+		{
+			name: "a step named like the last step of a Slack post outside a job that posts",
+			changes: []change{inCI("          go test ./...\n  weekly:\n",
+				"          go test ./...\n"+fallback+"  weekly:\n")},
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"a step under if: always() runs neither a cleanup nor a Slack post",
+				notWrappedMessage,
+			},
+		},
+		{
+			name: "a step under always() that posts with notify, which goNotifySteps does not name",
+			changes: []change{inCI("          go test ./...\n  weekly:\n",
+				"          go test ./...\n"+alwaysSlackStep+"  weekly:\n")},
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"a step under if: always() runs neither a cleanup nor a Slack post",
+			},
+		},
+		{
+			name: "a run block over eight command lines that posts with notify, unnamed",
+			changes: []change{inCI("          go test ./...\n  weekly:\n",
+				"          go test ./...\n"+longRunStep(8)+goNotify+"  weekly:\n")},
+			wantExit: exitFailed,
+			wantStdout: []string{
+				"run: has 9 command lines after its stop lines, more than 8",
+			},
+		},
+		{
+			name: "a step that goNotifySteps names, under always() and over eight lines",
+			changes: []change{{
+				file: release,
+				to: slackNotes + strings.Replace(alwaysSlackStep, goNotify,
+					strings.Repeat("          true\n", 8)+goNotify, 1),
+			}},
+			wantExit: exitPassed,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			workflows := writeRepository(t, withChanges(t, tt.changes))
+
+			exit, stdout, _ := runCicheck(t, "-workflows", workflows)
+
+			if exit != tt.wantExit {
+				t.Errorf("exit = %d, want %d; stdout:\n%s", exit, tt.wantExit, stdout)
+			}
+			for _, want := range tt.wantStdout {
+				if !strings.Contains(stdout, want) {
+					t.Errorf("stdout does not contain %q:\n%s", want, stdout)
+				}
+			}
+		})
+	}
+}
+
+// notWrappedMessage is the start of the finding for a run: that does not stop workflow commands.
+const notWrappedMessage = "run: does not start with the three lines that stop workflow commands"

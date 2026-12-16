@@ -12,8 +12,8 @@
 #   release that is at least 7 days old; a weekly digest reports newer releases. A dependency
 #   update whose new version needs a newer Go does raise the go line; in the root module the Go
 #   1.26.0 test leg then fails, and such a pull request is not merged as it is.
-# - No versioning-strategy: Dependabot supports it only for other ecosystems. A go.mod requirement
-#   is a minimum, and a gomod update always raises it.
+# - No versioning-strategy: a go.mod requirement is a minimum, which a gomod update always raises,
+#   and npm's default keeps the exact versions of .github/scripts/package.json exact.
 # - No labels: Dependabot applies its default labels, dependencies and one for the ecosystem, and
 #   creates them when the repository does not have them.
 # - An ignore entry needs a comment that says why, and when it can go.
@@ -188,3 +188,33 @@ updates:
         applies-to: version-updates
         patterns: ["*"]
         update-types: [minor, patch]
+
+  # The packages of the type check of the Slack scripts, in .github/scripts/package.json:
+  # TypeScript and the types of Node, at exact versions. The npm ecosystem covers pnpm, and
+  # updates package.json and pnpm-lock.yaml together. A security update can take a version
+  # younger than the minimumReleaseAge of .github/scripts/pnpm-workspace.yaml, which pnpm
+  # install then refuses until the version is 7 days old.
+  - package-ecosystem: npm
+    directory: /.github/scripts
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+    open-pull-requests-limit: 5
+    ignore:
+      # The types of Node follow the Node version of .nvmrc, which Dependabot does not read, and
+      # move with it by hand. Dependabot's message would also name @types/node, an @ that the
+      # commit message check rejects as a handle. This stays while .nvmrc names the version.
+      - dependency-name: "@types/node"
+    commit-message:
+      prefix: deps-dev
+    groups:
+      tooling:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+      security:
+        applies-to: security-updates
+        patterns: ["*"]

@@ -29,6 +29,9 @@ _testmain.go
 /bin/
 coverage.out
 
+# The type check's packages of the Slack scripts (.github/scripts/package.json)
+node_modules/
+
 # Secrets
 .env*
 !.env.example

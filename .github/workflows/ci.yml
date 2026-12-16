@@ -454,6 +454,54 @@ jobs:
         if: inputs.mode == 'release'
         run: .github/scripts/gitleaks-range.sh --since-last-tag HEAD
 
+  # The type check and the tests of the Slack scripts, .github/scripts/*.ts, which word and post
+  # the Slack messages of the workflows, and slack-format.test.ts, which checks each message
+  # against its preview in .github/scripts/testdata/slack-previews. The workflows run the scripts
+  # with Node alone; the type check's TypeScript and Node types come from
+  # .github/scripts/pnpm-lock.yaml, installed with a frozen lockfile and no install scripts
+  # (.github/scripts/pnpm-workspace.yaml), and corepack runs the pnpm that package.json pins,
+  # checked against its hash. run-failed-step.test.ts runs the last step of each job that posts
+  # with the bash, jq and yq of the runner, and a stand-in curl.
+  slack-scripts:
+    name: Slack Script Tests
+    if: >-
+      (!inputs.mode && (github.event_name == 'pull_request' || github.event_name == 'push'))
+      || inputs.mode == 'pr' || inputs.mode == 'release'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: .github/scripts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Install the type check's packages
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          corepack enable pnpm
+          pnpm install --frozen-lockfile
+      - name: Check the types
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          pnpm exec tsc -p .
+      - name: Run the tests
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          node --test ./*.test.ts
+
   # On a pull request only: mutation tests of the Go lines that changed in both modules, in
   # tools/upgrade and in skills/permit-golang-v2-migration, the module of the migration skill's
   # scanner, with tools/cmd/mutationgate and the gremlins that tools/binaries.lock pins. The
@@ -682,7 +730,7 @@ jobs:
   # Weekly, mutation tests of every Go file of both modules, of tools/upgrade and of
   # skills/permit-golang-v2-migration, with the limits of the mutation job and no threshold or
   # budget: it reports the efficacy in the job summary, posts each module's efficacy and count of
-  # mutants that lived to the ops channel, and fails only when the run does not complete or its
+  # mutants that lived to the R&D channel, and fails only when the run does not complete or its
   # result cannot be posted.
   mutation-weekly:
     name: mutation (weekly)
@@ -722,11 +770,11 @@ jobs:
             -gremlins bin/gremlins -workers 2 -timeout-coefficient 5 -cap 3m -memory-mib 4096 \
             -summary "$GITHUB_STEP_SUMMARY" . tools tools/upgrade \
             skills/permit-golang-v2-migration | tee "$RUNNER_TEMP/mutation.txt"
-      # notify posts one line to the ops channel, SLACK_WEBHOOK_URL: each module's efficacy and
-      # count of mutants that lived, or that the run did not complete; without the webhook it
-      # warns and posts nothing. mutationgate prints "### Mutation tests: `<dir>` (<module>)" for
-      # each module, then "**<verdict>**: The tests detected <D> of the <N> mutants that ran:
-      # <efficacy>%, ...". The step fails when it finds no efficacy.
+      # notify posts one line to the R&D channel, PERMITIO_RND_SLACK_WEBHOOK_URL: each module's
+      # efficacy and count of mutants that lived, or that the run did not complete; without the
+      # webhook it warns and posts nothing. mutationgate prints "### Mutation tests: `<dir>`
+      # (<module>)" for each module, then "**<verdict>**: The tests detected <D> of the <N> mutants
+      # that ran: <efficacy>%, ...". The step fails when it finds no efficacy.
       - name: Post the result
         if: always()
         env:
@@ -844,13 +892,13 @@ jobs:
   # published specs, pre-fixes and canonicalizes them, and compares them with the snapshots in
   # tools/specs, and Docker Hub's latest permitio/pdp-v2 with the image the container PDP's
   # snapshot was taken from. The live snapshots are uploaded as the spec-snapshots artifact, and
-  # the drift tests of tools/drift check the models against them. The result goes to the ops
-  # channel, SLACK_WEBHOOK_URL: on drift with the owner and the day by which a pull request must
-  # refresh tools/specs, or fix the models, "did not complete" when specsnap exits 2, and "did
-  # not run" when a drift test prints DID NOT RUN, such as for a schema keyword that tools/drift
-  # does not implement. The job fails on drift, when the models do not match the live specs, and
-  # when a check did not complete. specsnap prints its verdict as its last line: PASS, FAIL or
-  # DID NOT RUN, a colon and what it found.
+  # the drift tests of tools/drift check the models against them. The result goes to the R&D
+  # channel, PERMITIO_RND_SLACK_WEBHOOK_URL: on drift with the owner and the day by which a pull
+  # request must refresh tools/specs, or fix the models, "did not complete" when specsnap exits 2,
+  # and "did not run" when a drift test prints DID NOT RUN, such as for a schema keyword that
+  # tools/drift does not implement. The job fails on drift, when the models do not match the live
+  # specs, and when a check did not complete. specsnap prints its verdict as its last line: PASS,
+  # FAIL or DID NOT RUN, a colon and what it found.
   spec-drift:
     name: spec-drift
     if: (!inputs.mode && github.event.schedule == '41 6 * * 1') || inputs.mode == 'weekly'
@@ -998,19 +1046,19 @@ jobs:
             -run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           [[ $result == PASS ]]
 
-  # On a push to master, weekly and in the mode weekly: runs the benchmarks of the decision
-  # calls, 6 times each, offline, and compares the output with the previous result through
+  # On a push to master, weekly and in the mode weekly: runs the benchmarks of the decision calls,
+  # 6 times each, offline, and compares the output with the previous result through
   # tools/cmd/benchreport, which writes its report to the job summary. The output is kept as the
-  # artifact bench-<Go version>, such as bench-go1.27.1, since allocs/op depends on the Go
-  # version: the first run on a new one has no previous result. The previous result is the
-  # artifact of the same name of the newest earlier run of this repository's master that has
-  # one, as the artifacts API lists them; a run uploads it only after benchreport accepted it.
-  # Without one, such as once the artifacts expired, the report says so and the job passes. A
-  # median over 20% higher in ns/op or allocs/op is posted to the ops channel, SLACK_WEBHOOK_URL,
-  # and the job passes: it reports, and does not gate. The job fails when the benchmarks or the
-  # report did not complete, which is posted too, or the result cannot be uploaded or posted. It
-  # is in ADVISORY_JOBS, so CI only warns when it fails; that is why it may run on a push, which
-  # no pull request checks first. Reading another run's artifacts needs actions: read.
+  # artifact bench-<Go version>, such as bench-go1.27.1, since allocs/op depends on the Go version:
+  # the first run on a new one has no previous result. The previous result is the artifact of the
+  # same name of the newest earlier run of this repository's master that has one, as the artifacts
+  # API lists them; a run uploads it only after benchreport accepted it. Without one, such as once
+  # the artifacts expired, the report says so and the job passes. A median over 20% higher in ns/op
+  # or allocs/op is posted to the R&D channel, PERMITIO_RND_SLACK_WEBHOOK_URL, and the job passes:
+  # it reports, and does not gate. The job fails when the benchmarks or the report did not
+  # complete, which is posted too, or the result cannot be uploaded or posted. It is in
+  # ADVISORY_JOBS, so CI only warns when it fails; that is why it may run on a push, which no pull
+  # request checks first. Reading another run's artifacts needs actions: read.
   bench:
     name: bench
     if: >-
@@ -1086,9 +1134,10 @@ jobs:
           path: ${{ runner.temp }}/bench/bench.txt
           if-no-files-found: error
           overwrite: true
-      # notify posts one line to the ops channel, SLACK_WEBHOOK_URL: the regressions that
-      # benchreport's verdict lists, or that the benchmarks or the report did not complete; without
-      # the webhook it warns and posts nothing. A report without a regression posts nothing.
+      # notify posts one line to the R&D channel, PERMITIO_RND_SLACK_WEBHOOK_URL: the regressions
+      # that benchreport's verdict lists, or that the benchmarks or the report did not complete;
+      # without the webhook it warns and posts nothing. A report without a regression posts
+      # nothing.
       - name: Post the result
         if: always()
         env:
@@ -1449,6 +1498,7 @@ jobs:
       - api-coverage
       - vuln
       - secrets
+      - slack-scripts
       - mutation
       - dependency-review
       - api-surface
@@ -1477,7 +1527,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           INPUT_MODE: ${{ inputs.mode }}
           SCHEDULE: ${{ github.event.schedule }}
-          EXPECTED_JOBS: 23
+          EXPECTED_JOBS: 24
           PULL_REQUEST_JOBS: mutation dependency-review api-surface release-dryrun
           SCHEDULED_JOBS: >-
             prek-upstream:weekly mutation-weekly:weekly security-scan:security
@@ -1486,42 +1536,135 @@ jobs:
           ADVISORY_JOBS: bench e2e-latest e2e-cloudpdp
         run: .github/scripts/ci-aggregate.sh
 
-  # After CI, when CI failed on a push to master or in a release. On master it posts one line to
-  # the ops channel, SLACK_WEBHOOK_URL, that names the check and links the run. A release passes
-  # the CI it calls only the key of the end-to-end jobs, no webhook, so here notify only warns
-  # that it has no webhook, and the notify-failure job of release.yml posts the failure. A pull
-  # request, a scheduled run and a manual run post nothing here; each scheduled job posts its own
-  # result, and a failed scheduled run is red in Actions. This job needs CI, so CI does not need
-  # it, and a pull request never runs it or reads its secret.
+  # After CI, on a push to master when CI did not pass: .github/scripts/ci-failure-slack.ts posts
+  # to the R&D channel, PERMITIO_RND_SLACK_WEBHOOK_URL, that CI failed, was cancelled or did not
+  # run, with the run's link. A pull request, a scheduled run, a manual run and a release post
+  # nothing here: each scheduled job posts its own result, a failed scheduled run is red in
+  # Actions, and release.yml posts the release's. The job runs whatever CI's result, a cancelled
+  # run included, so each step's if: starts with always(); when the post does not succeed, the
+  # last step posts that the run failed. A post that Slack refuses fails the job, and so does a
+  # missing webhook on permitio/permit-golang. This job needs CI, so CI does not need it, and a
+  # pull request never runs it or reads its secret.
   notify-gate-failure:
     name: notify-gate-failure
     needs: ci
-    if: >-
-      failure() && ((!inputs.mode && github.event_name == 'push') ||
-      inputs.mode == 'release')
+    if: always() && !inputs.mode && github.event_name == 'push' && needs.ci.result != 'success'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Checkout
+        if: ${{ always() }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7.0.0
+      # Node runs the script as it is; it needs no package (.github/scripts/slack.ts).
+      - name: Set up Node
+        if: ${{ always() }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
-          go-version-file: go.mod
-          cache: false
-      - name: Post the failure
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      # The script prints workflow commands of its own, its notices and errors, so the run
+      # resumes them before it starts the script, which prints no tool output.
+      - name: Post the failure to Slack
+        id: post
+        if: ${{ always() }}
         env:
-          SLACK_WEBHOOK_URL: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
-          MODE: ${{ inputs.mode || github.event_name }}
+          CI_RESULT: ${{ needs.ci.result }}
+          PERMITIO_RND_SLACK_WEBHOOK_URL: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
         run: |
           token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
           echo "::stop-commands::$token"
           trap 'echo "::$token::"' EXIT
-          go -C tools build -o "$RUNNER_TEMP/notify" ./cmd/notify
           echo "::$token::"
           trap - EXIT
-          "$RUNNER_TEMP/notify" -channel ops -repo "$GITHUB_REPOSITORY" -check CI -result FAIL \
-            -details "a job that CI needs did not succeed in a $MODE run of $GITHUB_REF_NAME" \
-            -run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          node .github/scripts/ci-failure-slack.ts
+      # The post above did not succeed: the checkout or Node failed, the script could not build
+      # or post the message, or the run was cancelled. This posts that the run failed, with its
+      # link, from this step alone, so it needs nothing the checkout brings. Every job that posts
+      # to Slack ends with this step, and its bash is the same in each: cicheck checks that, and
+      # .github/scripts/run-failed-step.test.ts runs each copy and checks what it posts with
+      # validatePayload. Like slack.ts, it posts only to an https://hooks.slack.com/services/
+      # URL, never prints it, fails without it on permitio/permit-golang, and logs a notice
+      # without it elsewhere. RESULT_OF and RESULT add how a job or step ended, in words, as
+      # ended() in slack.ts says it. It prints its own notices and errors, and no tool output,
+      # so it is the one run: that cicheck lets skip the lines that stop workflow commands.
+      - name: Post that the run failed
+        if: ${{ always() && steps.post.outcome != 'success' }}
+        shell: bash
+        env:
+          WEBHOOK: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
+          SECRET_NAME: PERMITIO_RND_SLACK_WEBHOOK_URL
+          TITLE: ":rotating_light: CI alert: the CI workflow failed"
+          DETAIL: >-
+            The CI run of ${{ github.repository }} (${{ github.ref_name }}) could not post its
+            result.
+          RESULT_OF: The CI job
+          RESULT: ${{ needs.ci.result }}
+        run: |
+          set -euo pipefail
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          webhook=""
+          read -r webhook <<<"${WEBHOOK}" || true
+          not_set="${SECRET_NAME} is not set, so Slack was not told that this run failed."
+          if [[ -z ${webhook} ]]; then
+            if [[ ${GITHUB_REPOSITORY} == "permitio/permit-golang" &&
+              ${GITHUB_EVENT_NAME} != pull_request* ]]; then
+              echo "::error title=Slack not configured::${not_set}"
+              exit 1
+            fi
+            echo "::notice title=Slack not configured::${not_set}"
+            exit 0
+          fi
+          if [[ ! ${webhook} =~ ^https://hooks\.slack\.com/services/[A-Za-z0-9_/-]+$ ]]; then
+            not_slack="${SECRET_NAME} is not an https://hooks.slack.com/services/ URL."
+            echo "::error title=Slack post failed::${not_slack}"
+            exit 1
+          fi
+          payload="${RUNNER_TEMP}/slack-run-failed.json"
+          detail=${DETAIL}
+          # RESULT_OF names a job or a step whose result, RESULT, the message gives in words.
+          if [[ -n ${RESULT_OF:-} ]]; then
+            case ${RESULT:-} in
+              success) ended="passed" ;;
+              failure) ended="failed" ;;
+              cancelled) ended="was cancelled" ;;
+              skipped) ended="did not run" ;;
+              *) ended="has no result" ;;
+            esac
+            detail="${detail} ${RESULT_OF} ${ended}."
+          fi
+          # DETAIL can hold a branch name. As escapeMrkdwn in slack.ts does, it is kept on one
+          # line, and can neither ping, link nor format itself. It is cut after escaping, to 1400
+          # characters, so it fits in Slack's 3000 even when each character is an emoji, which
+          # counts as two.
+          jq -n --arg title "${TITLE}" --arg detail "${detail}" --arg run "${run_url}" '
+            def inert:
+              gsub("[\t\n\r\u000b\u000c]+"; " ") | gsub("[[:cntrl:]]|\\p{Cf}"; "")
+              | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;")
+              | gsub("@(?<m>channel|here|everyone)"; "@" + ([8203] | implode) + .m; "i")
+              | gsub("`"; [8217] | implode) | gsub("\\*"; [8727] | implode)
+              | gsub("_"; [65343] | implode) | gsub("~"; [65374] | implode);
+            def fit:
+              if length > 1400 then (.[:1399] | sub("&[a-z]*$"; "")) + ([8230] | implode)
+              else . end;
+            {
+              text: $title,
+              blocks: [
+                {type: "header", text: {type: "plain_text", text: $title, emoji: true}},
+                {type: "section", text: {type: "mrkdwn", text: ($detail | inert | fit)}},
+                {type: "context", elements: [{type: "mrkdwn", text: "<\($run)|View the run>"}]}
+              ],
+              unfurl_links: false,
+              unfurl_media: false
+            }' >"${payload}"
+          if ! curl --silent --show-error --fail --proto '=https' --max-time 10 --retry 2 \
+            --header 'Content-Type: application/json' --data-binary "@${payload}" \
+            "${webhook}" >/dev/null; then
+            refused="Slack did not take the message that this run failed."
+            echo "::error title=Slack post failed::${refused} Check the ${SECRET_NAME} secret."
+            exit 1
+          fi
+          echo "Posted that the run failed to Slack."

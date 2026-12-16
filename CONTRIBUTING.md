@@ -1909,14 +1909,16 @@ the daily sweep picks only environments older than 6 hours. A failure of `e2e` o
 
 The job runs in the GitHub environment `integration`, which deploys from `master`, from pull
 requests (`refs/pull/*/merge`) and from `release/*` branches: a manual run from another branch fails
-before its first step. The jobs read the key from the organization secret
-`PERMITIO_SDK_CI_PROJECT_API_KEY`, which the organization shares with this repository, as
-`PERMIT_E2E_PROJECT_KEY`: a project-level API key of the CI project, one that can create, read and
-delete the project's environments and read their API keys. An environment-level key cannot;
-`e2e-env.sh` names the key level that is missing when the API answers 401 or 403. The lane has no
-organization-level key (`tools/e2e/keys.yaml`). The scripts read the project from the key's scope,
-so no setting names it. They and the tests read the URL of the API from `PERMIT_E2E_API_URL`, which
-`ci.yml` sets in its `env`, and have no default.
+before its first step. It has no required reviewers, no wait timer and no custom protection rule:
+every job that reads the key in it runs unattended, the daily sweep of `scratch-env-sweep.yml`
+included, and with one of those rules each would wait for an approval or fail. The jobs read the key
+from the organization secret `PERMITIO_SDK_CI_PROJECT_API_KEY`, which the organization shares with
+this repository, as `PERMIT_E2E_PROJECT_KEY`: a project-level API key of the CI project, one that
+can create, read and delete the project's environments and read their API keys. An environment-level
+key cannot; `e2e-env.sh` names the key level that is missing when the API answers 401 or 403. The
+lane has no organization-level key (`tools/e2e/keys.yaml`). The scripts read the project from the
+key's scope, so no setting names it. They and the tests read the URL of the API from
+`PERMIT_E2E_API_URL`, which `ci.yml` sets in its `env`, and have no default.
 
 A called workflow gets only the secrets that its caller passes, whatever their level, so
 `e2e-pr.yml` and the `gates` job of `release.yml` each pass `ci.yml` that one secret by name,

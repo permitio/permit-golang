@@ -9,6 +9,7 @@ import { after, before, describe, it } from "node:test";
 import {
   anyScanned,
   assess,
+  buildHistoryPayload,
   buildScanMessage,
   buildWhereSecretsPayload,
   checkEntries,
@@ -661,6 +662,30 @@ describe("buildWhereSecretsPayload", () => {
   });
 });
 
+describe("buildHistoryPayload", () => {
+  it("alerts on a history job that did not pass, and says what that leaves out", () => {
+    const payload = buildHistoryPayload(CONTEXT, "failure");
+    assert.ok(payload !== null);
+    validatePayload(payload);
+    assert.equal(
+      payload.text,
+      ":rotating_light: Security alert: the scan of the history of permitio/permit-golang " +
+        "(master) failed.",
+    );
+    const text = allText(payload);
+    includes(text, ":x: *The gitleaks-history job failed*, so its report of the whole history");
+    includes(text, "(CONTRIBUTING.md, Secret scan and dependency review)");
+    assert.match(
+      allText(buildHistoryPayload(CONTEXT, "cancelled")!),
+      /history of permitio\/permit-golang \(master\) was cancelled\n/,
+    );
+  });
+
+  it("posts nothing when the history job passed", () => {
+    assert.equal(buildHistoryPayload(CONTEXT, "success"), null);
+  });
+});
+
 describe("main", () => {
   const scanEnv = {
     ...RUNNER_ENV,
@@ -760,9 +785,31 @@ describe("main", () => {
     assert.equal(recorded.calls.length, 0);
   });
 
+  it("posts that the scan of the history did not pass, and fails on a bad result", async () => {
+    const env = { ...RUNNER_ENV, [SECRET_NAME]: WEBHOOK, SLACK_NOTICE: "gitleaks-history" };
+    const failed = recordingIo({ ...env, HISTORY_RESULT: "failure" });
+    assert.equal(await main(failed.io), 0);
+    assert.deepEqual(failed.recorded.lines, ["Posted the history scan alert to Slack."]);
+    assert.equal(failed.recorded.calls[0]?.url, WEBHOOK);
+
+    const passed = recordingIo({ ...env, HISTORY_RESULT: "success" });
+    assert.equal(await main(passed.io), 0);
+    assert.equal(passed.recorded.calls.length, 0);
+    assert.deepEqual(passed.recorded.lines, [
+      "The scan of the history passed, so nothing is posted.",
+    ]);
+
+    const unset = recordingIo(env);
+    assert.equal(await main(unset.io), 2);
+    assert.match(unset.recorded.lines[0] ?? "", /HISTORY_RESULT is not set/);
+  });
+
   it("fails on another SLACK_NOTICE", async () => {
     const { io, recorded } = recordingIo({ ...scanEnv, SLACK_NOTICE: "weekly" });
     assert.equal(await main(io), 2);
-    assert.match(recorded.lines[0] ?? "", /SLACK_NOTICE is not one of scan, where-secrets\./);
+    assert.match(
+      recorded.lines[0] ?? "",
+      /SLACK_NOTICE is not one of scan, where-secrets, gitleaks-history\./,
+    );
   });
 });

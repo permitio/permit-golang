@@ -1062,7 +1062,9 @@ the same schedule as the security scan. It writes gitleaks' SARIF report of the 
 with `.github/scripts/gitleaks-history-sarif.sh`, and uploads it to code scanning under the
 category `gitleaks-history`. gitleaks runs with `--redact`, and
 `.github/scripts/check-sarif-redacted.sh` fails the run before the upload when a result has a
-snippet that is not `REDACTED`, or a string shaped like a Permit API key. Code scanning shows each finding's file, line and commit to anyone
+snippet that is not `REDACTED`, or a string shaped like a Permit API key. When the scheduled scan
+does not pass, the workflow's `gitleaks-history-notify` job posts that to the security channel
+with `.github/scripts/security-slack.ts`. Code scanning shows each finding's file, line and commit to anyone
 who can read the security tab, which on this public repository is everyone; the security scan's
 log, job summary, artifact and outputs keep the locations of the findings private. Only the scheduled run uploads: a
 manual run checks the report and uploads nothing. The workflow is separate from `ci.yml`, since
@@ -1086,6 +1088,7 @@ post names the owner and the day, 7 days on, by which a pull request must fix it
 | --- | --- | --- |
 | `security-notify` | Mondays and Thursdays (`SECURITY_CRON`), and in a manual run with the mode `security`, after `security-scan` and `tag-watchdog`, unless every part ran and found nothing | `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` |
 | `security-scan` | When it fails: where each verified secret and new finding in the history is, from inside the job | `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` |
+| `gitleaks-history-notify` of `gitleaks-history.yml` | Mondays and Thursdays, after its scheduled `gitleaks-history` job, when that job did not pass, the run cancelled included | `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` |
 | `tag-watchdog-notify` of `tag-watchdog.yml` | A push of a tag `v*`, after its `tag-watchdog` job, when a tag was not published by the release rules or the check did not complete, the run cancelled included; in `ci.yml`, `security-notify` posts the watchdog's result | `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL` |
 | `mutation-weekly-notify` | After `mutation (weekly)`: Mondays, and in the mode `weekly` | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
 | `spec-drift-notify` | After `spec-drift`: Mondays, and in the mode `weekly` | `PERMITIO_RND_SLACK_WEBHOOK_URL` |
@@ -1247,7 +1250,7 @@ each from a job of `ci.yml` unless the table names another workflow:
 | `mutation-slack.ts` | `mutation-weekly-notify` | Each module's efficacy and count of mutants that lived, from the report of `mutation (weekly)`; or that the tests did not complete, and why. |
 | `spec-drift-slack.ts` | `spec-drift-notify` | That the specs and the models match; or the drift, with the owner and the day, 7 days on, by which to fix it; or which check did not complete, and why. |
 | `bench-slack.ts` | `bench-notify` | Each regression that benchreport lists, from the report of `bench`; or that the report did not complete, and why. A report without a regression posts nothing. |
-| `security-slack.ts` | `security-notify`, and `security-scan` from inside the job | The security scan's results: an alert, a notice, or nothing when every part ran and found nothing; and, when `security-scan` fails, where each verified secret and new finding in the history is. |
+| `security-slack.ts` | `security-notify`; `security-scan` from inside the job; and `gitleaks-history-notify` of `gitleaks-history.yml` | The security scan's results: an alert, a notice, or nothing when every part ran and found nothing; when `security-scan` fails, where each verified secret and new finding in the history is; and, when the scheduled scan of `gitleaks-history.yml` does not pass, that its report did not reach code scanning. |
 | `release-slack.ts` | `notify` of `release.yml` | The release, with its links and whether it is the Latest release or a release candidate, when every job passed; otherwise that it failed, how each job ended, and why `verify` did not pass. |
 | `tag-watchdog-slack.ts` | `tag-watchdog-notify` of `tag-watchdog.yml` | On a push of a tag, the tags that the release rules did not publish, or that the check did not complete and why. |
 

@@ -739,6 +739,42 @@ export const MESSAGES: readonly PreviewMessage[] = [
     ],
   },
   {
+    message: "security-gitleaks-history",
+    channel: "security",
+    secretName: SECURITY_SECRET,
+    main: securityMain,
+    env: { GITHUB_EVENT_NAME: "schedule", SLACK_NOTICE: "gitleaks-history" },
+    cases: [
+      {
+        case: "failed",
+        when:
+          "The scheduled scan of the history failed, here because the report held a snippet " +
+          "that is not redacted, so it was not uploaded.",
+        env: { HISTORY_RESULT: "failure" },
+      },
+      {
+        case: "cancelled",
+        when: "The scheduled scan of the history was cancelled.",
+        env: { HISTORY_RESULT: "cancelled" },
+      },
+      {
+        case: "passed",
+        when:
+          "The scan of the history passed, which the job's if: never runs the script for, so " +
+          "nothing is posted if it does.",
+        env: { HISTORY_RESULT: "success" },
+      },
+      {
+        case: "fallback",
+        when:
+          "The history scan alert did not succeed, here because Node could not be set up, so " +
+          "the job's last step posts this with bash, jq and curl.",
+        env: { HISTORY_RESULT: "failure" },
+        main: runFailedStep({ file: "gitleaks-history.yml", job: "notify" }),
+      },
+    ],
+  },
+  {
     message: "release",
     channel: "rnd",
     secretName: RELEASE_SECRET,

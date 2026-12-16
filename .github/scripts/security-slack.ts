@@ -1,7 +1,8 @@
 // Posts the Slack messages of the security scan to the security channel, through slack.ts:
 // `node .github/scripts/security-slack.ts`. ci.yml's security-notify job runs it after the
 // security-scan and tag-watchdog jobs, whatever their result, twice a week and in the
-// security mode; the security-scan job runs it to post where the secrets are.
+// security mode; the security-scan job runs it to post where the secrets are; and the notify
+// job of gitleaks-history.yml runs it when the scheduled scan of the history did not pass.
 //
 // SLACK_NOTICE picks the message:
 // - scan: the scan's results, as an alert, a notice or nothing.
@@ -27,9 +28,12 @@
 //   summary leave that out, and it never leaves the job as an artifact or an output, so the
 //   security-scan job posts it from inside, when the job failed; nothing when the scan wrote
 //   no location.
+// - gitleaks-history: an alert that the history job of gitleaks-history.yml failed, was
+//   cancelled or did not run, so its report did not reach code scanning; nothing when it
+//   passed.
 //
 // Input, through the environment:
-// - SLACK_NOTICE: scan or where-secrets.
+// - SLACK_NOTICE: scan, where-secrets or gitleaks-history.
 // - PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL: the security channel's incoming webhook,
 //   https://hooks.slack.com/services/... When it is not set, slack.ts's runStep fails the step
 //   on the upstream repository, and skips the post with a notice on a fork.
@@ -48,6 +52,7 @@
 //   when it wrote none). A count or an exit code is empty when its job or step stopped before
 //   it set it.
 // - where-secrets: LOCATIONS_FILE, which security-scan.sh writes.
+// - gitleaks-history: HISTORY_RESULT, the history job's result.
 //
 // Exit codes are runStep's (slack.ts): 0 posted, nothing to post, or no webhook on a fork (a
 // notice); 1 Slack did not take the message, the webhook secret is not a Slack webhook, or it
@@ -1155,6 +1160,36 @@ export function buildWhereSecretsPayload(
 }
 
 // ---------------------------------------------------------------------------
+// The scan of the history for code scanning
+
+/** The alert for a history job of gitleaks-history.yml that did not pass; null when it did. */
+export function buildHistoryPayload(context: RunContext, result: JobResult): SlackPayload | null {
+  if (result === "success") {
+    return null;
+  }
+  const target = `${context.repo} (${context.branch})`;
+  return {
+    text:
+      `:rotating_light: Security alert: the scan of the history of ` +
+      `${escapeMrkdwn(context.repo)} (${escapeMrkdwn(context.branch)}) ${ended(result)}.`,
+    blocks: [
+      header(
+        `:rotating_light: Security alert: the scan of the history of ${target} ${ended(result)}`,
+      ),
+      section(
+        `:x: *The gitleaks-history job ${ended(result)}*, so its report of the whole history ` +
+          "did not reach code scanning, whose findings may be out of date. The job fails " +
+          "before the upload when the report holds a snippet that is not redacted. " +
+          `${LOG} (CONTRIBUTING.md, Secret scan and dependency review)`,
+      ),
+      contextBlock(context),
+    ],
+    unfurl_links: false,
+    unfurl_media: false,
+  };
+}
+
+// ---------------------------------------------------------------------------
 // The step
 
 function optionalResult(env: Env, name: string): JobResult | null {
@@ -1203,7 +1238,7 @@ async function readLocations(env: Env): Promise<string[]> {
   return content.split("\n").filter((line) => line.trim() !== "");
 }
 
-const NOTICES = ["scan", "where-secrets"] as const;
+const NOTICES = ["scan", "where-secrets", "gitleaks-history"] as const;
 
 async function build(env: Env): Promise<Message | { readonly nothing: string }> {
   const notice = NOTICES.find((known) => known === env["SLACK_NOTICE"]);
@@ -1223,6 +1258,20 @@ async function build(env: Env): Promise<Message | { readonly nothing: string }> 
       notConfigured:
         `${SECRET_NAME} is not set on this repository, so the security scan's results were ` +
         "not posted. Add the secret to post them.",
+    };
+  }
+  if (notice === "gitleaks-history") {
+    const payload = buildHistoryPayload(context, jobResult(env, "HISTORY_RESULT"));
+    if (payload === null) {
+      return { nothing: "The scan of the history passed, so nothing is posted." };
+    }
+    return {
+      payload,
+      what: "the history scan alert",
+      secretName: SECRET_NAME,
+      notConfigured:
+        `${SECRET_NAME} is not set on this repository, so the history scan's result was not ` +
+        "posted. Add the secret to post it.",
     };
   }
   const locations = await readLocations(env);

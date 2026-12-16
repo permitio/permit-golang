@@ -53,6 +53,12 @@ const POSTING_JOBS = [
     resultOf: "The watchdog job",
     result: "WATCHDOG_RESULT",
   },
+  {
+    posting: { file: "gitleaks-history.yml", job: "notify" },
+    secret: "PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL",
+    resultOf: "The history job",
+    result: "HISTORY_RESULT",
+  },
 ] as const;
 
 const BASE_ENV = {

@@ -8,8 +8,9 @@
 //   spec-drift-notify job.
 // - bench-slack.ts: a regression of the decision benchmarks, or a report that did not complete,
 //   in ci.yml's bench-notify job.
-// - security-slack.ts: the security scan's results, in ci.yml's security-notify job, and where
-//   the secrets are, from inside its security-scan job.
+// - security-slack.ts: the security scan's results, in ci.yml's security-notify job; where the
+//   secrets are, from inside its security-scan job; and a scheduled scan of the history that
+//   did not pass, in gitleaks-history.yml's notify job.
 // - release-slack.ts: a release's announcement, or that it failed, in release.yml's notify job.
 // - tag-watchdog-slack.ts: a tag that the release rules did not publish, or a check that did
 //   not complete, on a push of a tag, in tag-watchdog.yml's notify job.

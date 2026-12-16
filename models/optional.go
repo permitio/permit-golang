@@ -3,6 +3,7 @@ package models
 import (
 	"errors"
 	"fmt"
+	"reflect"
 
 	"github.com/permitio/permit-golang/v2/internal/wire"
 )
@@ -91,6 +92,13 @@ func (o Optional[T]) IsNull() bool {
 // omitzero, and leaves the field out when it returns true.
 func (o Optional[T]) IsZero() bool {
 	return o.state == unset
+}
+
+// Equal reports whether o and other are in the same state and, when they hold a value, hold
+// equal values, as [reflect.DeepEqual] compares them; go-cmp uses it to compare models that hold
+// an Optional.
+func (o Optional[T]) Equal(other Optional[T]) bool {
+	return o.state == other.state && (o.state != set || reflect.DeepEqual(o.value, other.value))
 }
 
 // MarshalJSON returns null when o is null, and the JSON text of its value when o holds one, with

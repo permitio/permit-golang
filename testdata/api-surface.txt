@@ -130,6 +130,7 @@ models: method (MemberAccessLevel) Known() bool
 models: method (MemberAccessObj) Known() bool
 models: method (Methods) Known() bool
 models: method (MissingUserPolicy) Known() bool
+models: method (Optional[T]) Equal(other Optional[T]) bool
 models: method (Optional[T]) Get() (T, bool)
 models: method (Optional[T]) IsNull() bool
 models: method (Optional[T]) IsZero() bool

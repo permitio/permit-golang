@@ -1281,9 +1281,11 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   and of `models.ElementsUserInviteCreate.ResourceInstanceID` and
   `models.JwksConfig.UserKeyClaim`, which the API accepts null for too. Its zero value leaves the
   field out of the body, `models.Null[T]()` sends null and `models.Some(v)` sends `v`, also when
-  `v` is `""`, `0` or `false`. `Get`, `IsNull` and `IsZero` tell the three states apart. A field
-  of this type is tagged `omitzero`; encoding an unset `Optional` without it fails rather than
-  sending null, and so does `Some` of a value that encodes as null, such as a nil slice.
+  `v` is `""`, `0` or `false`. `Get`, `IsNull` and `IsZero` tell the three states apart, and
+  `Equal` reports whether two are in the same state with equal values, which go-cmp uses to
+  compare models that hold an `Optional`. A field of this type is tagged `omitzero`; encoding an
+  unset `Optional` without it fails rather than sending null, and so does `Some` of a value that
+  encodes as null, such as a nil slice.
 - Enums are open: `models.AttributeType` is a string type with a constant for each value the SDK
   knows, such as `models.AttributeTypeString`, and a `Known` method. A value that the API adds
   later decodes as it is, and `Known` reports false for it.

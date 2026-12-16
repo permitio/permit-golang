@@ -42,14 +42,6 @@ func readGolden(t *testing.T, name string) []string {
 	return strings.Split(text, "\n")
 }
 
-// sameOptional reports whether a and b are in the same state and hold equal values.
-func sameOptional[T any](a, b models.Optional[T]) bool {
-	aValue, aSet := a.Get()
-	bValue, bSet := b.Get()
-	return a.IsZero() == b.IsZero() && a.IsNull() == b.IsNull() && aSet == bSet &&
-		cmp.Equal(aValue, bValue)
-}
-
 // checkOptionalGolden checks the bodies of an update[T] that is unset, null, holds empty and
 // holds value against the lines of testdata/golden/optional-<kind>.golden: wire.Encode, the
 // encoder of the SDK's request bodies, writes each as its line, and each line decodes back into
@@ -82,7 +74,7 @@ func checkOptionalGolden[T any](t *testing.T, kind string, empty, value T) {
 			t.Errorf("line %d of %s does not decode: %v", i+1, name, err)
 			continue
 		}
-		if !sameOptional(decoded.Description, body.Description) {
+		if !decoded.Description.Equal(body.Description) {
 			t.Errorf("line %d of %s decodes to another state or value", i+1, name)
 		}
 	}
@@ -131,6 +123,65 @@ func TestOptionalStates(t *testing.T) {
 		if got := tc.optional.IsNull(); got != tc.null {
 			t.Errorf("%s: IsNull() = %t, want %t", tc.name, got, tc.null)
 		}
+	}
+}
+
+// TestOptionalEqual checks that Equal tells apart the four states of an Optional[string], unset,
+// null, the empty string and a value, and that each equals another Optional built the same way.
+func TestOptionalEqual(t *testing.T) {
+	states := map[string]func() models.Optional[string]{
+		"unset":     func() models.Optional[string] { return models.Optional[string]{} },
+		"null":      models.Null[string],
+		`Some("")`:  func() models.Optional[string] { return models.Some("") },
+		`Some("a")`: func() models.Optional[string] { return models.Some("a") },
+	}
+	for aName, a := range states {
+		for bName, b := range states {
+			if got, want := a().Equal(b()), aName == bName; got != want {
+				t.Errorf("%s.Equal(%s) = %t, want %t", aName, bName, got, want)
+			}
+		}
+	}
+}
+
+// TestOptionalEqualComparesValuesDeeply checks that Equal compares the maps that two Optionals
+// hold by their content, with a json.Number unequal to the string of its digits.
+func TestOptionalEqualComparesValuesDeeply(t *testing.T) {
+	attributes := func(n any, tags ...any) models.Attributes {
+		return models.Attributes{"n": n, "tags": append([]any{}, tags...)}
+	}
+	one := models.Some(attributes(json.Number("1"), "a"))
+	if !one.Equal(models.Some(attributes(json.Number("1"), "a"))) {
+		t.Error("two Optionals that hold equal Attributes are unequal")
+	}
+	for name, other := range map[string]models.Optional[models.Attributes]{
+		"another number":   models.Some(attributes(json.Number("2"), "a")),
+		"a string for 1":   models.Some(attributes("1", "a")),
+		"no element":       models.Some(attributes(json.Number("1"))),
+		"one more element": models.Some(attributes(json.Number("1"), "a", "b")),
+		"an empty map":     models.Some(models.Attributes{}),
+		"null":             models.Null[models.Attributes](),
+		"unset":            {},
+	} {
+		if one.Equal(other) {
+			t.Errorf("Some(n 1, tags [a]).Equal of %s = true, want false", name)
+		}
+	}
+}
+
+// TestCmpComparesModelsThatHoldAnOptional checks that cmp.Diff, with no option, compares models
+// that hold an Optional, whose fields are unexported, through Equal rather than panic.
+func TestCmpComparesModelsThatHoldAnOptional(t *testing.T) {
+	claim := models.JwksConfig{
+		Audience: models.OneString("app"), UserKeyClaim: models.Some("email"),
+	}
+	cleared := claim
+	cleared.UserKeyClaim = models.Null[string]()
+	if diff := cmp.Diff(claim, claim); diff != "" {
+		t.Errorf("cmp.Diff of a JwksConfig and itself = %s, want none", diff)
+	}
+	if diff := cmp.Diff(claim, cleared); diff == "" {
+		t.Error("cmp.Diff of a JwksConfig with a claim and one with a null claim is empty")
 	}
 }
 

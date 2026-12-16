@@ -36,7 +36,7 @@ func FuzzOptional(f *testing.F) {
 		if err = json.Unmarshal(encoded, &second); err != nil {
 			t.Fatalf("%s encodes as %s, which does not decode: %v", data, encoded, err)
 		}
-		if !sameOptional(first.Description, second.Description) {
+		if !first.Description.Equal(second.Description) {
 			firstValue, _ := first.Description.Get()
 			secondValue, _ := second.Description.Get()
 			t.Fatalf("%s encodes as %s, which decodes to another state or value "+

@@ -445,8 +445,9 @@ each job says what it does. Its last job, `CI`, is the one check that a merge ne
 unless every job that the run selects succeeded, and only warns about an advisory one, such as
 `e2e-latest`. A maintainer can start a run by hand, which does what a push to `master` does.
 
-Formatting and linting run first: the jobs `prek` and `slack-lint`. Every other job waits for both.
-When one of the two fails, no other job starts and `CI` fails, so run the hooks before you push.
+The quick checks run first: `prek` and `slack-lint` check formatting and linting, and `secrets`
+scans the new commits. Every other job waits for the three. When one of them fails, no other job
+starts and `CI` fails, so run the hooks before you push.
 
 The ruleset requires the check by its name, `CI`. After a rename, every pull request would wait for
 a check that nothing reports, so change the ruleset first; cicheck fails on the rename.

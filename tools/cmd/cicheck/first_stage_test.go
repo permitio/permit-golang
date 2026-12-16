@@ -2,14 +2,14 @@ package main
 
 import "testing"
 
-// TestCheckFirstStage checks the rules of FIRST_STAGE_JOBS, the jobs that check formatting and
-// linting before any other job of the CI workflow starts.
+// TestCheckFirstStage checks the rules of FIRST_STAGE_JOBS, the jobs that pass before any other
+// job of the CI workflow starts.
 func TestCheckFirstStage(t *testing.T) {
 	t.Parallel()
 	const (
 		list  = "FIRST_STAGE_JOBS: format"
 		at    = "EXPECTED_JOBS: "
-		waits = ", so that it does not run when formatting or linting fails"
+		waits = ", so that it does not run when that job fails"
 	)
 	// withLint adds lint, a second job of the first stage, followed by changes.
 	withLint := func(changes ...change) []change {
@@ -79,8 +79,8 @@ func TestCheckFirstStage(t *testing.T) {
 			name:    "no first stage",
 			changes: []change{inCI("          "+list+"\n", "")},
 			findings: []wantFinding{
-				{at, "FIRST_STAGE_JOBS names no job; list the jobs that check formatting and " +
-					"linting, which every other job waits for"},
+				{at, "FIRST_STAGE_JOBS names no job; list the jobs that check formatting, " +
+					"linting and secrets, which every other job waits for"},
 			},
 		},
 		{

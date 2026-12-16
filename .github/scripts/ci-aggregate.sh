@@ -8,8 +8,8 @@
 #   HEAD_REPOSITORY    on a pull request, the repository of its branch; empty when it is deleted
 #   REPOSITORY         github.repository
 #   ACTOR              github.actor
-#   FIRST_STAGE_JOBS   the jobs that check formatting and linting (space separated), which every
-#                      other job waits for
+#   FIRST_STAGE_JOBS   the jobs that check formatting, linting and secrets (space separated),
+#                      which every other job waits for
 #   PULL_REQUEST_JOBS  the jobs that run on pull requests only
 #   E2E_JOBS           the live tests, the jobs that need the API key
 #   ADVISORY_JOBS      the jobs that may fail or be cancelled without failing CI

@@ -6,9 +6,9 @@ name: CI
 
 # Pull requests into any branch, with no path filter, so a stacked pull request is checked and a
 # required check always starts. Pushes to master, so a regression shows there. A manual run, from
-# any branch, runs what a push runs. release.yml calls this workflow for a release. Formatting and
-# linting come first: the other jobs wait for the first stage, prek and slack-lint, and none starts
-# when one of the two fails.
+# any branch, runs what a push runs. release.yml calls this workflow for a release. Formatting,
+# linting and the secret scan come first: the other jobs wait for the first stage, prek, slack-lint
+# and secrets, and none starts when one of the three fails.
 on:
   pull_request:
   push:
@@ -76,8 +76,8 @@ env:
   PERMIT_E2E_API_URL: https://api.permit.io
 
 jobs:
-  # The first stage, with slack-lint: every other job needs both. GitHub skips them all when one of
-  # the two fails or is cancelled, and CI then fails.
+  # The first stage, with slack-lint and secrets: every other job needs the three. GitHub skips them
+  # all when one of the three fails or is cancelled, and CI then fails.
   #
   # Checks the workflows with cicheck, runs every hook in .pre-commit-config.yaml on every file,
   # and on a pull request checks the message of each of its commits. A pull request runs the hooks
@@ -130,7 +130,7 @@ jobs:
           RANGE_HEAD: ${{ github.event.pull_request.head.sha }}
         run: .github/scripts/commits-check.sh "$RANGE_BASE" "$RANGE_HEAD"
 
-  # The rest of the first stage: the type check, the format check and the linter of the Slack
+  # Also in the first stage: the type check, the format check and the linter of the Slack
   # scripts, .github/scripts/*.ts, which no git hook runs, as they need Node. TypeScript, the types
   # of Node, oxfmt and oxlint come from .github/scripts/pnpm-lock.yaml, installed with a frozen
   # lockfile and no install scripts (.github/scripts/pnpm-workspace.yaml), and corepack runs the
@@ -178,6 +178,54 @@ jobs:
           trap 'echo "::$token::"' EXIT
           pnpm exec oxlint --deny-warnings ./*.ts
 
+  # Also in the first stage: scans the commits that are new in the run for secrets, with
+  # .github/scripts/gitleaks-range.sh and the gitleaks that tools/binaries.lock pins. It waits for
+  # no job, so that a push to master that fails another check is scanned too: the next push scans
+  # only its own commits. The script gives gitleaks its own configuration and reads none from the
+  # checkout. The range depends on the run:
+  #   - a pull request: its commits, from its base to its head. A pull request always adds a
+  #     commit, so a range without one did not run.
+  #   - a push: from before to after. A push may add no commit, which passes with a notice. A push
+  #     sends the zero SHA as before only when it creates master, and the script fails on it: the
+  #     commits not on master would be none, so nothing would be scanned.
+  #   - a manual run: the commits that are not on master. A run on master has none, which passes
+  #     with a notice.
+  #   - a release: the commits since the last release, from the newest tag that matches
+  #     v[0-9]* and comes before the release commit (--since-last-tag), as the commits of a
+  #     release are on master already. The range always holds the release commit, and no such tag
+  #     fails the scan; fetch-depth: 0 fetches the tags too.
+  secrets:
+    name: secrets in the new commits
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          .github/scripts/fetch-tool.sh gitleaks
+      - name: Scan the new commits
+        if: inputs.mode != 'release'
+        env:
+          RANGE_BASE: >-
+            ${{ github.event_name == 'workflow_dispatch' && 'origin/master'
+            || github.event.pull_request.base.sha || github.event.before }}
+          RANGE_HEAD: >-
+            ${{ github.event_name == 'workflow_dispatch' && 'HEAD'
+            || github.event.pull_request.head.sha || github.event.after }}
+          IF_EMPTY: ${{ github.event_name == 'pull_request' && 'error' || 'notice' }}
+        run: .github/scripts/gitleaks-range.sh --if-empty "$IF_EMPTY" "$RANGE_BASE" "$RANGE_HEAD"
+      - name: Scan the commits since the last release
+        if: inputs.mode == 'release'
+        run: .github/scripts/gitleaks-range.sh --since-last-tag HEAD
+
   # The tests of both modules on the minimum Go release and the newest patch of each supported
   # release. The floor legs use go.mod and go.sum as committed; the ceiling legs first move every
   # dependency to its newest version in the runner's copy, as an application that requires newer
@@ -193,7 +241,7 @@ jobs:
   # times each, so that each compiles and runs.
   test:
     name: tests (${{ matrix.title }})
-    needs: [prek, slack-lint]
+    needs: [prek, slack-lint, secrets]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -234,7 +282,7 @@ jobs:
   # Compiles the SDK for every platform that applications commonly build for.
   crossbuild:
     name: build (${{ matrix.goos }}/${{ matrix.goarch }})
-    needs: [prek, slack-lint]
+    needs: [prek, slack-lint, secrets]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -274,7 +322,7 @@ jobs:
   # A second step builds and runs the zapslog example of WithLogger's documentation.
   consumer:
     name: use as a dependency
-    needs: [prek, slack-lint]
+    needs: [prek, slack-lint, secrets]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -311,7 +359,7 @@ jobs:
   # then runs offline.
   zipcheck:
     name: module zip contents
-    needs: [prek, slack-lint]
+    needs: [prek, slack-lint, secrets]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -345,7 +393,7 @@ jobs:
   # hold, and 2 when a record is incomplete or an input is malformed.
   api-coverage:
     name: API coverage
-    needs: [prek, slack-lint]
+    needs: [prek, slack-lint, secrets]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -370,7 +418,7 @@ jobs:
   # fork's token is read-only, so secreport skips the comment there with a notice.
   vuln:
     name: known vulnerabilities
-    needs: [prek, slack-lint]
+    needs: [prek, slack-lint, secrets]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -391,53 +439,6 @@ jobs:
           PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: .github/scripts/vuln.sh
 
-  # Scans the commits that are new in the run for secrets, with .github/scripts/gitleaks-range.sh
-  # and the gitleaks that tools/binaries.lock pins. The script gives gitleaks its own configuration
-  # and reads none from the checkout. The range depends on the run:
-  #   - a pull request: its commits, from its base to its head. A pull request always adds a
-  #     commit, so a range without one did not run.
-  #   - a push: from before to after. A push may add no commit, which passes with a notice. A push
-  #     sends the zero SHA as before only when it creates master, and the script fails on it: the
-  #     commits not on master would be none, so nothing would be scanned.
-  #   - a manual run: the commits that are not on master. A run on master has none, which passes
-  #     with a notice.
-  #   - a release: the commits since the last release, from the newest tag that matches
-  #     v[0-9]* and comes before the release commit (--since-last-tag), as the commits of a
-  #     release are on master already. The range always holds the release commit, and no such tag
-  #     fails the scan; fetch-depth: 0 fetches the tags too.
-  secrets:
-    name: secrets in the new commits
-    needs: [prek, slack-lint]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Install gitleaks
-        run: |
-          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-          echo "::stop-commands::$token"
-          trap 'echo "::$token::"' EXIT
-          .github/scripts/fetch-tool.sh gitleaks
-      - name: Scan the new commits
-        if: inputs.mode != 'release'
-        env:
-          RANGE_BASE: >-
-            ${{ github.event_name == 'workflow_dispatch' && 'origin/master'
-            || github.event.pull_request.base.sha || github.event.before }}
-          RANGE_HEAD: >-
-            ${{ github.event_name == 'workflow_dispatch' && 'HEAD'
-            || github.event.pull_request.head.sha || github.event.after }}
-          IF_EMPTY: ${{ github.event_name == 'pull_request' && 'error' || 'notice' }}
-        run: .github/scripts/gitleaks-range.sh --if-empty "$IF_EMPTY" "$RANGE_BASE" "$RANGE_HEAD"
-      - name: Scan the commits since the last release
-        if: inputs.mode == 'release'
-        run: .github/scripts/gitleaks-range.sh --since-last-tag HEAD
-
   # The tests of the Slack scripts, .github/scripts/*.ts, which word and post the Slack messages of
   # the workflows, and slack-format.test.ts, which renders each message in every case and checks
   # that Slack takes it as it is. They run with Node alone, as the workflows run the scripts.
@@ -445,7 +446,7 @@ jobs:
   # the runner, and a stand-in curl. slack-lint checks their types, format and lint.
   slack-scripts:
     name: tests of the Slack scripts
-    needs: [prek, slack-lint]
+    needs: [prek, slack-lint, secrets]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -482,7 +483,7 @@ jobs:
   # the tests that read files outside their module, which fail in the module copies gremlins
   # tests mutants in. The report is in the job summary.
   mutation:
-    needs: [prek, slack-lint]
+    needs: [prek, slack-lint, secrets]
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -543,7 +544,7 @@ jobs:
   # It reads no configuration file from the checkout, and checks out nothing.
   dependency-review:
     name: vulnerabilities in new dependencies
-    needs: [prek, slack-lint]
+    needs: [prek, slack-lint, secrets]
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -571,7 +572,7 @@ jobs:
   # dependencies.
   api-surface:
     name: public API and migration guide
-    needs: [prek, slack-lint]
+    needs: [prek, slack-lint, secrets]
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -633,7 +634,7 @@ jobs:
   # tools are built first, and the dry run then runs offline.
   release-dryrun:
     name: release dry run
-    needs: [prek, slack-lint]
+    needs: [prek, slack-lint, secrets]
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -674,7 +675,7 @@ jobs:
   # script on a clone with LOCATIONS_FILE set.
   security-scan-pr:
     name: security scan of the whole repository
-    needs: [prek, slack-lint]
+    needs: [prek, slack-lint, secrets]
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -698,7 +699,7 @@ jobs:
   # weekly. A check that did not complete fails the job.
   spec-drift-pr:
     name: drift from the published API specs
-    needs: [prek, slack-lint]
+    needs: [prek, slack-lint, secrets]
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -740,7 +741,7 @@ jobs:
   # notify-gate-failure posts it on master, and the notify job of release.yml in a release.
   e2e:
     name: live tests (pinned PDP)
-    needs: [prek, slack-lint]
+    needs: [prek, slack-lint, secrets]
     if: >-
       github.event_name != 'pull_request' ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
@@ -865,7 +866,7 @@ jobs:
   # ADVISORY_JOBS, so CI only warns when it fails.
   e2e-latest:
     name: live tests (candidate PDP, advisory)
-    needs: [prek, slack-lint]
+    needs: [prek, slack-lint, secrets]
     if: >-
       github.event_name != 'pull_request' ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
@@ -973,7 +974,7 @@ jobs:
   # not serve that route, which is no end-to-end check of it.
   e2e-cloudpdp:
     name: live tests (cloud PDP, advisory)
-    needs: [prek, slack-lint]
+    needs: [prek, slack-lint, secrets]
     if: >-
       github.event_name != 'pull_request' ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
@@ -1043,13 +1044,13 @@ jobs:
     needs:
       - prek
       - slack-lint
+      - secrets
       - test
       - crossbuild
       - consumer
       - zipcheck
       - api-coverage
       - vuln
-      - secrets
       - slack-scripts
       - mutation
       - dependency-review
@@ -1077,7 +1078,7 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           ACTOR: ${{ github.actor }}
           EXPECTED_JOBS: 19
-          FIRST_STAGE_JOBS: prek slack-lint
+          FIRST_STAGE_JOBS: prek slack-lint secrets
           PULL_REQUEST_JOBS: >-
             mutation dependency-review api-surface release-dryrun security-scan-pr spec-drift-pr
           E2E_JOBS: e2e e2e-latest e2e-cloudpdp

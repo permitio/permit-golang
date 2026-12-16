@@ -19,9 +19,9 @@
 //     need CI, and a step's env sets EXPECTED_JOBS to the number of jobs it needs.
 //     FIRST_STAGE_JOBS, PULL_REQUEST_JOBS, E2E_JOBS and ADVISORY_JOBS name only jobs CI needs.
 //   - No other workflow runs on pull_request, as it would be outside the check CI.
-//   - The jobs in FIRST_STAGE_JOBS, at least one, check formatting and linting before any other
-//     job starts: each needs no job and is not in ADVISORY_JOBS, and every other job that CI
-//     needs has each of them in its needs.
+//   - The jobs in FIRST_STAGE_JOBS, at least one, check formatting, linting and secrets before
+//     any other job starts: each needs no job and is not in ADVISORY_JOBS, and every other job
+//     that CI needs has each of them in its needs.
 //   - A job that CI needs has no if:, so it runs in every run, but two kinds. A job in
 //     PULL_REQUEST_JOBS has the if: github.event_name == 'pull_request', and a job in E2E_JOBS
 //     the one below. None has a status function, such as !cancelled(), with which GitHub would
@@ -2647,7 +2647,7 @@ func (c *checker) checkPullRequestChecks(path string, jobs []pair, env map[strin
 	}
 }
 
-// checkFirstStage checks that formatting and linting come first: the jobs in first, those of
+// checkFirstStage checks that the first stage comes first: the jobs in first, those of
 // FIRST_STAGE_JOBS, need no job and are not advisory, and every other job needs them all, but CI
 // and the jobs in after, which need CI. checkCI checks the if: of each job.
 func (c *checker) checkFirstStage(at position, jobs []pair,
@@ -2655,8 +2655,8 @@ func (c *checker) checkFirstStage(at position, jobs []pair,
 ) {
 	const list = "FIRST_STAGE_JOBS"
 	if len(first) == 0 {
-		c.add(at.path, at.line, "%s names no job; list the jobs that check formatting and "+
-			"linting, which every other job waits for", list)
+		c.add(at.path, at.line, "%s names no job; list the jobs that check formatting, "+
+			"linting and secrets, which every other job waits for", list)
 		return
 	}
 	names := slices.Sorted(maps.Keys(first))
@@ -2681,7 +2681,7 @@ func (c *checker) checkFirstStage(at position, jobs []pair,
 			for _, name := range names {
 				if !needs[name] {
 					c.add(at.path, job.line, "job %s must need %s, a job in %s, so that it does "+
-						"not run when formatting or linting fails", job.key, name, list)
+						"not run when that job fails", job.key, name, list)
 				}
 			}
 		}

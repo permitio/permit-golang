@@ -23,8 +23,8 @@ const (
 )
 
 // The keys of the ElementsUser of the wire cases, and the path of the access requests that they
-// name with the scope p and e. The user key holds @, + and ., and the tenant key a |, which the
-// path sends as they are.
+// name with the scope p and e. The user key holds @, + and ., which the path sends as they are,
+// and the tenant key a |, which it escapes as %7C.
 var (
 	wireAccessRequestUser = permit.ElementsUser{
 		ElementsConfigKey: "access-requests", UserKey: "alice+dev@example.com",

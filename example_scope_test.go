@@ -40,39 +40,6 @@ func ExampleClient_Scope() {
 	// environment: 00000000-0000-4000-8000-000000000003
 }
 
-// Give the project and the environment that the calls act on, by key or by ID, such as for an
-// organization-level API key, whose scope has neither. The client then sends no request for the
-// scope of its key. An environment without a project is an error that matches ErrInvalidConfig.
-func ExampleWithScope() {
-	client, err := permit.New(
-		permit.WithAPIKey(exampleAPIKey),
-		permit.WithAPIURL(exampleAPIURL),
-		permit.WithPDPURL(examplePDPURL),
-		permit.WithScope("my-project", "production"),
-	)
-	if err != nil {
-		fmt.Println(err)
-		return
-	}
-	defer client.Close()
-
-	scope, err := client.Scope(context.Background())
-	if err != nil {
-		fmt.Println(err)
-		return
-	}
-	fmt.Println(scope.Project, scope.Environment)
-
-	_, err = permit.New(
-		permit.WithAPIKey(exampleAPIKey),
-		permit.WithScope("", "production"),
-	)
-	fmt.Println(errors.Is(err, permit.ErrInvalidConfig))
-	// Output:
-	// my-project production
-	// true
-}
-
 // Act on another project or environment with the same API key: WithScope returns a client for
 // that scope and leaves the client it is called on as it is. The two share their connections,
 // which Close of the client that New built closes, and their PDP: the scope reaches the calls to

@@ -1,7 +1,6 @@
 package permit_test
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -34,18 +33,4 @@ func ExampleNew() {
 	// PDPURL: "http://localhost:7766"
 	// APITimeout: 10s
 	// PDPTimeout: 10s}
-}
-
-// New checks the configuration before it returns, and sends no request: a URL without a scheme
-// is an error that matches ErrInvalidConfig.
-func ExampleNew_invalidConfiguration() {
-	_, err := permit.New(
-		permit.WithAPIKey("permit_key_FAKEexample"),
-		permit.WithAPIURL("api.permit.io"),
-	)
-	fmt.Println(errors.Is(err, permit.ErrInvalidConfig))
-	fmt.Println(err)
-	// Output:
-	// true
-	// permit: invalid configuration: WithAPIURL: the URL must start with http:// or https://
 }

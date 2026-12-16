@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"iter"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -25,13 +26,15 @@ const conditionSetCount = 31
 // conditionSetLifecycle checks the calls of the condition sets with the environment-level API key
 // of the scratch environment, whose scope the client looks up, on a resource and sets of its own,
 // whose keys start with the run's prefix, each of which it registers with the ledger before it
-// creates it, with conditions that no attribute fails, as the API requires the conditions of a set.
-// It creates 31 user sets, and checks that All, at 30 sets on a page, lists each of them once, and
-// that List returns a page of sets; the environment can hold other sets, such as those that the API
-// creates with a role. It creates a resource and a resource set of it, which All of the resource
-// sets lists, and checks a condition set rule that grants the users of the first user set the
-// action read of the resource on the resource set, as conditionSetRules says. It gets the first
-// user set by its key and by its ID, makes the second its child, and reads the ancestors of the
+// creates it. Each set has a condition on an attribute, as a user set without one is in no policy,
+// and each create returns the conditions that it sent. It creates 31 user sets, of the users whose
+// email, an attribute that each environment has, is at example.com, and checks that All, at 30 sets
+// on a page, lists each of them once, and that List returns a page of sets; the environment can
+// hold other sets, such as those that the API creates with a role. It creates a resource and a
+// resource set of it, which All of the resource sets lists, and checks a condition set rule that
+// grants the users of the first user set the action read of the resource on the resource set, as
+// conditionSetRules says. It gets the first user set by its key and by its ID, with no issue that
+// keeps it out of the policy, makes the second its child, and reads the ancestors of the
 // child, the first set alone, and the descendants of the first set, the child alone, each with the
 // call of a page and with its iterator. It changes the name and the description of the child,
 // deletes it, waits until a get matches ErrNotFound, and deletes it again, which returns nil.
@@ -46,12 +49,13 @@ func conditionSetLifecycle(s *suite) func(t *testing.T) {
 		ctx := s.ctx(t)
 		keys := make([]string, 0, conditionSetCount)
 		ids := map[string]string{}
+		conditions := conditionOn("user.email", "contains", "@example.com")
 		for i := range conditionSetCount {
 			key := s.cfg.prefix.Key(fmt.Sprintf("sdk-user-set-%02d", i))
 			register("condition set "+key, "/condition_sets/"+url.PathEscape(key))
 			created, err := c.ConditionSets.Create(ctx, models.ConditionSetCreate{
 				Key: key, Type: models.ConditionSetTypeUserSet, Name: key,
-				Conditions: anyAttributes(),
+				Conditions: conditions,
 			})
 			if err != nil {
 				t.Fatalf("Create of the user set %s: %v", key, err)
@@ -62,6 +66,7 @@ func conditionSetLifecycle(s *suite) func(t *testing.T) {
 					"want the user set %s in %s", created.Key, created.ID, created.Type,
 					created.EnvironmentID, key, s.env)
 			}
+			checkConditions(t, created, conditions)
 			keys = append(keys, key)
 			ids[key] = created.ID
 		}
@@ -76,6 +81,10 @@ func conditionSetLifecycle(s *suite) func(t *testing.T) {
 			if err != nil || got.ID != ids[parent] || got.Key != parent {
 				t.Errorf("Get of the set %s returned %+v and %v, want %s (ID %s)", ref, got, err,
 					parent, ids[parent])
+			}
+			if err == nil && got.RenderIssue != nil {
+				t.Errorf("Get of the set %s returned the issue %+v of its policy, want none", ref,
+					*got.RenderIssue)
 			}
 		}
 		updated, err := c.ConditionSets.Update(ctx, child, models.ConditionSetUpdate{
@@ -109,10 +118,21 @@ func conditionSetLifecycle(s *suite) func(t *testing.T) {
 	}
 }
 
-// anyAttributes returns the conditions of a set that joins no condition with allOf, which no
-// attribute fails: the API takes an empty allOf for a user set and for a resource set.
-func anyAttributes() models.Attributes {
-	return models.Attributes{"allOf": []any{}}
+// conditionOn returns the conditions of a set that has one condition, that operator holds between
+// attribute, such as user.email, and value: an allOf of one allOf of the condition.
+func conditionOn(attribute, operator string, value any) models.Attributes {
+	return models.Attributes{"allOf": []any{map[string]any{"allOf": []any{
+		map[string]any{attribute: map[string]any{operator: value}},
+	}}}}
+}
+
+// checkConditions checks that set, which a create returned, has the conditions want.
+func checkConditions(t *testing.T, set *models.ConditionSetRead, want models.Attributes) {
+	t.Helper()
+	if !reflect.DeepEqual(set.Conditions, want) {
+		t.Errorf("Create of the set %s returned the conditions %v, want %v", set.Key,
+			set.Conditions, want)
+	}
 }
 
 // listConditionSets checks that All, at 30 sets on a page, lists each of keys once, and that List
@@ -139,9 +159,10 @@ func listConditionSets(ctx context.Context, t *testing.T, c *permit.Client, keys
 	}
 }
 
-// resourceSet checks that a resource set of a resource of its own, with the action read, which it
-// creates, names the resource's ID, and that All of the resource sets lists it. It returns the
-// keys of the resource and of the resource set.
+// resourceSet checks that a resource set of a resource of its own, with the action read and the
+// attribute private, which it creates, names the resource's ID and has the conditions of the
+// create, that private is false, and that All of the resource sets lists it. It returns the keys of
+// the resource and of the resource set.
 func resourceSet(ctx context.Context, t *testing.T, s *suite, c *permit.Client,
 	register func(what, path string),
 ) (string, string) {
@@ -151,15 +172,19 @@ func resourceSet(ctx context.Context, t *testing.T, s *suite, c *permit.Client,
 	created, err := c.Resources.Create(ctx, models.ResourceCreate{
 		Key: resource, Name: resource,
 		Actions: map[string]models.ActionBlockEditable{"read": {}},
+		Attributes: map[string]models.AttributeBlockEditable{
+			"private": {Type: models.AttributeTypeBool},
+		},
 	})
 	if err != nil {
 		t.Fatalf("setup: Create of the resource %s: %v", resource, err)
 	}
 	key := s.cfg.prefix.Key("sdk-resource-set")
 	register("condition set "+key, "/condition_sets/"+url.PathEscape(key))
+	conditions := conditionOn("resource.private", "equals", false)
 	set, err := c.ConditionSets.Create(ctx, models.ConditionSetCreate{
 		Key: key, Type: models.ConditionSetTypeResourceSet, ResourceID: created.ID, Name: key,
-		Conditions: anyAttributes(),
+		Conditions: conditions,
 	})
 	if err != nil {
 		t.Fatalf("Create of the resource set %s: %v", key, err)
@@ -168,6 +193,7 @@ func resourceSet(ctx context.Context, t *testing.T, s *suite, c *permit.Client,
 		t.Errorf("Create returned the type %q and the resource %q, want a resource set of %s",
 			set.Type, set.ResourceID, created.ID)
 	}
+	checkConditions(t, set, conditions)
 	var listed []string
 	for set, err := range c.ConditionSets.All(ctx,
 		&permit.ConditionSetsListOptions{Type: models.ConditionSetTypeResourceSet}) {

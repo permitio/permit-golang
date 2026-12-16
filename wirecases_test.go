@@ -239,8 +239,9 @@ func factsViaPDP(path string) (string, bool) {
 	return head + "/facts/" + parts[2], true
 }
 
-// onRoute returns err as the error of a request along route, a method and a path: a copy of the
-// *permit.Error that err is, with the path in Route, or else err as it is.
+// onRoute returns err as the error of a request along route, a method and a path of the PDP
+// container: a copy of the *permit.Error that err is, with the path in Route, and for a 401 or a
+// 403 with the hint of the PDP's API key, or else err as it is.
 func onRoute(err error, route string) error {
 	e, ok := errors.AsType[*permit.Error](err)
 	if !ok {
@@ -248,6 +249,9 @@ func onRoute(err error, route string) error {
 	}
 	moved := *e
 	_, moved.Route, _ = strings.Cut(route, " ")
+	if moved.StatusCode == http.StatusUnauthorized || moved.StatusCode == http.StatusForbidden {
+		moved.Hint = permit.HintPDPKey
+	}
 	return &moved
 }
 
@@ -714,6 +718,14 @@ func TestOnRoute(t *testing.T) {
 	}
 	if original.Route != "/v2/facts/{proj_id}/{env_id}/users" {
 		t.Errorf("onRoute changed the error it was given: %+v", original)
+	}
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+		original.StatusCode = status
+		got = onRoute(original, "POST /facts/users")
+		want.StatusCode, want.Hint = status, permit.HintPDPKey
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("onRoute of a %d differs (-want +got):\n%s", status, diff)
+		}
 	}
 	if got := onRoute(errSynthetic, "POST /facts/users"); !errors.Is(got, errSynthetic) {
 		t.Errorf("onRoute of an error that is not a *permit.Error returned %v, want it as it is",

@@ -365,26 +365,48 @@ var decisionCalls = []decisionCall{
 
 // TestDecisionErrorReplies checks that a reply with an error status is an *Error of the decision,
 // with the status and the body of the reply, for each method: one that ends the call, such as 400
-// or 421, and a 429 or a 503 after the retries. Nothing reaches the API.
+// or 421, and a 429 or a 503 after the retries. A 422 lists its fields in Validation, and a 401 or
+// a 403 of the PDP container, whose body is text, has a hint. Nothing reaches the API.
 func TestDecisionErrorReplies(t *testing.T) {
 	for _, tc := range []struct {
 		status int
 		body   string
 		// detail is the Detail that the Error reads from the body.
 		detail string
+		// validation is the Validation that the Error reads from the body.
+		validation []ValidationError
+		// hint is the Hint of the Error.
+		hint string
 	}{
 		{
-			http.StatusBadRequest, `{"code":400,"message":"the query is not valid"}`,
-			"the query is not valid",
+			status: http.StatusBadRequest,
+			body:   `{"code":400,"message":"the query is not valid"}`,
+			detail: "the query is not valid",
 		},
-		{http.StatusMisdirectedRequest, `{"detail":"update the SDK"}`, "update the SDK"},
 		{
-			http.StatusUnprocessableEntity,
-			`{"detail":[{"loc":["body","user","key"],"msg":"field required"}]}`,
-			"body.user.key: field required",
+			status: http.StatusMisdirectedRequest, body: `{"detail":"update the SDK"}`,
+			detail: "update the SDK",
 		},
-		{http.StatusTooManyRequests, `{"detail":"Too Many Requests"}`, "Too Many Requests"},
-		{http.StatusServiceUnavailable, `<html>busy</html>`, ""},
+		{
+			status: http.StatusUnprocessableEntity,
+			body: `{"detail":[{"loc":["body","user","key"],"msg":"field required",` +
+				`"type":"value_error.missing"}]}`,
+			detail: "body.user.key: field required",
+			validation: []ValidationError{{
+				Loc: []string{"body", "user", "key"}, Msg: "field required",
+				Type: "value_error.missing",
+			}},
+		},
+		{status: http.StatusUnauthorized, body: "Unauthorized", hint: hintPDPKey},
+		{
+			status: http.StatusForbidden, body: `{"detail":"Forbidden"}`, detail: "Forbidden",
+			hint: hintPDPKey,
+		},
+		{
+			status: http.StatusTooManyRequests, body: `{"detail":"Too Many Requests"}`,
+			detail: "Too Many Requests",
+		},
+		{status: http.StatusServiceUnavailable, body: `<html>busy</html>`},
 	} {
 		retried := tc.status == http.StatusTooManyRequests ||
 			tc.status == http.StatusServiceUnavailable
@@ -408,6 +430,8 @@ func TestDecisionErrorReplies(t *testing.T) {
 					Route:      strings.TrimPrefix(dc.route, "POST "),
 					StatusCode: tc.status,
 					Detail:     tc.detail,
+					Validation: tc.validation,
+					Hint:       tc.hint,
 					Body:       []byte(tc.body),
 				}
 				if diff := cmp.Diff(want, err); diff != "" {
@@ -623,6 +647,56 @@ func TestMalformedBulkDecisions(t *testing.T) {
 	}
 }
 
+// TestBulkReplyWithoutDecisionsHasAHint checks that a bulk reply that holds no decisions, an empty
+// or a null list, has the hint about a PDP container older than 0.9.0, for BulkCheck and
+// FilterObjects, and that no other malformed decision has a hint, not even an empty list for
+// Check.
+func TestBulkReplyWithoutDecisionsHasAHint(t *testing.T) {
+	two := []CheckRequest{
+		{User: alice, Action: "read", Resource: document},
+		{User: alice, Action: "edit", Resource: document},
+	}
+	calls := map[string]struct {
+		route string
+		call  func(c *Client) error
+	}{
+		"Check": {checkRoute, func(c *Client) error {
+			_, err := c.Check(t.Context(), alice, "read", document)
+			return err
+		}},
+		"BulkCheck": {bulkCheckRoute, func(c *Client) error {
+			_, err := c.BulkCheck(t.Context(), two)
+			return err
+		}},
+		"FilterObjects": {bulkCheckRoute, func(c *Client) error {
+			_, err := c.FilterObjects(t.Context(), alice, "read", []Resource{document, document})
+			return err
+		}},
+	}
+	for name, c := range calls {
+		for body, hinted := range map[string]bool{
+			`{"allow":[]}`:                  c.route == bulkCheckRoute,
+			`{"allow":null}`:                c.route == bulkCheckRoute,
+			`{"allow":[{"allow":true}]}`:    false,
+			`{}`:                            false,
+			`{"allow":[{"allow":true},{}]}`: false,
+		} {
+			api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
+			pdp.Handle(c.route, mockpermit.Reply{Body: body})
+			err := c.call(decisionClient(t, api, pdp))
+			e := mustError(t, err)
+			want := ""
+			if hinted {
+				want = hintNoDecisions
+			}
+			if e.Hint != want || !errors.Is(err, ErrMalformedDecision) {
+				t.Errorf("%s of the reply %s returned the hint %q, want %q and an error that "+
+					"matches ErrMalformedDecision: %v", name, body, e.Hint, want, err)
+			}
+		}
+	}
+}
+
 // TestMalformedDecisionTexts checks the texts of the errors of malformed decisions, which say
 // what is wrong without quoting the reply.
 func TestMalformedDecisionTexts(t *testing.T) {
@@ -640,6 +714,11 @@ func TestMalformedDecisionTexts(t *testing.T) {
 			"is_allowed_bulk_allowed_bulk_post: POST /allowed/bulk: status 200: permit: " +
 			"malformed decision: the number of decisions in the reply, 1, is not the number of " +
 			"checks, 2"},
+		{bulkCheckRoute, `{"allow":[]}`, "permit: is_allowed_bulk_allowed_bulk_post: POST " +
+			"/allowed/bulk: status 200: permit: malformed decision: the number of decisions in " +
+			"the reply, 0, is not the number of checks, 2: a PDP container older than 0.9.0 " +
+			"answers no decisions when its policy engine gives no bulk result, such as before " +
+			"its policy has loaded: check the PDP's logs"},
 		{bulkCheckRoute, `{"allow":[{"allow":true},{}]}`, "permit: " +
 			"is_allowed_bulk_allowed_bulk_post: POST /allowed/bulk: status 200: permit: " +
 			"malformed decision: decision 2 of the reply is not a JSON object with one key " +

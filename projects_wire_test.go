@@ -3,6 +3,7 @@ package permit_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"iter"
 	"net/http"
 
@@ -91,12 +92,40 @@ func firstProjects(seq iter.Seq2[models.ProjectRead, error], n int,
 }
 
 // projectError returns the error that a call of the operation op, along the route method and
-// route, returns for an error reply of the API with status and body, without the fields that
-// the body fills in, which the caller sets.
+// route, returns for an error reply of the API with status and body, with the Validation that
+// validationOf reads from the body, and without the other fields that the body fills in, which
+// the caller sets.
 func projectError(op, method, route string, status int, body string) *permit.Error {
 	return &permit.Error{
 		Op: op, Method: method, Route: route, StatusCode: status, Body: []byte(body),
+		Validation: validationOf(body),
 	}
+}
+
+// validationOf returns the fields of the detail list of body, an error body such as
+// {"detail": [{"loc": ["body", 0], "msg": "m", "type": "t"}]}, as an Error holds them: each value
+// of loc as fmt prints it, which writes the index 0 as 0. It returns nil when body has no such
+// list. It reads body with encoding/json, apart from the SDK's reader, which it checks.
+func validationOf(body string) []permit.ValidationError {
+	var b struct {
+		Detail []struct {
+			Loc  []any  `json:"loc"`
+			Msg  string `json:"msg"`
+			Type string `json:"type"`
+		} `json:"detail"`
+	}
+	if json.Unmarshal([]byte(body), &b) != nil {
+		return nil
+	}
+	var fields []permit.ValidationError
+	for _, entry := range b.Detail {
+		var loc []string
+		for _, part := range entry.Loc {
+			loc = append(loc, fmt.Sprint(part))
+		}
+		fields = append(fields, permit.ValidationError{Loc: loc, Msg: entry.Msg, Type: entry.Type})
+	}
+	return fields
 }
 
 // projectCases returns the wire cases of the projects of the organization. Each sends one

@@ -1014,12 +1014,20 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
 
 - A call whose request fails returns a `*permit.Error`, or an error that wraps one. It names the
   operation, the HTTP method and the route template of the request, and holds the status, the
-  API's error code, title, detail and request ID, the body of a reply whose status is not in
-  200-299, cut to 8 KiB, and the cause of a request that got no reply. Its text never includes the
-  body.
+  API's error code, title, detail, request ID, support link and additional info, the body of a
+  reply whose status is not in 200-299, cut to 8 KiB, and the cause of a request that got no
+  reply. Its text never includes the body. When the body has no request ID, the error takes the
+  reply's `X-Request-ID` header.
+- A reply with status 422 gives an error whose `Validation` lists each field that failed
+  validation as a `permit.ValidationError`: its location, message and type.
+- For some failures of the PDP, `Hint` says what to check, and the text of the error ends with it:
+  a 401 or a 403 of a PDP other than the cloud PDP, which a PDP container started with another API
+  key answers; a 501 of the cloud PDP, which does not decide on ABAC or ReBAC policies; and a bulk
+  check that the PDP answers with no decisions, as a PDP container older than 0.9.0 does before its
+  policy has loaded.
 - Check what failed with `errors.Is` and the sentinels `ErrNotFound` (404), `ErrConflict` (409),
-  `ErrUnauthorized` (401), `ErrForbidden` (403) and `ErrRateLimited` (429), and
-  `ErrContainerPDPOnly`, `ErrInvalidConfig`, `ErrMalformedDecision` and `ErrClosed`. Read the
+  `ErrUnauthorized` (401), `ErrForbidden` (403), `ErrValidation` (422) and `ErrRateLimited` (429),
+  and `ErrContainerPDPOnly`, `ErrInvalidConfig`, `ErrMalformedDecision` and `ErrClosed`. Read the
   fields with `errors.AsType[*permit.Error]` or `errors.As`.
 - The cause of a request that got no reply stays wrapped, so `errors.Is(err,
   context.DeadlineExceeded)` reports a deadline.

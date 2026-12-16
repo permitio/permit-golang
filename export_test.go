@@ -6,6 +6,10 @@ import (
 	"github.com/permitio/permit-golang/v2/internal/rest"
 )
 
+// HintPDPKey is the Hint of the error of a 401 or a 403 of the PDP container, which the wire
+// cases of package permit_test expect.
+const HintPDPKey = hintPDPKey
+
 // newTestClient returns a client that New builds with opts, whose registry holds the operations
 // of rest.Default and ops, the test-only operations of the test, whose routes start with
 // rest.TestPrefix. It fails the test when New fails or the registry rejects an op. Only test

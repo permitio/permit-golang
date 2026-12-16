@@ -176,7 +176,7 @@ func (c *Client) exchange(ctx context.Context, r request, readBody bool) (rest.O
 		ctx, cancel = context.WithTimeout(ctx, c.timeout)
 		defer cancel()
 	}
-	reply, err := c.sendWithRetries(ctx, op, attempt, readBody)
+	reply, err := c.sendWithRetries(ctx, op, attempt)
 	if err != nil {
 		return op, reply, err
 	}
@@ -192,11 +192,10 @@ func (c *Client) exchange(ctx context.Context, r request, readBody bool) (rest.O
 // attempt and its error, as attemptError returns it; or a *Error that wraps the error of ctx when
 // ctx ends while it waits.
 func (c *Client) sendWithRetries(ctx context.Context, op rest.Op, r transport.Request,
-	readBody bool,
 ) (transport.Reply, error) {
 	for attempt := 1; ; attempt++ {
 		reply, sendErr := c.sender.Send(ctx, r)
-		err := c.attemptError(op, reply, sendErr, readBody)
+		err := c.attemptError(op, r, reply, sendErr)
 		c.logger.Request(ctx, logging.Request{
 			Route:    op.Route,
 			Status:   reply.Status,
@@ -266,10 +265,11 @@ func (c *Client) attempt(op rest.Op, r request, readBody bool) (transport.Reques
 	return attempt, nil
 }
 
-// attemptError returns the error of an attempt of op that got reply, or got no complete reply
-// when sendErr is not nil, as exchange describes, or nil.
-func (c *Client) attemptError(op rest.Op, reply transport.Reply, sendErr error,
-	readBody bool,
+// attemptError returns the error of r, an attempt of op, that got reply, or got no complete reply
+// when sendErr is not nil, as exchange describes, or nil. The error of a reply of the PDP has the
+// hint of its status, as pdpHint gives it.
+func (c *Client) attemptError(op rest.Op, r transport.Request, reply transport.Reply,
+	sendErr error,
 ) error {
 	failed := opCall(op)
 	// The checks are if statements, not the cases of a switch, so that coverage, and with it
@@ -284,14 +284,33 @@ func (c *Client) attemptError(op rest.Op, reply transport.Reply, sendErr error,
 	}
 	containerOnly := reply.Status == http.StatusNotFound && op.ContainerOnly &&
 		len(bytes.TrimSpace(reply.Body)) == 0
-	if reply.Status == http.StatusNotFound && op.DeleteSelf && !readBody && !containerOnly {
+	if reply.Status == http.StatusNotFound && op.DeleteSelf && !r.ReadBody && !containerOnly {
 		return nil
 	}
-	e := failed.replyError(reply.Status, reply.Body, c.secrets, op.SensitiveBodyFields)
+	e := failed.replyError(reply, c.secrets, op.SensitiveBodyFields)
 	if containerOnly {
 		e.Err = ErrContainerPDPOnly
 	}
+	if r.Target == testhook.PDP {
+		e.Hint = pdpHint(reply.Status, isCloudPDP(c.pdpURL))
+	}
 	return e
+}
+
+// pdpHint returns the hint of a reply of the PDP with status, an error status, from the cloud PDP
+// when cloud is set: for a 401 or a 403 of a PDP other than the cloud PDP, that the PDP may run
+// with another API key; for a 501 of the cloud PDP, that it does not decide on ABAC or ReBAC
+// policies; and "" for any other reply.
+func pdpHint(status int, cloud bool) string {
+	// The checks are if statements, not the cases of a switch, so that coverage, and with it
+	// the mutation tests, reach each condition.
+	if cloud && status == http.StatusNotImplemented {
+		return hintCloudPDPPolicy
+	}
+	if !cloud && (status == http.StatusUnauthorized || status == http.StatusForbidden) {
+		return hintPDPKey
+	}
+	return ""
 }
 
 // opCall returns the call of op, for the errors of its calls.

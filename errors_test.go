@@ -18,6 +18,7 @@ import (
 
 	"github.com/permitio/permit-golang/v2/internal/redact"
 	"github.com/permitio/permit-golang/v2/internal/testkit/canary"
+	"github.com/permitio/permit-golang/v2/internal/transport"
 )
 
 // getUser is the call of the tests: the request that gets a user.
@@ -40,6 +41,7 @@ var sentinels = []struct {
 	{ErrUnauthorized, http.StatusUnauthorized},
 	{ErrForbidden, http.StatusForbidden},
 	{ErrRateLimited, http.StatusTooManyRequests},
+	{ErrValidation, http.StatusUnprocessableEntity},
 	{ErrContainerPDPOnly, 0},
 	{ErrInvalidConfig, 0},
 	{ErrMalformedDecision, 0},
@@ -60,8 +62,15 @@ var errorBodies = []struct {
 	{
 		name: "ErrorDetails",
 		body: `{"id":"8f2c","title":"Not Found","error_code":"NOT_FOUND","message":"no user u",` +
-			`"support_link":"https://example.com/` + bodyOnly + `"}`,
-		error: Error{Code: "NOT_FOUND", Title: "Not Found", Detail: "no user u", RequestID: "8f2c"},
+			`"support_link":"https://example.com/support","additional_info":{"limit":3,` +
+			`"keys":["u",true,null]},"extra":"` + bodyOnly + `"}`,
+		error: Error{
+			Code: "NOT_FOUND", Title: "Not Found", Detail: "no user u", RequestID: "8f2c",
+			SupportLink: "https://example.com/support",
+			AdditionalInfo: map[string]any{
+				"limit": json.Number("3"), "keys": []any{"u", true, nil},
+			},
+		},
 	},
 	{
 		name:  "a detail string",
@@ -71,8 +80,21 @@ var errorBodies = []struct {
 	{
 		name: "a validation error",
 		body: `{"detail":[{"loc":["body","email"],"msg":"value is not a valid email address",` +
-			`"type":"value_error.email","input":"` + bodyOnly + `"}]}`,
-		error: Error{Detail: "body.email: value is not a valid email address"},
+			`"type":"value_error.email","input":"` + bodyOnly + `"},{"loc":["body","roles",0],` +
+			`"msg":"field required","type":"value_error.missing"}]}`,
+		error: Error{
+			Detail: "body.email: value is not a valid email address; body.roles.0: field required",
+			Validation: []ValidationError{
+				{
+					Loc: []string{"body", "email"}, Msg: "value is not a valid email address",
+					Type: "value_error.email",
+				},
+				{
+					Loc: []string{"body", "roles", "0"}, Msg: "field required",
+					Type: "value_error.missing",
+				},
+			},
+		},
 	},
 	{name: "text", body: "upstream connect error " + bodyOnly},
 	{name: "empty", body: ""},
@@ -86,7 +108,7 @@ func TestReplyErrorStatusesAndBodies(t *testing.T) {
 	}
 	for _, shape := range errorBodies {
 		for _, status := range statuses {
-			e := getUser.replyError(status, []byte(shape.body), nil, nil)
+			e := getUser.replyError(replyOf(status, shape.body), nil, nil)
 			err := fmt.Errorf("load the profile: %w", e)
 			where := fmt.Sprintf("status %d, %s body", status, shape.name)
 
@@ -123,8 +145,46 @@ func TestReplyErrorStatusesAndBodies(t *testing.T) {
 	}
 }
 
+// TestReplyErrorTakesTheRequestIDHeader checks that an Error takes its RequestID from the id of
+// the body, and from the reply's X-Request-ID header when the body has none, whatever its shape;
+// and that a reply in 200-299, or no reply, keeps none.
+func TestReplyErrorTakesTheRequestIDHeader(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		status    int
+		body      string
+		requestID string
+		want      string
+	}{
+		{"an id in the body", http.StatusNotFound, `{"id":"8f2c","message":"m"}`, "req-1", "8f2c"},
+		{"no id", http.StatusNotFound, `{"detail":"Not found"}`, "req-1", "req-1"},
+		{"an empty id", http.StatusConflict, `{"id":"","message":"m"}`, "req-1", "req-1"},
+		{"a null id", http.StatusConflict, `{"id":null,"message":"m"}`, "req-1", "req-1"},
+		{"an id that is not a string", http.StatusBadRequest, `{"id":7}`, "req-1", "req-1"},
+		{"a text body", http.StatusBadGateway, "Bad Gateway", "req-1", "req-1"},
+		{"an empty body", http.StatusInternalServerError, "", "req-1", "req-1"},
+		{"no id and no header", http.StatusNotFound, `{"detail":"Not found"}`, "", ""},
+		{"a reply in 200-299", http.StatusOK, `{"key":"a"}`, "req-1", ""},
+		{"no reply", 0, "", "req-1", ""},
+	} {
+		reply := replyOf(tc.status, tc.body)
+		reply.RequestID = tc.requestID
+
+		e := getUser.replyError(reply, nil, nil)
+
+		if e.RequestID != tc.want {
+			t.Errorf("%s: RequestID = %q, want %q", tc.name, e.RequestID, tc.want)
+		}
+	}
+}
+
 // bytesEqual compares two bodies, an empty one equal to nil.
 func bytesEqual(a, b []byte) bool { return bytes.Equal(a, b) }
+
+// replyOf returns the reply with status and body, without headers.
+func replyOf(status int, body string) transport.Reply {
+	return transport.Reply{Status: status, Body: []byte(body)}
+}
 
 func TestErrorText(t *testing.T) {
 	for name, tc := range map[string]struct {
@@ -155,11 +215,24 @@ func TestErrorText(t *testing.T) {
 		"everything": {
 			&Error{
 				Op: "o", Method: "M", Route: "/r", StatusCode: 500, Code: "C", Title: "T",
-				Detail: "D", Err: errors.New("cause"),
+				Detail: "D", Err: errors.New("cause"), Hint: "H",
 			},
-			"permit: o: M /r: status 500 C: D: cause",
+			"permit: o: M /r: status 500 C: D: cause: H",
 		},
 		"a body alone": {&Error{Body: []byte("the body")}, "permit"},
+		"a hint": {
+			&Error{Op: "o", StatusCode: 401, Hint: "check the key"},
+			"permit: o: status 401: check the key",
+		},
+		"a hint alone": {&Error{Hint: "h"}, "permit: h"},
+		"the fields that no text holds": {
+			&Error{
+				StatusCode: 422, Validation: []ValidationError{{Loc: []string{"body"}, Msg: "m"}},
+				SupportLink: "https://example.com/s", AdditionalInfo: map[string]any{"a": "b"},
+				RequestID: "r1",
+			},
+			"permit: status 422",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := tc.err.Error(); got != tc.want {
@@ -247,15 +320,23 @@ func TestReplyErrorRedacts(t *testing.T) {
 	// decodes it.
 	escapedKey := string(rune(92)) + "u0070" + key[1:]
 	const proxyCredential = "proxy-header-value"
+	// quoteCredential has a character that JSON escapes, so that a JSON key that holds it stays
+	// in the body that Scrub writes, which then keeps nothing of the body.
+	const quoteCredential = `quote"credential`
 	secrets := redact.NewSet(key)
-	secrets.Add(proxyCredential)
+	secrets.Add(proxyCredential, quoteCredential)
 	for name, tc := range map[string]struct {
 		status int
 		body   string
+		// requestID is the reply's X-Request-ID header.
+		requestID string
 		// wantBody is the Body the Error must keep.
 		wantBody string
 		// wantDetail is the Detail the Error must have.
 		wantDetail string
+		// wantFields holds the Validation, RequestID, SupportLink and AdditionalInfo that the
+		// Error must have.
+		wantFields Error
 	}{
 		"the key in a 401 message": {
 			status: http.StatusUnauthorized,
@@ -264,6 +345,7 @@ func TestReplyErrorRedacts(t *testing.T) {
 			wantBody: `{"error_code":"[REDACTED]","id":"[REDACTED]","message":"the API key ` +
 				`[REDACTED] is not valid","title":"Unauthorized [REDACTED]"}`,
 			wantDetail: "the API key [REDACTED] is not valid",
+			wantFields: Error{RequestID: redact.Marker},
 		},
 		"another Permit API key in a 401 detail": {
 			status:     http.StatusUnauthorized,
@@ -278,6 +360,21 @@ func TestReplyErrorRedacts(t *testing.T) {
 			wantBody: `{"detail":[{"input":{"headers":{"Authorization":"[REDACTED]"},` +
 				`"secret":"[REDACTED]"},"loc":["body","secret"],"msg":"bad value [REDACTED]"}]}`,
 			wantDetail: "body.secret: bad value [REDACTED]",
+			wantFields: Error{Validation: []ValidationError{
+				{Loc: []string{"body", "secret"}, Msg: "bad value [REDACTED]"},
+			}},
+		},
+		"the key in the location, the message and the type of a 422": {
+			status: http.StatusUnprocessableEntity,
+			body: `{"detail":[{"loc":["body","attributes","` + key + `"],"msg":"` + other +
+				` is not valid","type":"type ` + proxyCredential + `"}]}`,
+			wantBody: `{"detail":[{"loc":["body","attributes","[REDACTED]"],"msg":"[REDACTED] ` +
+				`is not valid","type":"type [REDACTED]"}]}`,
+			wantDetail: "body.attributes.[REDACTED]: [REDACTED] is not valid",
+			wantFields: Error{Validation: []ValidationError{{
+				Loc: []string{"body", "attributes", "[REDACTED]"}, Msg: "[REDACTED] is not valid",
+				Type: "type [REDACTED]",
+			}}},
 		},
 		"the key escaped in a 422 message": {
 			status:     http.StatusUnprocessableEntity,
@@ -304,6 +401,38 @@ func TestReplyErrorRedacts(t *testing.T) {
 			wantBody: `{"detail":[{"input":"[REDACTED]","loc":["body","api_key"],` +
 				`"msg":"bad"}]}`,
 			wantDetail: "body.api_key: bad",
+			wantFields: Error{Validation: []ValidationError{
+				{Loc: []string{"body", "api_key"}, Msg: "bad"},
+			}},
+		},
+		"the key in the support link and the additional info of a 400": {
+			status: http.StatusBadRequest,
+			body: `{"message":"m","support_link":"https://example.com/help?key=` + key +
+				`","additional_info":{"token":"t0k3n-value","note":"key ` + other + `","n":1}}`,
+			wantBody: `{"additional_info":{"n":1,"note":"key [REDACTED]","token":"[REDACTED]"},` +
+				`"message":"m","support_link":"https://example.com/help?key=[REDACTED]"}`,
+			wantDetail: "m",
+			wantFields: Error{
+				SupportLink: "https://example.com/help?key=[REDACTED]",
+				AdditionalInfo: map[string]any{
+					"n": json.Number("1"), "note": "key [REDACTED]", "token": redact.Marker,
+				},
+			},
+		},
+		"additional info that cannot be scrubbed": {
+			status:     http.StatusBadRequest,
+			body:       `{"message":"m","additional_info":{"quote\"credential":1}}`,
+			wantBody:   redact.Marker,
+			wantDetail: "m",
+			wantFields: Error{AdditionalInfo: redact.Marker},
+		},
+		"the key in the X-Request-ID header": {
+			status:     http.StatusNotFound,
+			body:       `{"detail":"Not found"}`,
+			requestID:  "req-" + key,
+			wantBody:   `{"detail":"Not found"}`,
+			wantDetail: "Not found",
+			wantFields: Error{RequestID: "req-[REDACTED]"},
 		},
 		"the key in a text body": {
 			status:   http.StatusBadGateway,
@@ -312,13 +441,16 @@ func TestReplyErrorRedacts(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			e := getUser.replyError(tc.status, []byte(tc.body), secrets, nil)
+			reply := replyOf(tc.status, tc.body)
+			reply.RequestID = tc.requestID
+			e := getUser.replyError(reply, secrets, nil)
 
 			scanner := canary.NewScanner(key, other, escapedKey, proxyCredential, "s3cr3t-value",
-				"Bearer abc")
+				"Bearer abc", "t0k3n-value", quoteCredential, `quote\"credential`)
 			for _, text := range []string{
 				e.Error(), fmt.Sprintf("%+v", e), fmt.Sprintf("%#v", e), string(e.Body), e.Code,
-				e.Title, e.Detail, e.RequestID,
+				e.Title, e.Detail, e.RequestID, e.SupportLink, fmt.Sprintf("%#v", e.Validation),
+				fmt.Sprintf("%#v", e.AdditionalInfo),
 			} {
 				_, _ = scanner.Write([]byte(text + "\n"))
 			}
@@ -329,22 +461,45 @@ func TestReplyErrorRedacts(t *testing.T) {
 			if e.Detail != tc.wantDetail {
 				t.Errorf("Detail = %q, want %q", e.Detail, tc.wantDetail)
 			}
+			got := Error{
+				Validation: e.Validation, RequestID: e.RequestID, SupportLink: e.SupportLink,
+				AdditionalInfo: e.AdditionalInfo,
+			}
+			if diff := cmp.Diff(tc.wantFields, got); diff != "" {
+				t.Errorf("the fields differ (-want +got):\n%s", diff)
+			}
 		})
 	}
 }
 
 func TestReplyErrorScrubsSensitiveFields(t *testing.T) {
-	body := []byte(`{"detail":[{"loc":["body"],"msg":"m","input":{"mapping_value":"v1"}}]}`)
+	const body = `{"detail":[{"loc":["body"],"msg":"m","input":{"mapping_value":"v1"}}]}`
+	reply := replyOf(http.StatusUnprocessableEntity, body)
 
-	e := getUser.replyError(http.StatusUnprocessableEntity, body, nil, []string{"mapping_value"})
+	e := getUser.replyError(reply, nil, []string{"mapping_value"})
 
 	want := `{"detail":[{"input":{"mapping_value":"[REDACTED]"},"loc":["body"],"msg":"m"}]}`
 	if string(e.Body) != want {
 		t.Errorf("Body = %s, want %s", e.Body, want)
 	}
-	e = getUser.replyError(http.StatusUnprocessableEntity, body, nil, nil)
-	if !bytes.Equal(e.Body, body) {
+	e = getUser.replyError(reply, nil, nil)
+	if string(e.Body) != body {
 		t.Errorf("Body without sensitive fields = %s, want the body unchanged", e.Body)
+	}
+
+	reply = replyOf(http.StatusBadRequest, `{"additional_info":{"mapping_value":"v1","n":"v2"}}`)
+	for _, tc := range []struct {
+		fields []string
+		want   any
+	}{
+		{[]string{"mapping_value"}, map[string]any{"mapping_value": redact.Marker, "n": "v2"}},
+		{nil, map[string]any{"mapping_value": "v1", "n": "v2"}},
+	} {
+		e = getUser.replyError(reply, nil, tc.fields)
+		if diff := cmp.Diff(tc.want, e.AdditionalInfo); diff != "" {
+			t.Errorf("AdditionalInfo with the sensitive fields %q differs (-want +got):\n%s",
+				tc.fields, diff)
+		}
 	}
 }
 
@@ -367,7 +522,8 @@ func TestReplyErrorCutsTheBodyAfterRedaction(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			e := getUser.replyError(http.StatusInternalServerError, []byte(tc.body), secrets, nil)
+			e := getUser.replyError(replyOf(http.StatusInternalServerError, tc.body), secrets,
+				nil)
 			if string(e.Body) != tc.want {
 				t.Errorf("Body has %d bytes ending %q, want %d ending %q", len(e.Body),
 					tail(string(e.Body)), len(tc.want), tail(tc.want))
@@ -401,17 +557,38 @@ func TestReplyErrorCutsTheFields(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			body, err := json.Marshal(map[string]string{
+			details, err := json.Marshal(map[string]string{
 				"id": tc.text, "title": tc.text, "error_code": tc.text, "message": tc.text,
+				"support_link": tc.text,
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
+			validation, err := json.Marshal(map[string]any{"detail": []any{map[string]any{
+				"loc": []any{tc.text, 0}, "msg": tc.text, "type": tc.text,
+			}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			header := transport.Reply{Status: http.StatusNotFound, RequestID: tc.text}
 
-			e := getUser.replyError(http.StatusBadRequest, body, secrets, nil)
+			e := getUser.replyError(replyOf(http.StatusBadRequest, string(details)), secrets, nil)
+			v := getUser.replyError(replyOf(http.StatusUnprocessableEntity, string(validation)),
+				secrets, nil)
+			h := getUser.replyError(header, secrets, nil)
 
+			if len(v.Validation) != 1 || len(v.Validation[0].Loc) != 2 ||
+				v.Validation[0].Loc[1] != "0" {
+				t.Fatalf("Validation = %q, want one field at the location [text 0]",
+					v.Validation)
+			}
 			for field, got := range map[string]string{
 				"Code": e.Code, "Title": e.Title, "Detail": e.Detail, "RequestID": e.RequestID,
+				"SupportLink":                 e.SupportLink,
+				"Validation[0].Loc[0]":        v.Validation[0].Loc[0],
+				"Validation[0].Msg":           v.Validation[0].Msg,
+				"Validation[0].Type":          v.Validation[0].Type,
+				"the RequestID of the header": h.RequestID,
 			} {
 				if got != tc.want {
 					t.Errorf("%s has %d bytes ending %q, want %d ending %q", field, len(got),
@@ -433,11 +610,14 @@ func TestReplyErrorListsTenValidationErrors(t *testing.T) {
 	}
 	body := `{"detail":[` + strings.Join(entries, ",") + `]}`
 
-	e := getUser.replyError(http.StatusUnprocessableEntity, []byte(body), nil, nil)
+	e := getUser.replyError(replyOf(http.StatusUnprocessableEntity, body), nil, nil)
 
 	if !strings.HasPrefix(e.Detail, "body.field0: is not valid; body.field1: is not valid; ") ||
 		!strings.HasSuffix(e.Detail, "; body.field9: is not valid; and 20 more") {
 		t.Errorf("Detail = %q, want the first 10 fields and how many more failed", e.Detail)
+	}
+	if len(e.Validation) != 30 || e.Validation[29].Loc[1] != "field29" {
+		t.Errorf("Validation has %d fields, want all 30 in order", len(e.Validation))
 	}
 }
 
@@ -547,10 +727,10 @@ func TestTransportErrorWithoutACause(t *testing.T) {
 func TestConstructorsTakeZeroValues(t *testing.T) {
 	var c call
 	for _, e := range []*Error{
-		c.replyError(0, nil, nil, nil),
-		c.replyError(http.StatusInternalServerError, nil, nil, nil),
-		c.replyError(-1, nil, nil, []string{""}),
-		c.replyError(1000, []byte("x"), nil, nil),
+		c.replyError(transport.Reply{}, nil, nil),
+		c.replyError(transport.Reply{Status: http.StatusInternalServerError}, nil, nil),
+		c.replyError(transport.Reply{Status: -1}, nil, []string{""}),
+		c.replyError(replyOf(1000, "x"), nil, nil),
 		c.decodeError(0, ""),
 		c.transportError(nil, nil),
 	} {
@@ -564,23 +744,30 @@ func TestConstructorsTakeZeroValues(t *testing.T) {
 var permitKey = regexp.MustCompile(`permit_key_[A-Za-z0-9_-]+`)
 
 // FuzzError checks that an Error never holds the client's key or a Permit API key, in its text,
-// its fields or its body, wherever the key is in the reply's body and whatever the body holds.
+// its fields or its body, wherever the key is in the reply's body and whatever the body holds,
+// and with the key in the reply's X-Request-ID header too.
 func FuzzError(f *testing.F) {
 	f.Add(uint16(401), []byte(`{"message":"bad key ","title":"t"}`), uint(19))
 	f.Add(uint16(422), []byte(`{"detail":[{"loc":["body",""],"msg":"m"}]}`), uint(23))
 	f.Add(uint16(404), []byte(`{"detail":""}`), uint(11))
 	f.Add(uint16(502), []byte("<html></html>"), uint(6))
+	f.Add(uint16(400), []byte(`{"support_link":"https://e.com/","additional_info":{"a":[""]}}`),
+		uint(30))
+	f.Add(uint16(422), []byte(`{"detail":[{"loc":["body",""],"msg":"m","type":""}]}`), uint(41))
 	key := canary.Key("fuzzerror")
 	secrets := redact.NewSet(key)
 	f.Fuzz(func(t *testing.T, status uint16, body []byte, at uint) {
 		cut := int(at % uint(len(body)+1))
 		in := slices.Concat(body[:cut], []byte(key), body[cut:])
 
-		e := getUser.replyError(int(status%600), in, secrets, nil)
+		reply := transport.Reply{Status: int(status % 600), Body: in, RequestID: "req-" + key}
+		e := getUser.replyError(reply, secrets, nil)
 
 		for name, text := range map[string]string{
 			"Error()": e.Error(), "Body": string(e.Body), "Code": e.Code, "Title": e.Title,
-			"Detail": e.Detail, "RequestID": e.RequestID,
+			"Detail": e.Detail, "RequestID": e.RequestID, "SupportLink": e.SupportLink,
+			"Validation":     fmt.Sprintf("%#v", e.Validation),
+			"AdditionalInfo": fmt.Sprintf("%#v", e.AdditionalInfo),
 		} {
 			if strings.Contains(text, key) || permitKey.MatchString(text) {
 				t.Errorf("status %d, body %q: %s = %q holds a key", status%600, in, name, text)

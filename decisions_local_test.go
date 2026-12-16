@@ -429,19 +429,31 @@ func TestLocalRoleAssignmentsErrorReplies(t *testing.T) {
 		body   string
 		// detail is the Detail that the Error reads from the body.
 		detail string
+		// validation is the Validation that the Error reads from the body.
+		validation []ValidationError
+		// hint is the Hint of the Error, which a 403 of the PDP container has.
+		hint string
 	}{
 		{
-			http.StatusForbidden, `{"detail":"the API key may not read this environment"}`,
-			"the API key may not read this environment",
+			status: http.StatusForbidden,
+			body:   `{"detail":"the API key may not read this environment"}`,
+			detail: "the API key may not read this environment", hint: hintPDPKey,
 		},
 		{
-			http.StatusUnprocessableEntity,
-			`{"detail":[{"loc":["query","page"],"msg":"ensure this value is greater than or ` +
-				`equal to 1"}]}`,
-			"query.page: ensure this value is greater than or equal to 1",
+			status: http.StatusUnprocessableEntity,
+			body: `{"detail":[{"loc":["query","page"],"msg":"ensure this value is greater than ` +
+				`or equal to 1"}]}`,
+			detail: "query.page: ensure this value is greater than or equal to 1",
+			validation: []ValidationError{{
+				Loc: []string{"query", "page"},
+				Msg: "ensure this value is greater than or equal to 1",
+			}},
 		},
-		{http.StatusTooManyRequests, `{"detail":"Too Many Requests"}`, "Too Many Requests"},
-		{http.StatusServiceUnavailable, `<html>busy</html>`, ""},
+		{
+			status: http.StatusTooManyRequests, body: `{"detail":"Too Many Requests"}`,
+			detail: "Too Many Requests",
+		},
+		{status: http.StatusServiceUnavailable, body: `<html>busy</html>`},
 	} {
 		t.Run(http.StatusText(tc.status), func(t *testing.T) {
 			retried := tc.status == http.StatusTooManyRequests ||
@@ -460,7 +472,7 @@ func TestLocalRoleAssignmentsErrorReplies(t *testing.T) {
 			want := &Error{
 				Op: opLocalRoleAssignments, Method: http.MethodGet,
 				Route: "/local/role_assignments", StatusCode: tc.status, Detail: tc.detail,
-				Body: []byte(tc.body),
+				Validation: tc.validation, Hint: tc.hint, Body: []byte(tc.body),
 			}
 			if diff := cmp.Diff(want, err); diff != "" || page != nil {
 				t.Errorf("LocalRoleAssignments returned the page %+v and an error that differs "+

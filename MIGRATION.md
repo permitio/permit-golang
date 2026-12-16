@@ -499,11 +499,14 @@ pointer: read it with `errors.AsType[*permit.Error](err)`, or with `errors.As` a
 - `ErrorCode` and `ErrorType` give way to `Code`, the error code of the API's error body, and to
   the sentinels of the entries below.
 - New fields name the request: `Op`, the ID of the operation, `Method` and `Route`, the route
-  template. Others say what the reply said: `Title`, `Detail` and `RequestID`, the id of the
-  API's error body. `Err` is the cause, which `Unwrap` returns.
+  template. Others say what the reply said: `Title`, `Detail`, `Validation`
+  ([M-errors-8](#M-errors-8)), `RequestID`, the id of the API's error body or else the reply's
+  `X-Request-ID` header, `SupportLink` and `AdditionalInfo`. `Hint` says what to check for some
+  failures of the PDP, such as a 401 of a PDP container started with another API key. `Err` is
+  the cause, which `Unwrap` returns.
 
-The text of the error has the operation, the method, the route, the status, the code and the
-detail, and never the body.
+The text of the error has the operation, the method, the route, the status, the code, the detail
+and the hint, and never the body.
 
 <a id="M-errors-2"></a>
 ### M-errors-2: Check for a missing object with ErrNotFound
@@ -573,20 +576,23 @@ that has no sentinel, such as 400 or 500, which v1 reported as `UnexpectedError`
 `StatusCode`. A reply with status 429 matches `permit.ErrRateLimited`.
 
 <a id="M-errors-8"></a>
-### M-errors-8: A validation error lists its fields in Detail
+### M-errors-8: A validation error matches ErrValidation and lists its fields
 
 - v1: `errors.UnprocessableEntityError`
 - v1: `models.HTTPValidationError`
 - v1: `models.ValidationError`
 - v1: `models.LocationInner`
-- v2: `permit.Error.Detail`
+- v2: `permit.Error.Validation`
 
-A request that the API rejects with status 422 returns a `*permit.Error` whose `StatusCode` is 422
-and whose `Detail` lists the first 10 fields that failed, each with its message, such as
-`body.email: value is not a valid email address`, and then how many more failed. v2 has no model
-of the body of such a reply, which v1's generated client read into a `models.HTTPValidationError`,
-a list of `models.ValidationError` with the location of each field as `models.LocationInner`
-items: read `Detail`, or the body in `Body`.
+A request that the API or the PDP rejects with status 422 returns a `*permit.Error` that matches
+`permit.ErrValidation`: check it with `errors.Is` instead of comparing `ErrorCode` with
+`UnprocessableEntityError`. Its `Validation` lists each field that failed as a
+`permit.ValidationError`, in place of the `models.ValidationError` items of v1's
+`models.HTTPValidationError`: `Loc`, the location of the field, such as `["body", "email"]`, as
+strings in place of `models.LocationInner` items, with the index of a list item as its text, such
+as `"0"`; `Msg`, why it failed; and `Type`, the kind of failure, such as `value_error.missing`.
+`Detail` lists the first 10 fields on one line, each with its message, such as
+`body.email: value is not a valid email address`, and then how many more failed.
 
 <a id="M-errors-9"></a>
 ### M-errors-9: Options and arguments that cannot work match ErrInvalidConfig
@@ -4546,7 +4552,7 @@ Each type of v1's `pkg/models` and the v2 type or entry that replaces it.
 | `models.EnvironmentUpdate` | `models.EnvironmentUpdate` ([M-environments-8](#M-environments-8)) |
 | `models.FailedInvite` | not exposed in v2: account administration ([M-organizations-1](#M-organizations-1)) |
 | `models.FullData` | not exposed in v2: operator route ([M-pdps-3](#M-pdps-3)) |
-| `models.HTTPValidationError` | `permit.Error.Detail` ([M-errors-8](#M-errors-8)) |
+| `models.HTTPValidationError` | `permit.Error.Validation` ([M-errors-8](#M-errors-8)) |
 | `models.IdentityRead` | not exposed in v2: account administration ([M-organizations-1](#M-organizations-1)) |
 | `models.InviteAttemptResult` | not exposed in v2: dashboard or CLI helper ([M-auth-1](#M-auth-1)) |
 | `models.InviteCreate` | not exposed in v2: account administration ([M-organizations-1](#M-organizations-1)) |
@@ -4555,7 +4561,7 @@ Each type of v1's `pkg/models` and the v2 type or entry that replaces it.
 | `models.Jwks` | `models.EnvironmentCopy` ([M-environments-11](#M-environments-11)) |
 | `models.Labels` | `models.AuditLogModel` ([M-audit-logs-2](#M-audit-logs-2)) |
 | `models.LanguageInstructions` | not exposed in v2: dashboard or CLI helper ([M-instructions-1](#M-instructions-1)) |
-| `models.LocationInner` | `permit.Error.Detail` ([M-errors-8](#M-errors-8)) |
+| `models.LocationInner` | `permit.Error.Validation` ([M-errors-8](#M-errors-8)) |
 | `models.LoginResult` | not exposed in v2: dashboard or CLI helper ([M-auth-1](#M-auth-1)) |
 | `models.MappedNullable` | not exposed in v2 ([M-models-3](#M-models-3)) |
 | `models.MappingRule` | `models.MappingRule` |
@@ -4866,7 +4872,7 @@ Each type of v1's `pkg/models` and the v2 type or entry that replaces it.
 | `models.UserRoleRemove` | `models.UserRoleRemove` |
 | `models.UserSets` | `models.EnvironmentCopy` ([M-environments-11](#M-environments-11)) |
 | `models.UserUpdate` | `models.UserUpdate` |
-| `models.ValidationError` | `permit.Error.Detail` ([M-errors-8](#M-errors-8)) |
+| `models.ValidationError` | `permit.Error.Validation` ([M-errors-8](#M-errors-8)) |
 | `models.WebhookCreate` | not exposed in v2: EAP ([M-elements-2](#M-elements-2)) |
 | `models.WebhookRead` | not exposed in v2: EAP ([M-elements-2](#M-elements-2)) |
 | `models.WebhookUpdate` | not exposed in v2: EAP ([M-elements-2](#M-elements-2)) |

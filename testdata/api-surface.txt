@@ -1376,16 +1376,20 @@ permit: type CopyResultOptions struct, Wait time.Duration
 permit: type ElementsService struct
 permit: type EnvironmentsService struct
 permit: type Error struct
+permit: type Error struct, AdditionalInfo any
 permit: type Error struct, Body []byte
 permit: type Error struct, Code string
 permit: type Error struct, Detail string
 permit: type Error struct, Err error
+permit: type Error struct, Hint string
 permit: type Error struct, Method string
 permit: type Error struct, Op string
 permit: type Error struct, RequestID string
 permit: type Error struct, Route string
 permit: type Error struct, StatusCode int
+permit: type Error struct, SupportLink string
 permit: type Error struct, Title string
+permit: type Error struct, Validation []ValidationError
 permit: type GroupsListOptions struct
 permit: type GroupsListOptions struct, Resource string
 permit: type GroupsListOptions struct, Search string
@@ -1523,6 +1527,10 @@ permit: type UsersListOptions struct, Role string
 permit: type UsersListOptions struct, Search string
 permit: type UsersListOptions struct, embedded ListOptions
 permit: type UsersService struct
+permit: type ValidationError struct
+permit: type ValidationError struct, Loc []string
+permit: type ValidationError struct, Msg string
+permit: type ValidationError struct, Type string
 permit: var ErrClosed = errors.New("permit: the client is closed")
 permit: var ErrConflict = errors.New("permit: conflict")
 permit: var ErrContainerPDPOnly = errors.New("permit: only the PDP container serves this route")
@@ -1532,3 +1540,4 @@ permit: var ErrMalformedDecision = errors.New("permit: malformed decision")
 permit: var ErrNotFound = errors.New("permit: not found")
 permit: var ErrRateLimited = errors.New("permit: rate limited")
 permit: var ErrUnauthorized = errors.New("permit: unauthorized")
+permit: var ErrValidation = errors.New("permit: validation failed")

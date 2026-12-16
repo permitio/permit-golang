@@ -426,15 +426,24 @@ any wrapping, or an error that is or wraps a `*permit.Error`:
 | `permit.ErrUnauthorized` | The API or the PDP did not accept the API key: status 401. |
 | `permit.ErrForbidden` | The API key may not do what the request asks: status 403. |
 | `permit.ErrRateLimited` | Too many requests: status 429, after the retries. |
+| `permit.ErrValidation` | A field of the request is not valid: status 422. The error lists the fields in `Validation`. |
 | `permit.ErrContainerPDPOnly` | Only the PDP container serves the route, and the PDP that the client calls, such as the cloud PDP, answered 404 with an empty body. |
 | `permit.ErrInvalidConfig` | An option or an argument is not one the SDK can use. The call sends no request. |
 | `permit.ErrMalformedDecision` | The PDP answered with a reply that is not a valid decision. |
 | `permit.ErrClosed` | The call started after `Close`. |
 
-Any other status, such as 400, 422 or 500, matches no sentinel. A `*permit.Error` names the
-operation, the method and the route template of the request, and holds the status, the code,
-title, detail and request ID of the API's error body, the body itself, and the cause of a request
-that got no reply. Its text never holds the body.
+Any other status, such as 400 or 500, matches no sentinel. A `*permit.Error` names the
+operation, the method and the route template of the request, and holds the status and what the
+API's error body says: the code, title, detail, request ID, support link and additional info, and
+in `Validation` each field that failed validation, with its location, message and type. When the
+body has no request ID, the error takes the reply's `X-Request-ID` header. The error also holds
+the body itself, and the cause of a request that got no reply. Its text never holds the body.
+
+For some failures of the PDP, `Hint` says what to check, and the text of the error ends with it:
+a 401 or a 403 of a PDP other than the cloud PDP, which a PDP container started with another API
+key answers; a 501 of the cloud PDP, which does not decide on ABAC or ReBAC policies; and a bulk
+check that the PDP answers with no decisions, as a PDP container older than 0.9.0 does before its
+policy has loaded.
 
 <!-- compile -->
 ```go

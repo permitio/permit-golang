@@ -65,7 +65,7 @@ func permissionCases() []wireCase {
 				Op: "Get_User_Permissions_user_permissions_post", Method: http.MethodPost,
 				Route: "/user-permissions", StatusCode: http.StatusForbidden,
 				Detail: "the API key may not read this environment",
-				Body:   []byte(pdpForbiddenBody),
+				Body:   []byte(pdpForbiddenBody), Hint: permit.HintPDPKey,
 			},
 		},
 		{
@@ -105,7 +105,7 @@ func permissionCases() []wireCase {
 				Op: "authorized_users_authorized_users_post", Method: http.MethodPost,
 				Route: "/authorized_users", StatusCode: http.StatusForbidden,
 				Detail: "the API key may not read this environment",
-				Body:   []byte(pdpForbiddenBody),
+				Body:   []byte(pdpForbiddenBody), Hint: permit.HintPDPKey,
 			},
 		},
 	}

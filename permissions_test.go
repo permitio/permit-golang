@@ -426,22 +426,33 @@ func TestPermissionsErrorReplies(t *testing.T) {
 		body   string
 		// detail is the Detail that the Error reads from the body.
 		detail string
+		// validation is the Validation that the Error reads from the body.
+		validation []ValidationError
+		// hint is the Hint of the Error, which a 403 of the PDP container has.
+		hint string
 	}{
 		{
-			http.StatusBadRequest, `{"code":400,"message":"the query is not valid"}`,
-			"the query is not valid",
+			status: http.StatusBadRequest, body: `{"code":400,"message":"the query is not valid"}`,
+			detail: "the query is not valid",
 		},
 		{
-			http.StatusForbidden, `{"code":403,"message":"the API key may not read this ` +
-				`environment"}`, "the API key may not read this environment",
+			status: http.StatusForbidden,
+			body:   `{"code":403,"message":"the API key may not read this environment"}`,
+			detail: "the API key may not read this environment", hint: hintPDPKey,
 		},
 		{
-			http.StatusUnprocessableEntity,
-			`{"detail":[{"loc":["body","user","key"],"msg":"field required"}]}`,
-			"body.user.key: field required",
+			status: http.StatusUnprocessableEntity,
+			body:   `{"detail":[{"loc":["body","user","key"],"msg":"field required"}]}`,
+			detail: "body.user.key: field required",
+			validation: []ValidationError{
+				{Loc: []string{"body", "user", "key"}, Msg: "field required"},
+			},
 		},
-		{http.StatusTooManyRequests, `{"detail":"Too Many Requests"}`, "Too Many Requests"},
-		{http.StatusServiceUnavailable, `<html>busy</html>`, ""},
+		{
+			status: http.StatusTooManyRequests, body: `{"detail":"Too Many Requests"}`,
+			detail: "Too Many Requests",
+		},
+		{status: http.StatusServiceUnavailable, body: `<html>busy</html>`},
 	} {
 		retried := tc.status == http.StatusTooManyRequests ||
 			tc.status == http.StatusServiceUnavailable
@@ -465,6 +476,8 @@ func TestPermissionsErrorReplies(t *testing.T) {
 					Route:      strings.TrimPrefix(pc.route, "POST "),
 					StatusCode: tc.status,
 					Detail:     tc.detail,
+					Validation: tc.validation,
+					Hint:       tc.hint,
 					Body:       []byte(tc.body),
 				}
 				if diff := cmp.Diff(want, err); diff != "" {

@@ -53,6 +53,10 @@ func localCases() []wireCase {
 		Route: "/local/role_assignments", StatusCode: http.StatusUnprocessableEntity,
 		Detail: "query.per_page: ensure this value is less than or equal to 100",
 		Body:   []byte(pdpPerPageBody),
+		Validation: []permit.ValidationError{{
+			Loc: []string{"query", "per_page"}, Type: "value_error.number.not_le",
+			Msg: "ensure this value is less than or equal to 100",
+		}},
 	}
 	return []wireCase{
 		{

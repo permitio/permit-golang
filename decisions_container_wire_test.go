@@ -57,6 +57,10 @@ func containerCases() []wireCase {
 				Op: "is_allowed_all_tenants_allowed_all_tenants_post", Method: http.MethodPost,
 				Route: "/allowed/all-tenants", StatusCode: http.StatusUnprocessableEntity,
 				Detail: "body.resource.type: field required", Body: []byte(pdpResourceTypeBody),
+				Validation: []permit.ValidationError{{
+					Loc: []string{"body", "resource", "type"}, Msg: "field required",
+					Type: "value_error.missing",
+				}},
 			},
 		},
 		{
@@ -88,6 +92,10 @@ func containerCases() []wireCase {
 				Op: "Get_User_Tenants_user_tenants_post", Method: http.MethodPost,
 				Route: "/user-tenants", StatusCode: http.StatusUnprocessableEntity,
 				Detail: "body.user.key: field required", Body: []byte(pdpUserKeyBody),
+				Validation: []permit.ValidationError{{
+					Loc: []string{"body", "user", "key"}, Msg: "field required",
+					Type: "value_error.missing",
+				}},
 			},
 		},
 		{
@@ -118,6 +126,10 @@ func containerCases() []wireCase {
 				Route: "/allowed_url", StatusCode: http.StatusUnprocessableEntity,
 				Detail: "body.url: ensure this value has at least 1 characters",
 				Body:   []byte(pdpURLBody),
+				Validation: []permit.ValidationError{{
+					Loc: []string{"body", "url"}, Type: "value_error",
+					Msg: "ensure this value has at least 1 characters",
+				}},
 			},
 		},
 	}

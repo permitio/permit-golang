@@ -123,6 +123,10 @@ func decisionCases() []wireCase {
 				Op: "is_allowed_bulk_allowed_bulk_post", Method: http.MethodPost,
 				Route: "/allowed/bulk", StatusCode: http.StatusUnprocessableEntity,
 				Detail: "body.0.resource.type: field required", Body: []byte(pdpValidationBody),
+				Validation: []permit.ValidationError{{
+					Loc: []string{"body", "0", "resource", "type"}, Msg: "field required",
+					Type: "value_error.missing",
+				}},
 			},
 		},
 	}

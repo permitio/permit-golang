@@ -16,8 +16,22 @@ func TestDecodeErrorBody(t *testing.T) {
 	}{
 		"ErrorDetails": {
 			`{"id":"8f2c","title":"Not Found","error_code":"NOT_FOUND","message":"no user u",` +
-				`"support_link":"https://example.com/support","additional_info":{"a":1}}`,
-			ErrorBody{ID: "8f2c", Title: "Not Found", ErrorCode: "NOT_FOUND", Message: "no user u"},
+				`"support_link":"https://example.com/support","additional_info":{"a": [1, "b"]}}`,
+			ErrorBody{
+				ID: "8f2c", Title: "Not Found", ErrorCode: "NOT_FOUND", Message: "no user u",
+				SupportLink:    "https://example.com/support",
+				AdditionalInfo: json.RawMessage(`{"a": [1, "b"]}`),
+			},
+		},
+		"additional info that is a string": {
+			`{"additional_info":"text"}`, ErrorBody{AdditionalInfo: json.RawMessage(`"text"`)},
+		},
+		"additional info that is a number": {
+			`{"additional_info": 12345678901234567890 }`,
+			ErrorBody{AdditionalInfo: json.RawMessage(`12345678901234567890`)},
+		},
+		"additional info that is false": {
+			`{"additional_info":false}`, ErrorBody{AdditionalInfo: json.RawMessage(`false`)},
 		},
 		"a detail string": {
 			`{"detail":"Not Found"}`, ErrorBody{Detail: "Not Found"},
@@ -40,10 +54,15 @@ func TestDecodeErrorBody(t *testing.T) {
 			ErrorBody{Validation: []ValidationError{{Loc: []json.RawMessage{}, Msg: "kept"}}},
 		},
 		"fields of other types": {
-			`{"id":1,"title":["t"],"error_code":{"c":1},"message":true,"detail":{"d":1}}`,
+			`{"id":1,"title":["t"],"error_code":{"c":1},"message":true,"detail":{"d":1},` +
+				`"support_link":["https://example.com"]}`,
 			ErrorBody{},
 		},
-		"null fields":    {`{"id":null,"message":null,"detail":null}`, ErrorBody{}},
+		"null fields": {
+			`{"id":null,"message":null,"detail":null,"support_link":null,` +
+				`"additional_info":null}`,
+			ErrorBody{},
+		},
 		"unknown fields": {`{"code":403,"msg":"x","other":[1]}`, ErrorBody{}},
 		"an empty object": {
 			`{}`, ErrorBody{},
@@ -135,6 +154,24 @@ func TestLocation(t *testing.T) {
 	} {
 		if got := (ValidationError{Loc: loc}).Location(); got != want {
 			t.Errorf("Location of %s = %q, want %q", loc, got, want)
+		}
+	}
+}
+
+func TestParts(t *testing.T) {
+	for _, tc := range []struct {
+		loc  []json.RawMessage
+		want []string
+	}{
+		{raw(`"body"`, `0`, `"key"`), []string{"body", "0", "key"}},
+		{raw(`"a.b"`, `""`), []string{"a.b", ""}},
+		{raw(`null`, `true`, `1.5`, `"\u0041"`), []string{"null", "true", "1.5", "A"}},
+		{raw(), nil},
+		{nil, nil},
+	} {
+		got := ValidationError{Loc: tc.loc}.Parts()
+		if diff := cmp.Diff(tc.want, got); diff != "" {
+			t.Errorf("Parts of %s differs (-want +got):\n%s", tc.loc, diff)
 		}
 	}
 }

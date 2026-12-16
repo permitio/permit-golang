@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/permitio/permit-golang/v2"
 )
@@ -69,4 +70,29 @@ func ExampleError_Error() {
 	fmt.Println(err)
 	// Output:
 	// permit: get_api_key_scope: GET /v2/api-key/scope: status 401 UNAUTHORIZED: invalid API key
+}
+
+// Read the fields that the API did not accept from an error that matches ErrValidation.
+func ExampleError_validation() {
+	err := fmt.Errorf("add the user: %w", &permit.Error{
+		Op:         "create_user",
+		Method:     http.MethodPost,
+		Route:      "/v2/facts/{proj_id}/{env_id}/users",
+		StatusCode: http.StatusUnprocessableEntity,
+		Detail:     "body.email: value is not a valid email address",
+		Validation: []permit.ValidationError{{
+			Loc:  []string{"body", "email"},
+			Msg:  "value is not a valid email address",
+			Type: "value_error.email",
+		}},
+	})
+
+	permitErr, ok := errors.AsType[*permit.Error](err)
+	if ok && errors.Is(err, permit.ErrValidation) {
+		for _, field := range permitErr.Validation {
+			fmt.Printf("%s: %s (%s)\n", strings.Join(field.Loc, "."), field.Msg, field.Type)
+		}
+	}
+	// Output:
+	// body.email: value is not a valid email address (value_error.email)
 }

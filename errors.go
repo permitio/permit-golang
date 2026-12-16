@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/permitio/permit-golang/v2/internal/redact"
+	"github.com/permitio/permit-golang/v2/internal/transport"
 	"github.com/permitio/permit-golang/v2/internal/wire"
 )
 
@@ -38,6 +39,11 @@ var (
 	// ErrRateLimited means that the API or the PDP got too many requests and refused this one. An
 	// Error with status 429 matches it.
 	ErrRateLimited = errors.New("permit: rate limited")
+
+	// ErrValidation means that the API or the PDP did not accept a field of the request, such as
+	// a missing field or a key with a character that a key may not hold. An Error with status 422
+	// matches it, and lists the fields in [Error.Validation].
+	ErrValidation = errors.New("permit: validation failed")
 
 	// ErrContainerPDPOnly means that only the PDP container serves the request's route, and the
 	// PDP that the client calls, such as the cloud PDP, does not.
@@ -67,8 +73,9 @@ var (
 // 16 bytes, the credentials of at least 8 bytes that the client's calls returned, other than
 // those of a login to Permit Elements, or sent in the secret of a proxy config, Permit API keys,
 // Authorization header values, and the values of JSON fields that name a credential, such as
-// secret, token, password or api_key. Then it cuts each of Code, Title, Detail and RequestID to
-// at most 1 KiB: a longer one is cut where a character starts and ends with "...".
+// secret, token, password or api_key. Then it cuts each of Code, Title, Detail, RequestID and
+// SupportLink, and each text of Validation, to at most 1 KiB: a longer one is cut where a
+// character starts and ends with "...".
 type Error struct {
 	// Op is the ID of the operation that failed, as the Permit API's specification names it,
 	// such as get_user.
@@ -90,14 +97,37 @@ type Error struct {
 	// Title is the title of the API's error body.
 	Title string
 
-	// Detail is what went wrong, as the reply says: the message of the API's error body, the
-	// detail string of a body such as {"detail": "Not Found"}, or the first 10 fields that failed
-	// validation, each with its message, and how many more failed, joined by "; ". It is empty
-	// when the body says none of these, such as an HTML page.
+	// Detail is what went wrong, as the reply says: the message of the API's error body, its
+	// explanation of the error, the detail string of a body such as {"detail": "Not Found"}, or
+	// the first 10 fields of Validation, each with its message, and how many more failed, joined
+	// by "; ". It is empty when the body says none of these, such as an HTML page.
 	Detail string
 
-	// RequestID is the id field of the API's error body.
+	// Validation holds the fields that failed validation, in the order of the detail list of the
+	// reply's body, as the body of a 422 holds them, such as
+	// {"detail": [{"loc": ["body", "email"], "msg": "...", "type": "..."}]}: each with its
+	// location, its message and its type. It is nil when the body has no such list.
+	Validation []ValidationError
+
+	// RequestID is the id field of the API's error body, or, when the body has none, the
+	// reply's X-Request-ID header: the ID that Permit's support can find the request by.
 	RequestID string
+
+	// SupportLink is the support_link field of the API's error body, the URL of a page about the
+	// error, or empty when the body has none.
+	SupportLink string
+
+	// AdditionalInfo is the additional_info field of the API's error body, any JSON value that the
+	// API adds about the error, with each number as a json.Number, or nil when the body has none.
+	// The SDK does not cut it.
+	AdditionalInfo any
+
+	// Hint says what to check, for a failure whose likely cause the SDK knows, or is empty: for a
+	// 401 or 403 of a PDP other than the cloud PDP, that the PDP may run with another API key;
+	// for a 501 of the cloud PDP, that it does not decide on ABAC or ReBAC policies; and for a
+	// bulk check that the PDP answers with no decisions, that a PDP container older than 0.9.0
+	// does so until its policy has loaded. It is text of the SDK, never of the reply.
+	Hint string
 
 	// Body is the body of a reply whose status is not in 200-299, cut to its first 8 KiB after
 	// its credentials were replaced. It is empty for a reply in 200-299 and for a request that got
@@ -111,8 +141,8 @@ type Error struct {
 }
 
 // Error returns the operation, the method and route of the request, the status and code of the
-// reply, the reply's detail or else its title, and the cause, each that is set, after "permit:".
-// It never returns the body.
+// reply, the reply's detail or else its title, the cause and the hint, each that is set, after
+// "permit:". It never returns the body.
 func (e *Error) Error() string {
 	if e == nil {
 		return "permit: <nil>"
@@ -138,6 +168,9 @@ func (e *Error) Error() string {
 	if e.Err != nil {
 		b.WriteString(": " + e.Err.Error())
 	}
+	if e.Hint != "" {
+		b.WriteString(": " + e.Hint)
+	}
 	return b.String()
 }
 
@@ -151,8 +184,9 @@ func (e *Error) Unwrap() error {
 
 // Is reports whether target is the sentinel of e's status: [ErrNotFound] for 404, unless Err is
 // or wraps [ErrContainerPDPOnly], [ErrConflict] for 409, [ErrUnauthorized] for 401,
-// [ErrForbidden] for 403 and [ErrRateLimited] for 429. [errors.Is] calls it, and then checks Err.
-// Any other status, such as 400, 422 or 500, matches no sentinel: read StatusCode.
+// [ErrForbidden] for 403, [ErrRateLimited] for 429 and [ErrValidation] for 422. [errors.Is] calls
+// it, and then checks Err. Any other status, such as 400 or 500, matches no sentinel: read
+// StatusCode.
 func (e *Error) Is(target error) bool {
 	if e == nil {
 		return false
@@ -168,10 +202,43 @@ func (e *Error) Is(target error) bool {
 		return e.StatusCode == http.StatusForbidden
 	case ErrRateLimited:
 		return e.StatusCode == http.StatusTooManyRequests
+	case ErrValidation:
+		return e.StatusCode == http.StatusUnprocessableEntity
 	default:
 		return false
 	}
 }
+
+// ValidationError is one field that failed validation, as an entry of the detail list of the body
+// of a 422 says it, the ValidationError schema of the API's spec. It is not an error: an [Error]
+// lists them in its Validation field.
+type ValidationError struct {
+	// Loc is where the field is in the request, such as ["body", "email"] or
+	// ["body", "0", "key"]: each value of the entry's loc list, a string as it is, and any other
+	// value, such as the index of a list item, as its JSON text.
+	Loc []string
+
+	// Msg says why the field failed, such as "field required".
+	Msg string
+
+	// Type names the kind of failure, such as value_error.missing.
+	Type string
+}
+
+// The hints of Error.Hint.
+const (
+	// hintPDPKey is the hint of a 401 or a 403 of a PDP other than the cloud PDP.
+	hintPDPKey = "the PDP may run with an API key other than the client's: start it with the " +
+		"client's API key in PDP_API_KEY"
+
+	// hintCloudPDPPolicy is the hint of a 501 of the cloud PDP.
+	hintCloudPDPPolicy = "the cloud PDP does not decide on ABAC or ReBAC policies: run the PDP " +
+		"container and give its URL to WithPDPURL"
+
+	// hintNoDecisions is the hint of a bulk check that the PDP answers with no decisions.
+	hintNoDecisions = "a PDP container older than 0.9.0 answers no decisions when its policy " +
+		"engine gives no bulk result, such as before its policy has loaded: check the PDP's logs"
+)
 
 // maxErrorBody is the most bytes of a reply's body that an Error keeps.
 const maxErrorBody = 8 << 10
@@ -199,28 +266,71 @@ func (c call) newError(status int) *Error {
 	return &Error{Op: c.op, Method: c.method, Route: c.route, StatusCode: status}
 }
 
-// replyError returns the Error for a reply to c with status and body. When status is not in
-// 200-299, it reads Code, Title, Detail and RequestID from the body, each cut to 1 KiB, and keeps
-// a copy of the body in Body, cut to 8 KiB; it replaces the credentials of secrets, which may be
-// nil, and those that redact.Scrub finds, in all of them before it cuts them, and in Body also the
-// values of sensitiveFields, the fields of the route's body that hold credentials. A status of 0
-// or in 200-299 keeps nothing of the body.
-func (c call) replyError(status int, body []byte, secrets *redact.Set,
+// replyError returns the Error for reply, a reply to c. When its status is not in 200-299, it
+// reads Code, Title, Detail, Validation, RequestID, SupportLink and AdditionalInfo from the body,
+// RequestID from the reply's X-Request-ID header when the body has none, and keeps a copy of the
+// body in Body, cut to 8 KiB. It replaces the credentials of secrets, which may be nil, and those
+// that redact.Scrub finds, in all of them before it cuts each text to 1 KiB, and in Body and
+// AdditionalInfo also the values of sensitiveFields, the fields of the route's body that hold
+// credentials. A status of 0 or in 200-299 keeps nothing of the reply.
+func (c call) replyError(reply transport.Reply, secrets *redact.Set,
 	sensitiveFields []string,
 ) *Error {
-	e := c.newError(status)
-	if status == 0 || isSuccess(status) {
+	e := c.newError(reply.Status)
+	if reply.Status == 0 || isSuccess(reply.Status) {
 		return e
 	}
-	if details, ok := wire.DecodeErrorBody(body); ok {
-		e.Code = cut(redact.ScrubString(secrets, details.ErrorCode))
-		e.Title = cut(redact.ScrubString(secrets, details.Title))
-		e.Detail = cut(redact.ScrubString(secrets, details.Summary()))
-		e.RequestID = cut(redact.ScrubString(secrets, details.ID))
+	clean := func(text string) string { return cut(redact.ScrubString(secrets, text)) }
+	if details, ok := wire.DecodeErrorBody(reply.Body); ok {
+		e.Code = clean(details.ErrorCode)
+		e.Title = clean(details.Title)
+		e.Detail = clean(details.Summary())
+		e.Validation = validationErrors(details.Validation, clean)
+		e.RequestID = clean(details.ID)
+		e.SupportLink = clean(details.SupportLink)
+		e.AdditionalInfo = additionalInfo(details.AdditionalInfo, secrets, sensitiveFields)
 	}
-	scrubbed := redact.Scrub(secrets, body, sensitiveFields...)
+	if e.RequestID == "" {
+		e.RequestID = clean(reply.RequestID)
+	}
+	scrubbed := redact.Scrub(secrets, reply.Body, sensitiveFields...)
 	e.Body = bytes.Clone(scrubbed[:min(len(scrubbed), maxErrorBody)])
 	return e
+}
+
+// validationErrors returns entries, the detail list of an error body, as Error.Validation holds
+// them, with clean applied to each text, or nil when there are none.
+func validationErrors(entries []wire.ValidationError, clean func(string) string,
+) []ValidationError {
+	if len(entries) == 0 {
+		return nil
+	}
+	fields := make([]ValidationError, 0, len(entries))
+	for _, entry := range entries {
+		var loc []string
+		for _, part := range entry.Parts() {
+			loc = append(loc, clean(part))
+		}
+		fields = append(fields, ValidationError{
+			Loc: loc, Msg: clean(entry.Msg), Type: clean(entry.Type),
+		})
+	}
+	return fields
+}
+
+// additionalInfo returns raw, the additional_info of an error body, as a JSON value with each
+// number as a json.Number, after it replaced the credentials in it as redact.Scrub does with
+// secrets and sensitiveFields; or nil when raw is nil. When Scrub keeps nothing of raw, it returns
+// redact.Marker.
+func additionalInfo(raw []byte, secrets *redact.Set, sensitiveFields []string) any {
+	if raw == nil {
+		return nil
+	}
+	var info any
+	if err := wire.Decode(redact.Scrub(secrets, raw, sensitiveFields...), &info); err != nil {
+		return redact.Marker
+	}
+	return info
 }
 
 // cut returns text, or, when text has more than maxErrorField bytes, its start, cut where a

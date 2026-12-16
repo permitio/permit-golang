@@ -250,6 +250,37 @@ func TestSendReadsTheBodyAsAsked(t *testing.T) {
 	}
 }
 
+// TestSendReadsTheReplyHeaders checks the headers of a reply that Send returns, Retry-After and
+// X-Request-ID, written in any case, for a reply in 200-299 and for one with an error status;
+// and that a reply without them leaves them empty.
+func TestSendReadsTheReplyHeaders(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusNotFound} {
+		for name, tc := range map[string]struct {
+			header                http.Header
+			retryAfter, requestID string
+		}{
+			"both": {
+				http.Header{"Retry-After": {"7"}, "X-Request-Id": {"8f2c1d"}}, "7", "8f2c1d",
+			},
+			"in another case": {
+				http.Header{"retry-after": {"3"}, "x-request-id": {"req-1"}}, "3", "req-1",
+			},
+			"none": {http.Header{}, "", ""},
+		} {
+			srv := newServer(t, func(w http.ResponseWriter, _ *http.Request) {
+				maps.Copy(w.Header(), tc.header)
+				w.WriteHeader(status)
+			})
+			reply := mustSend(t, newSender(t, canary.Key("headers")), get(srv, "/v2/x", true))
+			if reply.RetryAfter != tc.retryAfter || reply.RequestID != tc.requestID {
+				t.Errorf("status %d, %s: RetryAfter = %q and RequestID = %q, want %q and %q",
+					status, name, reply.RetryAfter, reply.RequestID, tc.retryAfter,
+					tc.requestID)
+			}
+		}
+	}
+}
+
 // TestSendDrainsTheBody sends two requests whose replies have a body that the client does not
 // read in full, and checks whether the second went over the connection of the first: it does
 // when what is left of the body is at most MaxDrain bytes, which the client reads and discards.

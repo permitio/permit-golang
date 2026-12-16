@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -266,6 +267,157 @@ func TestErrorReplies(t *testing.T) {
 		e.Code != "DUPLICATE_ENTITY" || e.Detail != "exists" || e.RequestID != "r1" ||
 		e.Op != opGet.ID || e.Method != http.MethodGet || e.Route != opGet.Route {
 		t.Errorf("do returned %#v, want the 409 with what its body says", e)
+	}
+}
+
+// TestErrorRepliesTakeTheRequestIDHeader checks that the error of a reply whose body has no id,
+// such as {"detail": "Not found"}, takes its RequestID from the reply's X-Request-ID header.
+func TestErrorRepliesTakeTheRequestIDHeader(t *testing.T) {
+	api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
+	api.Handle(route(opGet), mockpermit.Reply{
+		Status: http.StatusNotFound, Body: `{"detail":"Not found"}`,
+		Header: http.Header{"X-Request-Id": {"req-7"}},
+	})
+	_, err := do[testObject](t.Context(), wireClient(t, api, pdp), get("a"))
+	if e := mustError(t, err); e.RequestID != "req-7" || !errors.Is(err, ErrNotFound) {
+		t.Errorf("do returned %#v, want the 404 with the RequestID of the header", e)
+	}
+}
+
+// TestValidationErrorReplies checks that a 422 is an error that matches ErrValidation, with each
+// field that failed in Validation, and only ErrValidation of the sentinels.
+func TestValidationErrorReplies(t *testing.T) {
+	api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
+	api.Handle(route(opCreate), mockpermit.Reply{
+		Status: http.StatusUnprocessableEntity,
+		Body: `{"detail":[{"loc":["body","key"],"msg":"field required",` +
+			`"type":"value_error.missing"},{"loc":["query","per_page"],` +
+			`"msg":"ensure this value is less than or equal to 100","type":"value_error"}]}`,
+	})
+	_, err := do[testObject](t.Context(), wireClient(t, api, pdp),
+		request{op: opCreate.ID, target: apiTarget, body: testObject{N: 1}})
+	e := mustError(t, err)
+	want := []ValidationError{
+		{Loc: []string{"body", "key"}, Msg: "field required", Type: "value_error.missing"},
+		{
+			Loc: []string{"query", "per_page"}, Type: "value_error",
+			Msg: "ensure this value is less than or equal to 100",
+		},
+	}
+	if diff := cmp.Diff(want, e.Validation); diff != "" {
+		t.Errorf("Validation differs (-want +got):\n%s", diff)
+	}
+	if !errors.Is(err, ErrValidation) || errors.Is(err, ErrInvalidConfig) ||
+		errors.Is(err, ErrNotFound) {
+		t.Errorf("the error %v matches ErrValidation %t, ErrInvalidConfig %t and ErrNotFound "+
+			"%t; want only ErrValidation", err, errors.Is(err, ErrValidation),
+			errors.Is(err, ErrInvalidConfig), errors.Is(err, ErrNotFound))
+	}
+}
+
+// replyTransport is an http.RoundTripper that answers every request with status and a text body,
+// without a connection, so that a test can give a client the URL of the cloud PDP and send
+// nothing out. It records the host of each request.
+type replyTransport struct {
+	status int
+	body   string
+
+	mu    sync.Mutex
+	hosts []string
+}
+
+func (rt *replyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Body != nil {
+		_, err := io.Copy(io.Discard, req.Body)
+		if closeErr := req.Body.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	rt.mu.Lock()
+	rt.hosts = append(rt.hosts, req.URL.Host)
+	rt.mu.Unlock()
+	return &http.Response{
+		StatusCode:    rt.status,
+		Header:        http.Header{"Content-Type": {"text/plain"}},
+		Body:          io.NopCloser(strings.NewReader(rt.body)),
+		ContentLength: int64(len(rt.body)),
+		Request:       req,
+	}, nil
+}
+
+// TestErrorHints checks the Hint of the error of a reply: a 401 or a 403 of a PDP other than the
+// cloud PDP, and a 501 of the cloud PDP, at any case of its host, have their hint, which the text
+// of the error ends with; another status, the cloud PDP's 401 and 403, and every reply of the API
+// have none. The client's transport answers without a connection, so that the PDP URL can be the
+// cloud PDP's.
+func TestErrorHints(t *testing.T) {
+	const cloudPDP = "https://cloudpdp.api.permit.io"
+	for _, tc := range []struct {
+		name   string
+		pdpURL string
+		target target
+		status int
+		want   string
+	}{
+		{"a 401 of the PDP container", codeURL, pdpTarget, 401, hintPDPKey},
+		{"a 403 of the PDP container", codeURL, pdpTarget, 403, hintPDPKey},
+		{"a 400 of the PDP container", codeURL, pdpTarget, 400, ""},
+		{"a 404 of the PDP container", codeURL, pdpTarget, 404, ""},
+		{"a 501 of the PDP container", codeURL, pdpTarget, 501, ""},
+		{"a 401 of the API", codeURL, apiTarget, 401, ""},
+		{"a 403 of the API", codeURL, apiTarget, 403, ""},
+		{"a 501 of the cloud PDP", cloudPDP, pdpTarget, 501, hintCloudPDPPolicy},
+		{
+			"a 501 of the cloud PDP at another case of its host",
+			"HTTP://CloudPDP.api.permit.io.:443/x", pdpTarget, 501, hintCloudPDPPolicy,
+		},
+		{"a 401 of the cloud PDP", cloudPDP, pdpTarget, 401, ""},
+		{"a 403 of the cloud PDP", cloudPDP, pdpTarget, 403, ""},
+		{"a 500 of the cloud PDP", cloudPDP, pdpTarget, 500, ""},
+		{"a 501 of the API with the cloud PDP", cloudPDP, apiTarget, 501, ""},
+		{"a 501 of another PDP", "https://pdp.example.com", pdpTarget, 501, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rt := &replyTransport{status: tc.status, body: "rejected"}
+			key := canary.Key("hint")
+			c := urlClient(t, key, codeURL, WithPDPURL(tc.pdpURL), WithRetry(RetryPolicy{}),
+				WithHTTPClient(&http.Client{Transport: rt}))
+			r := get("a")
+			r.target = tc.target
+
+			_, err := do[testObject](t.Context(), c, r)
+
+			e := mustError(t, err)
+			if e.Hint != tc.want {
+				t.Errorf("Hint = %q, want %q", e.Hint, tc.want)
+			}
+			want := "permit: test_get: GET /__test/objects/{object_id}: status " +
+				strconv.Itoa(tc.status)
+			if tc.want != "" {
+				want += ": " + tc.want
+			}
+			if e.Error() != want {
+				t.Errorf("Error() = %q, want %q", e.Error(), want)
+			}
+			scanner := canary.NewScanner(key)
+			_, _ = scanner.Write([]byte(e.Error()))
+			scanner.Check(t)
+			to := codeURL
+			if tc.target == pdpTarget {
+				to = tc.pdpURL
+			}
+			sentTo, parseErr := url.Parse(to)
+			if parseErr != nil {
+				t.Fatal(parseErr)
+			}
+			if len(rt.hosts) != 1 || rt.hosts[0] != sentTo.Host {
+				t.Errorf("the transport got the requests to %q, want one to %s", rt.hosts,
+					sentTo.Host)
+			}
+		})
 	}
 }
 

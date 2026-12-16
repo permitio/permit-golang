@@ -414,7 +414,8 @@ func readDecision(op rest.Op, reply transport.Reply) (bool, error) {
 // readDecisions returns the decisions that reply, the reply in 200-299 to n checks of op, holds,
 // in order: a JSON object whose one key allow, as allowOf reads it, is a list with a decision for
 // each check, each a JSON object whose one key allow is true or false. Any other reply is an
-// Error that matches ErrMalformedDecision; an allow that is null holds no decisions. Fields other
+// Error that matches ErrMalformedDecision; an allow that is null holds no decisions, and the Error
+// of a reply with no decisions has the hint about a PDP container older than 0.9.0. Fields other
 // than allow are ignored.
 func readDecisions(op rest.Op, reply transport.Reply, n int) ([]bool, error) {
 	failed := opCall(op)
@@ -426,8 +427,12 @@ func readDecisions(op rest.Op, reply transport.Reply, n int) ([]bool, error) {
 			"key allow whose value is true or false")
 	}
 	if len(items) != n {
-		return nil, failed.malformedDecision(reply.Status, "the number of decisions in the "+
-			"reply, "+strconv.Itoa(len(items))+", is not the number of checks, "+strconv.Itoa(n))
+		e := failed.malformedDecision(reply.Status, "the number of decisions in the reply, "+
+			strconv.Itoa(len(items))+", is not the number of checks, "+strconv.Itoa(n))
+		if len(items) == 0 {
+			e.Hint = hintNoDecisions
+		}
+		return nil, e
 	}
 	allowed := make([]bool, n)
 	for i, item := range items {

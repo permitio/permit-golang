@@ -31,6 +31,7 @@ const (
 	HeaderAccept        = "Accept"
 	headerAuthorization = "Authorization"
 	HeaderContentType   = "Content-Type"
+	headerRequestID     = "X-Request-ID"
 	headerRetryAfter    = "Retry-After"
 	HeaderSDKLanguage   = "X-Permit-Sdk-Language"
 	HeaderSDKVersion    = "X-Permit-Sdk-Version"
@@ -92,7 +93,8 @@ type Request struct {
 	// the request record.
 	Template string
 
-	// Target is the server the request goes to, for the request record.
+	// Target is the server the request goes to, for the request record and for the caller, which
+	// tells a reply of the PDP by it.
 	Target testhook.Target
 
 	// Body is the JSON body, or nil when the request has none.
@@ -124,6 +126,10 @@ type Reply struct {
 
 	// RetryAfter is the reply's Retry-After header, or empty when it has none or no reply came.
 	RetryAfter string
+
+	// RequestID is the reply's X-Request-ID header, the ID that the Permit API gives the
+	// request, or empty when it has none or no reply came.
+	RequestID string
 }
 
 // Send sends one attempt of r, which ctx bounds, and returns the reply. It returns an error when
@@ -175,7 +181,11 @@ func (s *Sender) send(ctx context.Context, r Request) (Reply, error) {
 		// The close of a reply's body reports nothing that the caller could act on.
 		_ = resp.Body.Close()
 	}()
-	reply := Reply{Status: resp.StatusCode, RetryAfter: resp.Header.Get(headerRetryAfter)}
+	reply := Reply{
+		Status:     resp.StatusCode,
+		RetryAfter: resp.Header.Get(headerRetryAfter),
+		RequestID:  resp.Header.Get(headerRequestID),
+	}
 	// The checks are if statements, not the cases of a switch, so that coverage, and with it
 	// the mutation tests, reach each condition.
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {

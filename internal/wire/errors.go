@@ -16,12 +16,17 @@ const maxSummaryErrors = 10
 // ErrorBody is what the body of an error reply says, as [DecodeErrorBody] reads it. Each field is
 // empty when the body does not have it.
 type ErrorBody struct {
-	// ID, Title, ErrorCode and Message are the fields id, title, error_code and message of the
-	// API's error body, the ErrorDetails schema of its spec.
-	ID        string
-	Title     string
-	ErrorCode string
-	Message   string
+	// ID, Title, ErrorCode, Message and SupportLink are the fields id, title, error_code,
+	// message and support_link of the API's error body, the ErrorDetails schema of its spec.
+	ID          string
+	Title       string
+	ErrorCode   string
+	Message     string
+	SupportLink string
+
+	// AdditionalInfo is the field additional_info of the API's error body, any JSON value, as
+	// the body spells it, or nil when the body has none or it is null.
+	AdditionalInfo json.RawMessage
 
 	// Detail is the field detail when it is a string, as in {"detail": "Not Found"}.
 	Detail string
@@ -55,11 +60,15 @@ func DecodeErrorBody(body []byte) (ErrorBody, bool) {
 		return ErrorBody{}, false
 	}
 	b := ErrorBody{
-		ID:        stringField(fields["id"]),
-		Title:     stringField(fields["title"]),
-		ErrorCode: stringField(fields["error_code"]),
-		Message:   stringField(fields["message"]),
-		Detail:    stringField(fields["detail"]),
+		ID:          stringField(fields["id"]),
+		Title:       stringField(fields["title"]),
+		ErrorCode:   stringField(fields["error_code"]),
+		Message:     stringField(fields["message"]),
+		SupportLink: stringField(fields["support_link"]),
+		Detail:      stringField(fields["detail"]),
+	}
+	if info := fields["additional_info"]; string(info) != "null" {
+		b.AdditionalInfo = info
 	}
 	var entries []json.RawMessage
 	if json.Unmarshal(fields["detail"], &entries) == nil {
@@ -110,10 +119,15 @@ func (b ErrorBody) Summary() string {
 	return strings.Join(parts, "; ")
 }
 
-// Location returns Loc joined by dots, such as body.email or body.0.key: each string without its
-// quotes, each other value as its JSON text.
+// Location returns the Parts of Loc joined by dots, such as body.email or body.0.key.
 func (v ValidationError) Location() string {
-	parts := make([]string, 0, len(v.Loc))
+	return strings.Join(v.Parts(), ".")
+}
+
+// Parts returns each value of Loc as a text: a string without its quotes, and any other value as
+// its JSON text, such as 0 for the index of a list item; or nil when Loc is empty.
+func (v ValidationError) Parts() []string {
+	var parts []string
 	for _, raw := range v.Loc {
 		if s, ok := jsonString(raw); ok {
 			parts = append(parts, s)
@@ -121,5 +135,5 @@ func (v ValidationError) Location() string {
 		}
 		parts = append(parts, string(raw))
 	}
-	return strings.Join(parts, ".")
+	return parts
 }

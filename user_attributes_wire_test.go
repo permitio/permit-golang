@@ -143,7 +143,7 @@ func userAttributeCases() []wireCase {
 			Route:  "GET " + attributesRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return firstAttributes(c.UserAttributes.All(ctx, nil), 9)
+				return firstOf(c.UserAttributes.All(ctx, nil), 9)
 			},
 			Request:    wireRequest{RawPath: attributes, RawQuery: "page=1&per_page=100"},
 			Reply:      mockpermit.Reply{Body: replyFixture("list_user_attributes.200.json")},

@@ -90,8 +90,8 @@ func (s *ProjectsService) All(ctx context.Context, opts *ListOptions,
 //
 // Get returns an error, and no project:
 //
-//   - for a projectKey that is empty, . or ..: an error that matches [ErrInvalidConfig], and no
-//     request;
+//   - for a projectKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or a
+//     control character: an error that matches [ErrInvalidConfig], and no request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     which matches [ErrNotFound] when the organization has no such project;
 //   - for a reply in 200-299 that is not a JSON object of a project: an Error that says so;
@@ -140,8 +140,8 @@ func (s *ProjectsService) Create(ctx context.Context, project models.ProjectCrea
 //
 // Update returns an error, and no project:
 //
-//   - for a projectKey that is empty, . or ..: an error that matches [ErrInvalidConfig], and no
-//     request;
+//   - for a projectKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or a
+//     control character: an error that matches [ErrInvalidConfig], and no request;
 //   - for a field of update that cannot be JSON, such as Settings that are [models.Some] of a nil
 //     map: an error that matches ErrInvalidConfig, and no request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -171,8 +171,8 @@ func (s *ProjectsService) Update(ctx context.Context, projectKey string,
 //
 // Delete returns an error:
 //
-//   - for a projectKey that is empty, . or ..: an error that matches [ErrInvalidConfig], and no
-//     request;
+//   - for a projectKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or a
+//     control character: an error that matches [ErrInvalidConfig], and no request;
 //   - for a reply with an error status other than 404: an [Error] with the status and the body
 //     of the reply, such as one that matches [ErrForbidden] for a key that may not delete the
 //     project;

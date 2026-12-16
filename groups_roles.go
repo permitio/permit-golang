@@ -37,9 +37,10 @@ const (
 //
 // AssignRole returns an error, and no group:
 //
-//   - for a scope without an environment, or a groupInstanceKey that is empty, . or ..: an error
-//     that matches [ErrInvalidConfig], and no request for the role; without WithScope, the
-//     lookup of the scope comes first;
+//   - for a scope without an environment, or a groupInstanceKey that is empty, . or .., or holds a
+//     /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     [ErrInvalidConfig], and no request for the role; without WithScope, the lookup of the scope
+//     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrNotFound] for a 404, and whose Detail names each field that
 //     the API rejects for a 422;
@@ -74,9 +75,10 @@ func (s *GroupsService) AssignRole(ctx context.Context, groupInstanceKey string,
 //
 // RemoveRole returns an error:
 //
-//   - for a scope without an environment, or a groupInstanceKey that is empty, . or ..: an error
-//     that matches [ErrInvalidConfig], and no request for the role; without WithScope, the
-//     lookup of the scope comes first;
+//   - for a scope without an environment, or a groupInstanceKey that is empty, . or .., or holds a
+//     /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     [ErrInvalidConfig], and no request for the role; without WithScope, the lookup of the scope
+//     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     which matches ErrNotFound for a 404;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
@@ -110,9 +112,9 @@ func (s *GroupsService) RemoveRole(ctx context.Context, groupInstanceKey string,
 //
 // ListRoles returns every failure as an error, and never a page with it:
 //
-//   - a scope without an environment, or a groupInstanceKey that is empty, . or ..: an error that
-//     matches [ErrInvalidConfig], and no request for the roles; without WithScope, the lookup of
-//     the scope comes first;
+//   - a scope without an environment, or a groupInstanceKey that is empty, . or .., or holds a /, a
+//     ?, a #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig],
+//     and no request for the roles; without WithScope, the lookup of the scope comes first;
 //   - a Page or a PerPage less than zero: an error that matches ErrInvalidConfig, and no request
 //     for the roles;
 //   - a reply with an error status, such as 422 for a PerPage above 100: an [Error] with the
@@ -182,9 +184,10 @@ func (s *GroupsService) AllRoles(ctx context.Context, groupInstanceKey string,
 //
 // AssignGroup returns an error, and no group:
 //
-//   - for a scope without an environment, or a groupInstanceKey that is empty, . or ..: an error
-//     that matches [ErrInvalidConfig], and no request for the group; without WithScope, the
-//     lookup of the scope comes first;
+//   - for a scope without an environment, or a groupInstanceKey that is empty, . or .., or holds a
+//     /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     [ErrInvalidConfig], and no request for the group; without WithScope, the lookup of the scope
+//     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrNotFound] for a 404, and whose Detail names each field that
 //     the API rejects for a 422;
@@ -222,9 +225,10 @@ func (s *GroupsService) AssignGroup(ctx context.Context, groupInstanceKey string
 //
 // RemoveGroup returns an error:
 //
-//   - for a scope without an environment, or a groupInstanceKey that is empty, . or ..: an error
-//     that matches [ErrInvalidConfig], and no request for the group; without WithScope, the
-//     lookup of the scope comes first;
+//   - for a scope without an environment, or a groupInstanceKey that is empty, . or .., or holds a
+//     /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     [ErrInvalidConfig], and no request for the group; without WithScope, the lookup of the scope
+//     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     which matches ErrNotFound for a 404;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
@@ -258,9 +262,9 @@ func (s *GroupsService) RemoveGroup(ctx context.Context, groupInstanceKey string
 //
 // ListChildren returns every failure as an error, and never a page with it:
 //
-//   - a scope without an environment, or a groupInstanceKey that is empty, . or ..: an error that
-//     matches [ErrInvalidConfig], and no request for the groups; without WithScope, the lookup of
-//     the scope comes first;
+//   - a scope without an environment, or a groupInstanceKey that is empty, . or .., or holds a /, a
+//     ?, a #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig],
+//     and no request for the groups; without WithScope, the lookup of the scope comes first;
 //   - a Page or a PerPage less than zero: an error that matches ErrInvalidConfig, and no request
 //     for the groups;
 //   - a reply with an error status, such as 422 for a PerPage above 100: an [Error] with the
@@ -323,9 +327,9 @@ func (s *GroupsService) AllChildren(ctx context.Context, groupInstanceKey string
 //
 // ListParents returns every failure as an error, and never a page with it:
 //
-//   - a scope without an environment, or a groupInstanceKey that is empty, . or ..: an error that
-//     matches [ErrInvalidConfig], and no request for the groups; without WithScope, the lookup of
-//     the scope comes first;
+//   - a scope without an environment, or a groupInstanceKey that is empty, . or .., or holds a /, a
+//     ?, a #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig],
+//     and no request for the groups; without WithScope, the lookup of the scope comes first;
 //   - a Page or a PerPage less than zero: an error that matches ErrInvalidConfig, and no request
 //     for the groups;
 //   - a reply with an error status, such as 422 for a PerPage above 100: an [Error] with the

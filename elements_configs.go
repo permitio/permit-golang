@@ -164,9 +164,10 @@ func (s *ElementsConfigsService) All(ctx context.Context, opts *ListOptions,
 //
 // Get returns an error, and no config:
 //
-//   - for a scope without an environment, or an elementsConfigKey that is empty, . or ..: an
-//     error that matches [ErrInvalidConfig], and no request for the config; without WithScope,
-//     the lookup of the scope comes first;
+//   - for a scope without an environment, or an elementsConfigKey that is empty, . or .., or holds
+//     a /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     [ErrInvalidConfig], and no request for the config; without WithScope, the lookup of the scope
+//     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrNotFound] when the environment has no such config;
 //   - for a reply in 200-299 that is not a JSON object of a config: an Error that says so;
@@ -246,9 +247,10 @@ func (s *ElementsConfigsService) Create(ctx context.Context, config models.Eleme
 //
 // Update returns an error, and no config:
 //
-//   - for a scope without an environment, or an elementsConfigKey that is empty, . or ..: an
-//     error that matches [ErrInvalidConfig], and no request for the config; without WithScope,
-//     the lookup of the scope comes first;
+//   - for a scope without an environment, or an elementsConfigKey that is empty, . or .., or holds
+//     a /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     [ErrInvalidConfig], and no request for the config; without WithScope, the lookup of the scope
+//     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     with the marker in place of the bearer token, such as one that matches [ErrNotFound] when
 //     the environment has no such config, or one whose Detail names each field that the API
@@ -291,9 +293,10 @@ func (s *ElementsConfigsService) Update(ctx context.Context, elementsConfigKey s
 //
 // Delete returns an error:
 //
-//   - for a scope without an environment, or an elementsConfigKey that is empty, . or ..: an
-//     error that matches [ErrInvalidConfig], and no request for the config; without WithScope,
-//     the lookup of the scope comes first;
+//   - for a scope without an environment, or an elementsConfigKey that is empty, . or .., or holds
+//     a /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     [ErrInvalidConfig], and no request for the config; without WithScope, the lookup of the scope
+//     comes first;
 //   - for a reply with an error status other than 404: an [Error] with the status and the body
 //     of the reply, such as one that matches [ErrForbidden] for a key that may not delete the
 //     config;

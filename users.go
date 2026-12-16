@@ -188,8 +188,8 @@ func (s *UsersService) All(ctx context.Context, opts *UsersListOptions,
 //
 // Get returns an error, and no user:
 //
-//   - for a userKey that is empty, . or ..: an error that matches [ErrInvalidConfig], and no
-//     request for the user;
+//   - for a userKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or a control
+//     character: an error that matches [ErrInvalidConfig], and no request for the user;
 //   - through a copy of [UsersService.WaitForSync]: an error that matches ErrInvalidConfig,
 //     and no request, as the PDP container answers a read without waiting;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -264,8 +264,8 @@ func (s *UsersService) Create(ctx context.Context, user models.UserCreate,
 //
 // Sync returns an error, and no result:
 //
-//   - for a Key that is empty, . or ..: an error that matches [ErrInvalidConfig], and no
-//     request for the user;
+//   - for a Key that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or a control
+//     character: an error that matches [ErrInvalidConfig], and no request for the user;
 //   - for a wait that the call cannot make, as [UsersService.WaitForSync] says: an error that
 //     matches ErrInvalidConfig, and no request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -310,8 +310,8 @@ func (s *UsersService) Sync(ctx context.Context, user models.UserCreate,
 //
 // Update returns an error, and no user:
 //
-//   - for a userKey that is empty, . or ..: an error that matches [ErrInvalidConfig], and no
-//     request for the user;
+//   - for a userKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or a control
+//     character: an error that matches [ErrInvalidConfig], and no request for the user;
 //   - for a wait that the call cannot make, as [UsersService.WaitForSync] says: an error that
 //     matches ErrInvalidConfig, and no request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -345,8 +345,8 @@ func (s *UsersService) Update(ctx context.Context, userKey string, update models
 //
 // Delete returns an error:
 //
-//   - for a userKey that is empty, . or ..: an error that matches [ErrInvalidConfig], and no
-//     request for the user;
+//   - for a userKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or a control
+//     character: an error that matches [ErrInvalidConfig], and no request for the user;
 //   - through a copy of [UsersService.WaitForSync]: an error that matches ErrInvalidConfig,
 //     and no request, as the PDP container answers a delete without waiting;
 //   - for a reply with an error status other than 404: an [Error] with the status and the body
@@ -383,8 +383,8 @@ func (s *UsersService) Delete(ctx context.Context, userKey string) error {
 //
 // AssignRole returns an error, and no role assignment:
 //
-//   - for a userKey that is empty, . or ..: an error that matches [ErrInvalidConfig], and no
-//     request for the user;
+//   - for a userKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or a control
+//     character: an error that matches [ErrInvalidConfig], and no request for the user;
 //   - for a wait that the call cannot make, as [UsersService.WaitForSync] says: an error that
 //     matches ErrInvalidConfig, and no request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -428,8 +428,8 @@ func (s *UsersService) AssignRole(ctx context.Context, userKey string, role mode
 //
 // UnassignRole returns an error:
 //
-//   - for a userKey that is empty, . or ..: an error that matches [ErrInvalidConfig], and no
-//     request for the user;
+//   - for a userKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or a control
+//     character: an error that matches [ErrInvalidConfig], and no request for the user;
 //   - for a wait that the call cannot make, as [UsersService.WaitForSync] says: an error that
 //     matches ErrInvalidConfig, and no request;
 //   - for a reply with an error status: an Error with the status and the body of the reply,

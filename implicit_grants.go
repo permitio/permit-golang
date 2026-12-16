@@ -57,9 +57,10 @@ type ImplicitGrantsService struct {
 //
 // Create returns an error, and no rule:
 //
-//   - for a scope without an environment, or a resourceKey or a roleKey that is empty, . or ..:
-//     an error that matches [ErrInvalidConfig], and no request for the grant; without WithScope,
-//     the lookup of the scope comes first;
+//   - for a scope without an environment, or a resourceKey or a roleKey that is empty, . or .., or
+//     holds a /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     [ErrInvalidConfig], and no request for the grant; without WithScope, the lookup of the scope
+//     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrNotFound] for a 404, or one whose Detail names each field that
 //     the API rejects for a 422;
@@ -96,9 +97,10 @@ func (s *ImplicitGrantsService) Create(ctx context.Context, resourceKey, roleKey
 //
 // Delete returns an error:
 //
-//   - for a scope without an environment, or a resourceKey or a roleKey that is empty, . or ..:
-//     an error that matches [ErrInvalidConfig], and no request for the grant; without WithScope,
-//     the lookup of the scope comes first;
+//   - for a scope without an environment, or a resourceKey or a roleKey that is empty, . or .., or
+//     holds a /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     [ErrInvalidConfig], and no request for the grant; without WithScope, the lookup of the scope
+//     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches ErrNotFound for a 404, or one whose Detail names each field that
 //     the API rejects for a 422;
@@ -132,9 +134,10 @@ func (s *ImplicitGrantsService) Delete(ctx context.Context, resourceKey, roleKey
 //
 // UpdateConditions returns an error, and no conditions:
 //
-//   - for a scope without an environment, or a resourceKey or a roleKey that is empty, . or ..:
-//     an error that matches [ErrInvalidConfig], and no request for the conditions; without
-//     WithScope, the lookup of the scope comes first;
+//   - for a scope without an environment, or a resourceKey or a roleKey that is empty, . or .., or
+//     holds a /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     [ErrInvalidConfig], and no request for the conditions; without WithScope, the lookup of the
+//     scope comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrNotFound] for a 404, or one whose Detail names each field that
 //     the API rejects for a 422;

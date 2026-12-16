@@ -205,9 +205,9 @@ func (s *AuditLogsService) All(ctx context.Context, opts *AuditLogsListOptions,
 //
 // Get returns an error, and no audit log:
 //
-//   - for a scope without an environment, or a logID that is empty, . or ..: an error that
-//     matches [ErrInvalidConfig], and no request for the audit log; without WithScope, the
-//     lookup of the scope comes first;
+//   - for a scope without an environment, or a logID that is empty, . or .., or holds a /, a ?, a
+//     #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig], and no
+//     request for the audit log; without WithScope, the lookup of the scope comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrNotFound] when the environment has no such audit log, or a
 //     422 for a logID that is not a UUID;

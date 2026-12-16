@@ -98,9 +98,9 @@ func (s *ResourceActionsService) listRequest(resourceKey string,
 //   - an attribute filter of opts that is not valid: an error that matches [ErrInvalidConfig]
 //     and names the filter by its place in the Attributes of opts, from 1, and no request, not
 //     even the lookup of the scope;
-//   - a scope without an environment, or a resourceKey that is empty, . or ..: an error that
-//     matches ErrInvalidConfig, and no request for the list; without WithScope, the lookup of
-//     the scope comes first;
+//   - a scope without an environment, or a resourceKey that is empty, . or .., or holds a /, a ?, a
+//     #, a %, a backslash or a control character: an error that matches ErrInvalidConfig, and no
+//     request for the list; without WithScope, the lookup of the scope comes first;
 //   - a Page or a PerPage less than zero: an error that matches ErrInvalidConfig, and no request
 //     for the list;
 //   - a reply with an error status, such as 422 for a PerPage above 100: an [Error] with the
@@ -162,9 +162,10 @@ func (s *ResourceActionsService) All(ctx context.Context, resourceKey string,
 //
 // Get returns an error, and no action:
 //
-//   - for a scope without an environment, or a resourceKey or an actionKey that is empty, . or
-//     ..: an error that matches [ErrInvalidConfig], and no request for the action; without
-//     WithScope, the lookup of the scope comes first;
+//   - for a scope without an environment, or a resourceKey or an actionKey that is empty, . or ..,
+//     or holds a /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     [ErrInvalidConfig], and no request for the action; without WithScope, the lookup of the scope
+//     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrNotFound] when the resource has no such action;
 //   - for a reply in 200-299 that is not a JSON object of an action: an Error that says so;
@@ -195,9 +196,9 @@ func (s *ResourceActionsService) Get(ctx context.Context, resourceKey, actionKey
 //
 // Create returns an error, and no action:
 //
-//   - for a scope without an environment, or a resourceKey that is empty, . or ..: an error that
-//     matches [ErrInvalidConfig], and no request for the action; without WithScope, the lookup
-//     of the scope comes first;
+//   - for a scope without an environment, or a resourceKey that is empty, . or .., or holds a /, a
+//     ?, a #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig],
+//     and no request for the action; without WithScope, the lookup of the scope comes first;
 //   - for an attribute of action that cannot be JSON, such as a value that is a channel: an
 //     error that matches ErrInvalidConfig, and no request for the action;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -235,9 +236,10 @@ func (s *ResourceActionsService) Create(ctx context.Context, resourceKey string,
 //
 // Update returns an error, and no action:
 //
-//   - for a scope without an environment, or a resourceKey or an actionKey that is empty, . or
-//     ..: an error that matches [ErrInvalidConfig], and no request for the action; without
-//     WithScope, the lookup of the scope comes first;
+//   - for a scope without an environment, or a resourceKey or an actionKey that is empty, . or ..,
+//     or holds a /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     [ErrInvalidConfig], and no request for the action; without WithScope, the lookup of the scope
+//     comes first;
 //   - for an attribute of update that cannot be JSON, such as a value that is a function: an
 //     error that matches ErrInvalidConfig, and no request for the action;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -274,9 +276,10 @@ func (s *ResourceActionsService) Update(ctx context.Context, resourceKey, action
 //
 // Delete returns an error:
 //
-//   - for a scope without an environment, or a resourceKey or an actionKey that is empty, . or
-//     ..: an error that matches [ErrInvalidConfig], and no request for the action; without
-//     WithScope, the lookup of the scope comes first;
+//   - for a scope without an environment, or a resourceKey or an actionKey that is empty, . or ..,
+//     or holds a /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     [ErrInvalidConfig], and no request for the action; without WithScope, the lookup of the scope
+//     comes first;
 //   - for a reply with an error status other than 404: an [Error] with the status and the body
 //     of the reply, such as one that matches [ErrForbidden] for a key that may not delete the
 //     action;

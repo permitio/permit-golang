@@ -58,9 +58,9 @@ type ResourceRolesService struct {
 //
 // List returns every failure as an error, and never a page with it:
 //
-//   - a scope without an environment, or a resourceKey that is empty, . or ..: an error that
-//     matches [ErrInvalidConfig], and no request for the list; without WithScope, the lookup of
-//     the scope comes first;
+//   - a scope without an environment, or a resourceKey that is empty, . or .., or holds a /, a ?, a
+//     #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig], and no
+//     request for the list; without WithScope, the lookup of the scope comes first;
 //   - a Page or a PerPage less than zero: an error that matches ErrInvalidConfig, and no request
 //     for the list;
 //   - a reply with an error status, such as 422 for a PerPage above 100: an [Error] with the
@@ -112,9 +112,10 @@ func (s *ResourceRolesService) All(ctx context.Context, resourceKey string, opts
 //
 // Get returns an error, and no role:
 //
-//   - for a scope without an environment, or a resourceKey or a roleKey that is empty, . or ..:
-//     an error that matches [ErrInvalidConfig], and no request for the role; without WithScope,
-//     the lookup of the scope comes first;
+//   - for a scope without an environment, or a resourceKey or a roleKey that is empty, . or .., or
+//     holds a /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     [ErrInvalidConfig], and no request for the role; without WithScope, the lookup of the scope
+//     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrNotFound] when the resource has no such role;
 //   - for a reply in 200-299 that is not a JSON object of a role: an Error that says so;
@@ -141,9 +142,9 @@ func (s *ResourceRolesService) Get(ctx context.Context, resourceKey, roleKey str
 //
 // Create returns an error, and no role:
 //
-//   - for a scope without an environment, or a resourceKey that is empty, . or ..: an error that
-//     matches [ErrInvalidConfig], and no request for the role; without WithScope, the lookup of
-//     the scope comes first;
+//   - for a scope without an environment, or a resourceKey that is empty, . or .., or holds a /, a
+//     ?, a #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig],
+//     and no request for the role; without WithScope, the lookup of the scope comes first;
 //   - for an attribute of role that cannot be JSON, such as a value that is a channel: an error
 //     that matches ErrInvalidConfig, and no request for the role;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -176,9 +177,10 @@ func (s *ResourceRolesService) Create(ctx context.Context, resourceKey string,
 //
 // Update returns an error, and no role:
 //
-//   - for a scope without an environment, or a resourceKey or a roleKey that is empty, . or ..:
-//     an error that matches [ErrInvalidConfig], and no request for the role; without WithScope,
-//     the lookup of the scope comes first;
+//   - for a scope without an environment, or a resourceKey or a roleKey that is empty, . or .., or
+//     holds a /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     [ErrInvalidConfig], and no request for the role; without WithScope, the lookup of the scope
+//     comes first;
 //   - for an attribute of update that cannot be JSON, such as a value that is a function: an
 //     error that matches ErrInvalidConfig, and no request for the role;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -210,9 +212,10 @@ func (s *ResourceRolesService) Update(ctx context.Context, resourceKey, roleKey 
 //
 // Delete returns an error:
 //
-//   - for a scope without an environment, or a resourceKey or a roleKey that is empty, . or ..:
-//     an error that matches [ErrInvalidConfig], and no request for the role; without WithScope,
-//     the lookup of the scope comes first;
+//   - for a scope without an environment, or a resourceKey or a roleKey that is empty, . or .., or
+//     holds a /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     [ErrInvalidConfig], and no request for the role; without WithScope, the lookup of the scope
+//     comes first;
 //   - for a reply with an error status other than 404: an [Error] with the status and the body
 //     of the reply, such as one that matches [ErrForbidden] for a key that may not delete the
 //     role;
@@ -244,9 +247,10 @@ func (s *ResourceRolesService) Delete(ctx context.Context, resourceKey, roleKey 
 //
 // AssignPermissions returns an error, and no role:
 //
-//   - for a scope without an environment, or a resourceKey or a roleKey that is empty, . or ..:
-//     an error that matches [ErrInvalidConfig], and no request for the role; without WithScope,
-//     the lookup of the scope comes first;
+//   - for a scope without an environment, or a resourceKey or a roleKey that is empty, . or .., or
+//     holds a /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     [ErrInvalidConfig], and no request for the role; without WithScope, the lookup of the scope
+//     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrNotFound] when the resource has no such role, or one whose
 //     Detail names each field that the API rejects for a 422;
@@ -280,9 +284,10 @@ func (s *ResourceRolesService) AssignPermissions(ctx context.Context, resourceKe
 //
 // RemovePermissions returns an error, and no role:
 //
-//   - for a scope without an environment, or a resourceKey or a roleKey that is empty, . or ..:
-//     an error that matches [ErrInvalidConfig], and no request for the role; without WithScope,
-//     the lookup of the scope comes first;
+//   - for a scope without an environment, or a resourceKey or a roleKey that is empty, . or .., or
+//     holds a /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     [ErrInvalidConfig], and no request for the role; without WithScope, the lookup of the scope
+//     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrNotFound] when the resource has no such role, or one whose
 //     Detail names each field that the API rejects for a 422;
@@ -313,9 +318,10 @@ func (s *ResourceRolesService) RemovePermissions(ctx context.Context, resourceKe
 //
 // Ancestors returns an error, and no roles:
 //
-//   - for a scope without an environment, or a resourceKey or a roleKey that is empty, . or ..:
-//     an error that matches [ErrInvalidConfig], and no request for the roles; without WithScope,
-//     the lookup of the scope comes first;
+//   - for a scope without an environment, or a resourceKey or a roleKey that is empty, . or .., or
+//     holds a /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     [ErrInvalidConfig], and no request for the roles; without WithScope, the lookup of the scope
+//     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrNotFound] for a 404;
 //   - for a reply in 200-299 that is not a JSON object whose roles are a list of roles: an Error
@@ -341,9 +347,10 @@ func (s *ResourceRolesService) Ancestors(ctx context.Context, resourceKey, roleK
 //
 // Descendants returns an error, and no roles:
 //
-//   - for a scope without an environment, or a resourceKey or a roleKey that is empty, . or ..:
-//     an error that matches [ErrInvalidConfig], and no request for the roles; without WithScope,
-//     the lookup of the scope comes first;
+//   - for a scope without an environment, or a resourceKey or a roleKey that is empty, . or .., or
+//     holds a /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     [ErrInvalidConfig], and no request for the roles; without WithScope, the lookup of the scope
+//     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrNotFound] for a 404;
 //   - for a reply in 200-299 that is not a JSON object whose roles are a list of roles: an Error

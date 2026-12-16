@@ -267,7 +267,8 @@ func (s *ResourceInstancesService) AllDetailed(ctx context.Context,
 //
 // Get returns an error, and no instance:
 //
-//   - for an instance that is empty, . or .., or that is detailed, which names the route of
+//   - for an instance that is empty, . or .., that holds a /, a ?, a #, a %, a backslash or a
+//     control character, or that is detailed, which names the route of
 //     [ResourceInstancesService.ListDetailed]: an error that matches [ErrInvalidConfig], and no
 //     request for the instance;
 //   - through a copy of [ResourceInstancesService.WaitForSync]: an error that matches
@@ -366,8 +367,8 @@ func (s *ResourceInstancesService) Create(ctx context.Context,
 //
 // Update returns an error, and no instance:
 //
-//   - for an instance that is empty, . or ..: an error that matches [ErrInvalidConfig], and no
-//     request for the instance;
+//   - for an instance that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or a control
+//     character: an error that matches [ErrInvalidConfig], and no request for the instance;
 //   - for a wait that the call cannot make, as [ResourceInstancesService.WaitForSync] says: an
 //     error that matches ErrInvalidConfig, and no request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -405,8 +406,8 @@ func (s *ResourceInstancesService) Update(ctx context.Context, instance string,
 //
 // Delete returns an error:
 //
-//   - for an instance that is empty, . or ..: an error that matches [ErrInvalidConfig], and no
-//     request for the instance;
+//   - for an instance that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or a control
+//     character: an error that matches [ErrInvalidConfig], and no request for the instance;
 //   - through a copy of [ResourceInstancesService.WaitForSync]: an error that matches
 //     ErrInvalidConfig, and no request, as the PDP container answers a delete without waiting;
 //   - for a reply with an error status other than 404: an [Error] with the status and the body

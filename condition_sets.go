@@ -153,9 +153,10 @@ func (s *ConditionSetsService) All(ctx context.Context, opts *ConditionSetsListO
 //
 // Get returns an error, and no set:
 //
-//   - for a scope without an environment, or a conditionSetKey that is empty, . or ..: an error
-//     that matches [ErrInvalidConfig], and no request for the set; without WithScope, the lookup
-//     of the scope comes first;
+//   - for a scope without an environment, or a conditionSetKey that is empty, . or .., or holds a
+//     /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     [ErrInvalidConfig], and no request for the set; without WithScope, the lookup of the scope
+//     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrNotFound] when the environment has no such set;
 //   - for a reply in 200-299 that is not a JSON object of a set: an Error that says so;
@@ -225,9 +226,10 @@ func (s *ConditionSetsService) Create(ctx context.Context, set models.ConditionS
 //
 // Update returns an error, and no set:
 //
-//   - for a scope without an environment, or a conditionSetKey that is empty, . or ..: an error
-//     that matches [ErrInvalidConfig], and no request for the set; without WithScope, the lookup
-//     of the scope comes first;
+//   - for a scope without an environment, or a conditionSetKey that is empty, . or .., or holds a
+//     /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     [ErrInvalidConfig], and no request for the set; without WithScope, the lookup of the scope
+//     comes first;
 //   - for a condition of update that cannot be JSON, such as a value that is a function: an
 //     error that matches ErrInvalidConfig, and no request for the set;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
@@ -258,9 +260,10 @@ func (s *ConditionSetsService) Update(ctx context.Context, conditionSetKey strin
 //
 // Delete returns an error:
 //
-//   - for a scope without an environment, or a conditionSetKey that is empty, . or ..: an error
-//     that matches [ErrInvalidConfig], and no request for the set; without WithScope, the lookup
-//     of the scope comes first;
+//   - for a scope without an environment, or a conditionSetKey that is empty, . or .., or holds a
+//     /, a ?, a #, a %, a backslash or a control character: an error that matches
+//     [ErrInvalidConfig], and no request for the set; without WithScope, the lookup of the scope
+//     comes first;
 //   - for a reply with an error status other than 404: an [Error] with the status and the body
 //     of the reply, such as one that matches [ErrForbidden] for a key that may not delete the
 //     set;
@@ -293,9 +296,9 @@ func (s *ConditionSetsService) Delete(ctx context.Context, conditionSetKey strin
 //
 // Ancestors returns every failure as an error, and never a page with it:
 //
-//   - a scope without an environment, or a conditionSetKey that is empty, . or ..: an error that
-//     matches [ErrInvalidConfig], and no request for the sets; without WithScope, the lookup of
-//     the scope comes first;
+//   - a scope without an environment, or a conditionSetKey that is empty, . or .., or holds a /, a
+//     ?, a #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig],
+//     and no request for the sets; without WithScope, the lookup of the scope comes first;
 //   - a Page or a PerPage less than zero: an error that matches ErrInvalidConfig, and no request
 //     for the sets;
 //   - a reply with an error status: an [Error] with the status and the body of the reply, such
@@ -351,9 +354,9 @@ func (s *ConditionSetsService) AncestorsAll(ctx context.Context, conditionSetKey
 //
 // Descendants returns every failure as an error, and never a page with it:
 //
-//   - a scope without an environment, or a conditionSetKey that is empty, . or ..: an error that
-//     matches [ErrInvalidConfig], and no request for the sets; without WithScope, the lookup of
-//     the scope comes first;
+//   - a scope without an environment, or a conditionSetKey that is empty, . or .., or holds a /, a
+//     ?, a #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig],
+//     and no request for the sets; without WithScope, the lookup of the scope comes first;
 //   - a Page or a PerPage less than zero: an error that matches ErrInvalidConfig, and no request
 //     for the sets;
 //   - a reply with an error status: an [Error] with the status and the body of the reply, such

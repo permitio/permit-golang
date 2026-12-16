@@ -103,8 +103,8 @@ func (s *PolicyGuardsService) AllScopes(ctx context.Context, opts *ListOptions,
 //
 // GetScope returns an error, and no scope:
 //
-//   - for a policyGuardScopeKey that is empty, . or ..: an error that matches
-//     [ErrInvalidConfig], and no request;
+//   - for a policyGuardScopeKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or
+//     a control character: an error that matches [ErrInvalidConfig], and no request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     which matches [ErrNotFound] when the organization has no such scope;
 //   - for a reply in 200-299 that is not a JSON object of a scope: an Error that says so;
@@ -160,8 +160,8 @@ func (s *PolicyGuardsService) CreateScope(ctx context.Context,
 //
 // DeleteScope returns an error:
 //
-//   - for a policyGuardScopeKey that is empty, . or ..: an error that matches
-//     [ErrInvalidConfig], and no request;
+//   - for a policyGuardScopeKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or
+//     a control character: an error that matches [ErrInvalidConfig], and no request;
 //   - for a reply with an error status other than 404: an [Error] with the status and the body
 //     of the reply, such as one that matches [ErrForbidden] for a key that may not delete the
 //     scope;
@@ -191,8 +191,8 @@ func (s *PolicyGuardsService) DeleteScope(ctx context.Context, policyGuardScopeK
 //
 // AssociateProject returns an error, and no task:
 //
-//   - for a policyGuardScopeKey that is empty, . or ..: an error that matches
-//     [ErrInvalidConfig], and no request;
+//   - for a policyGuardScopeKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or
+//     a control character: an error that matches [ErrInvalidConfig], and no request;
 //   - for a Wait of opts less than zero: an error that matches ErrInvalidConfig, and no request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     which matches [ErrNotFound] for a 404, such as for a scope or a project that the
@@ -231,8 +231,8 @@ func (s *PolicyGuardsService) AssociateProject(ctx context.Context, policyGuardS
 //
 // DisassociateProject returns an error:
 //
-//   - for a policyGuardScopeKey that is empty, . or ..: an error that matches
-//     [ErrInvalidConfig], and no request;
+//   - for a policyGuardScopeKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or
+//     a control character: an error that matches [ErrInvalidConfig], and no request;
 //   - for a reply with an error status: an Error with the status and the body of the reply,
 //     such as one that matches ErrNotFound for a 404, or [ErrForbidden] for a key that may not
 //     change the scope;
@@ -263,8 +263,8 @@ func (s *PolicyGuardsService) DisassociateProject(ctx context.Context, policyGua
 //
 // ListRules returns every failure as an error, and never a page with it:
 //
-//   - a policyGuardScopeKey that is empty, . or ..: an error that matches
-//     [ErrInvalidConfig], and no request;
+//   - a policyGuardScopeKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or a
+//     control character: an error that matches [ErrInvalidConfig], and no request;
 //   - a Page or a PerPage less than zero: an error that matches ErrInvalidConfig, and no
 //     request;
 //   - a reply with an error status, such as 404 for a scope that the organization does not
@@ -324,8 +324,8 @@ func (s *PolicyGuardsService) AllRules(ctx context.Context, policyGuardScopeKey 
 //
 // CreateRule returns an error, and no task:
 //
-//   - for a policyGuardScopeKey that is empty, . or ..: an error that matches
-//     [ErrInvalidConfig], and no request;
+//   - for a policyGuardScopeKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or
+//     a control character: an error that matches [ErrInvalidConfig], and no request;
 //   - for a Wait of opts less than zero: an error that matches ErrInvalidConfig, and no request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrNotFound] for a scope that the organization does not have, or
@@ -363,8 +363,8 @@ func (s *PolicyGuardsService) CreateRule(ctx context.Context, policyGuardScopeKe
 //
 // DeleteRule returns an error:
 //
-//   - for a policyGuardScopeKey that is empty, . or ..: an error that matches
-//     [ErrInvalidConfig], and no request;
+//   - for a policyGuardScopeKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or
+//     a control character: an error that matches [ErrInvalidConfig], and no request;
 //   - for a reply with an error status: an Error with the status and the body of the reply,
 //     such as one that matches ErrNotFound for a 404, or [ErrForbidden] for a key that may not
 //     delete the rule;

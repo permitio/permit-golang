@@ -116,9 +116,9 @@ func (s *UserAttributesService) All(ctx context.Context, opts *ListOptions,
 //
 // Get returns an error, and no attribute:
 //
-//   - for a scope without an environment, or an attributeKey that is empty, . or ..: an error
-//     that matches [ErrInvalidConfig], and no request for the attribute; without WithScope, the
-//     lookup of the scope comes first;
+//   - for a scope without an environment, or an attributeKey that is empty, . or .., or holds a /,
+//     a ?, a #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig],
+//     and no request for the attribute; without WithScope, the lookup of the scope comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrNotFound] when the users have no such attribute;
 //   - for a reply in 200-299 that is not a JSON object of an attribute: an Error that says so;
@@ -183,9 +183,9 @@ func (s *UserAttributesService) Create(ctx context.Context,
 //
 // Update returns an error, and no attribute:
 //
-//   - for a scope without an environment, or an attributeKey that is empty, . or ..: an error
-//     that matches [ErrInvalidConfig], and no request for the attribute; without WithScope, the
-//     lookup of the scope comes first;
+//   - for a scope without an environment, or an attributeKey that is empty, . or .., or holds a /,
+//     a ?, a #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig],
+//     and no request for the attribute; without WithScope, the lookup of the scope comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrNotFound] when the users have no such attribute, or one whose
 //     Detail names each field that the API rejects for a 422;
@@ -219,9 +219,9 @@ func (s *UserAttributesService) Update(ctx context.Context, attributeKey string,
 //
 // Delete returns an error:
 //
-//   - for a scope without an environment, or an attributeKey that is empty, . or ..: an error
-//     that matches [ErrInvalidConfig], and no request for the attribute; without WithScope, the
-//     lookup of the scope comes first;
+//   - for a scope without an environment, or an attributeKey that is empty, . or .., or holds a /,
+//     a ?, a #, a %, a backslash or a control character: an error that matches [ErrInvalidConfig],
+//     and no request for the attribute; without WithScope, the lookup of the scope comes first;
 //   - for a reply with an error status other than 404: an [Error] with the status and the body
 //     of the reply, such as one that matches [ErrForbidden] for a key that may not delete the
 //     attribute;

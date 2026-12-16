@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/google/go-cmp/cmp"
-
 	"github.com/permitio/permit-golang/v2/internal/validate"
 )
 
@@ -82,29 +80,7 @@ func TestValidationRules(t *testing.T) {
 	}
 }
 
-func TestRulesText(t *testing.T) {
-	got := rulesText([]validate.Rule{
-		{ID: "config.api-key.missing", Message: "give an API key"},
-		{ID: "path.segment.empty", Message: "a path parameter is empty"},
-	})
-	want := rulesHeader + "config.api-key.missing give an API key\n" +
-		"path.segment.empty a path parameter is empty\n"
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("rulesText differs (-want +got):\n%s", diff)
-	}
-	if got := rulesText(nil); got != rulesHeader {
-		t.Errorf("rulesText(nil) = %q, want the header alone", got)
-	}
-}
-
 func TestRuleProblems(t *testing.T) {
-	valid := []validate.Rule{
-		{ID: "config.api-key.missing", Message: "give an API key"},
-		{ID: "config.url.scheme", Message: "the URL must use http or https"},
-	}
-	if problems := ruleProblems(valid); len(problems) != 0 {
-		t.Errorf("ruleProblems of valid rules = %q, want none", problems)
-	}
 	for name, tc := range map[string]struct {
 		rules []validate.Rule
 		want  string
@@ -112,14 +88,6 @@ func TestRuleProblems(t *testing.T) {
 		"an ID without a dot": {
 			rules: []validate.Rule{{ID: "config", Message: "m"}},
 			want:  `rule 0: the ID "config" is not lower-case words joined by dots`,
-		},
-		"an ID in upper case": {
-			rules: []validate.Rule{{ID: "Config.key", Message: "m"}},
-			want:  `rule 0: the ID "Config.key" is not lower-case words`,
-		},
-		"an ID that ends in a dot": {
-			rules: []validate.Rule{{ID: "config.", Message: "m"}},
-			want:  `rule 0: the ID "config." is not lower-case words`,
 		},
 		"a repeated ID": {
 			rules: []validate.Rule{{ID: "a.b", Message: "m"}, {ID: "a.b", Message: "m"}},

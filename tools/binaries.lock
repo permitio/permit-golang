@@ -61,6 +61,8 @@ sha256.linux/arm64 = 528fd13315d32c624407cbd1f8e0193cbb469c3911ff5c998fbc5a40091
 
 # Run gremlins only through tools/cmd/mutationgate, which bounds its test runs; CONTRIBUTING.md
 # says how.
+# The gate stands in for the git and go commands that 0.6.0 runs. 0.7.0 runs another git diff, and
+# 0.8.0 also tests a mutant without copying the module, so a newer one needs a change of the gate.
 [gremlins]
 version = 0.6.0
 url = https://github.com/go-gremlins/gremlins/releases/download/v{version}/gremlins_{version}_{os}_{arch}.tar.gz

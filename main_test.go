@@ -50,6 +50,12 @@ func TestMain(m *testing.M) {
 		mockpermit.Reply{Body: replyFixture("Get_User_Tenants_user_tenants_post.200.json")})
 	servers.PDP.Handle("POST /allowed_url",
 		mockpermit.Reply{Body: replyFixture("is_allowed_url_allowed_url_post.200.json")})
+	servers.PDP.Handle("POST /access/v1/evaluation",
+		mockpermit.Reply{Body: replyFixture("access_evaluation_handler.200.json")})
+	servers.PDP.Handle("POST /access/v1/evaluations",
+		mockpermit.Reply{Body: replyFixture("access_evaluations_handler.200.json")})
+	servers.PDP.Handle("POST /access/v1/search/subject",
+		mockpermit.Reply{Body: `{"results":[{"type":"user","id":"alice"}],"page":{}}`})
 	servers.PDP.Handle("GET /local/role_assignments", mockpermit.Reply{
 		Body: replyFixture("list_role_assignments_local_role_assignments_get.200.json"),
 	}, mockpermit.Reply{Body: `[]`})

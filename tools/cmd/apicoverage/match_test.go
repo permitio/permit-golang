@@ -402,11 +402,11 @@ func TestCommittedCoverage(t *testing.T) {
 		"  EAP 41: 21 covered, 0 planned, 20 excluded, 0 deferred, 0 undecided\n",
 		"  deprecated 8: 0 covered, 0 planned, 8 excluded, 0 deferred, 0 undecided\n",
 		"  SDK-only 1: 1 covered, 0 planned, 0 excluded, 0 deferred\n",
-		"pdp: 47 rows: 20 covered, 0 planned, 21 excluded, 6 deferred\n",
-		"  GA 45: 19 covered, 0 planned, 20 excluded, 6 deferred, 0 undecided\n",
+		"pdp: 47 rows: 26 covered, 0 planned, 21 excluded, 0 deferred\n",
+		"  GA 45: 25 covered, 0 planned, 20 excluded, 0 deferred, 0 undecided\n",
 		"  deprecated 1: 0 covered, 0 planned, 1 excluded, 0 deferred, 0 undecided\n",
 		"  SDK-only 1: 1 covered, 0 planned, 0 excluded, 0 deferred\n",
-		"PASS: 196 of 312 rows covered",
+		"PASS: 202 of 312 rows covered",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("apicoverage printed\n%s\nwant %q", out, want)

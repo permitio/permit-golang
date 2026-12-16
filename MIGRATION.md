@@ -4138,6 +4138,25 @@ acts on one. `Create` takes a `models.AccessRequestUserCreate` and returns a
 Each call acts on the environment of the client's scope, with an environment-level API key, or
 with a key of a wider level and `permit.WithScope`.
 
+<a id="M-authzen-1"></a>
+### M-authzen-1: Client.AuthZEN is new: v1 had no call of the AuthZEN API
+
+- v1: no call of the AuthZEN API, neither in `pkg/api` nor in the generated client of
+  `pkg/openapi`
+- v2: `permit.AuthZENService`
+
+v1.3.0 had no method for the AuthZEN API of the PDP, the Authorization API 1.0 of the OpenID
+AuthZEN working group, and its generated client had no service or model for its routes either.
+v2's `AuthZEN` field of the client, `client.AuthZEN`, asks the PDP at the PDP URL for the
+decision of one evaluation, `Evaluation`, and of a batch, `Evaluations`; searches the subjects,
+the resources and the actions that the policy allows, one page at a time with `SearchSubjects`,
+`SearchResources` and `SearchActions`, or every page with `SearchSubjectsAll`,
+`SearchResourcesAll` and `SearchActionsAll`; and reads the metadata of the API, `Metadata`. Each
+method takes a `context.Context` first, then its request, such as a
+`permit.AuthZENEvaluationRequest`, and needs an environment-level API key. The PDP container and
+the cloud PDP both serve each route. The SDK sends each request as it is given, without the
+client's default tenant: the tenant of a resource is its property `tenant`.
+
 <a id="M-user-invites-1"></a>
 ### M-user-invites-1: Client.UserInvites is new: v1 had no call of the user invites
 

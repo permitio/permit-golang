@@ -52,6 +52,7 @@ github.com/permitio/permit-golang/v2/tools/e2e TestCloud/user_tenants
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/default_tenant
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/tenants_and_local_role_assignments
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/url_check
+github.com/permitio/permit-golang/v2/tools/e2e TestCloud/authzen
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/facts_wait_for_sync
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/facts_through_the_pdp_container
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/facts_list_of_two_keys

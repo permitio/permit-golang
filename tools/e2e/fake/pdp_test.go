@@ -881,17 +881,49 @@ func specOperations(t *testing.T, name string) map[string]string {
 	return ops
 }
 
+// extraRoutes returns each route, such as "POST /access/v1/evaluation", of the listing of the
+// routes of the PDP container that its spec does not list, pdp-container.extra.json of
+// tools/specs.
+func extraRoutes(t *testing.T) map[string]bool {
+	t.Helper()
+	data, err := os.ReadFile("../../specs/pdp-container.extra.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var listing struct {
+		Routes []struct {
+			Methods []string `json:"methods"`
+			Path    string   `json:"path"`
+		} `json:"routes"`
+	}
+	if err := json.Unmarshal(data, &listing); err != nil {
+		t.Fatalf("parsing the listing of the PDP container's routes: %v", err)
+	}
+	routes := map[string]bool{}
+	for _, r := range listing.Routes {
+		for _, method := range r.Methods {
+			routes[method+" "+r.Path] = true
+		}
+	}
+	return routes
+}
+
 // TestPDPRoutes checks the routes of the fake PDPs against the spec snapshots: each is a route of
-// the PDP container's spec with its operationId, and only the PDP container serves it exactly
-// when the cloud PDP's spec does not list it.
+// the PDP container's spec with its operationId, or a route of the container that its spec does
+// not list, but the listing of its other routes does, with its operationId in the cloud PDP's
+// spec; and only the PDP container serves it exactly when the cloud PDP's spec does not list it.
 func TestPDPRoutes(t *testing.T) {
 	container := specOperations(t, "pdp-container")
 	cloud := specOperations(t, "pdp-cloud")
+	extra := extraRoutes(t)
 	for _, rt := range pdpRoutes {
 		route := rt.method + " " + rt.path
-		if id, ok := container[route]; !ok || id != rt.op {
-			t.Errorf("%s is the operation %q of the PDP container's spec, want %s", route, id,
-				rt.op)
+		id, ok := container[route]
+		if !ok && extra[route] {
+			id, ok = cloud[route]
+		}
+		if !ok || id != rt.op {
+			t.Errorf("%s is the operation %q of the PDP container, want %s", route, id, rt.op)
 		}
 		if _, inCloud := cloud[route]; rt.containerOnly == inCloud {
 			t.Errorf("%s: containerOnly is %t, and the cloud PDP's spec lists it: %t", route,

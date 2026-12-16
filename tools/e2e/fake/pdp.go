@@ -37,8 +37,9 @@ const (
 type pdpRoute struct {
 	method, path string
 
-	// op is the route's operationId in the spec of the PDP container, which the fake passes to
-	// the check of a body.
+	// op is the route's operationId in the spec of the PDP container, or for a route of the
+	// container that its spec does not list, such as those of the AuthZEN API, in that of the
+	// cloud PDP, which the fake passes to the check of a body.
 	op string
 
 	// containerOnly says that only the PDP container serves the route.
@@ -81,6 +82,30 @@ var pdpRoutes = []pdpRoute{
 		http.MethodGet, "/local/role_assignments",
 		"list_role_assignments_local_role_assignments_get", true, (*Fake).localRoleAssignments,
 	},
+	{
+		http.MethodGet, "/.well-known/authzen-configuration", "authzen_metadata_handler", false,
+		(*Fake).authzenMetadata,
+	},
+	{
+		http.MethodPost, "/access/v1/evaluation", "access_evaluation_handler", false,
+		(*Fake).authzenEvaluation,
+	},
+	{
+		http.MethodPost, "/access/v1/evaluations", "access_evaluations_handler", false,
+		(*Fake).authzenEvaluations,
+	},
+	{
+		http.MethodPost, "/access/v1/search/subject", "search_subject_handler", false,
+		(*Fake).authzenSubjects,
+	},
+	{
+		http.MethodPost, "/access/v1/search/resource", "search_resource_handler", false,
+		(*Fake).authzenResources,
+	},
+	{
+		http.MethodPost, "/access/v1/search/action", "search_action_handler", false,
+		(*Fake).authzenActions,
+	},
 }
 
 // factsPrefix starts each path under which the PDP container serves the facts API, which it
@@ -99,7 +124,9 @@ const factsPrefix = "/facts/"
 // tenant grants its permissions on the resources of the tenant; a resource role on an instance
 // grants its actions on the instance. A check of a URL is the check of the action of the first
 // mapping rule of the environment's proxy configs that matches its method and URL, on the rule's
-// resource. It knows no other policy: no attributes, no conditions, no
+// resource. An evaluation of the AuthZEN API is the check of its subject's ID, its action's name
+// and its resource, in the tenant of the resource's property tenant, and its searches find what
+// those checks allow. It knows no other policy: no attributes, no conditions, no
 // relations and no role derivations, and it lists tenants without attributes. It is an
 // approximation that proves that a scenario's calls and its seed, in the order of the seed,
 // reach a PDP, never how the PDP decides; the live legs prove that. As the PDP container, the

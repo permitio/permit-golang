@@ -156,6 +156,7 @@ documentation of each method on
 | Call | URL |
 | --- | --- |
 | `client.AllTenantsCheck` | PDP URL |
+| `client.AuthZEN.*` | PDP URL |
 | `client.AuthorizedUsers` | PDP URL |
 | `client.BulkCheck` | PDP URL |
 | `client.Check` | PDP URL |
@@ -310,6 +311,97 @@ The SDK sends the tenant only as the tenant of the resource. Some other SDKs of 
 into the resource's context too; the PDPs and the policies that Permit generates read the tenant
 of a resource and not its context, so this SDK leaves the copy out. A policy of your own that
 reads the tenant from the context gets it when you set it in `Resource.Context`.
+
+## The AuthZEN API
+
+`client.AuthZEN` asks the PDP for decisions in the AuthZEN API, the Authorization API 1.0 of the
+OpenID AuthZEN working group, for an application that already speaks AuthZEN. It asks the same
+policy as `client.Check`. The PDP container and the cloud PDP both serve it, at the PDP URL, and
+each call needs an environment-level API key.
+
+| Method | Route | Returns |
+| --- | --- | --- |
+| `Evaluation` | `POST /access/v1/evaluation` | the decision of one evaluation |
+| `Evaluations` | `POST /access/v1/evaluations` | the decisions of a batch, in order |
+| `SearchSubjects`, `SearchSubjectsAll` | `POST /access/v1/search/subject` | the subjects that may do the action on the resource |
+| `SearchResources`, `SearchResourcesAll` | `POST /access/v1/search/resource` | the resources on which the subject may do the action |
+| `SearchActions`, `SearchActionsAll` | `POST /access/v1/search/action` | the actions that the subject may do on the resource |
+| `Metadata` | `GET /.well-known/authzen-configuration` | the URLs of the API that the PDP gives |
+
+The PDP decides for the user whose key is the ID of the subject; the subject's properties
+`first_name`, `last_name` and `email` are the user's, and its other properties are the user's
+attributes. The ID of a resource is the key of the resource instance, its property `tenant` is
+the key of its tenant, and its other properties are its attributes. The SDK sends each request as
+it is given: it adds no tenant, and `permit.WithDefaultTenant` does not apply, so give the tenant
+in the resource's property `tenant`.
+
+An evaluation of `Evaluations` without a subject, a resource or an action takes that of the
+batch. The batch's `Options` are sent as they are given; AuthZEN defines `evaluations_semantic`,
+whose values are the constants of `permit.AuthZENSemantic`. With `deny_on_first_deny` or
+`permit_on_first_permit`, a PDP may stop at the first decision that settles the batch, so the
+reply may hold fewer decisions than the batch has evaluations. The PDP container reads no option,
+and decides every evaluation.
+
+A search returns a page, a `*permit.AuthZENPage`: its results in `Results`, and in `NextToken`
+the token of the next page, or the empty string after the last one. The request's `Page`, a
+`*permit.AuthZENPageRequest`, asks for a page by the token and the number of results; nil asks for
+the first. The `All` methods return an iterator, as the other `All` methods do, which follows the
+tokens and stops after a page without one, and yields an error for a token that it sent already.
+The PDP container answers each search on one page, without a next token.
+
+The AuthZEN API answers an error with a text body rather than JSON: the `*permit.Error` holds the
+text in `Body`, and its `Detail` is empty. A reply in 200-299 that does not hold what the call
+reads is an error that matches `permit.ErrMalformedDecision`, as for the other decisions.
+
+<!-- compile -->
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"github.com/permitio/permit-golang/v2"
+)
+
+func main() {
+	if err := run(context.Background()); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run(ctx context.Context) error {
+	client, err := permit.New(permit.WithAPIKey("permit_key_..."))
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
+	report := permit.AuthZENResource{
+		Type: "document", ID: "2026-report", Properties: map[string]any{"tenant": "tenant-a"},
+	}
+	read := permit.AuthZENAction{Name: "read"}
+	decision, err := client.AuthZEN.Evaluation(ctx, permit.AuthZENEvaluationRequest{
+		Subject: permit.AuthZENSubject{Type: "user", ID: "alice"}, Resource: report, Action: read,
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Println("alice may read the report:", decision.Decision)
+
+	readers := permit.AuthZENSubjectSearchRequest{
+		Subject: permit.AuthZENSearchSubject{Type: "user"}, Resource: report, Action: read,
+	}
+	for subject, err := range client.AuthZEN.SearchSubjectsAll(ctx, readers) {
+		if err != nil {
+			return err
+		}
+		fmt.Println("a reader of the report:", subject.ID)
+	}
+	return nil
+}
+```
 
 ## Facts through the PDP container
 
@@ -708,7 +800,8 @@ the reply's total count. It yields nothing from a page that holds the same items
 before it, and it stops at the second such page in a row, which is how a route that ignores the
 page number answers; a list that gains a page of items between two requests repeats one page, and
 the iterator reads on past it. It never stops because a page holds fewer items than it asked for.
-When a request fails, the iterator yields the error once and stops:
+The searches of `client.AuthZEN` page by token instead, as [The AuthZEN API](#the-authzen-api)
+says. When a request fails, the iterator yields the error once and stops:
 
 <!-- compile -->
 ```go

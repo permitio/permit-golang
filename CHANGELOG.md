@@ -217,6 +217,28 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   that leaves a field out decodes with it empty. The list changes nothing, so it is sent again
   after a 500, 502, 503 or 504 reply or a failed connection, as a check is.
 
+### AuthZEN
+
+- `client.AuthZEN`, a `*permit.AuthZENService`, is new: it asks the PDP for decisions in the
+  AuthZEN API, the Authorization API 1.0 of the OpenID AuthZEN working group. `Evaluation` sends
+  one evaluation of a subject, a resource and an action with `POST /access/v1/evaluation`, and
+  `Evaluations` a batch with `POST /access/v1/evaluations`, whose evaluations take the subject,
+  the resource and the action of the batch when they have none; it returns the decisions in
+  order. `SearchSubjects`, `SearchResources` and `SearchActions` return one page of the subjects,
+  the resources or the actions that the policy allows, as a `*permit.AuthZENPage`, and
+  `SearchSubjectsAll`, `SearchResourcesAll` and `SearchActionsAll` read every page, following the
+  next token of each. `Metadata` reads `GET /.well-known/authzen-configuration`. The PDP container
+  and the cloud PDP both serve each route, with an environment-level API key.
+- The SDK sends each request as it is given: it adds no tenant, and `WithDefaultTenant` does not
+  apply. A subject without an ID, a resource without a type, an action without a name and a batch
+  without evaluations are errors that match `ErrInvalidConfig`, and send no request. A reply in
+  200-299 that does not hold the decisions, the results or the metadata, such as a decision whose
+  value is not a boolean, a batch with another number of decisions, or a result without its type,
+  is an error that matches `ErrMalformedDecision`; a batch with the semantic `deny_on_first_deny`
+  or `permit_on_first_permit` may hold fewer decisions, from one. An error reply's text body is
+  in the `Body` of the `*permit.Error`. The calls change nothing, so they are sent again after a
+  500, 502, 503 or 504 reply or a failed connection, as a check is.
+
 ### Projects
 
 - The `Projects` field of the client, a `*permit.ProjectsService`, lists, reads, creates,

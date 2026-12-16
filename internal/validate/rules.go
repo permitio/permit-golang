@@ -242,6 +242,34 @@ var (
 	}
 )
 
+// The rules of the requests of the AuthZEN API of the PDP, which the SDK checks before it sends
+// the request. The error of such a rule names the method and the field before the message; a
+// resource without a type breaks DecisionResourceTypeEmpty.
+var (
+	// AuthZENActionNameEmpty rejects an action without a name, which AuthZEN requires, and on
+	// which no PDP decides.
+	AuthZENActionNameEmpty = Rule{
+		ID: "authzen.action-name.empty",
+		Message: "the action name is empty; give the key of the action, such as read, as the " +
+			"PDP decides on the action of that key",
+	}
+
+	// AuthZENEvaluationsEmpty rejects a batch of evaluations without one, which the PDP rejects.
+	AuthZENEvaluationsEmpty = Rule{
+		ID: "authzen.evaluations.empty",
+		Message: "the list of evaluations is empty; give at least one, as the PDP rejects a " +
+			"request without one",
+	}
+
+	// AuthZENSubjectIDEmpty rejects a subject without an ID, which AuthZEN requires: the PDP
+	// decides for the user whose key is the ID.
+	AuthZENSubjectIDEmpty = Rule{
+		ID: "authzen.subject-id.empty",
+		Message: "the subject ID is empty; give the key of the user, such as alice, as the PDP " +
+			"decides for the user whose key is the ID",
+	}
+)
+
 // The rules of the arguments of a call, which the SDK checks before it sends the request. The
 // error of such a rule names the argument before the message.
 var (
@@ -442,6 +470,9 @@ var (
 
 // rules lists every rule, sorted by ID.
 var rules = []Rule{
+	AuthZENActionNameEmpty,
+	AuthZENEvaluationsEmpty,
+	AuthZENSubjectIDEmpty,
 	ConditionSetUserSetResource,
 	APIKeyEmpty,
 	APIKeyMissing,

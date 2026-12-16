@@ -476,6 +476,48 @@ allow:
       ResponseModel names a type of package models, so the operation has none; the drift tests
       compare AuthorizedUsersResult with the schema of its row
     trigger: when a type of package models holds the reply of the authorized users
+  - key: operation authzen_metadata_handler response without model
+    reason: >-
+      the reply is AuthZENMetadata of the root package, which the SDK reads itself, and a
+      ResponseModel names a type of package models, so the operation has none; the drift tests
+      compare AuthZENMetadata with the schema of its row
+    trigger: when a type of package models holds the reply of the AuthZEN metadata
+  - key: operation access_evaluation_handler response without model
+    reason: >-
+      the reply is AuthZENDecision of the root package, which the SDK reads itself, and a
+      ResponseModel names a type of package models, so the operation has none; the drift tests
+      compare AuthZENDecision with the schema of its row
+    trigger: when a type of package models holds the reply of an AuthZEN evaluation
+  - key: operation access_evaluations_handler response without model
+    reason: >-
+      the reply holds a list of AuthZENDecision of the root package, which the SDK reads itself,
+      and a ResponseModel names a type of package models, so the operation has none; the drift
+      tests compare AuthZENDecision with the schema of its row
+    trigger: when a type of package models holds the reply of a batch of AuthZEN evaluations
+  - key: operation search_subject_handler response without model
+    reason: >-
+      the reply is a page of AuthZENSubject of the root package, which the SDK reads itself into
+      AuthZENPage, and a ResponseModel names a type of package models, so the operation has none;
+      the drift tests compare AuthZENSubject with the schema of its row
+    trigger: when a type of package models holds the reply of an AuthZEN search of subjects
+  - key: operation search_resource_handler response without model
+    reason: >-
+      the reply is a page of AuthZENResource of the root package, which the SDK reads itself into
+      AuthZENPage, and a ResponseModel names a type of package models, so the operation has none;
+      the drift tests compare AuthZENResource with the schema of its row
+    trigger: when a type of package models holds the reply of an AuthZEN search of resources
+  - key: operation search_action_handler response without model
+    reason: >-
+      the reply is a page of AuthZENAction of the root package, which the SDK reads itself into
+      AuthZENPage, and a ResponseModel names a type of package models, so the operation has none;
+      the drift tests compare AuthZENAction with the schema of its row
+    trigger: when a type of package models holds the reply of an AuthZEN search of actions
+  - key: model AuthZENSearchSubject field id
+    reason: >-
+      AuthZEN says that a search of subjects ignores the ID of its subject, as the search finds
+      the subjects, so AuthZENSearchSubject holds the type and the properties of the subjects
+      to find, and no ID
+    trigger: when a PDP reads the ID of the subject of a search of subjects
   - key: operation Get_User_Tenants_user_tenants_post response without model
     reason: >-
       the reply is a JSON array of the tenants of a user, each TenantDetails of the root package,

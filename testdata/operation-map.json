@@ -54,6 +54,33 @@
     "AuditLogsService.List": [
       "list_audit_logs"
     ],
+    "AuthZENService.Evaluation": [
+      "access_evaluation_handler"
+    ],
+    "AuthZENService.Evaluations": [
+      "access_evaluations_handler"
+    ],
+    "AuthZENService.Metadata": [
+      "authzen_metadata_handler"
+    ],
+    "AuthZENService.SearchActions": [
+      "search_action_handler"
+    ],
+    "AuthZENService.SearchActionsAll": [
+      "search_action_handler"
+    ],
+    "AuthZENService.SearchResources": [
+      "search_resource_handler"
+    ],
+    "AuthZENService.SearchResourcesAll": [
+      "search_resource_handler"
+    ],
+    "AuthZENService.SearchSubjects": [
+      "search_subject_handler"
+    ],
+    "AuthZENService.SearchSubjectsAll": [
+      "search_subject_handler"
+    ],
     "Client.AllTenantsCheck": [
       "is_allowed_all_tenants_allowed_all_tenants_post"
     ],

@@ -4,6 +4,9 @@
 # After an intended change, rewrite this file with
 # go test -run TestValidationRules -update . and review the diff. apisurface's diff mode
 # counts an ID that is new here as a breaking change.
+authzen.action-name.empty the action name is empty; give the key of the action, such as read, as the PDP decides on the action of that key
+authzen.evaluations.empty the list of evaluations is empty; give at least one, as the PDP rejects a request without one
+authzen.subject-id.empty the subject ID is empty; give the key of the user, such as alice, as the PDP decides for the user whose key is the ID
 condition-set.user-set.resource the user set has a ResourceID, and a user set has no resource; leave ResourceID empty, or set Type to ConditionSetTypeResourceSet for a resource set
 config.api-key.empty the API key is empty; pass a Permit API key, or leave the option out to read PERMIT_API_KEY
 config.api-key.missing no API key; pass WithAPIKey, or set PERMIT_API_KEY

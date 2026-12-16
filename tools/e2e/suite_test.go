@@ -306,6 +306,7 @@ var cloudScenarios = []scenario{
 		name: "url_check", methods: []string{"Client.CheckURL"}, pdp: containerPDP,
 		run: urlCheck,
 	},
+	{name: "authzen", methods: authzenMethods, pdp: containerPDP, run: authzen},
 	{
 		name: "facts_wait_for_sync", methods: factsWriteMethods, pdp: containerPDP,
 		run: factsWaitForSync,

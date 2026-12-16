@@ -1257,6 +1257,9 @@ models: type WebhookType string
 models: type WebhookUpdate struct
 models: type WebhookUpdate struct, BearerToken Secret
 models: type WebhookUpdate struct, URL string
+permit: const AuthZENSemanticDenyOnFirstDeny AuthZENSemantic = "deny_on_first_deny"
+permit: const AuthZENSemanticExecuteAll AuthZENSemantic = "execute_all"
+permit: const AuthZENSemanticPermitOnFirstPermit AuthZENSemantic = "permit_on_first_permit"
 permit: const SyncPolicyFail SyncPolicy = "fail"
 permit: const SyncPolicyIgnore SyncPolicy = "ignore"
 permit: const Version = "2.0.0"
@@ -1301,6 +1304,15 @@ permit: method (*AccessRequestsService) UpdateReviewer(ctx context.Context, user
 permit: method (*AuditLogsService) All(ctx context.Context, opts *AuditLogsListOptions) iter.Seq2[models.AuditLogModel, error]
 permit: method (*AuditLogsService) Get(ctx context.Context, logID string) (*models.DetailedAuditLogModel, error)
 permit: method (*AuditLogsService) List(ctx context.Context, opts *AuditLogsListOptions) (*Page[models.AuditLogModel], error)
+permit: method (*AuthZENService) Evaluation(ctx context.Context, r AuthZENEvaluationRequest) (*AuthZENDecision, error)
+permit: method (*AuthZENService) Evaluations(ctx context.Context, r AuthZENEvaluationsRequest) ([]AuthZENDecision, error)
+permit: method (*AuthZENService) Metadata(ctx context.Context) (*AuthZENMetadata, error)
+permit: method (*AuthZENService) SearchActions(ctx context.Context, r AuthZENActionSearchRequest) (*AuthZENPage[AuthZENAction], error)
+permit: method (*AuthZENService) SearchActionsAll(ctx context.Context, r AuthZENActionSearchRequest) iter.Seq2[AuthZENAction, error]
+permit: method (*AuthZENService) SearchResources(ctx context.Context, r AuthZENResourceSearchRequest) (*AuthZENPage[AuthZENResource], error)
+permit: method (*AuthZENService) SearchResourcesAll(ctx context.Context, r AuthZENResourceSearchRequest) iter.Seq2[AuthZENResource, error]
+permit: method (*AuthZENService) SearchSubjects(ctx context.Context, r AuthZENSubjectSearchRequest) (*AuthZENPage[AuthZENSubject], error)
+permit: method (*AuthZENService) SearchSubjectsAll(ctx context.Context, r AuthZENSubjectSearchRequest) iter.Seq2[AuthZENSubject, error]
 permit: method (*Client) AllTenantsCheck(ctx context.Context, user User, action string, resource Resource, opts ...CheckOption) ([]TenantDetails, error)
 permit: method (*Client) AuthorizedUsers(ctx context.Context, action string, resource Resource, opts ...CheckOption) (AuthorizedUsersResult, error)
 permit: method (*Client) BulkCheck(ctx context.Context, checks []CheckRequest, opts ...CheckOption) ([]bool, error)
@@ -1549,6 +1561,73 @@ permit: type AuditLogsListOptions struct, TimestampTo *int64
 permit: type AuditLogsListOptions struct, Users []string
 permit: type AuditLogsListOptions struct, embedded ListOptions
 permit: type AuditLogsService struct
+permit: type AuthZENAction struct
+permit: type AuthZENAction struct, Name string
+permit: type AuthZENAction struct, Properties map[string]any
+permit: type AuthZENActionSearchRequest struct
+permit: type AuthZENActionSearchRequest struct, Context map[string]any
+permit: type AuthZENActionSearchRequest struct, Page *AuthZENPageRequest
+permit: type AuthZENActionSearchRequest struct, Resource AuthZENResource
+permit: type AuthZENActionSearchRequest struct, Subject AuthZENSubject
+permit: type AuthZENDecision struct
+permit: type AuthZENDecision struct, Context map[string]any
+permit: type AuthZENDecision struct, Decision bool
+permit: type AuthZENEvaluationItem struct
+permit: type AuthZENEvaluationItem struct, Action AuthZENAction
+permit: type AuthZENEvaluationItem struct, Context map[string]any
+permit: type AuthZENEvaluationItem struct, Resource AuthZENResource
+permit: type AuthZENEvaluationItem struct, Subject AuthZENSubject
+permit: type AuthZENEvaluationRequest struct
+permit: type AuthZENEvaluationRequest struct, Action AuthZENAction
+permit: type AuthZENEvaluationRequest struct, Context map[string]any
+permit: type AuthZENEvaluationRequest struct, Resource AuthZENResource
+permit: type AuthZENEvaluationRequest struct, Subject AuthZENSubject
+permit: type AuthZENEvaluationsRequest struct
+permit: type AuthZENEvaluationsRequest struct, Action AuthZENAction
+permit: type AuthZENEvaluationsRequest struct, Context map[string]any
+permit: type AuthZENEvaluationsRequest struct, Evaluations []AuthZENEvaluationItem
+permit: type AuthZENEvaluationsRequest struct, Options map[string]any
+permit: type AuthZENEvaluationsRequest struct, Resource AuthZENResource
+permit: type AuthZENEvaluationsRequest struct, Subject AuthZENSubject
+permit: type AuthZENMetadata struct
+permit: type AuthZENMetadata struct, AccessEvaluationEndpoint string
+permit: type AuthZENMetadata struct, AccessEvaluationsEndpoint string
+permit: type AuthZENMetadata struct, PolicyDecisionPoint string
+permit: type AuthZENMetadata struct, SearchActionEndpoint string
+permit: type AuthZENMetadata struct, SearchResourceEndpoint string
+permit: type AuthZENMetadata struct, SearchSubjectEndpoint string
+permit: type AuthZENPageRequest struct
+permit: type AuthZENPageRequest struct, NextToken string
+permit: type AuthZENPageRequest struct, Size int
+permit: type AuthZENPage[T any] struct
+permit: type AuthZENPage[T any] struct, Context map[string]any
+permit: type AuthZENPage[T any] struct, NextToken string
+permit: type AuthZENPage[T any] struct, Results []T
+permit: type AuthZENResource struct
+permit: type AuthZENResource struct, ID string
+permit: type AuthZENResource struct, Properties map[string]any
+permit: type AuthZENResource struct, Type string
+permit: type AuthZENResourceSearchRequest struct
+permit: type AuthZENResourceSearchRequest struct, Action AuthZENAction
+permit: type AuthZENResourceSearchRequest struct, Context map[string]any
+permit: type AuthZENResourceSearchRequest struct, Page *AuthZENPageRequest
+permit: type AuthZENResourceSearchRequest struct, Resource AuthZENResource
+permit: type AuthZENResourceSearchRequest struct, Subject AuthZENSubject
+permit: type AuthZENSearchSubject struct
+permit: type AuthZENSearchSubject struct, Properties map[string]any
+permit: type AuthZENSearchSubject struct, Type string
+permit: type AuthZENSemantic string
+permit: type AuthZENService struct
+permit: type AuthZENSubject struct
+permit: type AuthZENSubject struct, ID string
+permit: type AuthZENSubject struct, Properties map[string]any
+permit: type AuthZENSubject struct, Type string
+permit: type AuthZENSubjectSearchRequest struct
+permit: type AuthZENSubjectSearchRequest struct, Action AuthZENAction
+permit: type AuthZENSubjectSearchRequest struct, Context map[string]any
+permit: type AuthZENSubjectSearchRequest struct, Page *AuthZENPageRequest
+permit: type AuthZENSubjectSearchRequest struct, Resource AuthZENResource
+permit: type AuthZENSubjectSearchRequest struct, Subject AuthZENSearchSubject
 permit: type AuthorizedUserAssignment struct
 permit: type AuthorizedUserAssignment struct, Resource string
 permit: type AuthorizedUserAssignment struct, Role string
@@ -1578,6 +1657,7 @@ permit: type Client struct
 permit: type Client struct, APIKeys *APIKeysService
 permit: type Client struct, AccessRequests *AccessRequestsService
 permit: type Client struct, AuditLogs *AuditLogsService
+permit: type Client struct, AuthZEN *AuthZENService
 permit: type Client struct, ConditionSetRules *ConditionSetRulesService
 permit: type Client struct, ConditionSets *ConditionSetsService
 permit: type Client struct, Elements *ElementsService

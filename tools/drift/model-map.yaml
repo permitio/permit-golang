@@ -151,6 +151,116 @@ models:
       resource: {required: true, null_policy: n/a}
       tenant: {required: true, null_policy: n/a}
       users: {required: true, null_policy: n/a}
+  # The types of the AuthZEN API of the root package map to the schemas of the cloud PDP alone:
+  # the spec of the PDP container does not list the routes of the AuthZEN API, which the
+  # container serves too. Both PDPs read null for an optional field as the field left out, and
+  # reject null for a required one; these null policies are not measured yet. The subject of a
+  # search of subjects has no ID, as AuthZEN says that the search ignores it. The types of the
+  # replies but the subject, the resource and the action are in no request.
+  AuthZENAction:
+    spec: pdp-cloud
+    schema: AuthZenAction
+    fields:
+      name: {required: true, null_policy: rejects}
+      properties: {required: false, null_policy: ignores}
+  AuthZENActionSearchRequest:
+    spec: pdp-cloud
+    schema: ActionSearchRequest
+    fields:
+      subject: {required: true, null_policy: rejects}
+      resource: {required: true, null_policy: rejects}
+      context: {required: false, null_policy: ignores}
+      page: {required: false, null_policy: ignores}
+  AuthZENDecision:
+    spec: pdp-cloud
+    schema: AccessEvaluationResponse
+    fields:
+      decision: {required: true, null_policy: n/a}
+      context: {required: false, null_policy: n/a}
+  AuthZENEvaluationItem:
+    spec: pdp-cloud
+    schema: IndividualEvaluation
+    fields:
+      subject: {required: false, null_policy: ignores}
+      resource: {required: false, null_policy: ignores}
+      action: {required: false, null_policy: ignores}
+      context: {required: false, null_policy: ignores}
+  AuthZENEvaluationRequest:
+    spec: pdp-cloud
+    schema: AccessEvaluationRequest
+    fields:
+      subject: {required: true, null_policy: rejects}
+      resource: {required: true, null_policy: rejects}
+      action: {required: true, null_policy: rejects}
+      context: {required: false, null_policy: ignores}
+  AuthZENEvaluationsRequest:
+    spec: pdp-cloud
+    schema: AccessEvaluationsRequest
+    fields:
+      subject: {required: false, null_policy: ignores}
+      resource: {required: false, null_policy: ignores}
+      action: {required: false, null_policy: ignores}
+      context: {required: false, null_policy: ignores}
+      evaluations: {required: true, null_policy: rejects}
+      options: {required: false, null_policy: ignores}
+  AuthZENMetadata:
+    spec: pdp-cloud
+    schema: AuthZenMetadataResponse
+    fields:
+      policy_decision_point: {required: true, null_policy: n/a}
+      access_evaluation_endpoint: {required: true, null_policy: n/a}
+      access_evaluations_endpoint: {required: true, null_policy: n/a}
+      search_subject_endpoint: {required: true, null_policy: n/a}
+      search_action_endpoint: {required: true, null_policy: n/a}
+      search_resource_endpoint: {required: true, null_policy: n/a}
+  AuthZENPageRequest:
+    spec: pdp-cloud
+    schema: PageRequest
+    fields:
+      next_token: {required: false, null_policy: ignores}
+      size: {required: false, null_policy: ignores}
+  AuthZENResource:
+    spec: pdp-cloud
+    schema: AuthZenResource
+    fields:
+      type: {required: true, null_policy: rejects}
+      id: {required: false, null_policy: ignores}
+      properties: {required: false, null_policy: ignores}
+  AuthZENResourceSearchRequest:
+    spec: pdp-cloud
+    schema: ResourceSearchRequest
+    fields:
+      subject: {required: true, null_policy: rejects}
+      resource: {required: true, null_policy: rejects}
+      action: {required: true, null_policy: rejects}
+      context: {required: false, null_policy: ignores}
+      page: {required: false, null_policy: ignores}
+  AuthZENSearchSubject:
+    spec: pdp-cloud
+    schema: SubjectSearchSubject
+    left_out:
+      id: >-
+        the ID of the subject of a search of subjects, which AuthZEN says that the search
+        ignores, as it finds the subjects
+    fields:
+      type: {required: true, null_policy: rejects}
+      properties: {required: false, null_policy: ignores}
+  AuthZENSubject:
+    spec: pdp-cloud
+    schema: AuthZenSubject
+    fields:
+      type: {required: true, null_policy: rejects}
+      id: {required: true, null_policy: rejects}
+      properties: {required: false, null_policy: ignores}
+  AuthZENSubjectSearchRequest:
+    spec: pdp-cloud
+    schema: SubjectSearchRequest
+    fields:
+      subject: {required: true, null_policy: rejects}
+      resource: {required: true, null_policy: rejects}
+      action: {required: true, null_policy: rejects}
+      context: {required: false, null_policy: ignores}
+      page: {required: false, null_policy: ignores}
   CheckRequest:
     spec: pdp-container
     schema: AuthorizationQuery

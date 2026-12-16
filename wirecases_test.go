@@ -138,6 +138,7 @@ var wireCaseLists = []func() []wireCase{
 	elementsConfigCases,
 	elementsCases,
 	accessRequestCases,
+	authzenCases,
 }
 
 // routeMethods are the request methods a route can have.

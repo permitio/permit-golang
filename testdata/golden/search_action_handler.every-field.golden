@@ -1,0 +1,1 @@
+{"subject":{"type":"user","id":"alice"},"resource":{"type":"document","properties":{"tenant":"tenant-a"}},"context":{"now":1},"page":{"next_token":"page-3"}}

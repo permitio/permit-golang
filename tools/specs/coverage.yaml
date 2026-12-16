@@ -397,42 +397,12 @@ pdp:
   - {op: Get_User_Permissions_user_permissions_post, route: "POST /user-permissions", stage: GA, status: covered}
   - {op: Get_User_Tenants_user_tenants_post, route: "POST /user-tenants", stage: GA, status: covered}
   # authzen
-  - op: authzen_metadata_handler
-    route: "GET /.well-known/authzen-configuration"
-    stage: GA
-    status: deferred
-    reason: "AuthZEN is an interface over the checks that the SDK already has, and the SDKs do not expose it yet."
-    trigger: "Decide again when the Permit SDKs are to expose AuthZEN, with search routes that page their results."
-  - op: access_evaluation_handler
-    route: "POST /access/v1/evaluation"
-    stage: GA
-    status: deferred
-    reason: "AuthZEN is an interface over the checks that the SDK already has, and the SDKs do not expose it yet."
-    trigger: "Decide again when the Permit SDKs are to expose AuthZEN, with search routes that page their results."
-  - op: access_evaluations_handler
-    route: "POST /access/v1/evaluations"
-    stage: GA
-    status: deferred
-    reason: "AuthZEN is an interface over the checks that the SDK already has, and the SDKs do not expose it yet."
-    trigger: "Decide again when the Permit SDKs are to expose AuthZEN, with search routes that page their results."
-  - op: search_action_handler
-    route: "POST /access/v1/search/action"
-    stage: GA
-    status: deferred
-    reason: "AuthZEN is an interface over the checks that the SDK already has, and the SDKs do not expose it yet."
-    trigger: "Decide again when the Permit SDKs are to expose AuthZEN, with search routes that page their results."
-  - op: search_resource_handler
-    route: "POST /access/v1/search/resource"
-    stage: GA
-    status: deferred
-    reason: "AuthZEN is an interface over the checks that the SDK already has, and the SDKs do not expose it yet."
-    trigger: "Decide again when the Permit SDKs are to expose AuthZEN, with search routes that page their results."
-  - op: search_subject_handler
-    route: "POST /access/v1/search/subject"
-    stage: GA
-    status: deferred
-    reason: "AuthZEN is an interface over the checks that the SDK already has, and the SDKs do not expose it yet."
-    trigger: "Decide again when the Permit SDKs are to expose AuthZEN, with search routes that page their results."
+  - {op: authzen_metadata_handler, route: "GET /.well-known/authzen-configuration", stage: GA, status: covered}
+  - {op: access_evaluation_handler, route: "POST /access/v1/evaluation", stage: GA, status: covered}
+  - {op: access_evaluations_handler, route: "POST /access/v1/evaluations", stage: GA, status: covered}
+  - {op: search_action_handler, route: "POST /access/v1/search/action", stage: GA, status: covered}
+  - {op: search_resource_handler, route: "POST /access/v1/search/resource", stage: GA, status: covered}
+  - {op: search_subject_handler, route: "POST /access/v1/search/subject", stage: GA, status: covered}
   # Callbacks
   - {op: list_callbacks_callbacks_get, route: "GET /callbacks", stage: GA, status: excluded, reason: operator}
   - {op: register_callback_callbacks_post, route: "POST /callbacks", stage: GA, status: excluded, reason: operator}

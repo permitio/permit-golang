@@ -36,8 +36,8 @@ const maxIdleConnsPerHost = 64
 //
 // The calls of the Permit API are grouped by what they act on, in the services that the fields
 // of a Client hold, such as [Client.Projects]; the decisions of the PDP are methods of the
-// Client itself, such as [Client.Check]. A Client encodes as the empty JSON object: it holds
-// no data.
+// Client itself, such as [Client.Check], and those of its AuthZEN API are methods of
+// [Client.AuthZEN]. A Client encodes as the empty JSON object: it holds no data.
 type Client struct {
 	// APIKeys reads the API key of an environment, and lists, reads, creates, deletes and
 	// rotates the API keys of the organization.
@@ -151,6 +151,11 @@ type Client struct {
 	// AccessRequests files, lists, reads and reviews the access requests of the environment of
 	// the client's scope, as a user of a tenant. Its routes are in early access.
 	AccessRequests *AccessRequestsService `json:"-"`
+
+	// AuthZEN asks the PDP for decisions in the AuthZEN API, the Authorization API 1.0 of OpenID
+	// AuthZEN: an evaluation, a batch of evaluations, the searches of subjects, resources and
+	// actions, and the metadata of the API.
+	AuthZEN *AuthZENService `json:"-"`
 
 	apiKey redact.Secret
 	apiURL string
@@ -364,6 +369,7 @@ func (c *Client) attachServices() {
 	c.Elements = &ElementsService{client: c}
 	c.ElementsConfigs = &ElementsConfigsService{client: c}
 	c.AccessRequests = &AccessRequestsService{client: c}
+	c.AuthZEN = &AuthZENService{client: c}
 }
 
 // Close closes the idle connections of the client's own *http.Client, and leaves those of an

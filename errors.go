@@ -54,8 +54,8 @@ var (
 	ErrInvalidConfig = errors.New("permit: invalid configuration")
 
 	// ErrMalformedDecision means that the PDP answered a check with a reply that is not a valid
-	// decision, or a call for the permissions of a user, for the users that may do an action or
-	// for tenants with a reply that is not of the shape the call reads.
+	// decision, or a call for the permissions of a user, for the users that may do an action,
+	// for tenants or of the AuthZEN API with a reply that is not of the shape the call reads.
 	ErrMalformedDecision = errors.New("permit: malformed decision")
 
 	// ErrClosed means that the call started after the client was closed.

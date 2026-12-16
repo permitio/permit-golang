@@ -1360,4 +1360,39 @@ var defaultOps = []Op{
 		Route: "/local/role_assignments", Idempotent: true, ContainerOnly: true,
 		KeyLevel: EnvironmentLevel, MaxPerPage: 100,
 	},
+
+	// The AuthZEN API of the PDP, which the PDP container and the cloud PDP both serve: its
+	// metadata, an evaluation, a batch of evaluations and the searches of subjects, resources
+	// and actions. Like a decision, each changes nothing, and its reply holds the application's
+	// values, not credentials. The SDK reads each reply itself, strictly where it holds the
+	// answer, so the replies name no model; the drift tests check the reply types against the
+	// schemas of their rows, and the reply fixtures of the wire tests against the specs. The spec
+	// of the PDP container does not list the routes, so the drift tests check them against the
+	// cloud PDP's spec.
+	{
+		ID: "authzen_metadata_handler", Method: http.MethodGet,
+		Route: "/.well-known/authzen-configuration", Idempotent: true, KeyLevel: EnvironmentLevel,
+	},
+	{
+		ID: "access_evaluation_handler", Method: http.MethodPost, Route: "/access/v1/evaluation",
+		Idempotent: true, KeyLevel: EnvironmentLevel, RequestModel: "AuthZENEvaluationRequest",
+	},
+	{
+		ID: "access_evaluations_handler", Method: http.MethodPost,
+		Route: "/access/v1/evaluations", Idempotent: true, KeyLevel: EnvironmentLevel,
+		RequestModel: "AuthZENEvaluationsRequest",
+	},
+	{
+		ID: "search_subject_handler", Method: http.MethodPost, Route: "/access/v1/search/subject",
+		Idempotent: true, KeyLevel: EnvironmentLevel, RequestModel: "AuthZENSubjectSearchRequest",
+	},
+	{
+		ID: "search_resource_handler", Method: http.MethodPost,
+		Route: "/access/v1/search/resource", Idempotent: true, KeyLevel: EnvironmentLevel,
+		RequestModel: "AuthZENResourceSearchRequest",
+	},
+	{
+		ID: "search_action_handler", Method: http.MethodPost, Route: "/access/v1/search/action",
+		Idempotent: true, KeyLevel: EnvironmentLevel, RequestModel: "AuthZENActionSearchRequest",
+	},
 }

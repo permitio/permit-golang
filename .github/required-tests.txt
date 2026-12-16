@@ -1554,6 +1554,19 @@ github.com/permitio/permit-golang/v2 TestAccessRequestRetries
 github.com/permitio/permit-golang/v2 TestMalformedAccessRequestReplies
 github.com/permitio/permit-golang/v2 TestAccessRequestsAfterClose
 github.com/permitio/permit-golang/v2 ExampleAccessRequestsService
+github.com/permitio/permit-golang/v2 TestAuthZENBodies
+github.com/permitio/permit-golang/v2 TestAuthZENReplies
+github.com/permitio/permit-golang/v2 TestAuthZENEvaluationsCount
+github.com/permitio/permit-golang/v2 TestMalformedAuthZENReplies
+github.com/permitio/permit-golang/v2 TestMalformedAuthZENItem
+github.com/permitio/permit-golang/v2 TestMalformedAuthZENMetadata
+github.com/permitio/permit-golang/v2 TestAuthZENErrorReplies
+github.com/permitio/permit-golang/v2 TestAuthZENOfBothPDPs
+github.com/permitio/permit-golang/v2 TestInvalidAuthZENCalls
+github.com/permitio/permit-golang/v2 TestAuthZENSearchAllFollowsTheToken
+github.com/permitio/permit-golang/v2 TestAuthZENSearchAllStops
+github.com/permitio/permit-golang/v2 TestAuthZENAfterClose
+github.com/permitio/permit-golang/v2 ExampleAuthZENService
 
 github.com/permitio/permit-golang/v2/tools/cmd/benchreport TestRun
 github.com/permitio/permit-golang/v2/tools/cmd/benchreport TestRunDidNotRun
@@ -1651,6 +1664,10 @@ github.com/permitio/permit-golang/v2/tools/e2e/fake TestPDPAccess
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestCloudPDP
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestPDPWithoutATenant
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestPDPRoutes
+github.com/permitio/permit-golang/v2/tools/e2e/fake TestAuthZENMetadata
+github.com/permitio/permit-golang/v2/tools/e2e/fake TestAuthZENEvaluations
+github.com/permitio/permit-golang/v2/tools/e2e/fake TestAuthZENSearches
+github.com/permitio/permit-golang/v2/tools/e2e/fake TestAuthZENBodiesThatDoNotDecode
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestShortListRoutes
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestListFilters
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestRefusedQueryParameters
@@ -1701,6 +1718,7 @@ github.com/permitio/permit-golang/v2/tools/e2e TestCloud/user_tenants
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/default_tenant
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/tenants_and_local_role_assignments
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/url_check
+github.com/permitio/permit-golang/v2/tools/e2e TestCloud/authzen
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/facts_wait_for_sync
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/facts_through_the_pdp_container
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/facts_list_of_two_keys

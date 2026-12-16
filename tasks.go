@@ -16,9 +16,9 @@ type TaskOptions struct {
 	// sends as the query parameter wait, in seconds, such as wait=1.5 for 1500 milliseconds. 0
 	// sends no wait, so that the API answers with the task as it stands. A Wait less than zero is
 	// an error that matches [ErrInvalidConfig], and the call sends no request. The client sends a
-	// Wait above 60 seconds as it is: CopyAsync and CopyResult then wait 60 seconds at most; the
-	// API's spec allows AssociateProject and CreateRule at most 60 seconds, and what they do with
-	// a Wait above 60 seconds is not confirmed yet.
+	// Wait above 60 seconds as it is: CopyAsync and CopyResult then wait 60 seconds at most, and
+	// the API takes it on AssociateProject and CreateRule, although its spec allows them at most
+	// 60 seconds.
 	//
 	// The wait counts toward the timeout of the call, [WithAPITimeout], 30 seconds by default,
 	// or the deadline of its context: give the call more time than the wait.

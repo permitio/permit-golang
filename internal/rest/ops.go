@@ -99,16 +99,16 @@ var defaultOps = []Op{
 
 	// The policy guards of the organization, in early access: its scopes, each of which guards
 	// the environments of the projects associated with it, and the rules of a scope, which the
-	// API applies to those environments in a task that runs in the background. The routes name
-	// no project and no environment, and each is sent with an organization-level key, as the
-	// API checks the permissions of the organization on the scopes and their rules. These key
-	// levels are not measured yet: the phase api.policy_guards of the local harness confirms
-	// them. The lists are JSON arrays of at most 100 items. A create of a scope or of a rule
-	// does not do the same when sent twice, nor does an association of a project. A delete of
-	// a scope leaves it deleted, and its path names the scope, so it is DeleteSelf. A
-	// disassociation of a project and a delete of a rule leave them removed, so they do the
-	// same when sent twice; their bodies name what they remove, so neither is DeleteSelf: a 404
-	// can mean a mistyped key.
+	// API applies to those environments in a task that runs in the background. The routes name no
+	// project and no environment, and each is sent with an organization-level key, as the API
+	// checks the permissions of the organization on the scopes and their rules. It answers a key
+	// of a narrower level with 403 or 404, but the list of the scopes with 200 and no items. The
+	// lists are JSON arrays of at most 100 items. A create of a scope or of a rule does not do
+	// the same when sent twice, nor does an association of a project. A delete of a scope leaves
+	// it deleted, and its path names the scope, so it is DeleteSelf. A disassociation of a
+	// project and a delete of a rule leave them removed, so they do the same when sent twice;
+	// their bodies name what they remove, so neither is DeleteSelf: a 404 can mean a mistyped
+	// key.
 	{
 		ID: "list_policy_guard_scopes", Method: http.MethodGet, Route: "/v2/policy_guards/scopes",
 		Idempotent: true, KeyLevel: OrganizationLevel, MaxPerPage: 100,

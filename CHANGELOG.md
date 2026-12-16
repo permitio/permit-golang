@@ -1082,11 +1082,12 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   zero is an error that matches `ErrInvalidConfig`, with the rule `task.wait.negative`, and no
   request is sent. Both are sent again only after a 429, as is `CreateScope`; the other calls
   also after a 500, 502, 503 or 504 reply or a failed connection.
-- Each call is sent with an organization-level API key and needs no scope of the client. The key
-  of a scope is sent as one segment of the path, escaped; an empty key, `.` or `..` is an error
-  that matches `ErrInvalidConfig`, and no request is sent. `DisassociateProject` and `DeleteRule`
-  name what they remove in the body, so they return a 404 as an error that matches
-  `ErrNotFound`.
+- Each call is sent with an organization-level API key and needs no scope of the client. With a
+  key of a narrower level, `ListScopes` and `AllScopes` return no scopes and no error, and each
+  other call returns an error. The key of a scope is sent as one segment of the path, escaped; an
+  empty key, `.` or `..` is an error that matches `ErrInvalidConfig`, and no request is sent.
+  `DisassociateProject` and `DeleteRule` name what they remove in the body, so they return a 404
+  as an error that matches `ErrNotFound`.
 
 ### User invites
 

@@ -38,7 +38,10 @@ const (
 // send no lookup of the scope of the API key, and fill in no project and no environment from
 // [WithScope], so they work with an organization-level API key, whose scope has neither. Each
 // method needs an organization-level API key; the API answers a key of a narrower level with an
-// error status, such as 403, which the call returns as an [Error] that matches [ErrForbidden].
+// error status, 403 or 404, which the call returns as an [Error] that matches [ErrForbidden] or
+// [ErrNotFound]. The lists of the scopes are the exception: with such a key,
+// [PolicyGuardsService.ListScopes] and [PolicyGuardsService.AllScopes] return no scopes and no
+// error, also when the organization has a scope.
 type PolicyGuardsService struct {
 	client *Client
 }
@@ -50,16 +53,17 @@ type PolicyGuardsService struct {
 // reports no counts, so the TotalCount and the PageCount of the page are nil.
 // [PolicyGuardsService.AllScopes] reads every page.
 //
-// ListScopes needs an organization-level API key, and no scope. The call changes nothing, so it
-// sends its request again after a 500, 502, 503 or 504 reply or a failed connection, as after a
-// 429.
+// ListScopes needs an organization-level API key, and no scope. With a key of a narrower level it
+// returns a page without scopes and no error, also when the organization has a scope. The call
+// changes nothing, so it sends its request again after a 500, 502, 503 or 504 reply or a failed
+// connection, as after a 429.
 //
 // ListScopes returns every failure as an error, and never a page with it:
 //
 //   - a Page or a PerPage less than zero: an error that matches [ErrInvalidConfig], and no
 //     request;
-//   - a reply with an error status, such as 403 for a key that may not list the scopes, or 422
-//     for a PerPage above 100: an [Error] with the status and the body of the reply;
+//   - a reply with an error status, such as 422 for a PerPage above 100: an [Error] with the
+//     status and the body of the reply;
 //   - a reply in 200-299 that is not a JSON array of scopes: an Error that says so;
 //   - a request that got no reply: an Error whose Err wraps the cause.
 //
@@ -83,10 +87,10 @@ func (s *PolicyGuardsService) ListScopes(ctx context.Context, opts *ListOptions,
 // again, from the first page that opts asks for. The pages are requests of their own, so a scope
 // created or deleted during a loop can move the others from one page to the next.
 //
-// AllScopes needs an organization-level API key, and no scope, as ListScopes does. Each page is
-// a call of its own, with its own timeout and retries. When a page fails, with one of the errors
-// that ListScopes returns, the iterator yields its error once, with the zero
-// PolicyGuardScopeRead, and stops.
+// AllScopes needs an organization-level API key, and no scope, as ListScopes does: with a key of
+// a narrower level it yields nothing, and no error. Each page is a call of its own, with its own
+// timeout and retries. When a page fails, with one of the errors that ListScopes returns, the
+// iterator yields its error once, with the zero PolicyGuardScopeRead, and stops.
 func (s *PolicyGuardsService) AllScopes(ctx context.Context, opts *ListOptions,
 ) iter.Seq2[models.PolicyGuardScopeRead, error] {
 	r := request{op: opListPolicyGuardScopes, target: apiTarget}
@@ -124,8 +128,8 @@ func (s *PolicyGuardsService) GetScope(ctx context.Context, policyGuardScopeKey 
 // returns it as the API stores it, with its ID. The request holds the key of scope and the
 // projects that it guards from its creation, as [models.PolicyGuardScopeCreate] says; a scope
 // created without them guards no project until [PolicyGuardsService.AssociateProject] adds one.
-// The API may hold at most one scope in an organization, so it may refuse a second scope with a
-// conflict, an [Error] that matches [ErrConflict]; this limit is not measured yet.
+// The API holds at most one scope in an organization, so it refuses a second scope with a
+// conflict, an [Error] that matches [ErrConflict].
 //
 // CreateScope needs an organization-level API key, and no scope. It is sent again only after a
 // 429, which the API did not act on: after a 500, 502, 503 or 504 reply or a failed connection,
@@ -135,8 +139,8 @@ func (s *PolicyGuardsService) GetScope(ctx context.Context, policyGuardScopeKey 
 // CreateScope returns an error, and no scope:
 //
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     such as one that matches [ErrConflict] when the organization has a scope with the key
-//     already, and whose Detail names each field that the API rejects for a 422;
+//     such as one that matches [ErrConflict] when the organization has a scope already, with
+//     this key or another, and whose Detail names each field that the API rejects for a 422;
 //   - for a reply in 200-299 that is not a JSON object of a scope: an Error that says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
 //
@@ -234,8 +238,7 @@ func (s *PolicyGuardsService) AssociateProject(ctx context.Context, policyGuardS
 //   - for a policyGuardScopeKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or
 //     an ASCII control character: an error that matches [ErrInvalidConfig], and no request;
 //   - for a reply with an error status: an Error with the status and the body of the reply,
-//     such as one that matches ErrNotFound for a 404, or [ErrForbidden] for a key that may not
-//     change the scope;
+//     such as one that matches ErrNotFound for a 404, which a key of a narrower level gets too;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
 //
 // After [Client.Close], it returns an error that matches [ErrClosed] and sends no request.
@@ -328,8 +331,9 @@ func (s *PolicyGuardsService) AllRules(ctx context.Context, policyGuardScopeKey 
 //     an ASCII control character: an error that matches [ErrInvalidConfig], and no request;
 //   - for a Wait of opts less than zero: an error that matches ErrInvalidConfig, and no request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     such as one that matches [ErrNotFound] for a scope that the organization does not have, or
-//     one whose Detail names each field that the API rejects for a 422;
+//     such as one that matches [ErrNotFound] for a scope that the organization does not have,
+//     one that matches [ErrConflict] for a rule that the scope holds already, or one whose
+//     Detail names each field that the API rejects for a 422;
 //   - for a reply in 200-299 that is not a JSON object of a task: an Error that says so;
 //   - for a request that got no reply, such as one whose wait outlasts the timeout of the call:
 //     an Error whose Err wraps the cause.
@@ -366,8 +370,7 @@ func (s *PolicyGuardsService) CreateRule(ctx context.Context, policyGuardScopeKe
 //   - for a policyGuardScopeKey that is empty, . or .., or holds a /, a ?, a #, a %, a backslash or
 //     an ASCII control character: an error that matches [ErrInvalidConfig], and no request;
 //   - for a reply with an error status: an Error with the status and the body of the reply,
-//     such as one that matches ErrNotFound for a 404, or [ErrForbidden] for a key that may not
-//     delete the rule;
+//     such as one that matches ErrNotFound for a 404, which a key of a narrower level gets too;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
 //
 // After [Client.Close], it returns an error that matches [ErrClosed] and sends no request.

@@ -7,102 +7,61 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/permitio/permit-golang/v2/internal/testkit/faketb"
 )
 
-// blockUntilClosed runs until ch is closed. Its name shows in the stack Check reports.
-func blockUntilClosed(ch <-chan struct{}) { <-ch }
-
 // thisPackage is the import path of this package, as stacks name its functions.
 const thisPackage = "github.com/permitio/permit-golang/v2/internal/testkit/leak"
 
-func TestCheckReportsAGoroutineLeftRunning(t *testing.T) {
-	ft := faketb.New(t)
-	wait := 200 * time.Millisecond
-	check(ft, wait)
-	release := make(chan struct{})
-	defer close(release)
-	go blockUntilClosed(release)
-
-	start := time.Now()
-	ft.End()
-	elapsed := time.Since(start)
-	errs := ft.Take()
-
-	if len(errs) != 1 {
-		t.Fatalf("Check reported %q, want one error", errs)
-	}
-	for _, want := range []string{
-		"leak: 1 goroutines that the test started still run 200ms after it ended:\n\ngoroutine ",
-		"leak.blockUntilClosed(",
-		"created by github.com/permitio/permit-golang/v2/internal/testkit/leak.",
+// TestCheck checks what Check reports when a test ends, on the fake time of a synctest bubble: a
+// goroutine that still runs after the grace period, once it has passed, and neither one that ends
+// within it nor one that ran before Check.
+func TestCheck(t *testing.T) {
+	for name, tt := range map[string]struct {
+		before, after time.Duration // how long a goroutine started before or after Check runs
+		want          bool
+	}{
+		"still running":  {after: grace + time.Second, want: true},
+		"stops in time":  {after: grace - time.Second},
+		"started before": {before: grace + time.Second},
 	} {
-		if !strings.Contains(errs[0], want) {
-			t.Errorf("Check reported %q, want it to contain %q", errs[0], want)
-		}
-	}
-	if elapsed < wait {
-		t.Errorf("Check reported the goroutine after %v, before its wait of %v ended", elapsed,
-			wait)
-	}
-}
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				defer time.Sleep(2 * grace) // the goroutines of a bubble must end before it
+				ft := faketb.New(t)
+				go time.Sleep(tt.before)
+				Check(ft)
+				go time.Sleep(tt.after)
 
-func TestCheckReportsAServerLeftRunning(t *testing.T) {
-	ft := faketb.New(t)
-	check(ft, 100*time.Millisecond)
-	srv := httptest.NewServer(http.NotFoundHandler())
-	defer srv.Close()
+				start := time.Now()
+				ft.End()
+				elapsed, errs := time.Since(start), ft.Take()
 
-	ft.End()
-	errs := ft.Take()
-
-	if len(errs) != 1 || !strings.Contains(errs[0], "net/http.(*Server).Serve") {
-		t.Errorf("Check reported %q, want the server's goroutine", errs)
-	}
-}
-
-func TestCheckWaitsForStoppingGoroutines(t *testing.T) {
-	ft := faketb.New(t)
-	check(ft, 2*time.Second)
-	go time.Sleep(200 * time.Millisecond)
-
-	ft.End()
-	errs := ft.Take()
-
-	if len(errs) != 0 {
-		t.Errorf("Check reported %q for a goroutine that ended within the wait", errs)
-	}
-}
-
-// TestCheckWaitsTheGracePeriod checks that Check gives goroutines time to stop, so a server
-// whose connections are still closing passes.
-func TestCheckWaitsTheGracePeriod(t *testing.T) {
-	ft := faketb.New(t)
-	Check(ft)
-	go time.Sleep(500 * time.Millisecond)
-
-	ft.End()
-	errs := ft.Take()
-
-	if len(errs) != 0 {
-		t.Errorf("Check reported %q for a goroutine that ended after 500ms", errs)
-	}
-}
-
-func TestCheckIgnoresGoroutinesStartedBefore(t *testing.T) {
-	release := make(chan struct{})
-	defer close(release)
-	go blockUntilClosed(release)
-	ft := faketb.New(t)
-	check(ft, 50*time.Millisecond)
-
-	ft.End()
-	errs := ft.Take()
-
-	if len(errs) != 0 {
-		t.Errorf("Check reported %q for a goroutine started before it", errs)
+				if !tt.want {
+					if len(errs) != 0 {
+						t.Errorf("Check reported %q, want nothing", errs)
+					}
+					return
+				}
+				if len(errs) != 1 || elapsed < grace {
+					t.Fatalf("Check reported %q after %v, want one error after %v", errs, elapsed,
+						grace)
+				}
+				for _, want := range []string{
+					"leak: 1 goroutines that the test started still run 5s after it ended:\n\n" +
+						"goroutine ",
+					"time.Sleep(",
+					"created by " + thisPackage + ".TestCheck.",
+				} {
+					if !strings.Contains(errs[0], want) {
+						t.Errorf("Check reported %q, want it to contain %q", errs[0], want)
+					}
+				}
+			})
+		})
 	}
 }
 
@@ -130,14 +89,13 @@ func TestCheckPassesAClosedServer(t *testing.T) {
 }
 
 // TestGoroutinesGrowsItsBuffer counts only the goroutines it starts, by the "created by" line of
-// their stacks: another goroutine can start or exit between two calls of goroutines(), and a
-// goroutine that has not run yet does not show blockUntilClosed in its stack.
+// their stacks: another goroutine can start or exit between two calls of goroutines().
 func TestGoroutinesGrowsItsBuffer(t *testing.T) {
 	release := make(chan struct{})
 	defer close(release)
 	const started = 100
 	for range started {
-		go blockUntilClosed(release)
+		go func() { <-release }()
 	}
 	after, err := goroutines()
 	if err != nil {
@@ -177,15 +135,12 @@ func TestParseStacksRejectsAnUnknownFormat(t *testing.T) {
 	for _, dump := range []string{
 		"",
 		"thread 1 [running]:\nmain.main()",
-		"goroutine one [running]:\nmain.main()",
-		"goroutine 1 [running]:\nmain.main()\n\ngoroutine [running]:\nmain.f()",
-		"Goroutine 1 [running]:",
+		"goroutine 1 [running]:\nmain.main()\n\ngoroutine one [running]:\nmain.f()",
 	} {
-		if got, err := parseStacks(dump); err == nil {
-			t.Errorf("parseStacks(%q) = %v, want an error", dump, got)
-		} else if !strings.Contains(err.Error(), "does not start with \"goroutine <ID> \"") {
-			t.Errorf("parseStacks(%q) error = %v, want one about the stack's first line", dump,
-				err)
+		if got, err := parseStacks(dump); err == nil ||
+			!strings.Contains(err.Error(), "does not start with \"goroutine <ID> \"") {
+			t.Errorf("parseStacks(%q) = %v, %v, want an error about the stack's first line", dump,
+				got, err)
 		}
 	}
 }

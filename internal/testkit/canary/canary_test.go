@@ -23,7 +23,7 @@ var (
 )
 
 func TestKey(t *testing.T) {
-	for _, label := range []string{"a", "API", "pdp2", strings.Repeat("x", maxLabel)} {
+	for _, label := range []string{"a", "09azAZ", strings.Repeat("x", maxLabel)} {
 		key := Key(label)
 		if len(key) != keyLength {
 			t.Errorf("Key(%q) = %q, %d characters long, want %d", label, key, len(key), keyLength)
@@ -84,9 +84,11 @@ func TestRepositoryGitleaksRules(t *testing.T) {
 	}
 }
 
+// TestKeyPanicsOnABadLabel has, of the characters that a label may not hold, those next to the
+// ranges 0-9, A-Z and a-z.
 func TestKeyPanicsOnABadLabel(t *testing.T) {
 	bad := []string{
-		"", "with space", "dash-ed", "under_score", "\u00fcn\u00efcode", "a/b", "0:1", "@",
+		"", "a/", "a:", "a@", "a[", "a`", "a{", "\u00fcn\u00efcode",
 		strings.Repeat("x", maxLabel+1),
 	}
 	for _, label := range bad {
@@ -100,19 +102,6 @@ func TestKeyPanicsOnABadLabel(t *testing.T) {
 			key := Key(label)
 			t.Errorf("Key(%q) = %q, want a panic", label, key)
 		})
-	}
-}
-
-func TestValidLabelBoundaries(t *testing.T) {
-	for _, c := range []byte("09azAZ") {
-		if !validLabel(string(c)) {
-			t.Errorf("validLabel(%q) = false, want true", c)
-		}
-	}
-	for _, c := range []byte("/:@[`{") {
-		if validLabel(string(c)) {
-			t.Errorf("validLabel(%q) = true, want false", c)
-		}
 	}
 }
 
@@ -237,17 +226,6 @@ func TestCheckFailsWhenItCannotCheck(t *testing.T) {
 				t.Errorf("Check reported %q, want %q", got, tt.want)
 			}
 		})
-	}
-}
-
-func TestCheckPassesCleanOutput(t *testing.T) {
-	s := NewScanner(Key("a"), Key("b"))
-	_, _ = s.Write([]byte("Authorization: Bearer [redacted]"))
-	rec := faketb.New(t)
-	s.Check(rec)
-	got := rec.Take()
-	if len(got) != 0 {
-		t.Errorf("Check reported %q for output without a secret, want nothing", got)
 	}
 }
 

@@ -1,8 +1,6 @@
 // Package fixtures holds values that a careless JSON encoder or decoder changes, and keys that a
 // careless client puts in the wrong place, for wire tests that check the SDK sends and reads them
 // exactly. It is for tests only.
-//
-// The tests of this package show what encoding/json does with each value.
 package fixtures
 
 import "math"

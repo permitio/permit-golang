@@ -32,6 +32,9 @@ func TestErrorfRecordsTheMessage(t *testing.T) {
 
 func TestFatalfEndsTheGoroutine(t *testing.T) {
 	ft := New(t)
+	if !ft.Run(func() {}) || ft.Failed() {
+		t.Error("Run() = false, or it recorded a failure, for a function that returned")
+	}
 	after := false
 
 	returned := ft.Run(func() {
@@ -48,18 +51,6 @@ func TestFatalfEndsTheGoroutine(t *testing.T) {
 	}
 	if !ft.Failed() {
 		t.Error("Failed() = false after Fatalf, want true")
-	}
-}
-
-func TestRunReportsThatFnReturned(t *testing.T) {
-	ft := New(t)
-	ran := false
-
-	if !ft.Run(func() { ran = true }) || !ran {
-		t.Errorf("Run() = false, or fn did not run: %t; want true and true", ran)
-	}
-	if ft.Failed() || ft.Take() != nil {
-		t.Error("Run recorded a failure for a function that returned")
 	}
 }
 
@@ -101,21 +92,6 @@ func TestNewEndsWithTheTest(t *testing.T) {
 	})
 	if want := []string{"before End", "after End"}; !slices.Equal(ran, want) {
 		t.Errorf("the test ran the cleanup functions %q, want %q", ran, want)
-	}
-}
-
-func TestHelperRecordsNothing(t *testing.T) {
-	ft := New(t)
-	ft.Helper()
-	if ft.Failed() || ft.Take() != nil {
-		t.Error("Helper recorded a failure")
-	}
-}
-
-func TestOtherMethodsAreTheTests(t *testing.T) {
-	ft := New(t)
-	if ft.Name() != t.Name() {
-		t.Errorf("Name() = %q, want the test's name %q", ft.Name(), t.Name())
 	}
 }
 

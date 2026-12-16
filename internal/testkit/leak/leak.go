@@ -33,18 +33,13 @@ const poll = 10 * time.Millisecond
 // report their goroutines too.
 func Check(tb testing.TB) {
 	tb.Helper()
-	check(tb, grace)
-}
-
-func check(tb testing.TB, wait time.Duration) {
-	tb.Helper()
 	before, err := goroutines()
 	if err != nil {
 		tb.Fatalf("leak: %v", err)
 	}
 	tb.Cleanup(func() {
 		tb.Helper()
-		deadline := time.Now().Add(wait)
+		deadline := time.Now().Add(grace)
 		ticker := time.NewTicker(poll)
 		defer ticker.Stop()
 		for {
@@ -57,7 +52,7 @@ func check(tb testing.TB, wait time.Duration) {
 				return
 			case time.Now().After(deadline):
 				tb.Errorf("leak: %d goroutines that the test started still run %v after it "+
-					"ended:\n\n%s", len(leaked), wait, strings.Join(leaked, "\n\n"))
+					"ended:\n\n%s", len(leaked), grace, strings.Join(leaked, "\n\n"))
 				return
 			}
 			<-ticker.C

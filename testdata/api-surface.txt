@@ -124,6 +124,7 @@ models: method (AuthMechanism) Known() bool
 models: method (ConditionSetType) Known() bool
 models: method (ElementsPermissionLevel) Known() bool
 models: method (ElementsType) Known() bool
+models: method (EmbeddedLoginRequestOutput) Content() Secret
 models: method (EnvironmentCopyConflictStrategy) Known() bool
 models: method (ErrorCode) Known() bool
 models: method (MemberAccessLevel) Known() bool
@@ -616,6 +617,48 @@ models: type MemberAccessLevel string
 models: type MemberAccessObj string
 models: type Methods string
 models: type MissingUserPolicy string
+models: type OperationApprovalApproved struct
+models: type OperationApprovalApproved struct, embedded OperationApprovalRead
+models: type OperationApprovalCanceled struct
+models: type OperationApprovalCanceled struct, embedded OperationApprovalRead
+models: type OperationApprovalCreateDetails struct
+models: type OperationApprovalCreateDetails struct, Resource string
+models: type OperationApprovalCreateDetails struct, ResourceInstance string
+models: type OperationApprovalCreateDetails struct, Tenant string
+models: type OperationApprovalDenied struct
+models: type OperationApprovalDenied struct, embedded OperationApprovalRead
+models: type OperationApprovalDetails struct
+models: type OperationApprovalDetails struct, ElementConfigID string
+models: type OperationApprovalDetails struct, Resource string
+models: type OperationApprovalDetails struct, ResourceInstance string
+models: type OperationApprovalDetails struct, Tenant string
+models: type OperationApprovalList struct
+models: type OperationApprovalList struct, RequestingUserEmail string
+models: type OperationApprovalList struct, RequestingUserFirstName string
+models: type OperationApprovalList struct, RequestingUserLastName string
+models: type OperationApprovalList struct, ResourceInstanceKey string
+models: type OperationApprovalList struct, ResourceKey string
+models: type OperationApprovalList struct, embedded OperationApprovalRead
+models: type OperationApprovalRead struct
+models: type OperationApprovalRead struct, CreatedAt Time
+models: type OperationApprovalRead struct, Details OperationApprovalDetails
+models: type OperationApprovalRead struct, EnvironmentID string
+models: type OperationApprovalRead struct, ID string
+models: type OperationApprovalRead struct, OrganizationID string
+models: type OperationApprovalRead struct, ProjectID string
+models: type OperationApprovalRead struct, Reason string
+models: type OperationApprovalRead struct, RequestingUserID string
+models: type OperationApprovalRead struct, ReviewedAt Time
+models: type OperationApprovalRead struct, ReviewerComment string
+models: type OperationApprovalRead struct, ReviewerUserID string
+models: type OperationApprovalRead struct, Status RequestStatus
+models: type OperationApprovalRead struct, Type RequestType
+models: type OperationApprovalRead struct, UpdatedAt Time
+models: type OperationApprovalReview struct
+models: type OperationApprovalReview struct, ReviewerComment string
+models: type OperationApprovalUserCreate struct
+models: type OperationApprovalUserCreate struct, Details OperationApprovalCreateDetails
+models: type OperationApprovalUserCreate struct, Reason string
 models: type Optional[T any] struct
 models: type PDPConfig struct
 models: type PDPConfig struct, DebugAuditLogs *bool
@@ -1349,7 +1392,23 @@ permit: method (*ElementsConfigsService) Delete(ctx context.Context, elementsCon
 permit: method (*ElementsConfigsService) Get(ctx context.Context, elementsConfigKey string) (*models.ElementsConfigRead, error)
 permit: method (*ElementsConfigsService) List(ctx context.Context, opts *ListOptions) (*Page[models.ElementsConfigRead], error)
 permit: method (*ElementsConfigsService) Update(ctx context.Context, elementsConfigKey string, update models.ElementsConfigUpdate) (*models.ElementsConfigRead, error)
+permit: method (*ElementsService) AllAccessRequests(ctx context.Context, session ElementsSession, opts *ElementsAccessRequestsListOptions) iter.Seq2[models.AccessRequestList, error]
+permit: method (*ElementsService) AllOperationApprovals(ctx context.Context, session ElementsSession, opts *OperationApprovalsListOptions) iter.Seq2[models.OperationApprovalList, error]
+permit: method (*ElementsService) ApproveAccessRequest(ctx context.Context, session ElementsSession, accessRequestID string, review models.AccessRequestReview) (*models.AccessRequestApproved, error)
+permit: method (*ElementsService) ApproveOperationApproval(ctx context.Context, session ElementsSession, operationApprovalID string, review models.OperationApprovalReview) (*models.OperationApprovalApproved, error)
+permit: method (*ElementsService) CancelAccessRequest(ctx context.Context, session ElementsSession, accessRequestID string) (*models.AccessRequestCanceled, error)
+permit: method (*ElementsService) CancelOperationApproval(ctx context.Context, session ElementsSession, operationApprovalID string) (*models.OperationApprovalCanceled, error)
+permit: method (*ElementsService) CreateAccessRequest(ctx context.Context, session ElementsSession, create models.AccessRequestUserCreate) (*models.AccessRequestRead, error)
+permit: method (*ElementsService) CreateOperationApproval(ctx context.Context, session ElementsSession, create models.OperationApprovalUserCreate) (*models.OperationApprovalRead, error)
+permit: method (*ElementsService) DenyAccessRequest(ctx context.Context, session ElementsSession, accessRequestID string, review models.AccessRequestReviewDeny) (*models.AccessRequestDenied, error)
+permit: method (*ElementsService) DenyOperationApproval(ctx context.Context, session ElementsSession, operationApprovalID string, review models.OperationApprovalReview) (*models.OperationApprovalDenied, error)
+permit: method (*ElementsService) GetAccessRequest(ctx context.Context, session ElementsSession, accessRequestID string) (*models.AccessRequestRead, error)
+permit: method (*ElementsService) GetOperationApproval(ctx context.Context, session ElementsSession, operationApprovalID string) (*models.OperationApprovalRead, error)
+permit: method (*ElementsService) ListAccessRequests(ctx context.Context, session ElementsSession, opts *ElementsAccessRequestsListOptions) (*Page[models.AccessRequestList], error)
+permit: method (*ElementsService) ListOperationApprovals(ctx context.Context, session ElementsSession, opts *OperationApprovalsListOptions) (*Page[models.OperationApprovalList], error)
 permit: method (*ElementsService) LoginAs(ctx context.Context, login models.UserLoginRequestInput) (*models.EmbeddedLoginRequestOutput, error)
+permit: method (*ElementsService) UpdateAccessRequestReviewer(ctx context.Context, session ElementsSession, accessRequestID string, review models.AccessRequestReview) (*models.AccessRequestRead, error)
+permit: method (*ElementsService) UpdateOperationApprovalReviewer(ctx context.Context, session ElementsSession, operationApprovalID string, review models.OperationApprovalReview) (*models.OperationApprovalRead, error)
 permit: method (*EnvironmentsService) All(ctx context.Context, projectKey string, opts *ListOptions) iter.Seq2[models.EnvironmentReadWithEmailConfig, error]
 permit: method (*EnvironmentsService) Copy(ctx context.Context, projectKey string, environmentKey string, environmentCopy models.EnvironmentCopy) (*models.EnvironmentRead, error)
 permit: method (*EnvironmentsService) CopyAsync(ctx context.Context, projectKey string, environmentKey string, environmentCopy models.EnvironmentCopy, opts *TaskOptions) (*models.TaskResultEnvironmentRead, error)
@@ -1694,8 +1753,18 @@ permit: type ConditionSetsListOptions struct, Search string
 permit: type ConditionSetsListOptions struct, Type models.ConditionSetType
 permit: type ConditionSetsListOptions struct, embedded ListOptions
 permit: type ConditionSetsService struct
+permit: type ElementsAccessRequestsListOptions struct
+permit: type ElementsAccessRequestsListOptions struct, Resource string
+permit: type ElementsAccessRequestsListOptions struct, ResourceInstance string
+permit: type ElementsAccessRequestsListOptions struct, Role string
+permit: type ElementsAccessRequestsListOptions struct, Status models.RequestStatus
+permit: type ElementsAccessRequestsListOptions struct, Tenant string
+permit: type ElementsAccessRequestsListOptions struct, embedded ListOptions
 permit: type ElementsConfigsService struct
 permit: type ElementsService struct
+permit: type ElementsSession struct
+permit: type ElementsSession struct, ElementsConfigKey string
+permit: type ElementsSession struct, Token models.Secret
 permit: type ElementsUser struct
 permit: type ElementsUser struct, ElementsConfigKey string
 permit: type ElementsUser struct, TenantKey string
@@ -1743,6 +1812,11 @@ permit: type ObjectPermissions struct, Permissions []string
 permit: type ObjectPermissions struct, Resource *ResourceDetails
 permit: type ObjectPermissions struct, Roles []string
 permit: type ObjectPermissions struct, Tenant *TenantDetails
+permit: type OperationApprovalsListOptions struct
+permit: type OperationApprovalsListOptions struct, Resource string
+permit: type OperationApprovalsListOptions struct, ResourceInstance string
+permit: type OperationApprovalsListOptions struct, Status models.RequestStatus
+permit: type OperationApprovalsListOptions struct, embedded ListOptions
 permit: type Option struct
 permit: type PDPsService struct
 permit: type Page[T any] struct

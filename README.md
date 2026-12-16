@@ -733,7 +733,7 @@ any wrapping, or an error that is or wraps a `*permit.Error`:
 | --- | --- |
 | `permit.ErrNotFound` | The object does not exist: status 404. |
 | `permit.ErrConflict` | The object exists already, or the request conflicts with another: status 409. |
-| `permit.ErrUnauthorized` | The API or the PDP did not accept the API key, or, in a call that acts as a user, such as those of `client.AccessRequests`, the API did not accept that user: status 401. |
+| `permit.ErrUnauthorized` | The API or the PDP did not accept the API key, or, in a call that acts as a user, such as those of `client.AccessRequests`, the API did not accept that user, or, in a call of `client.Elements` that acts as a login of Permit Elements, the token of the login: status 401. |
 | `permit.ErrForbidden` | The API key, or the user that a call acts as, may not do what the request asks: status 403. |
 | `permit.ErrRateLimited` | Too many requests: status 429, after the retries. |
 | `permit.ErrValidation` | A field of the request is not valid: status 422. The error lists the fields in `Validation`. |
@@ -891,7 +891,9 @@ func main() {
 ```
 
 The client keeps credentials out of its log lines and its errors. It replaces each with
-`[REDACTED]`: its API key, when the key has at least 16 bytes; the credentials of at least 8 bytes
+`[REDACTED]`: its API key, when the key has at least 16 bytes; the token of a login of Permit
+Elements that a call of `client.Elements` sends in place of the API key, in the errors and the log
+lines of that call; the credentials of at least 8 bytes
 that its calls send in the secret of a proxy config or in the bearer token of the webhook of an
 Elements config, or return in the secret of an API key, in the secret of a proxy config or in the
 configurations of the PDPs of an environment's statistics or of `client.PDPs.List`; every Permit
@@ -916,6 +918,11 @@ that it is in early access.
 
 - `client.AccessRequests`: the access requests of an environment, which a user of a tenant
   files, lists, reviews and cancels through an Elements config, with the client's API key.
+- `client.Elements`, all but `LoginAs`: the access requests and the operation approvals that the
+  user of a login of Permit Elements files, lists, reviews and cancels through an Elements
+  config, with the token of the login in place of the API key, which a `permit.ElementsSession`
+  holds; and the `Content` of the reply of `LoginAs`, the body that the login route of an
+  application returns to Permit Elements for a login of a bearer token or of a header.
 - `client.ElementsConfigs`: the configs of the Permit Elements components of an environment,
   which set up each component, the roles that hold its permission levels, and its webhook.
 - `client.PolicyGuards`: the policy guard scopes of the organization, the projects that each

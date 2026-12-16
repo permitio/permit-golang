@@ -171,8 +171,56 @@
     "ElementsConfigsService.Update": [
       "update_elements_config"
     ],
+    "ElementsService.AllAccessRequests": [
+      "list_access_requests_v2_elements__proj_id___env_id__config__elements_config_id__access_requests_get"
+    ],
+    "ElementsService.AllOperationApprovals": [
+      "list_operation_approvals"
+    ],
+    "ElementsService.ApproveAccessRequest": [
+      "approve_access_request_v2_elements__proj_id___env_id__config__elements_config_id__access_requests__access_request_id__approve_put"
+    ],
+    "ElementsService.ApproveOperationApproval": [
+      "approve_operation_approval"
+    ],
+    "ElementsService.CancelAccessRequest": [
+      "cancel_access_request_v2_elements__proj_id___env_id__config__elements_config_id__access_requests__access_request_id__cancel_put"
+    ],
+    "ElementsService.CancelOperationApproval": [
+      "cancel_operation_approval"
+    ],
+    "ElementsService.CreateAccessRequest": [
+      "create_access_request_v2_elements__proj_id___env_id__config__elements_config_id__access_requests_post"
+    ],
+    "ElementsService.CreateOperationApproval": [
+      "create_operation_approval"
+    ],
+    "ElementsService.DenyAccessRequest": [
+      "deny_access_request_v2_elements__proj_id___env_id__config__elements_config_id__access_requests__access_request_id__deny_put"
+    ],
+    "ElementsService.DenyOperationApproval": [
+      "deny_operation_approval"
+    ],
+    "ElementsService.GetAccessRequest": [
+      "get_access_request_v2_elements__proj_id___env_id__config__elements_config_id__access_requests__access_request_id__get"
+    ],
+    "ElementsService.GetOperationApproval": [
+      "get_operation_approval"
+    ],
+    "ElementsService.ListAccessRequests": [
+      "list_access_requests_v2_elements__proj_id___env_id__config__elements_config_id__access_requests_get"
+    ],
+    "ElementsService.ListOperationApprovals": [
+      "list_operation_approvals"
+    ],
     "ElementsService.LoginAs": [
       "elements_login_as"
+    ],
+    "ElementsService.UpdateAccessRequestReviewer": [
+      "update_access_request_reviewer_v2_elements__proj_id___env_id__config__elements_config_id__access_requests__access_request_id__reviewer_patch"
+    ],
+    "ElementsService.UpdateOperationApprovalReviewer": [
+      "update_operation_approval_reviewer"
     ],
     "EnvironmentsService.All": [
       "list_environments"

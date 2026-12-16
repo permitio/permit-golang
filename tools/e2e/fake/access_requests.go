@@ -135,9 +135,8 @@ func (f *Fake) accessRequest(rt route, segments []string, fields object, query u
 // actorOf returns whom the request of the access requests whose path has segments, with IDs in
 // place of the keys of the project and the environment, acts as; or the status and the body of the
 // error of a config of Permit Elements that the environment does not have, 404, or of a user or a
-// tenant that it does not have, or a user who has no role in the tenant, 401. A role of the user in
-// the tenant is a role assignment of the environment, without a resource instance, that names the
-// user, the role and the tenant, each by its key or its ID. The caller holds f.mu.
+// tenant that it does not have, or a user who has no role in the tenant, 401, as rolesInTenant
+// gives the roles of the user in the tenant. The caller holds f.mu.
 func (f *Fake) actorOf(segments []string) (actor, int, any) {
 	s := scopeOf(segments)
 	configs := collectionOf([]string{"", "v2", "elements", s.project, s.environment, "config"})
@@ -155,6 +154,19 @@ func (f *Fake) actorOf(segments []string) (actor, int, any) {
 		return actor{}, http.StatusUnauthorized, errorBody("UNAUTHORIZED", "no tenant "+
 			segments[10])
 	}
+	held := f.rolesInTenant(s, user, tenant)
+	if len(held) == 0 {
+		return actor{}, http.StatusUnauthorized, errorBody("UNAUTHORIZED", "the user "+
+			segments[8]+" has no role in the tenant "+segments[10])
+	}
+	return actor{config: config, user: user, tenant: tenant, level: levelOf(config, held)}, 0, nil
+}
+
+// rolesInTenant returns the IDs of the roles that user has in tenant, objects of the environment
+// of s: those of the role assignments of the environment, without a resource instance, that name
+// the user, a role of the environment and the tenant, each by its key or its ID. The caller holds
+// f.mu.
+func (f *Fake) rolesInTenant(s scope, user, tenant object) []string {
 	roles := f.objectsOf(s, "schema", "roles")
 	var held []string
 	for _, a := range f.objectsOf(s, "facts", "role_assignments") {
@@ -164,11 +176,7 @@ func (f *Fake) actorOf(segments []string) (actor, int, any) {
 			held = append(held, text(role, "id"))
 		}
 	}
-	if len(held) == 0 {
-		return actor{}, http.StatusUnauthorized, errorBody("UNAUTHORIZED", "the user "+
-			segments[8]+" has no role in the tenant "+segments[10])
-	}
-	return actor{config: config, user: user, tenant: tenant, level: levelOf(config, held)}, 0, nil
+	return held
 }
 
 // isNamed reports whether ident is the ID or the identifier of o.
@@ -203,20 +211,26 @@ func levelOf(config object, roleIDs []string) int {
 // of the access requests, that were filed through who's config in who's tenant, in the order in
 // which they were filed. The caller holds f.mu.
 func (f *Fake) heldRequests(segments []string, who actor) []object {
-	return slices.DeleteFunc(slices.Clone(f.store[collectionOf(segments[:6])]),
-		func(r object) bool {
-			details, _ := r["access_request_details"].(object)
-			return text(details, "element_config_id") != text(who.config, "id") ||
-				text(details, "tenant") != text(who.tenant, "id")
-		})
+	held := slices.Clone(f.objectsOf(scopeOf(segments), "facts", "access_requests"))
+	return slices.DeleteFunc(held, func(r object) bool {
+		details, _ := r["access_request_details"].(object)
+		return text(details, "element_config_id") != text(who.config, "id") ||
+			text(details, "tenant") != text(who.tenant, "id")
+	})
 }
 
-// mayReview reports whether who may review request, as a get, an approval and a denial need: the
-// config of who gives the role of request a level, and who is at level 1, or at level 2 when that
-// level is not 1.
+// mayReview reports whether who may review request, as a get, an approval and a denial need, as
+// mayReviewRole says of the role of request.
 func mayReview(who actor, request object) bool {
 	details, _ := request["access_request_details"].(object)
-	level := levelOf(who.config, []string{text(details, "role")})
+	return mayReviewRole(who, text(details, "role"))
+}
+
+// mayReviewRole reports whether who may review a request for the role whose ID is roleID: the
+// config of who gives the role a level, and who is at level 1, or at level 2 when that level is
+// not 1.
+func mayReviewRole(who actor, roleID string) bool {
+	level := levelOf(who.config, []string{roleID})
 	return level != 0 && (who.level == 1 || who.level == 2 && level != 1)
 }
 
@@ -271,7 +285,7 @@ func (f *Fake) fileAccessRequest(rt route, segments []string, who actor, fields 
 	if reason, ok := fields["reason"]; ok {
 		request["reason"] = reason
 	}
-	path := collectionOf(segments[:6])
+	path := collectionIn(scopeOf(segments), "facts", "access_requests")
 	f.store[path] = append(f.store[path], request)
 	return http.StatusOK, request
 }
@@ -298,28 +312,31 @@ func (f *Fake) reviewAccessRequest(rt route, segments []string, who actor, reque
 	now := timestamp()
 	request["reviewer_user_id"], request["updated_at"] = text(who.user, "id"), now
 	switch rt.Op {
-	case opApproveAccessRequest:
+	case opApproveAccessRequest, opApproveSessionAccessRequest:
 		request["status"], request["reviewed_at"] = requestApproved, now
 		user, _ := find(f.objectsOf(s, "facts", "users"), text(request, "requesting_user_id"))
 		role, _ := find(f.objectsOf(s, "schema", "roles"), text(details, "role"))
-		f.create(assignRole, append(slices.Clone(segments[:5]), "role_assignments"), object{
-			"user": text(user, "key"), "role": text(role, "key"), "tenant": text(who.tenant, "key"),
+		tenant, _ := find(f.objectsOf(s, "facts", "tenants"), text(details, "tenant"))
+		f.create(assignRole, []string{
+			"", "v2", "facts", s.project, s.environment, "role_assignments",
+		}, object{
+			"user": text(user, "key"), "role": text(role, "key"), "tenant": text(tenant, "key"),
 		})
-	case opDenyAccessRequest:
+	case opDenyAccessRequest, opDenySessionAccessRequest:
 		request["status"], request["reviewed_at"] = requestDenied, now
 	}
 	return http.StatusOK, request
 }
 
-// cancelAccessRequest answers a cancel of request, an access request of who's config and tenant,
-// as accessRequest says.
+// cancelAccessRequest answers a cancel by who of request, an access request or an operation
+// approval, as accessRequest, sessionAccessRequest and operationApproval say.
 func cancelAccessRequest(who actor, request object) (int, any) {
 	switch {
 	case text(request, "requesting_user_id") != text(who.user, "id"):
-		return http.StatusForbidden, errorBody("FORBIDDEN", "only the user who filed an access "+
-			"request cancels it")
+		return http.StatusForbidden, errorBody("FORBIDDEN", "only the user who filed a request "+
+			"cancels it")
 	case text(request, "status") != requestPending:
-		return http.StatusForbidden, errorBody("FORBIDDEN", "the access request is "+
+		return http.StatusForbidden, errorBody("FORBIDDEN", "the request is "+
 			text(request, "status")+", not pending")
 	}
 	request["status"], request["updated_at"] = requestCanceled, timestamp()

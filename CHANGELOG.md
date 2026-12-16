@@ -1148,6 +1148,10 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   grow with logins. An error reply of `LoginAs` has the three replaced in its body. A credential's
   `Value` that the application passes to another call as plain data, such as the value of an
   attribute, is not replaced in that call's errors and log lines.
+- `EmbeddedLoginRequestOutput.Content`, in early access, returns the body that the login route of
+  an application returns to Permit Elements for a login of a bearer token or of a header, as the
+  other Permit SDKs return it: the JSON object `{"url": ...}` with the `RedirectURL`, whose `&`,
+  `<` and `>` stay as they are, in a `models.Secret`.
 
 ### Elements configs (early access)
 
@@ -1212,7 +1216,47 @@ on v1 until you move, pin the latest v1 release (v1.3.x, then v1.4.x), as
   letter, a digit or one of `| @ + - . _`, which could make the request name another object, is
   an error that matches `ErrInvalidConfig`, with the rule `path.segment.characters`; an empty
   value, `.` or `..` is one too, and no request is sent. The calls of the access requests that a
-  user who logged in to Elements makes with the session of Elements are not in this service.
+  user who logged in to Elements makes with the token of the login are those of
+  `client.Elements`, as the next section says.
+
+### Elements logins (early access)
+
+- `client.Elements` acts as the user of a login of Permit Elements on the access requests and
+  the operation approvals of a config of Permit Elements, as the components of the config do and
+  as the `elements` calls of the Python SDK do, which v1 could not do: `ListAccessRequests`,
+  `AllAccessRequests`, `GetAccessRequest`, `CreateAccessRequest`, `ApproveAccessRequest`,
+  `DenyAccessRequest`, `CancelAccessRequest` and `UpdateAccessRequestReviewer` along
+  `/v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/access_requests`, and the same
+  eight calls of the operation approvals, such as `ListOperationApprovals` and
+  `ApproveOperationApproval`, along `.../operation_approval`. The API's spec marks these routes
+  as early access (EAP), so the API may change them before they are generally available.
+- Each call takes a `permit.ElementsSession`: the key or the ID of the config, and the `Token`
+  of the login, a `models.Secret`, such as the `ElementBearerToken` of the reply of `LoginAs`.
+  The call sends the token in `Authorization` in place of the API key, and the API decides what
+  the call may do from the roles of the login's user, as the component of the config would. A
+  token that is empty, shorter than 12 characters, or holds a character other than printable
+  ASCII without a space is an error that matches `ErrInvalidConfig`, with the rule
+  `elements.token.invalid`, and no request is sent.
+- The client keeps nothing of the token: the call's errors and Debug lines have the marker in its
+  place, through a set of credentials of that call alone, and the token never joins the
+  credentials that the client keeps, so a later call does not replace it. An `ElementsSession`
+  prints the marker in place of the token with `fmt`, `log/slog` and `encoding/json`.
+- The calls take and return the models of the access requests, and new models of the operation
+  approvals: `models.OperationApprovalUserCreate` with its `models.OperationApprovalCreateDetails`,
+  `models.OperationApprovalReview`, and the replies `models.OperationApprovalRead`,
+  `models.OperationApprovalList`, `models.OperationApprovalApproved`,
+  `models.OperationApprovalDenied` and `models.OperationApprovalCanceled`, with the
+  `models.OperationApprovalDetails` of the operation. `permit.ElementsAccessRequestsListOptions`
+  and `permit.OperationApprovalsListOptions` filter the lists, and each filter is sent in the
+  query only when it is set. `ApproveAccessRequest` with a review that sets `Role` is an error
+  that matches `ErrInvalidConfig`, with the rule `access-request.approve.role`, as an approval
+  assigns the role of the request.
+- The client fills the project and the environment from its scope, with an environment-level API
+  key, or with a key of a wider level and `WithScope`; the lookup of the scope, when the client
+  needs it, is sent with the API key. Each create is sent again after a 429 only; the other calls
+  are sent again after a 500, 502, 503 or 504 reply or a failed connection too. The key of the
+  config and each ID is sent as one segment of the path, escaped, with the rules of
+  `client.AccessRequests` for its characters.
 
 ### Errors
 

@@ -4142,7 +4142,9 @@ tenant, each by its key or its ID, and then the ID of the request, where it acts
 `*permit.Page[models.AccessRequestList]`, and `All` reads every page; `Approve` and
 `UpdateReviewer` take a `models.AccessRequestReview`, and `Deny` a `models.AccessRequestReviewDeny`.
 Each call acts on the environment of the client's scope, with an environment-level API key, or
-with a key of a wider level and `permit.WithScope`.
+with a key of a wider level and `permit.WithScope`. The calls that the user of a login of Permit
+Elements makes with the token of the login are those of `client.Elements`, as
+[M-elements-5](#M-elements-5) says.
 
 <a id="M-authzen-1"></a>
 ### M-authzen-1: Client.AuthZEN is new: v1 had no call of the AuthZEN API
@@ -4237,6 +4239,12 @@ has the three replaced in its body. A credential's `Value` that the application 
 call as plain data, such as the value of an attribute, is not replaced in that call's errors and
 log lines.
 
+`Content` of the reply, in early access, returns the body that the login route of an application
+returns to Permit Elements for a login of a bearer token or of a header, the JSON object
+`{"url": ...}` with the redirect URL, as the other Permit SDKs return it. The calls that act as
+the user of the login, with its `ElementBearerToken`, are new, as [M-elements-5](#M-elements-5)
+says.
+
 <a id="M-elements-2"></a>
 ### M-elements-2: The Elements configs become Client.ElementsConfigs, in early access
 
@@ -4302,6 +4310,30 @@ method of v1's `pkg/api` called them. They are the back end of the components, w
 with the session of a user who logged in to Elements, and an API key cannot call them. Manage the
 users and their roles with `client.Users` and `client.RoleAssignments`, and log a user in to
 Elements with `client.Elements.LoginAs`, as [M-elements-1](#M-elements-1) says.
+
+<a id="M-elements-5"></a>
+### M-elements-5: The calls of a login of Permit Elements are new: v1 had none
+
+- v1: no call of the access requests or of the operation approvals of a login of Permit
+  Elements, neither in `pkg/api` nor in the generated client of `pkg/openapi`
+- v2: `permit.ElementsSession`
+
+v1.3.0 had no method that acts as the user of a login of Permit Elements, and its generated client
+had no service or model for the routes of the access requests and of the operation approvals
+under `/v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/` either. v2's
+`client.Elements` lists, reads, files, approves, denies and cancels them, and comments on a
+pending one as its reviewer, as the components of Permit Elements and the `elements` calls of the
+Python SDK do: `ListAccessRequests`, `GetAccessRequest`, `CreateAccessRequest`,
+`ApproveAccessRequest`, `DenyAccessRequest`, `CancelAccessRequest`,
+`UpdateAccessRequestReviewer`, and the same calls of the operation approvals, such as
+`ListOperationApprovals`, with `AllAccessRequests` and `AllOperationApprovals` to read every page.
+The API marks these routes as early access (EAP), and may change them before they are generally
+available. Each method takes a `context.Context` first, then a `permit.ElementsSession`, which
+names the config and holds the token of the login, such as the `ElementBearerToken` of the reply
+of `client.Elements.LoginAs`, and then the ID of the request, where it acts on one. The call sends
+the token in place of the API key, and the client keeps nothing of it: the call's errors and log
+lines show a marker in its place. Each call acts on the environment of the client's scope, with an
+environment-level API key, or with a key of a wider level and `permit.WithScope`.
 
 <a id="M-auth-1"></a>
 ### M-auth-1: The login routes of the generated client are not in v2

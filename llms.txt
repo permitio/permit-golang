@@ -30,6 +30,9 @@ before they are generally available, as the Early access section of the README s
   `client.AccessRequests`, the access requests that a user of a tenant files and reviews
 - [Elements](https://pkg.go.dev/github.com/permitio/permit-golang/v2#ElementsConfigsService):
   `client.ElementsConfigs`, the configs of the Permit Elements components of an environment
+- [Elements logins](https://pkg.go.dev/github.com/permitio/permit-golang/v2#ElementsSession):
+  `client.Elements`, all but `LoginAs`, the access requests and the operation approvals that the
+  user of a login of Permit Elements files and reviews with the token of the login
 - [policy guards](https://pkg.go.dev/github.com/permitio/permit-golang/v2#PolicyGuardsService):
   `client.PolicyGuards`, the policy guard scopes of the organization and their rules
 

@@ -408,6 +408,30 @@ func TestSetsAreIndependent(t *testing.T) {
 	}
 }
 
+// TestSetWith checks that With returns a new Set with the members of its Set and the credentials
+// that Add would take, and leaves its Set as it was, so that a credential of one call never joins
+// the client's Set; and that With of a nil Set holds the credentials alone.
+func TestSetWith(t *testing.T) {
+	const apiKey, kept, call = "api-key-of-the-client", "kept-credential", "call-credential"
+	s := NewSet(apiKey)
+	s.Add(kept)
+	with := s.With(call, "short", kept)
+	if diff := cmp.Diff([]string{apiKey, kept, call}, with.secrets); diff != "" {
+		t.Errorf("With holds (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{apiKey, kept}, s.secrets); diff != "" {
+		t.Errorf("With changed its Set (-want +got):\n%s", diff)
+	}
+	with.Add("later-credential")
+	if s.Contains("later-credential") {
+		t.Error("a credential added to the Set of With joined its Set too")
+	}
+	var none *Set
+	if diff := cmp.Diff([]string{call}, none.With(call).secrets); diff != "" {
+		t.Errorf("With of a nil Set holds (-want +got):\n%s", diff)
+	}
+}
+
 func TestSetIsSafeForConcurrentUse(t *testing.T) {
 	s := new(Set)
 	const calls = 64

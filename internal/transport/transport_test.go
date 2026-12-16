@@ -182,6 +182,28 @@ func TestSendSetsTheHeadersOfTheRequest(t *testing.T) {
 	}
 }
 
+// TestSendSendsTheBearerInPlaceOfTheAPIKey checks that a request with a Bearer carries it in
+// Authorization, after exactly "Bearer ", and not the API key, also over a forged Authorization
+// of its Request.Header, and that the next request without one carries the API key again.
+func TestSendSendsTheBearerInPlaceOfTheAPIKey(t *testing.T) {
+	key, bearer := canary.Key("bearer"), "elements-login-token"
+	got := make(chan []string, 2)
+	srv := newServer(t, func(w http.ResponseWriter, r *http.Request) {
+		got <- r.Header.Values("Authorization")
+		w.WriteHeader(http.StatusNoContent)
+	})
+	s := newSender(t, key)
+	r := get(srv, "/v2/x", false)
+	r.Bearer, r.Header = redact.NewSecret(bearer), http.Header{"Authorization": {"Bearer forged"}}
+	mustSend(t, s, r)
+	mustSend(t, s, get(srv, "/v2/x", false))
+	for _, want := range [][]string{{"Bearer " + bearer}, {"Bearer " + key}} {
+		if diff := cmp.Diff(want, <-got); diff != "" {
+			t.Errorf("the request has the Authorization that differs (-want +got):\n%s", diff)
+		}
+	}
+}
+
 // TestSendSendsThePathAndQueryAsGiven checks that the server gets the path with its escapes as
 // they are, after the path of the base URL, and the query.
 func TestSendSendsThePathAndQueryAsGiven(t *testing.T) {

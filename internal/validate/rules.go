@@ -290,6 +290,19 @@ var (
 			"ResourceID empty, or set Type to ConditionSetTypeResourceSet for a resource set",
 	}
 
+	// ElementsTokenInvalid rejects the token of a login of Permit Elements that a call would send
+	// in Authorization in place of the API key when it is empty, shorter than 12 characters, or
+	// holds a character other than printable ASCII without a space: a token that the login returns
+	// is longer and holds no other character, a shorter value would be too short for the client to
+	// replace in its errors and log lines, and a space or a control character would change the
+	// header. The error does not hold the token.
+	ElementsTokenInvalid = Rule{
+		ID: "elements.token.invalid",
+		Message: "the token is empty, shorter than 12 characters, or holds a character other " +
+			"than printable ASCII without a space; give the ElementBearerToken of the login " +
+			"that ElementsService.LoginAs returns",
+	}
+
 	// ListAttributeFilterNameEmpty rejects an attribute filter without the name of an attribute,
 	// such as the zero AttributeFilter, which would send the parameter attr_ alone.
 	ListAttributeFilterNameEmpty = Rule{
@@ -527,6 +540,7 @@ var rules = []Rule{
 	DecisionTenantEmpty,
 	DecisionURLEmpty,
 	DecisionUserKeyEmpty,
+	ElementsTokenInvalid,
 	ListAttributeFilterNameEmpty,
 	ListAttributeFilterNotFinite,
 	ListAttributeFilterRepeated,

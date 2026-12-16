@@ -7,7 +7,8 @@
 // [Request.ExpectBytes]. Each of these fails the test:
 //
 //   - a request whose Authorization header is not exactly "Bearer " and [APIKey], such as one
-//     that spells it "bearer";
+//     that spells it "bearer", or, on a route of [Server.HandleAs], "Bearer " and the credential
+//     of the route;
 //   - a path with an empty or dot segment, which usually means an empty key or ID;
 //   - a request to a route the test did not register, or with a method the route does not have;
 //   - more requests to a route than it has replies;
@@ -50,6 +51,13 @@ import (
 //
 //nolint:gosec // G101: a fake key that only these servers accept.
 const APIKey = "permit_key_FAKEmockpermit000000000000000000000000000000000000000"
+
+// ElementsToken is the token of the login of Permit Elements that the reply of the login in the
+// Examples of the root package holds, its element_bearer_token, which the Examples send as the
+// user of that login and whose routes [Server.HandleAs] serves.
+//
+//nolint:gosec // G101: a fake token that only these servers accept.
+const ElementsToken = "fake-bearer-token-000000"
 
 // PDPKind says which PDP NewPDP fakes.
 type PDPKind int
@@ -141,6 +149,9 @@ type route struct {
 	replies  []Reply
 	// calls counts the requests that got a reply, or would have had the replies not run out.
 	calls int
+	// credential is what a request to the route carries in Authorization after "Bearer ": APIKey,
+	// or the credential of HandleAs.
+	credential string
 }
 
 // refusal is why a server cannot answer a request: the status it answers with and the message
@@ -234,16 +245,33 @@ func (s *Server) finish() {
 // empty, has a status other than 0 or 200 to 599, or has a body with status 204 or 304.
 func (s *Server) Handle(route string, replies ...Reply) {
 	s.report.Helper()
-	if err := s.handle(route, replies); err != nil {
+	if err := s.handle(route, APIKey, replies); err != nil {
 		s.report.Errorf("mockpermit %s: Handle(%q): %v", s.name, route, err)
 	}
 }
 
-func (s *Server) handle(pattern string, replies []Reply) error {
+// HandleAs serves route with replies as [Server.Handle] does, to requests that carry credential
+// in place of APIKey: each request to the route must carry the header "Authorization: Bearer " +
+// credential, such as the token of a login of Permit Elements that a call sends in place of the
+// API key, and a request that carries APIKey fails the test. HandleAs fails the test as Handle
+// does, and when credential is empty.
+func (s *Server) HandleAs(credential, route string, replies ...Reply) {
+	s.report.Helper()
+	err := errors.New("the credential is empty; give the one that the requests carry")
+	if credential != "" {
+		err = s.handle(route, credential, replies)
+	}
+	if err != nil {
+		s.report.Errorf("mockpermit %s: HandleAs(%q): %v", s.name, route, err)
+	}
+}
+
+func (s *Server) handle(pattern, credential string, replies []Reply) error {
 	rt, err := parseRoute(pattern)
 	if err != nil {
 		return err
 	}
+	rt.credential = credential
 	if len(replies) == 0 {
 		return errors.New("no replies; give one for each request the route should answer")
 	}
@@ -332,12 +360,13 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			request)
 		return
 	}
-	if auth := r.Header.Values("Authorization"); len(auth) != 1 || auth[0] != "Bearer "+APIKey {
+	segments, ok := splitPath(rawPath)
+	want := "Bearer " + s.credential(r.Method, segments, ok)
+	if auth := r.Header.Values("Authorization"); len(auth) != 1 || auth[0] != want {
 		s.refuse(w, refusal{http.StatusUnauthorized, fmt.Sprintf(
-			"the Authorization header is %q, want exactly [%q]", auth, "Bearer "+APIKey)}, request)
+			"the Authorization header is %q, want exactly [%q]", auth, want)}, request)
 		return
 	}
-	segments, ok := splitPath(rawPath)
 	if !ok {
 		s.refuse(w, refusal{http.StatusBadRequest, "the path has an empty, dot or badly " +
 			"escaped segment, which usually means an empty key or ID"}, request)
@@ -354,6 +383,23 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeReply(w, reply)
+}
+
+// credential returns what a request with method along segments must carry in Authorization after
+// "Bearer ": the credential of the route with the method that fits segments, and APIKey when no
+// route does, or when ok, which says that the path split into segments, is false.
+func (s *Server) credential(method string, segments []string, ok bool) string {
+	if !ok {
+		return APIKey
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, rt := range s.routes {
+		if rt.method == method && matches(rt.segments, segments) {
+			return rt.credential
+		}
+	}
+	return APIKey
 }
 
 // pick returns the reply to a request and the path of the route it is for, or why the server

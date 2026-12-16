@@ -267,7 +267,39 @@ var routes = []Route{
 		"PATCH", accessRequestsRoute + "/{access_request_id}/reviewer",
 		opUpdateAccessRequestReviewer,
 	},
+	{"GET", "/v2/facts/{proj_id}/{env_id}/tenants/{tenant_id}", "get_tenant"},
+	{"GET", "/v2/schema/{proj_id}/{env_id}/resources/{resource_id}", "get_resource"},
+	{"GET", sessionRequestsRoute, opListSessionAccessRequests},
+	{"POST", sessionRequestsRoute, opCreateSessionAccessRequest},
+	{"GET", sessionRequestsRoute + "/{access_request_id}", opGetSessionAccessRequest},
+	{"PUT", sessionRequestsRoute + "/{access_request_id}/approve", opApproveSessionAccessRequest},
+	{"PUT", sessionRequestsRoute + "/{access_request_id}/deny", opDenySessionAccessRequest},
+	{"PUT", sessionRequestsRoute + "/{access_request_id}/cancel", opCancelSessionAccessRequest},
+	{
+		"PATCH", sessionRequestsRoute + "/{access_request_id}/reviewer",
+		opUpdateSessionAccessRequestReviewer,
+	},
+	{"GET", approvalsRoute, opListOperationApprovals},
+	{"POST", approvalsRoute, opCreateOperationApproval},
+	{"GET", approvalsRoute + "/{operation_approval_id}", opGetOperationApproval},
+	{"PUT", approvalsRoute + "/{operation_approval_id}/approve", opApproveOperationApproval},
+	{"PUT", approvalsRoute + "/{operation_approval_id}/deny", opDenyOperationApproval},
+	{"PUT", approvalsRoute + "/{operation_approval_id}/cancel", opCancelOperationApproval},
+	{
+		"PATCH", approvalsRoute + "/{operation_approval_id}/reviewer",
+		opUpdateOperationApprovalReviewer,
+	},
 }
+
+// sessionRequestsRoute and approvalsRoute are the routes of the access requests and of the
+// operation approvals of a login of Permit Elements, through a config, which the routes of one
+// request extend.
+const (
+	sessionRequestsRoute = "/v2/elements/{proj_id}/{env_id}/config/{elements_config_id}" +
+		"/access_requests"
+	approvalsRoute = "/v2/elements/{proj_id}/{env_id}/config/{elements_config_id}" +
+		"/operation_approval"
+)
 
 // accessRequestsRoute is the route of the access requests of a user of a tenant, through a config
 // of Permit Elements, which the routes of one access request extend.

@@ -215,6 +215,108 @@ func TestAuthorizationMustBeExact(t *testing.T) {
 	}
 }
 
+// TestHandleAsServesTheCredentialOfTheRoute checks that a route of HandleAs answers a request that
+// carries its credential, and refuses one that carries APIKey or another value; that a route of
+// Handle beside it, on the same path with another method, still wants APIKey; and that a request
+// whose path fits no route, or does not split, wants APIKey.
+func TestHandleAsServesTheCredentialOfTheRoute(t *testing.T) {
+	const token, path = "elements-login-token", "/v2/elements/p/e/x"
+	right, key := "Bearer "+token, "Bearer "+APIKey
+	get := call{method: http.MethodGet, path: path, auth: []string{right}}
+	post := call{method: http.MethodPost, path: path}
+	tests := []struct {
+		name string
+		call call
+		// want is the value that the refusal wants, or empty for a request that gets its reply.
+		want string
+	}{
+		{name: "token", call: get},
+		{
+			name: "API key on the route of HandleAs",
+			call: call{method: http.MethodGet, path: path},
+			want: right,
+		},
+		{name: "other token", call: call{
+			method: http.MethodGet, path: path,
+			auth: []string{"Bearer other-login-token"},
+		}, want: right},
+		{name: "API key on the route of Handle", call: post},
+		{name: "token on the route of Handle", call: call{
+			method: http.MethodPost, path: path,
+			auth: []string{right},
+		}, want: key},
+		{name: "token on no route", call: call{
+			method: http.MethodGet, path: "/v2/other",
+			auth: []string{right},
+		}, want: key},
+		{name: "token on a path that does not split", call: call{
+			method: http.MethodGet,
+			path:   "/v2/elements/p//x", auth: []string{right},
+		}, want: key},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ft := faketb.New(t)
+			api := NewAPI(ft)
+			api.HandleAs(token, "GET /v2/elements/{proj_id}/{env_id}/x", Reply{})
+			api.Handle("POST /v2/elements/{proj_id}/{env_id}/x", Reply{})
+			client := newClient(t)
+
+			got := tt.call.send(t, client, api)
+
+			var want []string
+			if tt.want != "" {
+				auth := tt.call.auth
+				if auth == nil {
+					auth = []string{key}
+				}
+				want = append(want, fmt.Sprintf("mockpermit API: %s %s: the Authorization "+
+					"header is %q, want exactly [%q]", tt.call.method, tt.call.path, auth,
+					tt.want))
+			}
+			if wantStatus := statusOf(tt.want); got.status != wantStatus {
+				t.Errorf("status = %d, want %d", got.status, wantStatus)
+			}
+			wantFailures(t, ft, want...)
+			for _, rest := range []call{get, post} {
+				if tt.want != "" || rest.method != tt.call.method {
+					rest.send(t, client, api)
+				}
+			}
+			ft.End()
+			wantFailures(t, ft)
+		})
+	}
+}
+
+// statusOf returns the status of the answer to a request that a refusal wants want of: 401, or
+// 200 for a request without a refusal, whose want is empty.
+func statusOf(want string) int {
+	if want == "" {
+		return http.StatusOK
+	}
+	return http.StatusUnauthorized
+}
+
+// TestHandleAsRefusesAnEmptyCredential checks that HandleAs with an empty credential fails the
+// test and serves no route, and that it fails the test as Handle does for a malformed route.
+func TestHandleAsRefusesAnEmptyCredential(t *testing.T) {
+	ft := faketb.New(t)
+	api := NewAPI(ft)
+	api.HandleAs("", "GET /v2/x", Reply{})
+	api.HandleAs("token-value", "GET", Reply{})
+	wantFailures(t, ft,
+		`mockpermit API: HandleAs("GET /v2/x"): the credential is empty; give the one that the `+
+			"requests carry",
+		`mockpermit API: HandleAs("GET"): `)
+	api.mu.Lock()
+	routes := len(api.routes)
+	api.mu.Unlock()
+	if routes != 0 {
+		t.Errorf("HandleAs registered %d routes, want 0", routes)
+	}
+}
+
 func TestNonCanonicalPathsFailTheTest(t *testing.T) {
 	for _, path := range []string{
 		"/v2/facts/p//users",

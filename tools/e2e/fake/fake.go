@@ -39,22 +39,27 @@
 // and other groups to them, by the instance key of a group, as group says, the list and the
 // approval of the user invites of an environment, as userInvite says, the configs of Permit
 // Elements of an environment, as elementsConfig says, the access requests that a user of a tenant
-// files and reviews through such a config, as accessRequest says, the list of the configurations
-// of the PDPs of an environment, the one that pdpConfig gives it, with the PDP's credentials, as
-// a JSON array, and the refreshes of the data of its PDPs, as refreshPDPs and refreshPDP say. A
-// delete of a condition set rule that the fake does not hold gets 404, as a DELETE of a
-// collection with a body does, and as the API answers it, though the API's documentation says
-// that it skips such a delete. A create of an action group whose key is the key of an action of
-// its resource gets 409, as isActionKey says. An update of an environment keeps each claim of the
-// JWKS configuration that it leaves out, and clears each that it sends null for, as
-// keepJWKSClaims says.
+// files and reviews through such a config, as accessRequest says, and those that the user of a
+// login of Permit Elements files and reviews with its token, as sessionAccessRequest says, the
+// operation approvals that such a user files and reviews, as operationApproval says, the list of
+// the configurations of the PDPs of an environment, the one that pdpConfig gives it, with the
+// PDP's credentials, as a JSON array, and the refreshes of the data of its PDPs, as refreshPDPs
+// and refreshPDP say. A delete of a condition set rule that the fake does not hold gets 404, as a
+// DELETE of a collection with a body does, and as the API answers it, though the API's
+// documentation says that it skips such a delete. A create of an action group whose key is the
+// key of an action of its resource gets 409, as isActionKey says. An update of an environment
+// keeps each claim of the JWKS configuration that it leaves out, and clears each that it sends
+// null for, as keepJWKSClaims says.
 //
 // A request to a route that the fake was not given fails the test, whatever its API key. Each
-// other request must carry an API key that the fake knows: the project's, or one it issued. An
-// unknown key gets 401, and a key whose scope does not hold the route's project or environment
-// 403. A query parameter that the fake refuses for the operation of the request, as refusal
-// says, one that it does not know, a filter that it does not model or a repeated value of a
-// filter that takes one, gets 400 and fails the test, so that a list never ignores a filter; a
+// other request must carry an API key that the fake knows: the project's, or one it issued; but a
+// request of a login of Permit Elements, one that sessionAccessRequest or operationApproval
+// answers, must carry the bearer token of a login that the fake issued, as elementsLogin says, and
+// such a request with an API key gets 403. An unknown key or token gets 401, and a key or the
+// login of a token whose scope does not hold the route's project or environment 403. A query
+// parameter that the fake refuses for the operation of the request, as refusal says, one that it
+// does not know, a filter that it does not model or a repeated value of a filter that takes one,
+// gets 400 and fails the test, so that a list never ignores a filter; a
 // body that the check rejects and a check that cannot run fail the test too.
 //
 // [Fake.Leftovers] reports each object that a request created and that the fake still holds, but
@@ -134,13 +139,17 @@ type Fake struct {
 
 	mu     sync.Mutex
 	keys   map[string]scope
+	logins map[string]login
 	store  map[string][]object
 	pdps   map[string]string
 	nextID int
 
 	// request is the request that the fake answers, as its method and its path, and origins the
 	// origin of each object that a request created, by the object's ID, which Leftovers reports.
+	// viewer is the login of the bearer token of the request, or the zero login for a request
+	// with an API key.
 	request string
+	viewer  login
 	origins map[string]origin
 
 	// creates are the creates of a user that a PUT has begun and not finished, by the path of
@@ -218,7 +227,8 @@ func New(tb testing.TB, cfg Config) *Fake {
 	}
 	f := &Fake{
 		tb: tb, check: cfg.Check, paged: cfg.Paged, keys: map[string]scope{},
-		store: map[string][]object{}, pdps: map[string]string{}, origins: map[string]origin{},
+		logins: map[string]login{}, store: map[string][]object{}, pdps: map[string]string{},
+		origins: map[string]origin{},
 		creates: map[string]*pendingCreate{}, beforeCreate: func() { time.Sleep(createLatency) },
 		gotLogs: map[string]bool{},
 	}
@@ -351,13 +361,23 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	key, ok := f.keys[token]
-	if !ok {
+	key, isKey := f.keys[token]
+	viewer, isLogin := f.logins[token]
+	session := slices.Contains(sessionAccessRequestOps, rt.Op) ||
+		slices.Contains(operationApprovalOps, rt.Op)
+	switch {
+	case session && isLogin:
+		key = viewer.scope
+	case session && isKey:
+		reply(w, http.StatusForbidden, errorBody("FORBIDDEN", "the route needs the token of a "+
+			"login of Permit Elements, not an API key"))
+		return
+	case !isKey:
 		reply(w, http.StatusUnauthorized, errorBody("UNAUTHORIZED",
 			"the API key is not one that the fake knows"))
 		return
 	}
-	f.request = r.Method + " " + r.URL.Path
+	f.request, f.viewer = r.Method+" "+r.URL.Path, viewer
 	status, answer := f.handle(rt, values, key, r.URL.Query(), body)
 	reply(w, status, answer)
 }

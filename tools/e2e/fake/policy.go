@@ -32,10 +32,16 @@ func (a assignment) local() object {
 	return o
 }
 
-// objectsOf returns the objects of the collection name of the environment of s under area,
-// facts or schema, such as the role assignments under facts. The caller holds f.mu.
+// objectsOf returns the objects of the collection name of the environment of s under area, such
+// as the role assignments under facts, as collectionIn names it. The caller holds f.mu.
 func (f *Fake) objectsOf(s scope, area, name string) []object {
-	return f.store[collectionOf([]string{"", "v2", area, s.project, s.environment, name})]
+	return f.store[collectionIn(s, area, name)]
+}
+
+// collectionIn returns the key of the collection name of the environment of s under area, facts,
+// schema or elements, such as /v2/facts/<project>/<environment>/role_assignments.
+func collectionIn(s scope, area, name string) string {
+	return collectionOf([]string{"", "v2", area, s.project, s.environment, name})
 }
 
 // text returns the string of the field name of o, or the empty string.

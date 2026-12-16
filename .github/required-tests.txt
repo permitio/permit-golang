@@ -590,6 +590,8 @@ github.com/permitio/permit-golang/v2/internal/wire TestSummaryListsTenValidation
 github.com/permitio/permit-golang/v2/internal/wire TestLocation
 
 github.com/permitio/permit-golang/v2/internal/testkit/mockpermit TestExampleServersRunFailsTheRun
+github.com/permitio/permit-golang/v2/internal/testkit/mockpermit TestHandleAsServesTheCredentialOfTheRoute
+github.com/permitio/permit-golang/v2/internal/testkit/mockpermit TestHandleAsRefusesAnEmptyCredential
 
 github.com/permitio/permit-golang/v2 TestOptionsHaveEffect
 github.com/permitio/permit-golang/v2 TestAPIKeyPrecedence
@@ -697,6 +699,7 @@ github.com/permitio/permit-golang/v2/internal/transport TestSendRecordsEachAttem
 github.com/permitio/permit-golang/v2/internal/transport TestSendIsSafeForConcurrentUse
 github.com/permitio/permit-golang/v2/internal/transport TestDrainStopsAtMaxDrain
 github.com/permitio/permit-golang/v2/internal/redact TestSetAddFields
+github.com/permitio/permit-golang/v2/internal/redact TestSetWith
 github.com/permitio/permit-golang/v2 TestDoDecodesAnObject
 github.com/permitio/permit-golang/v2 TestDoListDecodesEachShape
 github.com/permitio/permit-golang/v2 TestDecodeErrorsWithoutAModel
@@ -815,6 +818,7 @@ github.com/permitio/permit-golang/v2/models TestProxySecretEncodes
 github.com/permitio/permit-golang/v2/models TestProxySecretDecodes
 github.com/permitio/permit-golang/v2/models TestProxySecretPrintsNoCredential
 github.com/permitio/permit-golang/v2/models TestProxyConfigReadSecret
+github.com/permitio/permit-golang/v2/models TestEmbeddedLoginContent
 
 github.com/permitio/permit-golang/v2/tools/drift TestRepositoryModelMap
 github.com/permitio/permit-golang/v2/tools/drift TestRepositoryModels
@@ -947,6 +951,7 @@ github.com/permitio/permit-golang/v2 TestFactsModeProblems
 github.com/permitio/permit-golang/v2/internal/rest TestViaPDP
 github.com/permitio/permit-golang/v2/internal/rest TestFactsRoute
 github.com/permitio/permit-golang/v2/internal/transport TestSendSetsTheHeadersOfTheRequest
+github.com/permitio/permit-golang/v2/internal/transport TestSendSendsTheBearerInPlaceOfTheAPIKey
 github.com/permitio/permit-golang/v2/internal/logging TestFactsViaCloudPDP
 github.com/permitio/permit-golang/v2/tools/drift TestRepositoryWaits
 github.com/permitio/permit-golang/v2/tools/drift TestWaitsProblemsPass
@@ -1556,6 +1561,19 @@ github.com/permitio/permit-golang/v2 TestAccessRequestRetries
 github.com/permitio/permit-golang/v2 TestMalformedAccessRequestReplies
 github.com/permitio/permit-golang/v2 TestAccessRequestsAfterClose
 github.com/permitio/permit-golang/v2 ExampleAccessRequestsService
+github.com/permitio/permit-golang/v2 TestElementsSessionCallsSendTheToken
+github.com/permitio/permit-golang/v2 TestElementsSessionTokens
+github.com/permitio/permit-golang/v2 TestElementsSessionKeysInThePath
+github.com/permitio/permit-golang/v2 TestElementsSessionKeysWithOtherCharacters
+github.com/permitio/permit-golang/v2 TestElementsSessionsUseTheScope
+github.com/permitio/permit-golang/v2 TestElementsSessionListFilters
+github.com/permitio/permit-golang/v2 TestElementsSessionPagesAndAll
+github.com/permitio/permit-golang/v2 TestElementsSessionApproveRole
+github.com/permitio/permit-golang/v2 TestElementsSessionsAfterClose
+github.com/permitio/permit-golang/v2 TestElementsSessionRetries
+github.com/permitio/permit-golang/v2 TestMalformedElementsSessionReplies
+github.com/permitio/permit-golang/v2 TestElementsSessionHoldsNoToken
+github.com/permitio/permit-golang/v2 TestElementsTokenIsTheTokenOfTheLoginFixture
 github.com/permitio/permit-golang/v2 TestAuthZENBodies
 github.com/permitio/permit-golang/v2 TestAuthZENReplies
 github.com/permitio/permit-golang/v2 TestAuthZENEvaluationsCount
@@ -1655,6 +1673,18 @@ github.com/permitio/permit-golang/v2/tools/e2e/fake TestAccessRequestGets
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestAccessRequestReviews
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestAccessRequestCancels
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestAccessRequestUpdateReviewer
+github.com/permitio/permit-golang/v2/tools/e2e/fake TestElementsSessionAccess
+github.com/permitio/permit-golang/v2/tools/e2e/fake TestElementsSessionAccessRequestLists
+github.com/permitio/permit-golang/v2/tools/e2e/fake TestElementsSessionAccessRequestGets
+github.com/permitio/permit-golang/v2/tools/e2e/fake TestElementsSessionAccessRequestReviews
+github.com/permitio/permit-golang/v2/tools/e2e/fake TestElementsSessionAccessRequestCancels
+github.com/permitio/permit-golang/v2/tools/e2e/fake TestElementsSessionAccessRequestUpdates
+github.com/permitio/permit-golang/v2/tools/e2e/fake TestOperationApprovalCreates
+github.com/permitio/permit-golang/v2/tools/e2e/fake TestOperationApprovalLists
+github.com/permitio/permit-golang/v2/tools/e2e/fake TestOperationApprovalGets
+github.com/permitio/permit-golang/v2/tools/e2e/fake TestOperationApprovalReviews
+github.com/permitio/permit-golang/v2/tools/e2e/fake TestOperationApprovalUpdates
+github.com/permitio/permit-golang/v2/tools/e2e/fake TestOperationApprovalCancels
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestLevelOf
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestNewChecksConfig
 github.com/permitio/permit-golang/v2/tools/e2e/fake TestPDPDecisions
@@ -1714,6 +1744,8 @@ github.com/permitio/permit-golang/v2/tools/e2e TestCloud/audit_log_of_a_check
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/elements_login_as
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/elements_config_lifecycle
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/access_request_lifecycle
+github.com/permitio/permit-golang/v2/tools/e2e TestCloud/elements_session_access_requests
+github.com/permitio/permit-golang/v2/tools/e2e TestCloud/operation_approval_lifecycle
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/group_roles_and_nesting
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/user_invite_lifecycle
 github.com/permitio/permit-golang/v2/tools/e2e TestCloud/role_on_one_instance

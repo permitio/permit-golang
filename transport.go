@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/permitio/permit-golang/v2/internal/logging"
+	"github.com/permitio/permit-golang/v2/internal/redact"
 	"github.com/permitio/permit-golang/v2/internal/rest"
 	"github.com/permitio/permit-golang/v2/internal/testhook"
 	"github.com/permitio/permit-golang/v2/internal/transport"
@@ -51,6 +52,12 @@ type request struct {
 	// header holds the headers of this call alone, such as its wait for sync, or is nil. No
 	// other call shares it.
 	header http.Header
+
+	// bearer is the credential that the request carries in place of the client's API key, such
+	// as the token of a login of Permit Elements, or the empty Secret for the API key. The call's
+	// errors and log lines replace it, as they replace the members of the client's redact.Set,
+	// and the client keeps nothing of it after the call.
+	bearer redact.Secret
 }
 
 // listShape is the shape of the body of a reply that holds a list, as the operation's route
@@ -145,6 +152,8 @@ func doList[T any](ctx context.Context, c *Client, r request, shape listShape) (
 // the call, every attempt and every wait between them, by its timeout, as timeoutOf gives it,
 // when ctx has no deadline, and writes one Debug line for each attempt.
 //
+// The credential of r.bearer is replaced in the call's errors and Debug lines, as the members of
+// the client's Set are, through a Set of the call alone, so that it never joins the client's Set.
 // The reply's credentials, the values that redact.Set.AddFields finds in a body it reads under
 // one of the operation's ReplyCredentials, join the client's Set. No other value of a reply
 // joins, so that the Set does not grow with the data that the client reads, such as an attribute
@@ -179,7 +188,11 @@ func (c *Client) exchange(ctx context.Context, r request, readBody bool) (rest.O
 		ctx, cancel = context.WithTimeout(ctx, c.timeoutOf(op, r.target))
 		defer cancel()
 	}
-	reply, err := c.sendWithRetries(ctx, op, attempt)
+	secrets := c.secrets
+	if bearer := r.bearer.Value(); bearer != "" {
+		secrets = c.secrets.With(bearer)
+	}
+	reply, err := c.sendWithRetries(ctx, op, attempt, secrets)
 	if err != nil {
 		return op, reply, err
 	}
@@ -204,12 +217,14 @@ func (c *Client) timeoutOf(op rest.Op, to target) time.Duration {
 // that failed for as long as the client's retry policy allows, waiting before each retry as the
 // policy says. It writes one Debug line for each attempt, and returns the reply of the last
 // attempt and its error, as attemptError returns it; or a *Error that wraps the error of ctx when
-// ctx ends while it waits.
+// ctx ends while it waits. The errors replace the credentials of secrets, the client's Set or a
+// Set of the call that holds its members too.
 func (c *Client) sendWithRetries(ctx context.Context, op rest.Op, r transport.Request,
+	secrets *redact.Set,
 ) (transport.Reply, error) {
 	for attempt := 1; ; attempt++ {
 		reply, sendErr := c.sender.Send(ctx, r)
-		err := c.attemptError(op, r, reply, sendErr)
+		err := c.attemptError(op, r, reply, sendErr, secrets)
 		c.logger.Request(ctx, logging.Request{
 			Route:    op.Route,
 			Status:   reply.Status,
@@ -225,7 +240,7 @@ func (c *Client) sendWithRetries(ctx context.Context, op rest.Op, r transport.Re
 			return reply, err
 		}
 		if waitErr := transport.Sleep(ctx, wait); waitErr != nil {
-			return reply, opCall(op).transportError(waitErr, c.secrets)
+			return reply, opCall(op).transportError(waitErr, secrets)
 		}
 		// A client closed while the call waited sends no other request.
 		if c.checkOpen() != nil {
@@ -266,6 +281,7 @@ func (c *Client) attempt(op rest.Op, r request, readBody bool) (transport.Reques
 		Body:     body,
 		Header:   r.header,
 		ReadBody: readBody,
+		Bearer:   r.bearer,
 	}
 	switch r.target {
 	case apiTarget:
@@ -280,16 +296,16 @@ func (c *Client) attempt(op rest.Op, r request, readBody bool) (transport.Reques
 }
 
 // attemptError returns the error of r, an attempt of op, that got reply, or got no complete reply
-// when sendErr is not nil, as exchange describes, or nil. The error of a reply of the PDP has the
-// hint of its status, as pdpHint gives it.
+// when sendErr is not nil, as exchange describes, or nil, with the credentials of secrets
+// replaced. The error of a reply of the PDP has the hint of its status, as pdpHint gives it.
 func (c *Client) attemptError(op rest.Op, r transport.Request, reply transport.Reply,
-	sendErr error,
+	sendErr error, secrets *redact.Set,
 ) error {
 	failed := opCall(op)
 	// The checks are if statements, not the cases of a switch, so that coverage, and with it
 	// the mutation tests, reach each condition.
 	if sendErr != nil {
-		e := failed.transportError(sendErr, c.secrets)
+		e := failed.transportError(sendErr, secrets)
 		e.StatusCode = reply.Status
 		return e
 	}
@@ -301,7 +317,7 @@ func (c *Client) attemptError(op rest.Op, r transport.Request, reply transport.R
 	if reply.Status == http.StatusNotFound && op.DeleteSelf && !r.ReadBody && !containerOnly {
 		return nil
 	}
-	e := failed.replyError(reply, c.secrets,
+	e := failed.replyError(reply, secrets,
 		slices.Concat(op.SensitiveBodyFields, op.ReplyCredentials))
 	if containerOnly {
 		e.Err = ErrContainerPDPOnly

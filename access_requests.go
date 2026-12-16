@@ -133,17 +133,27 @@ func accessRequestKeyByte(c byte) bool {
 func accessRequestRequest(op string, user ElementsUser, extra ...string) (request, error) {
 	params := append([]string{user.ElementsConfigKey, user.UserKey, user.TenantKey}, extra...)
 	names := []string{"elements_config_id", "user_id", "tenant_id", "access_request_id"}
-	for i, value := range params {
+	if err := checkKeyBytes(op, names, params); err != nil {
+		return request{}, err
+	}
+	return request{op: op, target: apiTarget, params: params}, nil
+}
+
+// checkKeyBytes returns an error that matches ErrInvalidConfig, and names the placeholder of the
+// route of op, names[i], for the first of values, values[i], that holds a character that
+// accessRequestKeyByte does not allow, or nil when none does.
+func checkKeyBytes(op string, names, values []string) error {
+	for i, value := range values {
 		for j := range len(value) {
 			if !accessRequestKeyByte(value[j]) {
-				return request{}, &configError{
+				return &configError{
 					setting: op + ": {" + names[i] + "}",
 					rule:    validate.PathSegmentCharacters,
 				}
 			}
 		}
 	}
-	return request{op: op, target: apiTarget, params: params}, nil
+	return nil
 }
 
 // call makes the call of op as user, with the extra params and the body, in the environment of

@@ -47,13 +47,13 @@ reasons:
 
 control-plane:
   # Access Requests (EAP)
-  - {op: list_access_requests_v2_elements__proj_id___env_id__config__elements_config_id__access_requests_get, route: "GET /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/access_requests", stage: EAP, status: excluded, reason: elements-session}
-  - {op: create_access_request_v2_elements__proj_id___env_id__config__elements_config_id__access_requests_post, route: "POST /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/access_requests", stage: EAP, status: excluded, reason: elements-session}
-  - {op: get_access_request_v2_elements__proj_id___env_id__config__elements_config_id__access_requests__access_request_id__get, route: "GET /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/access_requests/{access_request_id}", stage: EAP, status: excluded, reason: elements-session}
-  - {op: approve_access_request_v2_elements__proj_id___env_id__config__elements_config_id__access_requests__access_request_id__approve_put, route: "PUT /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/access_requests/{access_request_id}/approve", stage: EAP, status: excluded, reason: elements-session}
-  - {op: cancel_access_request_v2_elements__proj_id___env_id__config__elements_config_id__access_requests__access_request_id__cancel_put, route: "PUT /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/access_requests/{access_request_id}/cancel", stage: EAP, status: excluded, reason: elements-session}
-  - {op: deny_access_request_v2_elements__proj_id___env_id__config__elements_config_id__access_requests__access_request_id__deny_put, route: "PUT /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/access_requests/{access_request_id}/deny", stage: EAP, status: excluded, reason: elements-session}
-  - {op: update_access_request_reviewer_v2_elements__proj_id___env_id__config__elements_config_id__access_requests__access_request_id__reviewer_patch, route: "PATCH /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/access_requests/{access_request_id}/reviewer", stage: EAP, status: excluded, reason: elements-session}
+  - {op: list_access_requests_v2_elements__proj_id___env_id__config__elements_config_id__access_requests_get, route: "GET /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/access_requests", stage: EAP, status: covered}
+  - {op: create_access_request_v2_elements__proj_id___env_id__config__elements_config_id__access_requests_post, route: "POST /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/access_requests", stage: EAP, status: covered}
+  - {op: get_access_request_v2_elements__proj_id___env_id__config__elements_config_id__access_requests__access_request_id__get, route: "GET /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/access_requests/{access_request_id}", stage: EAP, status: covered}
+  - {op: approve_access_request_v2_elements__proj_id___env_id__config__elements_config_id__access_requests__access_request_id__approve_put, route: "PUT /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/access_requests/{access_request_id}/approve", stage: EAP, status: covered}
+  - {op: cancel_access_request_v2_elements__proj_id___env_id__config__elements_config_id__access_requests__access_request_id__cancel_put, route: "PUT /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/access_requests/{access_request_id}/cancel", stage: EAP, status: covered}
+  - {op: deny_access_request_v2_elements__proj_id___env_id__config__elements_config_id__access_requests__access_request_id__deny_put, route: "PUT /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/access_requests/{access_request_id}/deny", stage: EAP, status: covered}
+  - {op: update_access_request_reviewer_v2_elements__proj_id___env_id__config__elements_config_id__access_requests__access_request_id__reviewer_patch, route: "PATCH /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/access_requests/{access_request_id}/reviewer", stage: EAP, status: covered}
   - {op: list_access_requests, route: "GET /v2/facts/{proj_id}/{env_id}/access_requests/{elements_config_id}/user/{user_id}/tenant/{tenant_id}", stage: EAP, status: covered}
   - {op: create_access_request, route: "POST /v2/facts/{proj_id}/{env_id}/access_requests/{elements_config_id}/user/{user_id}/tenant/{tenant_id}", stage: EAP, status: covered}
   - {op: get_access_request, route: "GET /v2/facts/{proj_id}/{env_id}/access_requests/{elements_config_id}/user/{user_id}/tenant/{tenant_id}/{access_request_id}", stage: EAP, status: covered}
@@ -199,13 +199,13 @@ control-plane:
   - {op: get_all_role_assignments_data, route: "GET /v2/internal/opal_data/{org_id}/{proj_id}/{env_id}/role_assignments", stage: EAP, status: excluded, reason: eap}
   - {op: get_all_users_data, route: "GET /v2/internal/opal_data/{org_id}/{proj_id}/{env_id}/users", stage: EAP, status: excluded, reason: eap}
   # Operation Approval (EAP)
-  - {op: list_operation_approvals, route: "GET /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/operation_approval", stage: EAP, status: excluded, reason: eap}
-  - {op: create_operation_approval, route: "POST /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/operation_approval", stage: EAP, status: excluded, reason: eap}
-  - {op: get_operation_approval, route: "GET /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/operation_approval/{operation_approval_id}", stage: EAP, status: excluded, reason: eap}
-  - {op: approve_operation_approval, route: "PUT /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/operation_approval/{operation_approval_id}/approve", stage: EAP, status: excluded, reason: eap}
-  - {op: cancel_operation_approval, route: "PUT /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/operation_approval/{operation_approval_id}/cancel", stage: EAP, status: excluded, reason: eap}
-  - {op: deny_operation_approval, route: "PUT /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/operation_approval/{operation_approval_id}/deny", stage: EAP, status: excluded, reason: eap}
-  - {op: update_operation_approval_reviewer, route: "PATCH /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/operation_approval/{operation_approval_id}/reviewer", stage: EAP, status: excluded, reason: eap}
+  - {op: list_operation_approvals, route: "GET /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/operation_approval", stage: EAP, status: covered}
+  - {op: create_operation_approval, route: "POST /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/operation_approval", stage: EAP, status: covered}
+  - {op: get_operation_approval, route: "GET /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/operation_approval/{operation_approval_id}", stage: EAP, status: covered}
+  - {op: approve_operation_approval, route: "PUT /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/operation_approval/{operation_approval_id}/approve", stage: EAP, status: covered}
+  - {op: cancel_operation_approval, route: "PUT /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/operation_approval/{operation_approval_id}/cancel", stage: EAP, status: covered}
+  - {op: deny_operation_approval, route: "PUT /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/operation_approval/{operation_approval_id}/deny", stage: EAP, status: covered}
+  - {op: update_operation_approval_reviewer, route: "PATCH /v2/elements/{proj_id}/{env_id}/config/{elements_config_id}/operation_approval/{operation_approval_id}/reviewer", stage: EAP, status: covered}
   # Organizations
   - {op: list_organizations, route: "GET /v2/orgs", stage: GA, status: excluded, reason: account-admin}
   - {op: create_organization, route: "POST /v2/orgs", stage: GA, status: excluded, reason: account-admin}

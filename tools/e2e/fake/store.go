@@ -102,6 +102,12 @@ func (f *Fake) answer(rt route, segments []string, fields object, key scope,
 	if slices.Contains(accessRequestOps, rt.Op) {
 		return f.accessRequest(rt, segments, fields, query)
 	}
+	if slices.Contains(sessionAccessRequestOps, rt.Op) {
+		return f.sessionAccessRequest(rt, segments, fields, query)
+	}
+	if slices.Contains(operationApprovalOps, rt.Op) {
+		return f.operationApproval(rt, segments, fields, query)
+	}
 	if status, body, refused := refusedBody(rt.Op, fields); refused {
 		return status, body
 	}
@@ -278,7 +284,9 @@ func (f *Fake) isActionKey(segments []string, fields object) bool {
 // elementsLogin answers a login of Permit Elements, sent with an API key of the scope key, as the
 // user of fields in the tenant of fields, each by its key or its ID, as the API answers it: with a
 // token, a bearer token and a redirect URL that holds the token, for a user with a role in the
-// tenant and a key of their environment; and else with 200 and the error of the login, its code
+// tenant and a key of their environment, and the fake keeps the login of the bearer token, with
+// the scope of key, the user and the tenant, so that a request of the login sends the token; and
+// else with 200 and the error of the login, its code
 // and a redirect URL to an error page, without a token: Forbidden access, 403, for a key of a
 // wider level, User not found, 404, for a user that the environment does not have or that has no
 // role in the tenant, and Tenant not found, 404, for a tenant that it does not have. The caller
@@ -305,9 +313,10 @@ func (f *Fake) elementsLogin(key scope, fields object) (int, any) {
 	}):
 		return failed("User not found", http.StatusNotFound)
 	}
-	token := "fake-elements-token-" + f.newID()
+	token, bearer := "fake-elements-token-"+f.newID(), "fake-elements-bearer-"+f.newID()
+	f.logins[bearer] = login{scope: key, user: user, tenant: tenant}
 	return http.StatusOK, object{
-		"token": token, "element_bearer_token": "fake-elements-bearer-" + f.newID(),
+		"token": token, "element_bearer_token": bearer,
 		"redirect_url": f.server.URL + "/v2/auth/login_elements?token=" + token,
 	}
 }

@@ -397,16 +397,16 @@ func TestCommittedCoverage(t *testing.T) {
 		t.Fatalf("apicoverage exited %d on tools/specs, want 0:\n%s", code, out)
 	}
 	for _, want := range []string{
-		"control-plane: 265 rows: 176 covered, 0 planned, 89 excluded, 0 deferred\n",
+		"control-plane: 265 rows: 190 covered, 0 planned, 75 excluded, 0 deferred\n",
 		"  GA 215: 154 covered, 0 planned, 61 excluded, 0 deferred, 0 undecided\n",
-		"  EAP 41: 21 covered, 0 planned, 20 excluded, 0 deferred, 0 undecided\n",
+		"  EAP 41: 35 covered, 0 planned, 6 excluded, 0 deferred, 0 undecided\n",
 		"  deprecated 8: 0 covered, 0 planned, 8 excluded, 0 deferred, 0 undecided\n",
 		"  SDK-only 1: 1 covered, 0 planned, 0 excluded, 0 deferred\n",
 		"pdp: 47 rows: 26 covered, 0 planned, 21 excluded, 0 deferred\n",
 		"  GA 45: 25 covered, 0 planned, 20 excluded, 0 deferred, 0 undecided\n",
 		"  deprecated 1: 0 covered, 0 planned, 1 excluded, 0 deferred, 0 undecided\n",
 		"  SDK-only 1: 1 covered, 0 planned, 0 excluded, 0 deferred\n",
-		"PASS: 202 of 312 rows covered",
+		"PASS: 216 of 312 rows covered",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("apicoverage printed\n%s\nwant %q", out, want)

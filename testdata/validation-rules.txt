@@ -39,6 +39,7 @@ decision.resource-type.empty the resource type is empty; give the key of the res
 decision.tenant.empty the tenant is empty, and the client sends no default tenant, as WithoutDefaultTenant says; give the key of the tenant, as the PDP checks a URL in one tenant
 decision.url.empty the URL is empty; give the URL of the request to check, as the PDP rejects a request without one
 decision.user-key.empty the user key is empty; give the key of the user, as the PDP rejects a request without one
+elements.token.invalid the token is empty, shorter than 12 characters, or holds a character other than printable ASCII without a space; give the ElementBearerToken of the login that ElementsService.LoginAs returns
 list.attribute-filter.name-empty the attribute filter names no attribute; build it with AttributeEquals and the name of the attribute
 list.attribute-filter.not-finite the value of the attribute filter is NaN or an infinity, which the API does not read as a number; give a finite number
 list.attribute-filter.repeated the attribute filter names the attribute of an earlier filter; give one filter for each attribute

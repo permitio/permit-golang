@@ -123,6 +123,20 @@ func (s *Set) Add(credentials ...string) {
 	s.add(minValueLength, credentials...)
 }
 
+// With returns a new Set that holds the members of s and each of credentials that has at least 8
+// bytes, as [Set.Add] takes them, such as the credential of one call that the client must not
+// keep; s does not change. A nil s holds no members.
+func (s *Set) With(credentials ...string) *Set {
+	with := &Set{}
+	if s != nil {
+		s.mu.RLock()
+		with.secrets = slices.Clone(s.secrets)
+		s.mu.RUnlock()
+	}
+	with.Add(credentials...)
+	return with
+}
+
 // add adds to s each of values that has at least minLength bytes and that s does not hold.
 func (s *Set) add(minLength int, values ...string) {
 	s.mu.Lock()

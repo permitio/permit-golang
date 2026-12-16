@@ -2,6 +2,17 @@ package rest
 
 import "net/http"
 
+// The routes of the access requests and of the operation approvals that a call makes as the user
+// of a login of Permit Elements, and the part of the spec's IDs of the operations of those access
+// requests that names their route, as in list_access_requests<sessionRequestsOp>_get.
+const (
+	sessionConfig         = "/v2/elements/{proj_id}/{env_id}/config/{elements_config_id}"
+	sessionAccessRequests = sessionConfig + "/access_requests"
+	sessionApprovals      = sessionConfig + "/operation_approval"
+	sessionRequestsOp     = "_v2_elements__proj_id___env_id__config__" +
+		"elements_config_id__access_requests"
+)
+
 // defaultOps are the operations of the SDK, the operations of Default. The commits that add the
 // SDK's methods add their operations here. TestRepositoryRegistry, in the tools module, checks
 // each against tools/specs: its ID is a planned or covered row of coverage.yaml, its method and
@@ -1294,6 +1305,104 @@ var defaultOps = []Op{
 			"{user_id}/tenant/{tenant_id}/{access_request_id}/reviewer",
 		Idempotent: true, KeyLevel: EnvironmentLevel, RequestModel: "AccessRequestReview",
 		ResponseModel: "AccessRequestRead",
+	},
+
+	// The access requests and the operation approvals that a call files, lists, reads and reviews
+	// as the user of a login of Permit Elements, through a config of Permit Elements, which the
+	// spec marks as early access. The call sends the token of the login in Authorization in place
+	// of the API key, which the method gives the request, and the client fills the project and
+	// the environment from its scope, which an environment-level API key gives, as the Python SDK
+	// does; the routes are not of the facts API, and none waits for sync. Each list is the
+	// paginated object of at most 100 items. An approval, a denial and a cancel leave the request
+	// approved, denied or canceled when sent twice, and a PATCH sets the fields that it names, so
+	// each is Idempotent, as the gets are; a create files another request when sent twice. No
+	// body holds a credential: the token is in a header alone.
+	{
+		ID: "list_access_requests" + sessionRequestsOp + "_get", Method: http.MethodGet,
+		Route:      sessionAccessRequests,
+		Idempotent: true, KeyLevel: EnvironmentLevel, MaxPerPage: 100,
+		ResponseModel: "AccessRequestList",
+	},
+	{
+		ID: "create_access_request" + sessionRequestsOp + "_post", Method: http.MethodPost,
+		Route:    sessionAccessRequests,
+		KeyLevel: EnvironmentLevel, RequestModel: "AccessRequestUserCreate",
+		ResponseModel: "AccessRequestRead",
+	},
+	{
+		ID:         "get_access_request" + sessionRequestsOp + "__access_request_id__get",
+		Method:     http.MethodGet,
+		Route:      sessionAccessRequests + "/{access_request_id}",
+		Idempotent: true, KeyLevel: EnvironmentLevel, ResponseModel: "AccessRequestRead",
+	},
+	{
+		ID: "approve_access_request" + sessionRequestsOp +
+			"__access_request_id__approve_put",
+		Method:     http.MethodPut,
+		Route:      sessionAccessRequests + "/{access_request_id}/approve",
+		Idempotent: true, KeyLevel: EnvironmentLevel, RequestModel: "AccessRequestReview",
+		ResponseModel: "AccessRequestApproved",
+	},
+	{
+		ID:         "deny_access_request" + sessionRequestsOp + "__access_request_id__deny_put",
+		Method:     http.MethodPut,
+		Route:      sessionAccessRequests + "/{access_request_id}/deny",
+		Idempotent: true, KeyLevel: EnvironmentLevel, RequestModel: "AccessRequestReviewDeny",
+		ResponseModel: "AccessRequestDenied",
+	},
+	{
+		ID:         "cancel_access_request" + sessionRequestsOp + "__access_request_id__cancel_put",
+		Method:     http.MethodPut,
+		Route:      sessionAccessRequests + "/{access_request_id}/cancel",
+		Idempotent: true, KeyLevel: EnvironmentLevel, ResponseModel: "AccessRequestCanceled",
+	},
+	{
+		ID: "update_access_request_reviewer" + sessionRequestsOp +
+			"__access_request_id__reviewer_patch",
+		Method:     http.MethodPatch,
+		Route:      sessionAccessRequests + "/{access_request_id}/reviewer",
+		Idempotent: true, KeyLevel: EnvironmentLevel, RequestModel: "AccessRequestReview",
+		ResponseModel: "AccessRequestRead",
+	},
+	{
+		ID: "list_operation_approvals", Method: http.MethodGet,
+		Route:      sessionApprovals,
+		Idempotent: true, KeyLevel: EnvironmentLevel, MaxPerPage: 100,
+		ResponseModel: "OperationApprovalList",
+	},
+	{
+		ID: "create_operation_approval", Method: http.MethodPost,
+		Route:    sessionApprovals,
+		KeyLevel: EnvironmentLevel, RequestModel: "OperationApprovalUserCreate",
+		ResponseModel: "OperationApprovalRead",
+	},
+	{
+		ID: "get_operation_approval", Method: http.MethodGet,
+		Route:      sessionApprovals + "/{operation_approval_id}",
+		Idempotent: true, KeyLevel: EnvironmentLevel, ResponseModel: "OperationApprovalRead",
+	},
+	{
+		ID: "approve_operation_approval", Method: http.MethodPut,
+		Route:      sessionApprovals + "/{operation_approval_id}/approve",
+		Idempotent: true, KeyLevel: EnvironmentLevel, RequestModel: "OperationApprovalReview",
+		ResponseModel: "OperationApprovalApproved",
+	},
+	{
+		ID: "deny_operation_approval", Method: http.MethodPut,
+		Route:      sessionApprovals + "/{operation_approval_id}/deny",
+		Idempotent: true, KeyLevel: EnvironmentLevel, RequestModel: "OperationApprovalReview",
+		ResponseModel: "OperationApprovalDenied",
+	},
+	{
+		ID: "cancel_operation_approval", Method: http.MethodPut,
+		Route:      sessionApprovals + "/{operation_approval_id}/cancel",
+		Idempotent: true, KeyLevel: EnvironmentLevel, ResponseModel: "OperationApprovalCanceled",
+	},
+	{
+		ID: "update_operation_approval_reviewer", Method: http.MethodPatch,
+		Route:      sessionApprovals + "/{operation_approval_id}/reviewer",
+		Idempotent: true, KeyLevel: EnvironmentLevel, RequestModel: "OperationApprovalReview",
+		ResponseModel: "OperationApprovalRead",
 	},
 
 	// The decisions of the PDP, which the PDP container and the cloud PDP both serve. A decision

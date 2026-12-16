@@ -66,6 +66,11 @@ type wireCase struct {
 	// WantErr is the error the method must return for ErrorReply. In factsViaPDPMode, the
 	// runner expects the route of a *permit.Error under /facts.
 	WantErr error
+
+	// Credential is what the request carries in Authorization after "Bearer " in place of
+	// mockpermit.APIKey, such as the token of a login of Permit Elements, or empty for the API
+	// key. The server of the case serves its route with mockpermit.Server.HandleAs then.
+	Credential string
 }
 
 // wireMode is a way the client sends a case's request.
@@ -138,6 +143,7 @@ var wireCaseLists = []func() []wireCase{
 	elementsConfigCases,
 	elementsCases,
 	accessRequestCases,
+	elementsSessionCases,
 	authzenCases,
 }
 
@@ -290,7 +296,11 @@ func runWireCase(tb testing.TB, c wireCase, mode wireMode, newClient wireClientF
 		if mode != apiMode {
 			to, other = pdp, api
 		}
-		to.Handle(target.route, reply)
+		if c.Credential != "" {
+			to.HandleAs(c.Credential, target.route, reply)
+		} else {
+			to.Handle(target.route, reply)
+		}
 		got, err := c.Call(tb.Context(), newClient(tb, api, pdp, opts...))
 		other.AssertUntouched()
 		requests := to.Requests()
@@ -356,7 +366,8 @@ func checkWireRequest(tb testing.TB, c wireCase, mode wireMode, target wireTarge
 // transport sets on every request: User-Agent, X-Permit-Sdk-Language, X-Permit-Sdk-Version and
 // Accept, each with the one value that the transport gives it, and Content-Type, which a request
 // with a body carries as application/json and one without a body does not carry. The values
-// come from the transport and permit.Version. mockpermit checks Authorization.
+// come from the transport and permit.Version. mockpermit checks Authorization: the API key, or
+// the Credential of c.
 func checkWireHeaders(tb testing.TB, c wireCase, mode wireMode, sent mockpermit.Request) {
 	tb.Helper()
 	want := http.Header{
@@ -1054,11 +1065,13 @@ func TestEveryPublicMethodHasAWireCase(t *testing.T) {
 // fills in from its scope when the method takes no parameter for them.
 var scopePlaceholders = []string{"proj_id", "env_id"}
 
-// groupPlaceholders maps the type of a parameter that fills several placeholders of a route, one
-// with each of its fields, to those placeholders in the order of the route: a permit.ElementsUser
-// fills the config, the user and the tenant of the access requests.
+// groupPlaceholders maps the type of a parameter that fills placeholders of a route with its
+// fields to those placeholders in the order of the route: a permit.ElementsUser fills the config,
+// the user and the tenant of the access requests, and a permit.ElementsSession the config of the
+// calls of a login of Permit Elements, with its key; its token goes in a header.
 var groupPlaceholders = map[string][]string{
-	"ElementsUser": {"elements_config_id", "user_id", "tenant_id"},
+	"ElementsUser":    {"elements_config_id", "user_id", "tenant_id"},
+	"ElementsSession": {"elements_config_id"},
 }
 
 // expandGroups returns params with each parameter of a type of groupPlaceholders replaced by one

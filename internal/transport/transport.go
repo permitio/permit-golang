@@ -3,7 +3,8 @@
 // [Policy] decides whether a call sends its request again after an attempt that failed, by the
 // facts of the call's operation, and how long the call waits before it does.
 //
-// Every request carries the client's API key in Authorization, the SDK's name and version in
+// Every request carries the client's API key in Authorization, or the credential of its
+// [Request.Bearer] in its place, the SDK's name and version in
 // User-Agent, X-Permit-Sdk-Language and X-Permit-Sdk-Version, Accept: application/json and the
 // headers of its [Request.Header]; a request with a body also carries Content-Type:
 // application/json. Send reads a reply's body only as far as the caller needs it, then reads and
@@ -108,6 +109,11 @@ type Request struct {
 	// ReadBody says that the caller reads the body of a reply in 200-299. Send reads the body of
 	// a reply with another status in any case, up to MaxErrorBody bytes.
 	ReadBody bool
+
+	// Bearer is the credential that Authorization carries after "Bearer " in place of the API key,
+	// such as the token of a login of Permit Elements, or the empty Secret for the API key. Send
+	// keeps nothing of it.
+	Bearer redact.Secret
 }
 
 // Reply is what an attempt got back.
@@ -170,7 +176,7 @@ func (s *Sender) send(ctx context.Context, r Request) (Reply, error) {
 			req.Header.Add(name, value)
 		}
 	}
-	s.setHeaders(req.Header, r.Body != nil)
+	s.setHeaders(req.Header, r.Body != nil, r.Bearer)
 	resp, err := s.http.Do(req)
 	if err != nil {
 		// net/http closes the body of the reply it returns with an error.
@@ -196,9 +202,15 @@ func (s *Sender) send(ctx context.Context, r Request) (Reply, error) {
 	return reply, err
 }
 
-// setHeaders sets the headers of a request in h; hasBody says that the request has a body.
-func (s *Sender) setHeaders(h http.Header, hasBody bool) {
-	h.Set(headerAuthorization, "Bearer "+s.apiKey.Value())
+// setHeaders sets the headers of a request in h; hasBody says that the request has a body, and
+// bearer, when it is not empty, is the credential that Authorization carries in place of the API
+// key.
+func (s *Sender) setHeaders(h http.Header, hasBody bool, bearer redact.Secret) {
+	credential := s.apiKey
+	if bearer.Value() != "" {
+		credential = bearer
+	}
+	h.Set(headerAuthorization, "Bearer "+credential.Value())
 	h.Set(HeaderUserAgent, s.userAgent)
 	h.Set(HeaderSDKLanguage, Language)
 	h.Set(HeaderSDKVersion, s.version)

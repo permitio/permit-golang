@@ -30,7 +30,8 @@ var (
 
 	// ErrUnauthorized means that the API or the PDP did not accept the API key, or, in a call
 	// that acts as a user, such as those of [AccessRequestsService], that the API did not accept
-	// that user. An Error with status 401 matches it.
+	// that user, or, in a call of [ElementsService] that acts as a login of Permit Elements, the
+	// token of the login. An Error with status 401 matches it.
 	ErrUnauthorized = errors.New("permit: unauthorized")
 
 	// ErrForbidden means that the API key, or the user that a call acts as, may not do what the

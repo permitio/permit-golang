@@ -265,6 +265,25 @@ var cloudScenarios = []scenario{
 		run: accessRequestLifecycle,
 	},
 	{
+		name: "elements_session_access_requests", methods: []string{
+			"ElementsService.CreateAccessRequest", "ElementsService.ListAccessRequests",
+			"ElementsService.GetAccessRequest", "ElementsService.ApproveAccessRequest",
+			"ElementsService.DenyAccessRequest", "ElementsService.CancelAccessRequest",
+			"ElementsService.AllAccessRequests", "ElementsService.UpdateAccessRequestReviewer",
+		},
+		run: elementsSessionAccessRequests,
+	},
+	{
+		name: "operation_approval_lifecycle", methods: []string{
+			"ElementsService.CreateOperationApproval", "ElementsService.ListOperationApprovals",
+			"ElementsService.GetOperationApproval", "ElementsService.ApproveOperationApproval",
+			"ElementsService.DenyOperationApproval", "ElementsService.CancelOperationApproval",
+			"ElementsService.AllOperationApprovals",
+			"ElementsService.UpdateOperationApprovalReviewer",
+		},
+		run: operationApprovalLifecycle,
+	},
+	{
 		name: "group_roles_and_nesting", methods: []string{
 			"GroupsService.AssignRole", "GroupsService.AllRoles", "GroupsService.ListRoles",
 			"GroupsService.RemoveRole", "GroupsService.AssignGroup", "GroupsService.AllChildren",

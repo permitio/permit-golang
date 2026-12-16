@@ -53,7 +53,10 @@ func tenantKey(tenant permit.TenantDetails) string {
 // resource in the third tenant, as the tenant of the resource changes no result, and
 // LocalRoleAssignments, which asks for 100 role assignments on a page without a PerPage, and
 // LocalRoleAssignmentsAll, a page of one at a time, the two role assignments, which takes
-// LocalRoleAssignmentsAll three pages, the last one empty.
+// LocalRoleAssignmentsAll three pages, the last one empty. AllTenantsCheck reads the roles of
+// the user from one copy of the role assignments of the PDP container, and the local routes from
+// another, which reaches it in an update of its own, so the scenario awaits LocalRoleAssignments
+// too.
 func tenantsAndLocalRoleAssignments(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		const user, role = "auditor", "sheet-auditor"
@@ -86,16 +89,20 @@ func tenantsAndLocalRoleAssignments(s *suite) func(t *testing.T) {
 				"want %v, as the tenant of the resource changes no result", got, err, tenants)
 		}
 		want := []localAssignment{{user, role, "audit-1"}, {user, role, "audit-2"}}
-		page, err := c.LocalRoleAssignments(ctx, &permit.LocalRoleAssignmentsOptions{User: user})
+		var page *permit.Page[permit.LocalRoleAssignment]
+		await(t, s, "the role assignments of LocalRoleAssignments", want,
+			func(ctx context.Context) ([]localAssignment, error) {
+				var err error
+				page, err = c.LocalRoleAssignments(ctx,
+					&permit.LocalRoleAssignmentsOptions{User: user})
+				if err != nil {
+					return nil, err
+				}
+				return localAssignments(page.Data), nil
+			})
 		listed := log.to("/local/role_assignments")
-		switch {
-		case err != nil:
-			t.Errorf("LocalRoleAssignments of the user: %v", err)
-		case !slices.Equal(localAssignments(page.Data), want):
-			t.Errorf("LocalRoleAssignments of the user = %+v, want %+v",
-				localAssignments(page.Data), want)
-		case page.PerPage != 100 || len(listed) == 0 ||
-			listed[len(listed)-1].query.Get("per_page") != "100":
+		if page.PerPage != 100 || len(listed) == 0 ||
+			listed[len(listed)-1].query.Get("per_page") != "100" {
 			t.Errorf("LocalRoleAssignments without a PerPage returned the PerPage %d and sent %v, "+
 				"want per_page=100", page.PerPage, listed)
 		}

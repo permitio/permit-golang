@@ -16,11 +16,12 @@
 # does, and refuse a key whose scope is not a project, such as an environment-level or an
 # organization-level key.
 #
-# create: without PERMIT_E2E_PROJECT_KEY, the leg cannot run. That passes with a notice on a
-# pull request, which a fork's or Dependabot's may be, and in a manual run (workflow_dispatch)
-# of the mode e2e from a ref other than master, and appends created=false to GITHUB_OUTPUT; a
-# push to master, a release and a manual run from master fail, so that they never pass without
-# the tests. With the key, it creates the environment with POST /v2/projects/<project>/envs and
+# create: without PERMIT_E2E_PROJECT_KEY, the leg cannot run. That passes with a notice only in a
+# manual run (workflow_dispatch) of the mode e2e from a ref other than master, and appends
+# created=false to GITHUB_OUTPUT. A pull request, a push to master, a release and a manual run
+# from master fail, so that they never pass without the tests: the lane of a pull request from a
+# branch of this repository gets the key, and a fork's or Dependabot's pull request never reaches
+# this script. With the key, it creates the environment with POST /v2/projects/<project>/envs and
 # reads its API key with GET /v2/api-key/<project ID>/<environment ID>. It masks the API key with
 # ::add-mask:: before anything else, and only then appends PERMIT_E2E_ENV_API_KEY,
 # PERMIT_E2E_ENV_ID and PERMIT_E2E_PROJECT_ID to GITHUB_ENV, for the later steps of the job, and
@@ -91,7 +92,7 @@ if [[ -z $key ]]; then
   if [[ $event == workflow_dispatch && ${MODE:-} == e2e ]]; then
     manual=true
   fi
-  if [[ $event == pull_request || ($manual == true && ${GITHUB_REF:-} != refs/heads/master) ]]; then
+  if [[ $manual == true && ${GITHUB_REF:-} != refs/heads/master ]]; then
     if [[ -n ${GITHUB_OUTPUT:-} ]]; then
       echo "created=false" >>"$GITHUB_OUTPUT" || fail "writing to GITHUB_OUTPUT failed"
     fi
@@ -101,9 +102,9 @@ if [[ -z $key ]]; then
       "integration environment holds"
     exit 0
   fi
-  fail "PERMIT_E2E_PROJECT_KEY is not set: a push to master, a release and a manual run from" \
-    "master must run the end-to-end tests; the jobs read it from the organization secret" \
-    "PERMITIO_SDK_CI_PROJECT_API_KEY, which a workflow that calls CI passes"
+  fail "PERMIT_E2E_PROJECT_KEY is not set: a pull request, a push to master, a release and a" \
+    "manual run from master must run the end-to-end tests; the jobs read it from the organization" \
+    "secret PERMITIO_SDK_CI_PROJECT_API_KEY, which a workflow that calls CI passes"
 fi
 
 id_re='^[A-Za-z0-9_-]{1,128}$'

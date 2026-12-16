@@ -534,18 +534,18 @@ func TestE2EEnvFollowsNoRedirect(t *testing.T) {
 }
 
 // TestE2EEnvWithoutTheSecret checks the rule for a run without PERMIT_E2E_PROJECT_KEY on every
-// trigger of the e2e jobs: a pull request and a manual run of the mode e2e from a ref other than
-// master pass with a notice; a push to master, a release and a manual run from master fail.
+// trigger of the e2e jobs: only a manual run of the mode e2e from a ref other than master passes
+// with a notice; a pull request, a push to master, a release and a manual run from master fail.
 func TestE2EEnvWithoutTheSecret(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name, event, ref, mode string
 		wantExit               int
 	}{
-		{name: "a pull request", event: "pull_request", ref: "refs/pull/7/merge", wantExit: 0},
+		{name: "a pull request", event: "pull_request", ref: "refs/pull/7/merge", wantExit: 2},
 		{
 			name: "the pull request lane, which calls CI in the mode e2e", event: "pull_request",
-			ref: "refs/pull/7/merge", mode: "e2e", wantExit: 0,
+			ref: "refs/pull/7/merge", mode: "e2e", wantExit: 2,
 		},
 		{
 			name: "a manual run from another branch", event: "workflow_dispatch",
@@ -579,9 +579,9 @@ func TestE2EEnvWithoutTheSecret(t *testing.T) {
 			if run.exit != tt.wantExit {
 				t.Errorf("exit = %d, want %d; stdout:\n%s", run.exit, tt.wantExit, run.stdout)
 			}
-			want := "::error title=e2e environment::PERMIT_E2E_PROJECT_KEY is not set: a push " +
-				"to master, a release and a manual run from master must run the end-to-end " +
-				"tests; the jobs read it from the organization secret " +
+			want := "::error title=e2e environment::PERMIT_E2E_PROJECT_KEY is not set: a pull " +
+				"request, a push to master, a release and a manual run from master must run " +
+				"the end-to-end tests; the jobs read it from the organization secret " +
 				"PERMITIO_SDK_CI_PROJECT_API_KEY, which a workflow that calls CI passes"
 			wantOutput := ""
 			if tt.wantExit == 0 {

@@ -1783,9 +1783,9 @@ API and a stub `docker`, for its leg, `pinned`:
   such as an environment-level or an organization-level key; creates the leg's scratch
   environment in that project, reads its API key, masks it with `::add-mask::` before anything
   else, and then exports it with the environment's ID and its project's ID. Without
-  `PERMIT_E2E_PROJECT_KEY`, a pull request and a manual run from a ref other than `master` pass
-  with a notice, and a push to `master`, a release and a manual run from `master` fail, so that
-  they never pass without the tests.
+  `PERMIT_E2E_PROJECT_KEY`, only a manual run from a ref other than `master` passes with a
+  notice; a pull request, a push to `master`, a release and a manual run from `master` fail, so
+  that they never pass without the tests.
 - `.github/scripts/pdp-up.sh up`: starts the container PDP as a step, with the environment's API
   key, on `127.0.0.1:7766`, and waits up to 300 seconds of elapsed time for `/healthy`. A
   service container would start before any step, when no key of the run exists yet. `pdp-up.sh

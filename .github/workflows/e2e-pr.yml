@@ -3,7 +3,8 @@
 # runs the end-to-end jobs against Permit in the integration environment, whose deployment
 # branch policies allow pull requests, and the CI job of that run decides the lane. A called
 # workflow gets only the secrets that its caller passes, so the lane passes the one the jobs need,
-# the organization secret PERMITIO_SDK_CI_PROJECT_API_KEY, by name, and no other. The lane is
+# the organization secret PERMITIO_SDK_CI_PROJECT_API_KEY, by name, and no other. Without that key
+# the e2e job fails, as e2e-env.sh does not pass a pull request without it. The lane is
 # outside the check the ruleset requires, CI of ci.yml's own pull request run, and cicheck lists
 # it in pullRequestLanes; but a pull request into master also needs a successful deployment to
 # the integration environment, which this lane makes, so a failing lane blocks the merge. A

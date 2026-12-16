@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"iter"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -321,6 +324,106 @@ func TestDecisionsWithoutAReply(t *testing.T) {
 				"*url.Error", dc.method, err, dc.op)
 		}
 		dc.expectNothing(t, got)
+	}
+}
+
+// TestDecisionsOfACutReply checks that a reply with status 200 whose connection closes before the
+// end that its Content-Length announces is an *Error of the call that matches io.ErrUnexpectedEOF,
+// for each method, and never a result, though the part that came is the whole text of a reply that
+// the method reads.
+func TestDecisionsOfACutReply(t *testing.T) {
+	for _, dc := range decisionCalls {
+		t.Run(dc.method, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(
+				func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Length", strconv.Itoa(len(dc.valid)+1))
+					_, _ = io.WriteString(w, dc.valid)
+				}))
+			defer srv.Close()
+			got, err := dc.call(t.Context(), urlClient(t, canary.Key("cut"), srv.URL,
+				WithRetry(RetryPolicy{})))
+			if e := mustError(t, err); !errors.Is(err, io.ErrUnexpectedEOF) || e.Op != dc.op ||
+				e.StatusCode != http.StatusOK {
+				t.Errorf("%s returned %v, want the *Error of %s with status 200 that matches "+
+					"io.ErrUnexpectedEOF", dc.method, err, dc.op)
+			}
+			dc.expectNothing(t, got)
+		})
+	}
+}
+
+// afterRead is an http.RoundTripper that calls itself after each read of the body of a reply.
+type afterRead func()
+
+func (f afterRead) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := http.DefaultTransport.RoundTrip(r)
+	if err != nil {
+		return nil, err
+	}
+	resp.Body = afterReadBody{ReadCloser: resp.Body, call: f}
+	return resp, nil
+}
+
+// afterReadBody is the body of a reply of afterRead.
+type afterReadBody struct {
+	io.ReadCloser
+
+	call func()
+}
+
+func (b afterReadBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	b.call()
+	return n, err
+}
+
+// TestDecisionsOfACanceledContext checks that a call whose context is canceled returns an *Error of
+// the call that matches context.Canceled, for each method, and never a result: canceled before the
+// call, which then sends nothing; while the PDP decides; and while the call reads the reply, when
+// it has the whole text of a reply that the method reads, but not yet its end. No call sends
+// another request.
+func TestDecisionsOfACanceledContext(t *testing.T) {
+	const beforeCall, beforeReply, duringReply = "before the call", "before the reply",
+		"during the reply"
+	for _, when := range []string{beforeCall, beforeReply, duringReply} {
+		for _, dc := range decisionCalls {
+			t.Run(when+"/"+dc.method, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				var requests atomic.Int32
+				srv := httptest.NewServer(http.HandlerFunc(
+					func(w http.ResponseWriter, r *http.Request) {
+						requests.Add(1)
+						_, _ = io.Copy(io.Discard, r.Body)
+						if when == duringReply {
+							_, _ = io.WriteString(w, dc.valid)
+							_ = http.NewResponseController(w).Flush()
+						} else {
+							cancel()
+						}
+						<-r.Context().Done()
+					}))
+				defer srv.Close()
+				var opts []Option
+				want := int32(1)
+				switch when {
+				case beforeCall:
+					cancel()
+					want = 0
+				case duringReply:
+					opts = append(opts, WithHTTPClient(&http.Client{Transport: afterRead(cancel)}))
+				}
+				got, err := dc.call(ctx, urlClient(t, canary.Key("canceled"), srv.URL, opts...))
+				if e := mustError(t, err); !errors.Is(err, context.Canceled) || e.Op != dc.op {
+					t.Errorf("%s returned %v, want the *Error of %s that matches context.Canceled",
+						dc.method, err, dc.op)
+				}
+				dc.expectNothing(t, got)
+				if n := requests.Load(); n != want {
+					t.Errorf("%s sent %d requests, want %d", dc.method, n, want)
+				}
+			})
+		}
 	}
 }
 

@@ -97,7 +97,10 @@ func (f *Fake) authzenEvaluations(kind PDPKind, s scope, body []byte, _ url.Valu
 
 // authzenSubjects answers POST /access/v1/search/subject: each user, once, in the order of the
 // first of its role assignments, with a role assignment in the resource's tenant that allows the
-// action on the resource, as authorizedUsers finds them, on one page without a next page.
+// action on the resource, as authorizedUsers finds them, on one page without a next page. For a
+// resource without the property tenant it finds no user on either PDP, though the cloud PDP
+// decides a check of such a resource in the tenant default, as decides says: this is the fake's
+// own rule, as the scenarios of tools/e2e send no such search to the cloud PDP.
 func (f *Fake) authzenSubjects(_ PDPKind, s scope, body []byte, _ url.Values) (int, any) {
 	var request zenEvaluation
 	if !f.decode(body, &request) {

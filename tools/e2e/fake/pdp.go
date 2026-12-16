@@ -125,9 +125,10 @@ const factsPrefix = "/facts/"
 // grants its actions on the instance. A check of a URL is the check of the action of the first
 // mapping rule of the environment's proxy configs that matches its method and URL, on the rule's
 // resource. An evaluation of the AuthZEN API is the check of its subject's ID, its action's name
-// and its resource, in the tenant of the resource's property tenant, and its searches find what
-// those checks allow. It knows no other policy: no attributes, no conditions, no
-// relations and no role derivations, and it lists tenants without attributes. It is an
+// and its resource, in the tenant of the resource's property tenant; its searches are not such
+// checks, and each answers as its handler, authzenSubjects, authzenResources or authzenActions,
+// says. It knows no other policy: no attributes, no conditions, no relations and no role
+// derivations, and it lists tenants without attributes. It is an
 // approximation that proves that a scenario's calls and its seed, in the order of the seed,
 // reach a PDP, never how the PDP decides; the live legs prove that. As the PDP container, the
 // fake PDP also serves every path under /facts, which it sends on to f's Permit API as the PDP

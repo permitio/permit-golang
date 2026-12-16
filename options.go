@@ -299,14 +299,15 @@ func WithRetry(policy RetryPolicy) Option {
 // organization-level API key has neither a project nor an environment, and a project-level key
 // has no environment.
 //
-// A call that acts on an environment, such as one of the facts API, needs both, and one that acts
-// on a project needs the project. A call that lacks one returns an error that matches
-// [ErrInvalidConfig], names its operation and WithScope, and sends no request for the operation;
-// without WithScope, the client may first look up the scope of its API key. Give an empty
-// environment to a client that acts on a project only. New returns an error that matches
-// ErrInvalidConfig for an environment without a project, an empty project, and a project or an
-// environment that is . or .., or that holds a /, a ?, a #, a %, a backslash or an ASCII control
-// character, which would change the route of every call.
+// A call to the API that acts on an environment, such as one of the facts API without
+// [WithFactsViaPDP], needs both, and one that acts on a project needs the project. A call that
+// lacks one returns an error that matches [ErrInvalidConfig], names its operation and WithScope,
+// and sends no request for the operation; without WithScope, the client may first look up the
+// scope of its API key. The calls to the PDP need no scope and do not read it, as
+// [Client.WithScope] says. Give an empty environment to a client that acts on a project only.
+// New returns an error that matches ErrInvalidConfig for an environment without a project, an
+// empty project, and a project or an environment that is . or .., or that holds a /, a ?, a #, a
+// %, a backslash or an ASCII control character, which would change the route of every call.
 func WithScope(project, environment string) Option {
 	shown := strconv.Quote(redact.ScrubString(nil, project)) + ", " +
 		strconv.Quote(redact.ScrubString(nil, environment))

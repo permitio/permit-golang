@@ -945,6 +945,7 @@ github.com/permitio/permit-golang/v2 TestScopeForAnUnknownOperation
 github.com/permitio/permit-golang/v2 ExampleClient_Scope
 github.com/permitio/permit-golang/v2 ExampleWithScope
 github.com/permitio/permit-golang/v2 TestWithScopeActsOnItsScope
+github.com/permitio/permit-golang/v2 TestWithScopeKeepsThePDPCalls
 github.com/permitio/permit-golang/v2 TestWithScopeRejectsWhatTheOptionRejects
 github.com/permitio/permit-golang/v2 TestWithScopeKeepsTheSettings
 github.com/permitio/permit-golang/v2 TestWithScopeServicesCallTheirClient

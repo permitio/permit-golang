@@ -63,11 +63,19 @@ func (c *Client) Scope(ctx context.Context) (Scope, error) {
 	return Scope{}, opCall(op).transportError(err, c.secrets)
 }
 
-// WithScope returns a Client whose calls act on another project and environment, each by its key
-// or its ID, as [WithScope] gives them to [New], such as client.WithScope("my-project",
-// "staging"). It leaves c as it is, so a goroutine may call it while others make calls of c.
-// [Client.Scope] of the new Client returns the scope given and sends no request. Give an empty
-// environment for a Client that acts on a project only.
+// WithScope returns a Client whose calls to the Permit API act on another project and
+// environment, each by its key or its ID, as [WithScope] gives them to [New], such as
+// client.WithScope("my-project", "staging"). It leaves c as it is, so a goroutine may call it
+// while others make calls of c. [Client.Scope] of the new Client returns the scope given and
+// sends no request. Give an empty environment for a Client that acts on a project only.
+//
+// The scope does not reach the calls to the PDP, which go to the PDP URL of c as they do from c:
+// the decisions, such as [Client.Check], which the PDP decides on the policy of the environment
+// of the API key, and, with [WithFactsViaPDP], the calls of the facts API, such as
+// [UsersService.Sync], which the PDP container sends on to the environment of its own API key.
+// Such a write lands in that environment, not in the scope given, and returns no error. For the
+// decisions or the facts of another environment, use a Client from New with the API key of that
+// environment and the URL of a PDP that serves it.
 //
 // The Client it returns shares everything else with c: the API key, the URLs, the other settings
 // of New, the *http.Client with the connections that it keeps open, the logger, and the

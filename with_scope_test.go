@@ -20,6 +20,7 @@ import (
 	"github.com/permitio/permit-golang/v2/internal/testkit/concurrent"
 	"github.com/permitio/permit-golang/v2/internal/testkit/mockpermit"
 	"github.com/permitio/permit-golang/v2/internal/validate"
+	"github.com/permitio/permit-golang/v2/models"
 )
 
 // mustWithScope returns c.WithScope(project, environment), and fails the test when it returns an
@@ -86,6 +87,45 @@ func TestWithScopeActsOnItsScope(t *testing.T) {
 	if !slices.Equal(paths, want) {
 		t.Errorf("the requests went to\n%q\nwant\n%q: the clients that WithScope returned "+
 			"send no scope request", paths, want)
+	}
+}
+
+// TestWithScopeKeepsThePDPCalls checks that the calls to the PDP of a client that WithScope
+// returns, a decision and, with WithFactsViaPDP, a sync of a user, go to the PDP of the client it
+// came from without the scope given, which the PDP does not read, while its calls to the API act
+// on the scope given.
+func TestWithScopeKeepsThePDPCalls(t *testing.T) {
+	api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
+	pdp.Handle(checkRoute, mockpermit.Reply{Body: `{"allow":true}`})
+	pdp.Handle("PUT /facts/users/{user_id}", mockpermit.Reply{Body: userBody})
+	api.Handle("GET /v2/schema/{proj_id}/{env_id}/roles", mockpermit.Reply{Body: `[]`})
+	parent := decisionClient(t, api, pdp, WithFactsViaPDP(), WithScope("p", "production"))
+	staging := mustWithScope(t, parent, "p", "staging")
+
+	if allowed, err := staging.Check(t.Context(), alice, "read", document); err != nil ||
+		!allowed {
+		t.Fatalf("Check of the client that WithScope returned: %t, %v; want true", allowed, err)
+	}
+	if _, err := staging.Users.Sync(t.Context(), models.UserCreate{Key: "alice"}); err != nil {
+		t.Fatalf("Users.Sync of the client that WithScope returned: %v", err)
+	}
+	if _, err := staging.Roles.List(t.Context(), nil); err != nil {
+		t.Fatalf("Roles.List of the client that WithScope returned: %v", err)
+	}
+	for _, tc := range []struct {
+		server *mockpermit.Server
+		want   []string
+	}{
+		{pdp, []string{"POST /allowed", "PUT /facts/users/alice"}},
+		{api, []string{"GET /v2/schema/p/staging/roles"}},
+	} {
+		var got []string
+		for _, r := range tc.server.Requests() {
+			got = append(got, r.Method+" "+r.RawPath)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("the requests %q went to %s, want %q", got, tc.server.URL, tc.want)
+		}
 	}
 }
 

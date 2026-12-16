@@ -75,7 +75,8 @@ func ExampleWithScope() {
 
 // Act on another project or environment with the same API key: WithScope returns a client for
 // that scope and leaves the client it is called on as it is. The two share their connections,
-// which Close of the client that New built closes.
+// which Close of the client that New built closes, and their PDP: the scope reaches the calls to
+// the Permit API, not the decisions, nor the facts that WithFactsViaPDP sends to the PDP.
 func ExampleClient_WithScope() {
 	client, err := permit.New(
 		permit.WithAPIKey(exampleAPIKey),

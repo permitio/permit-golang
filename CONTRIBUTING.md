@@ -97,6 +97,7 @@ go -C tools build -o ../bin/ ./cmd/... \
 | A file that applications download | Commit, then `bin/zipcheck`, which reads committed files only | [The module zip](#the-module-zip) |
 | `go.mod` | `.github/scripts/vuln.sh` and `go -C consumer test -count=1 ./...` | [Dependency updates](#dependency-updates) |
 | A workflow or a script in `.github` | `bin/cicheck` and, after `.github/scripts/fetch-tool.sh gitleaks`, `go -C tools test ./scripts` | [CI](#ci) |
+| A TypeScript file in `.github/scripts` | The commands of the `slack-scripts` job | [Slack messages](#slack-messages) |
 | The decision calls | The benchmarks, before and after | [Benchmarks](#benchmarks) |
 
 ## Tests
@@ -537,10 +538,17 @@ gh secret set GITLEAKS_HISTORY_ACCEPT_SHA256 --env security-scan -R permitio/per
 ### Slack messages
 
 The scripts `.github/scripts/*-slack.ts` word and post the messages of the jobs, and the header of
-`slack.ts` lists them. After you change one, run the commands of the `slack-scripts` job in
-`.github/scripts`, with the Node version of `engines.node` in its `package.json`. The tests render
-and check each message in every case. To look at the messages, run
-`node .github/scripts/slack-previews.ts`: it writes the previews to
+`slack.ts` lists them. After you change one, run the commands of the `slack-scripts` job, which no
+git hook runs, in `.github/scripts`, with the Node version of `engines.node` in its `package.json`:
+
+```sh
+corepack enable pnpm && pnpm install --frozen-lockfile
+pnpm exec tsc -p . && pnpm exec oxfmt --check ./*.ts && pnpm exec oxlint --deny-warnings ./*.ts
+node --test ./*.test.ts
+```
+
+`pnpm exec oxfmt ./*.ts` fixes the format. The tests render and check each message in every case. To
+look at the messages, run `node .github/scripts/slack-previews.ts`: it writes the previews to
 `.github/scripts/slack-previews`, which git ignores, and prints a link to each in Slack's Block Kit
 Builder. Never commit the previews: cicheck fails on them.
 

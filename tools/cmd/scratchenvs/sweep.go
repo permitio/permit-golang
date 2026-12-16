@@ -13,9 +13,9 @@ import (
 )
 
 const (
-	// minAgeHours is the least -older-than-hours: a job that creates an environment stops after
-	// 30 minutes, and its delete step a few minutes later, so a younger environment may be the
-	// one of a run that is still going.
+	// minAgeHours is the least -older-than-hours: the pinned end-to-end job, the longest job that
+	// creates an environment, runs for up to 45 minutes and its delete step for up to 5 more, so
+	// a younger environment may be the one of a run that is still going.
 	minAgeHours = 1
 	// perPage is the page size of the listing, and maxPages the most pages it reads.
 	perPage  = 100

@@ -892,10 +892,14 @@ models:
   # mapping rules. A create reads null for a field that the schema does not require and that has
   # no default as the field left out, as every create does, and rejects null for the fields with
   # a default: the mapping rules, the auth mechanism and, in a rule, its headers and
-  # should_delete. An update rejects null for each field; the API answers 422 to an update
-  # without the secret, so an update always sends it. These null policies, and the 422, are not
-  # measured yet: the phase api.proxy_config of the local harness confirms them. The secret of
-  # each is a ProxySecret, which allow.yaml says why no schema maps.
+  # should_delete. The API answers 422 to an update without the secret, so an update always sends
+  # it. The null policies of the create, and the 422, are not measured yet: the phase
+  # api.proxy_configs of the local harness confirms them. A run of the local harness against the
+  # API measured null in an update: the API rejects it for the name, the secret and the mapping
+  # rules, and takes it for the auth mechanism, which it then stores as null. The row of the auth
+  # mechanism says rejects all the same, and the field is no Optional: an update always sends a
+  # secret, with the mechanism of its branch, and a config without a mechanism would not say how
+  # to send it. The secret of each is a ProxySecret, which allow.yaml says why no schema maps.
   AuthMechanism:
     schema: AuthMechanism
   MappingRule:
@@ -1424,7 +1428,10 @@ models:
   # and keeps them, and it rejects null for the name. A create and a bulk replace read null for
   # a field that the schema does not require as the field left out, as every create does, and
   # reject null for a required one; these null policies are not measured yet: the phase
-  # api.roles of the local harness confirms them.
+  # api.roles of the local harness confirms them. A bulk replace of a role that the environment
+  # has may clear its granted_to on null instead, as an update does. Its row says ignores all the
+  # same, and the field is no Optional, as the roles of a bulk replace are written as in a
+  # create; an update clears the granted_to of a role.
   AddRolePermissions:
     schema: AddRolePermissions
     fields:
@@ -1654,8 +1661,11 @@ models:
   # changes it and as the API returns it, with the tenants in which it has a role. A create and a
   # sync read null for a field that the schema does not require and that has no default as the
   # field left out, as every create does, and reject null for a required field and for the
-  # attributes, which have a default; so does a role that they assign. An update accepts null for
-  # each of its fields, which clears the email and the names and stores null for the attributes.
+  # attributes, which have a default; so does a role that they assign. A sync of a user that the
+  # environment has may clear a field on null instead, as an update does. The rows of UserCreate
+  # stay as they are all the same, and its fields are no Optionals, as a sync sends the model of
+  # a create; an update clears a field of a user. An update accepts null for each of its fields,
+  # which clears the email and the names and stores null for the attributes.
   # The assignment of a role to a user sends UserRoleCreate and returns RoleAssignmentRead, and
   # its unassignment sends UserRoleRemove, which reads null for the resource instance, which has
   # no default, as the field left out, and rejects null for the role and the tenant, which it

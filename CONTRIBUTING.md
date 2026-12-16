@@ -1627,8 +1627,9 @@ PDP, it answers each with 404 and an empty body. A dry run also starts the fake 
 older than 0.9.17, `fake.LastValueContainerPDP`, which sends a request under `/facts` on with only
 the last value of each query parameter that it repeats, as those releases do;
 `facts_list_of_two_keys` lists through both fakes, and on a live leg through the leg's container,
-which sends on only the last value on the leg `pinned`, as `legLastValue` says. It is an
-approximation that
+which sends on only the last value on the leg `pinned`, as `legLastValue` says. The pull request
+that moves the pin to 0.9.17 or later changes `legLastValue` too, or the `e2e` job fails in
+`facts_list_of_two_keys/last_value`. It is an approximation that
 proves that a scenario's calls and its seed reach a PDP, never how the PDP decides: it knows no
 attributes, conditions, relations or role derivations, lists tenants without attributes, and filters
 the role assignments that it lists by user only. The `test` job runs the dry run on every pull

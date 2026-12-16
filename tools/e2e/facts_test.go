@@ -221,7 +221,9 @@ func (s *suite) factsContainers() []factsContainer {
 // assignments of both too, with List, All, ListDetailed and AllDetailed. One that sends on only
 // the last value, as an older release does, such as the 0.9.16 of the leg pinned, lists those of
 // the second user alone, and each call returns no error: the subtest of such a container asserts
-// that result, a known difference of those releases, and logs it.
+// that result, a known difference of those releases, and logs it. When that subtest fails in a
+// live run, it logs that the leg's container is taken to be such a release, and what to change
+// when the pin has moved past it.
 func factsListOfTwoKeys(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		tenant := s.cfg.prefix.Key("facts-keys-tenant")
@@ -260,6 +262,12 @@ func factsListOfTwoKeys(s *suite) func(t *testing.T) {
 					want = both[1:]
 				}
 				listAssignments(s.ctx(t), t, c, opts, want)
+				if container.lastValue && s.cfg.mode != testhook.DryRun && t.Failed() {
+					t.Log("the PDP container of this leg is taken to send on only the last value " +
+						"of a repeated query parameter, as a release older than 0.9.17 does: if " +
+						"PDP_IMAGE_PINNED_TAG of ci.yml is 0.9.17 or later, make legLastValue " +
+						"return false for the leg")
+				}
 				for _, path := range []string{
 					"/facts/role_assignments", "/facts/role_assignments/detailed",
 				} {

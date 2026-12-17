@@ -1,3 +1,5 @@
+// Deprecated: use github.com/permitio/permit-golang/v2 instead, v1 gets no more fixes.
+// To migrate, see https://github.com/permitio/permit-golang/blob/master/MIGRATION.md.
 module github.com/permitio/permit-golang
 
 go 1.19

@@ -9,10 +9,14 @@ import (
 	"go.uber.org/zap"
 )
 
+// Deprecated: use permit.ElementsService of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-elements-1.
 type Elements struct {
 	permitBaseApi
 }
 
+// Deprecated: v2 has no constructor for it: permit.New of v2 builds permit.ElementsService. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-elements-1.
 func NewElementsApi(client *openapi.APIClient, config *config.PermitConfig) *Elements {
 	return &Elements{
 		permitBaseApi{
@@ -31,6 +35,9 @@ func NewElementsApi(client *openapi.APIClient, config *config.PermitConfig) *Ele
 //	embeddedLoginRequestOutput, err := PermitClient.Api.Elements.LoginAs(ctx, *userLogin)
 //
 // ```
+//
+// Deprecated: use permit.ElementsService.LoginAs of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-elements-1.
 func (e *Elements) LoginAs(ctx context.Context, userLogin models.UserLoginRequestInput) (*models.EmbeddedLoginRequestOutput, error) {
 	err := e.lazyLoadPermitContext(ctx)
 	if err != nil {

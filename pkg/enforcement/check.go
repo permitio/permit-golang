@@ -9,8 +9,13 @@ import (
 	"net/http"
 )
 
+// Deprecated: use a string instead, the Action of permit.CheckRequest of v2. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-checks-9.
 type Action string
 
+// Deprecated: not exposed in v2, whose permit.Client.Check returns the decision as a bool and
+// permit.Client.BulkCheck as a []bool. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-checks-10.
 type CheckResponse struct {
 	Allow  bool                   `json:"allow"`
 	Query  map[string]interface{} `json:"query"`
@@ -18,6 +23,8 @@ type CheckResponse struct {
 	Result bool                   `json:"result"`
 }
 
+// Deprecated: use a permit.CheckRequest struct literal of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-checks-9.
 type CheckRequest struct {
 	User     User              `json:"user"`
 	Action   Action            `json:"action"`
@@ -25,6 +32,8 @@ type CheckRequest struct {
 	Context  map[string]string `json:"context,omitempty"`
 }
 
+// Deprecated: use a permit.CheckRequest struct literal of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-checks-9.
 func NewCheckRequest(user User, action Action, resource Resource, context map[string]string) *CheckRequest {
 	return &CheckRequest{
 		User:     user,
@@ -89,6 +98,8 @@ func (e *PermitEnforcer) parseResponse(res *http.Response) (*CheckResponse, erro
 	return &result, nil
 }
 
+// Deprecated: use permit.Client.Check of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-checks-1.
 func (e *PermitEnforcer) Check(user User, action Action, resource Resource, additionalContext ...map[string]string) (bool, error) {
 	reqAuthValue := "Bearer " + e.config.GetToken()
 

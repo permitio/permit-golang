@@ -18,10 +18,14 @@ type allowBulkResponse struct {
 	Allow *[]CheckResponse `json:"allow"`
 }
 
+// Deprecated: use permit.Client.BulkCheck of v2 instead, with a []permit.CheckRequest literal. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-checks-2.
 func NewBulkCheckRequest(requests ...CheckRequest) []CheckRequest {
 	return requests
 }
 
+// Deprecated: use permit.Client.BulkCheck of v2 instead, with a []permit.CheckRequest literal. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-checks-2.
 func NewBulkCheckRequestParameterized(user []User, action []Action, resource []Resource, context []map[string]string) ([]CheckRequest, error) {
 	if len(user) != len(action) || len(user) != len(resource) || len(user) != len(context) {
 		return nil, fmt.Errorf("user, action, resource and context must have the same length")
@@ -99,6 +103,8 @@ func (e *PermitEnforcer) parseBulkResponse(res *http.Response) ([]CheckResponse,
 	return result, nil
 }
 
+// Deprecated: use permit.Client.BulkCheck of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-checks-2.
 func (e *PermitEnforcer) BulkCheck(requests ...CheckRequest) ([]bool, error) {
 	tenantRequestsMap := make(map[string][]CheckRequest)
 	requestsOrder := make(map[string]map[int]int)
@@ -179,6 +185,8 @@ func (e *PermitEnforcer) bulkCheck(requests ...CheckRequest) ([]bool, error) {
 	return allowResults, nil
 }
 
+// Deprecated: use permit.FilterObjects of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-checks-3.
 func (e *PermitEnforcer) FilterObjects(user User, action Action, context map[string]string, resources ...ResourceI) ([]ResourceI, error) {
 	requests := make([]CheckRequest, len(resources))
 	for i, resource := range resources {

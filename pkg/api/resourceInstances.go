@@ -13,10 +13,15 @@ import (
 	"go.uber.org/zap"
 )
 
+// Deprecated: use permit.ResourceInstancesService of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-instances-1.
 type ResourceInstances struct {
 	PermitBaseFactsApi
 }
 
+// Deprecated: v2 has no constructor for it: permit.New of v2 builds
+// permit.ResourceInstancesService. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-instances-1.
 func NewResourceInstancesApi(client *openapi.APIClient, config *config.PermitConfig) *ResourceInstances {
 	return &ResourceInstances{
 		PermitBaseFactsApi{
@@ -34,10 +39,15 @@ func NewResourceInstancesApi(client *openapi.APIClient, config *config.PermitCon
 // Parameters:
 //   - timeout: Optional duration to wait for synchronization.
 //   - options: Additional configuration options for facts synchronization
+//
+// Deprecated: use permit.ResourceInstancesService.WaitForSync of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-instances-8.
 func (r *ResourceInstances) WaitForSync(timeout *time.Duration, options WaitForSyncOptions) *ResourceInstances {
 	return NewResourceInstancesApi(r.PermitBaseFactsApi.WaitForSync(timeout, options).client, r.config)
 }
 
+// Deprecated: use permit.ResourceInstancesService.Create of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-instances-5.
 func (r *ResourceInstances) Create(
 	ctx context.Context,
 	resourceInstanceCreate models.ResourceInstanceCreate,
@@ -71,6 +81,8 @@ func (r *ResourceInstances) Create(
 	return created, nil
 }
 
+// Deprecated: use permit.ResourceInstancesService.Delete of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-instances-7.
 func (r *ResourceInstances) Delete(
 	ctx context.Context,
 	instanceId string,
@@ -98,6 +110,8 @@ func (r *ResourceInstances) Delete(
 	return nil
 }
 
+// Deprecated: use permit.ResourceInstancesService.Get of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-instances-4.
 func (r *ResourceInstances) Get(
 	ctx context.Context,
 	instanceId string,
@@ -125,6 +139,8 @@ func (r *ResourceInstances) Get(
 	return retrieved, nil
 }
 
+// Deprecated: use permit.ResourceInstancesService.List of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-instances-2.
 func (r *ResourceInstances) List(
 	ctx context.Context,
 	page int,
@@ -136,6 +152,8 @@ func (r *ResourceInstances) List(
 	return r.list(ctx, page, perPage, tenantFilter, resourceFilter, keyFilter, false)
 }
 
+// Deprecated: use permit.ResourceInstancesService.ListDetailed of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-instances-3.
 func (r *ResourceInstances) ListDetailed(
 	ctx context.Context,
 	page int,
@@ -203,6 +221,8 @@ func (r *ResourceInstances) list(ctx context.Context,
 	return &relTuples, nil
 }
 
+// Deprecated: use permit.ResourceInstancesService.Update of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-instances-6.
 func (r *ResourceInstances) Update(
 	ctx context.Context,
 	instanceId string,

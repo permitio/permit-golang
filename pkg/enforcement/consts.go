@@ -3,9 +3,16 @@ package enforcement
 import "strings"
 
 const (
-	DefaultTenant  = "default"
+	// Deprecated: use permit.WithDefaultTenant of v2 instead. See
+	// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-checks-26.
+	DefaultTenant = "default"
+	// Deprecated: v2 has no constant for it: the default of permit.WithTimeout of v2 is 30 seconds.
+	// See https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-checks-12.
 	DefaultTimeout = 30
-	AllowKey       = "allow"
+	// Deprecated: not exposed in v2, whose permit.Client.Check returns the decision as a bool and
+	// permit.Client.BulkCheck as a []bool. See
+	// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-checks-10.
+	AllowKey = "allow"
 )
 
 const (

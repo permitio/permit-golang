@@ -13,10 +13,14 @@ import (
 	"go.uber.org/zap"
 )
 
+// Deprecated: use permit.TenantsService of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-tenants-1.
 type Tenants struct {
 	PermitBaseFactsApi
 }
 
+// Deprecated: v2 has no constructor for it: permit.New of v2 builds permit.TenantsService. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-tenants-1.
 func NewTenantsApi(client *openapi.APIClient, config *config.PermitConfig) *Tenants {
 	return &Tenants{
 		PermitBaseFactsApi{
@@ -34,6 +38,9 @@ func NewTenantsApi(client *openapi.APIClient, config *config.PermitConfig) *Tena
 // Parameters:
 //   - timeout: Optional duration to wait for synchronization.
 //   - options: Additional configuration options for facts synchronization
+//
+// Deprecated: use permit.TenantsService.WaitForSync of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-tenants-7.
 func (t *Tenants) WaitForSync(timeout *time.Duration, options WaitForSyncOptions) *Tenants {
 	return NewTenantsApi(t.PermitBaseFactsApi.WaitForSync(timeout, options).client, t.config)
 }
@@ -41,6 +48,9 @@ func (t *Tenants) WaitForSync(timeout *time.Duration, options WaitForSyncOptions
 // List all tenants under the context's environment.
 // Usage Example:
 // `tenants, err := PermitClient.Api.Tenants.List(ctx, 1, 10)`
+//
+// Deprecated: use permit.TenantsService.List of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-tenants-3.
 func (t *Tenants) List(ctx context.Context, page int, perPage int) ([]models.TenantRead, error) {
 	perPageLimit := int32(DefaultPerPageLimit)
 	if !isPaginationInLimit(int32(page), int32(perPage), perPageLimit) {
@@ -66,6 +76,10 @@ func (t *Tenants) List(ctx context.Context, page int, perPage int) ([]models.Ten
 // Usage Example:
 //
 //	`tenants, err := PermitClient.Api.Tenants.ListByAttributes(ctx, map[string]interface{}{"key": "value"}, 1, 10)`
+//
+// Deprecated: use permit.TenantsService.List of v2 instead, with Attributes of
+// permit.TenantsListOptions. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-tenants-3.
 func (t *Tenants) ListByAttributes(ctx context.Context, attributes map[string]interface{}, page int, perPage int) ([]models.TenantRead, error) {
 	perPageLimit := int32(DefaultPerPageLimit)
 	if !isPaginationInLimit(int32(page), int32(perPage), perPageLimit) {
@@ -91,6 +105,9 @@ func (t *Tenants) ListByAttributes(ctx context.Context, attributes map[string]in
 // Get a tenant under the context's environment - by a given tenant key.
 // Usage Example:
 // `tenant, err := PermitClient.Api.Tenants.Get(ctx, "tenant-key")`
+//
+// Deprecated: use permit.TenantsService.Get of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-tenants-2.
 func (t *Tenants) Get(ctx context.Context, tenantKey string) (*models.TenantRead, error) {
 	err := t.lazyLoadPermitContext(ctx)
 	if err != nil {
@@ -110,6 +127,9 @@ func (t *Tenants) Get(ctx context.Context, tenantKey string) (*models.TenantRead
 // GetByKey gets a tenant under the context's environment - by a given tenant key.
 // Usage Example:
 // `tenant, err := PermitClient.Api.Tenants.GetByKey(ctx, "tenant-key")`
+//
+// Deprecated: use permit.TenantsService.Get of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-tenants-2.
 func (t *Tenants) GetByKey(ctx context.Context, tenantKey string) (*models.TenantRead, error) {
 	return t.Get(ctx, tenantKey)
 }
@@ -117,6 +137,9 @@ func (t *Tenants) GetByKey(ctx context.Context, tenantKey string) (*models.Tenan
 // GetById gets a tenant under the context's environment - by a given tenant id.
 // Usage Example:
 // `tenant, err := PermitClient.Api.Tenants.GetById(ctx, uuid.New())`
+//
+// Deprecated: use permit.TenantsService.Get of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-tenants-2.
 func (t *Tenants) GetById(ctx context.Context, tenantId uuid.UUID) (*models.TenantRead, error) {
 	return t.Get(ctx, tenantId.String())
 }
@@ -129,6 +152,9 @@ func (t *Tenants) GetById(ctx context.Context, tenantId uuid.UUID) (*models.Tena
 //	tenant, err := PermitClient.Api.Tenants.Create(ctx, *tenantCreate)
 //
 // ```
+//
+// Deprecated: use permit.TenantsService.Create of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-tenants-4.
 func (t *Tenants) Create(ctx context.Context, tenantCreate models.TenantCreate) (*models.TenantRead, error) {
 	err := t.lazyLoadPermitContext(ctx)
 	if err != nil {
@@ -162,6 +188,9 @@ func (t *Tenants) Create(ctx context.Context, tenantCreate models.TenantCreate) 
 //	tenant, err := PermitClient.Api.Tenants.Update(ctx, "tenant-key", *tenantUpdate)
 //
 // ```
+//
+// Deprecated: use permit.TenantsService.Update of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-tenants-5.
 func (t *Tenants) Update(ctx context.Context, tenantKey string, tenantUpdate models.TenantUpdate) (*models.TenantRead, error) {
 	err := t.lazyLoadPermitContext(ctx)
 	if err != nil {
@@ -180,6 +209,9 @@ func (t *Tenants) Update(ctx context.Context, tenantKey string, tenantUpdate mod
 // Delete a tenant under the context's environment.
 // Usage Example:
 // `err := PermitClient.Api.Tenants.Delete(ctx, "tenant-key")`
+//
+// Deprecated: use permit.TenantsService.Delete of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-tenants-6.
 func (t *Tenants) Delete(ctx context.Context, tenantKey string) error {
 	err := t.lazyLoadPermitContext(ctx)
 	if err != nil {
@@ -198,6 +230,9 @@ func (t *Tenants) Delete(ctx context.Context, tenantKey string) error {
 // ListTenantUsers lists all users within a specific tenant under the context's environment.
 // Usage Example:
 // `users, err := PermitClient.Api.Tenants.ListTenantUsers(ctx, "tenant-key", 1, 10)`
+//
+// Deprecated: use permit.TenantsService.ListUsers of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-tenants-8.
 func (t *Tenants) ListTenantUsers(ctx context.Context, tenantKey string, page int, perPage int) ([]models.UserRead, error) {
 	perPageLimit := int32(DefaultPerPageLimit)
 	if !isPaginationInLimit(int32(page), int32(perPage), perPageLimit) {

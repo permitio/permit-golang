@@ -11,10 +11,15 @@ import (
 	"go.uber.org/zap"
 )
 
+// Deprecated: use permit.ResourceAttributesService of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-attributes-1.
 type ResourceAttributes struct {
 	permitBaseApi
 }
 
+// Deprecated: v2 has no constructor for it: permit.New of v2 builds
+// permit.ResourceAttributesService. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-attributes-1.
 func NewResourceAttributesApi(client *openapi.APIClient, config *config.PermitConfig) *ResourceAttributes {
 	return &ResourceAttributes{
 		permitBaseApi{
@@ -29,6 +34,9 @@ func NewResourceAttributesApi(client *openapi.APIClient, config *config.PermitCo
 // Usage Example:
 //
 //	`resourceAttributes, err := PermitClient.Api.ResourceAttributes.List(ctx, "resource-key", 1, 10)`
+//
+// Deprecated: use permit.ResourceAttributesService.List of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-attributes-3.
 func (a *ResourceAttributes) List(ctx context.Context, resourceKey string, page int, perPage int) ([]models.ResourceAttributeRead, error) {
 	perPageLimit := int32(DefaultPerPageLimit)
 	if !isPaginationInLimit(int32(page), int32(perPage), perPageLimit) {
@@ -53,6 +61,9 @@ func (a *ResourceAttributes) List(ctx context.Context, resourceKey string, page 
 // Usage Example:
 //
 //	`resourceAttribute, err := PermitClient.Api.ResourceAttributes.Get(ctx, "resource-key", "attribute-key")`
+//
+// Deprecated: use permit.ResourceAttributesService.Get of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-attributes-2.
 func (a *ResourceAttributes) Get(ctx context.Context, resourceKey string, attributeKey string) (*models.ResourceAttributeRead, error) {
 	err := a.lazyLoadPermitContext(ctx)
 	if err != nil {
@@ -71,6 +82,9 @@ func (a *ResourceAttributes) Get(ctx context.Context, resourceKey string, attrib
 // Usage Example:
 //
 //	`resourceAttribute, err := PermitClient.Api.ResourceAttributes.GetByKey(ctx, "resource-key", "attribute-key")`
+//
+// Deprecated: use permit.ResourceAttributesService.Get of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-attributes-2.
 func (a *ResourceAttributes) GetByKey(ctx context.Context, resourceKey string, attributeKey string) (*models.ResourceAttributeRead, error) {
 	return a.Get(ctx, resourceKey, attributeKey)
 }
@@ -79,6 +93,9 @@ func (a *ResourceAttributes) GetByKey(ctx context.Context, resourceKey string, a
 // Usage Example:
 //
 //	`resourceAttribute, err := PermitClient.Api.ResourceAttributes.GetById(ctx, uuid.New(), uuid.New())`
+//
+// Deprecated: use permit.ResourceAttributesService.Get of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-attributes-2.
 func (a *ResourceAttributes) GetById(ctx context.Context, resourceKey uuid.UUID, attributeKey uuid.UUID) (*models.ResourceAttributeRead, error) {
 	return a.Get(ctx, resourceKey.String(), attributeKey.String())
 }
@@ -91,6 +108,9 @@ func (a *ResourceAttributes) GetById(ctx context.Context, resourceKey uuid.UUID,
 //	resourceAttribute, err := PermitClient.Api.ResourceAttributes.Create(ctx, "resource-key", *resourceAttributeCreate)
 //
 // ```
+//
+// Deprecated: use permit.ResourceAttributesService.Create of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-attributes-4.
 func (a *ResourceAttributes) Create(ctx context.Context, resourceKey string, resourceAttributeCreate models.ResourceAttributeCreate) (*models.ResourceAttributeRead, error) {
 	err := a.lazyLoadPermitContext(ctx)
 	if err != nil {
@@ -114,6 +134,9 @@ func (a *ResourceAttributes) Create(ctx context.Context, resourceKey string, res
 //	resourceAttribute, err := PermitClient.Api.ResourceAttributes.Update(ctx, "resource-key", "attribute-key", *resourceAttributeUpdate)
 //
 // ```
+//
+// Deprecated: use permit.ResourceAttributesService.Update of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-attributes-5.
 func (a *ResourceAttributes) Update(ctx context.Context, resourceKey string, attributeKey string, resourceAttributeUpdate models.ResourceAttributeUpdate) (*models.ResourceAttributeRead, error) {
 	err := a.lazyLoadPermitContext(ctx)
 	if err != nil {
@@ -132,6 +155,9 @@ func (a *ResourceAttributes) Update(ctx context.Context, resourceKey string, att
 // Usage Example:
 //
 //	`err := PermitClient.Api.ResourceAttributes.Delete(ctx, "resource-key", "attribute-key")`
+//
+// Deprecated: use permit.ResourceAttributesService.Delete of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-attributes-6.
 func (a *ResourceAttributes) Delete(ctx context.Context, resourceKey string, attributeKey string) error {
 	err := a.lazyLoadPermitContext(ctx)
 	if err != nil {

@@ -2,6 +2,9 @@ package api
 
 import "strings"
 
+// Deprecated: v2 has no limit of its own: give the number of items on a page to PerPage of
+// permit.ListOptions of v2. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-lists-1.
 const DefaultPerPageLimit = 100
 
 func isPaginationInLimit(page int32, perPage int32, perPageLimit int32) bool {

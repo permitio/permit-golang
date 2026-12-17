@@ -11,10 +11,14 @@ import (
 	"go.uber.org/zap"
 )
 
+// Deprecated: use permit.RolesService of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-roles-1.
 type Roles struct {
 	permitBaseApi
 }
 
+// Deprecated: v2 has no constructor for it: permit.New of v2 builds permit.RolesService. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-roles-1.
 func NewRolesApi(client *openapi.APIClient, config *config.PermitConfig) *Roles {
 	return &Roles{
 		permitBaseApi{
@@ -25,6 +29,8 @@ func NewRolesApi(client *openapi.APIClient, config *config.PermitConfig) *Roles 
 	}
 }
 
+// Deprecated: use models.RoleRead of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-roles-2.
 type RoleRead struct {
 	models.RoleRead
 }
@@ -32,6 +38,9 @@ type RoleRead struct {
 // List all roles in the current environment.
 // Usage Example:
 // `roles, err := PermitClient.Api.Roles.List(ctx,1, 10)`
+//
+// Deprecated: use permit.RolesService.List of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-roles-4.
 func (r *Roles) List(ctx context.Context, page int, perPage int) ([]models.RoleRead, error) {
 	perPageLimit := int32(DefaultPerPageLimit)
 	if !isPaginationInLimit(int32(page), int32(perPage), perPageLimit) {
@@ -57,6 +66,10 @@ func (r *Roles) List(ctx context.Context, page int, perPage int) ([]models.RoleR
 // Usage Example:
 //
 //	`roles, err := PermitClient.Api.Roles.ListByAttributes(ctx, 1, 10, map[string]interface{}{"attribute": "xyz"})`
+//
+// Deprecated: use permit.RolesService.List of v2 instead, with Attributes of
+// permit.RolesListOptions. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-roles-4.
 func (r *Roles) ListByAttributes(ctx context.Context, page int, perPage int, attributesFilter map[string]interface{}) ([]models.RoleRead, error) {
 	perPageLimit := int32(DefaultPerPageLimit)
 	if !isPaginationInLimit(int32(page), int32(perPage), perPageLimit) {
@@ -81,6 +94,9 @@ func (r *Roles) ListByAttributes(ctx context.Context, page int, perPage int, att
 // Get a role by key.
 // Usage Example:
 // `role, err := PermitClient.Api.Roles.Get(ctx, "role-key")`
+//
+// Deprecated: use permit.RolesService.Get of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-roles-3.
 func (r *Roles) Get(ctx context.Context, roleKey string) (*models.RoleRead, error) {
 	err := r.lazyLoadPermitContext(ctx)
 	if err != nil {
@@ -100,6 +116,9 @@ func (r *Roles) Get(ctx context.Context, roleKey string) (*models.RoleRead, erro
 // GetByKey get a role by key.
 // Usage Example:
 // `role, err := PermitClient.Api.Roles.GetByKey(ctx, "role-key")`
+//
+// Deprecated: use permit.RolesService.Get of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-roles-3.
 func (r *Roles) GetByKey(ctx context.Context, roleKey string) (*models.RoleRead, error) {
 	return r.Get(ctx, roleKey)
 }
@@ -107,6 +126,9 @@ func (r *Roles) GetByKey(ctx context.Context, roleKey string) (*models.RoleRead,
 // GetById get a role by id.
 // Usage Example:
 // `role, err := PermitClient.Api.Roles.GetById(ctx, uuid.New())`
+//
+// Deprecated: use permit.RolesService.Get of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-roles-3.
 func (r *Roles) GetById(ctx context.Context, roleKey uuid.UUID) (*models.RoleRead, error) {
 	return r.Get(ctx, roleKey.String())
 }
@@ -119,6 +141,9 @@ func (r *Roles) GetById(ctx context.Context, roleKey uuid.UUID) (*models.RoleRea
 //	role, err := PermitClient.Api.Roles.Create(ctx, *roleCreate)
 //
 // ```
+//
+// Deprecated: use permit.RolesService.Create of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-roles-5.
 func (r *Roles) Create(ctx context.Context, roleCreate models.RoleCreate) (*models.RoleRead, error) {
 	err := r.lazyLoadPermitContext(ctx)
 	if err != nil {
@@ -151,6 +176,9 @@ func (r *Roles) Create(ctx context.Context, roleCreate models.RoleCreate) (*mode
 //	role, err := PermitClient.Api.Roles.Update(ctx, "role-key", *roleUpdate)
 //
 // ```
+//
+// Deprecated: use permit.RolesService.Update of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-roles-6.
 func (r *Roles) Update(ctx context.Context, roleKey string, roleUpdate models.RoleUpdate) (*models.RoleRead, error) {
 	err := r.lazyLoadPermitContext(ctx)
 	if err != nil {
@@ -169,6 +197,9 @@ func (r *Roles) Update(ctx context.Context, roleKey string, roleUpdate models.Ro
 // Delete a role.
 // Usage Example:
 // `err := PermitClient.Api.Roles.Delete(ctx, "role-key")`
+//
+// Deprecated: use permit.RolesService.Delete of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-roles-7.
 func (r *Roles) Delete(ctx context.Context, roleKey string) error {
 	err := r.lazyLoadPermitContext(ctx)
 	if err != nil {
@@ -189,6 +220,9 @@ func (r *Roles) Delete(ctx context.Context, roleKey string) error {
 // Each permission can be either a resource-action key, or {resource_key}:{action_key}, i.e: the "document:read".
 // Usage Example:
 // `err := PermitClient.Api.Roles.AssignPermissions(ctx, "role-key", []string{"document:read", "document:write"})`
+//
+// Deprecated: use permit.RolesService.AssignPermissions of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-roles-8.
 func (r *Roles) AssignPermissions(ctx context.Context, roleKey string, permissions []string) error {
 	err := r.lazyLoadPermitContext(ctx)
 	if err != nil {
@@ -210,6 +244,9 @@ func (r *Roles) AssignPermissions(ctx context.Context, roleKey string, permissio
 // Each permission can be either a resource-action key, or {resource_key}:{action_key}, i.e: the "document:read".
 // Usage Example:
 // `err := PermitClient.Api.Roles.RemovePermissions(ctx, "role-key", []string{"document:read", "document:write"})`
+//
+// Deprecated: use permit.RolesService.RemovePermissions of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-roles-9.
 func (r *Roles) RemovePermissions(ctx context.Context, roleKey string, permissions []string) error {
 	err := r.lazyLoadPermitContext(ctx)
 	if err != nil {
@@ -226,6 +263,8 @@ func (r *Roles) RemovePermissions(ctx context.Context, roleKey string, permissio
 	return nil
 }
 
+// Deprecated: use permit.RoleAssignmentsService.BulkAssign of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-role-assignments-9.
 func (r *Roles) BulkAssignRole(ctx context.Context, assignments []models.RoleAssignmentCreate) (*models.BulkRoleAssignmentReport, error) {
 	err := r.lazyLoadPermitContext(ctx)
 	if err != nil {
@@ -246,6 +285,8 @@ func (r *Roles) BulkAssignRole(ctx context.Context, assignments []models.RoleAss
 	return report, nil
 }
 
+// Deprecated: use permit.RoleAssignmentsService.BulkUnassign of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-role-assignments-10.
 func (r *Roles) BulkUnAssignRole(ctx context.Context, unassignments []models.RoleAssignmentRemove) (*models.BulkRoleUnAssignmentReport, error) {
 	err := r.lazyLoadPermitContext(ctx)
 	if err != nil {
@@ -272,6 +313,9 @@ func (r *Roles) BulkUnAssignRole(ctx context.Context, unassignments []models.Rol
 // We can say the role extends the parent role or inherits from the parent role.
 // Usage Example:
 // `err := PermitClient.Api.Roles.AddParentRole(ctx, "role-key", "parent-role-key")`
+//
+// Deprecated: replaced by permit.RolesService.Update of v2, with the parents of the role in
+// Extends. See https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-roles-10.
 func (r *Roles) AddParentRole(ctx context.Context, roleKey string, parentRoleKey string) error {
 	err := r.lazyLoadPermitContext(ctx)
 	if err != nil {
@@ -290,6 +334,9 @@ func (r *Roles) AddParentRole(ctx context.Context, roleKey string, parentRoleKey
 // RemoveParentRole remove a parent role from a role, by role key and parent role key.
 // Usage Example:
 // `err := PermitClient.Api.Roles.RemoveParentRole(ctx, "role-key", "parent-role-key")`
+//
+// Deprecated: replaced by permit.RolesService.Update of v2, with the parents of the role in
+// Extends. See https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-roles-10.
 func (r *Roles) RemoveParentRole(ctx context.Context, roleKey string, parentRoleKey string) error {
 	err := r.lazyLoadPermitContext(ctx)
 	if err != nil {

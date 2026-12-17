@@ -7,16 +7,22 @@ import (
 	"net/http"
 )
 
+// Deprecated: use permit.Client of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-checks-4.
 type PermitBaseEnforcer struct {
 	config *config.PermitConfig
 	logger *zap.Logger
 	client *http.Client
 }
 
+// Deprecated: use permit.Client of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-checks-4.
 type PermitEnforcer struct {
 	PermitBaseEnforcer
 }
 
+// Deprecated: use permit.Client of v2 instead, which permit.New of v2 builds. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-checks-4.
 func NewPermitEnforcerClient(config *config.PermitConfig) *PermitEnforcer {
 	if config.Logger == nil {
 		config.Logger = zap.NewNop()

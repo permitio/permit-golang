@@ -11,10 +11,14 @@ import (
 	"go.uber.org/zap"
 )
 
+// Deprecated: use permit.ResourcesService of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resources-1.
 type Resources struct {
 	permitBaseApi
 }
 
+// Deprecated: v2 has no constructor for it: permit.New of v2 builds permit.ResourcesService. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resources-1.
 func NewResourcesApi(client *openapi.APIClient, config *config.PermitConfig) *Resources {
 	return &Resources{
 		permitBaseApi{
@@ -29,6 +33,9 @@ func NewResourcesApi(client *openapi.APIClient, config *config.PermitConfig) *Re
 // Usage Example:
 //
 //	`resources, err := PermitClient.Api.Resources.List(ctx, 1, 10)`
+//
+// Deprecated: use permit.ResourcesService.List of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resources-3.
 func (r *Resources) List(ctx context.Context, page int, perPage int) ([]models.ResourceRead, error) {
 	perPageLimit := int32(DefaultPerPageLimit)
 	if !isPaginationInLimit(int32(page), int32(perPage), perPageLimit) {
@@ -54,6 +61,10 @@ func (r *Resources) List(ctx context.Context, page int, perPage int) ([]models.R
 // Usage Example:
 //
 //	`resources, err := PermitClient.Api.Resources.Search(ctx, 1, 10, "document")`
+//
+// Deprecated: use permit.ResourcesService.List of v2 instead, with Search of
+// permit.ResourcesListOptions. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resources-4.
 func (r *Resources) Search(ctx context.Context, page int, perPage int, query string) ([]models.ResourceRead, error) {
 	perPageLimit := int32(DefaultPerPageLimit)
 
@@ -90,6 +101,9 @@ func (r *Resources) Search(ctx context.Context, page int, perPage int, query str
 // Usage Example:
 //
 //	`resource, err := PermitClient.Api.Resources.Get(ctx, "my-resource")`
+//
+// Deprecated: use permit.ResourcesService.Get of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resources-2.
 func (r *Resources) Get(ctx context.Context, resourceKey string) (*models.ResourceRead, error) {
 	err := r.lazyLoadPermitContext(ctx)
 	if err != nil {
@@ -109,6 +123,9 @@ func (r *Resources) Get(ctx context.Context, resourceKey string) (*models.Resour
 // Usage Example:
 //
 //	`resource, err := PermitClient.Api.Resources.GetByKey(ctx, "my-resource")`
+//
+// Deprecated: use permit.ResourcesService.Get of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resources-2.
 func (r *Resources) GetByKey(ctx context.Context, resourceKey string) (*models.ResourceRead, error) {
 	return r.Get(ctx, resourceKey)
 }
@@ -117,6 +134,9 @@ func (r *Resources) GetByKey(ctx context.Context, resourceKey string) (*models.R
 // Usage Example:
 //
 //	`resource, err := PermitClient.Api.Resources.GetById(ctx, uuid.New())`
+//
+// Deprecated: use permit.ResourcesService.Get of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resources-2.
 func (r *Resources) GetById(ctx context.Context, resourceId uuid.UUID) (*models.ResourceRead, error) {
 	return r.Get(ctx, resourceId.String())
 }
@@ -129,6 +149,9 @@ func (r *Resources) GetById(ctx context.Context, resourceId uuid.UUID) (*models.
 //	resource, err := PermitClient.Api.Resources.Create(ctx, *resourceCreate)
 //
 // ```
+//
+// Deprecated: use permit.ResourcesService.Create of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resources-5.
 func (r *Resources) Create(ctx context.Context, resourceCreate models.ResourceCreate) (*models.ResourceRead, error) {
 	err := r.lazyLoadPermitContext(ctx)
 	if err != nil {
@@ -153,6 +176,9 @@ func (r *Resources) Create(ctx context.Context, resourceCreate models.ResourceCr
 //	resource, err := PermitClient.Api.Resources.Update(ctx, "my-resource", *resourceUpdate)
 //
 // ```
+//
+// Deprecated: use permit.ResourcesService.Update of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resources-7.
 func (r *Resources) Update(ctx context.Context, resourceKey string, resourceUpdate models.ResourceUpdate) (*models.ResourceRead, error) {
 	err := r.lazyLoadPermitContext(ctx)
 	if err != nil {
@@ -172,6 +198,9 @@ func (r *Resources) Update(ctx context.Context, resourceKey string, resourceUpda
 // Usage Example:
 //
 //	`err := PermitClient.Api.Resources.Delete(ctx, "my-resource")`
+//
+// Deprecated: use permit.ResourcesService.Delete of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resources-8.
 func (r *Resources) Delete(ctx context.Context, resourceKey string) error {
 	err := r.lazyLoadPermitContext(ctx)
 	if err != nil {

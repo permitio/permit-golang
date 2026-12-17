@@ -30,6 +30,10 @@ func (c contextKey) String() string {
 var (
 	// ContextOAuth2 is no longer read by the client: a value stored under it is ignored.
 	// Use ContextAccessToken, or set the Authorization header with AddDefaultHeader.
+	//
+	// Deprecated: not exposed in v2, which has no generated client: give the API key to
+	// permit.WithAPIKey of v2. See
+	// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-client-6.
 	ContextOAuth2 = contextKey("token")
 
 	// ContextBasicAuth takes BasicAuth as authentication for the request.

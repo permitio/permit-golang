@@ -26,11 +26,17 @@ func (a *permitBaseApi) logGeneratedClientError(message string, err error) {
 	a.logger.Error(message, zap.String("error", redact.Text(err.Error(), a.config.GetToken())))
 }
 
+// Deprecated: not exposed in v2: each service of the facts API has a WaitForSync method of its own,
+// such as permit.TenantsService.WaitForSync. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-facts-6.
 type PermitBaseFactsApi struct {
 	permitBaseApi
 }
 
 // WaitForSyncOptions contains options for configuring facts synchronization behavior
+//
+// Deprecated: use permit.SyncOption of v2 instead, which permit.WithSyncPolicy returns. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-facts-3.
 type WaitForSyncOptions struct {
 	// Policy specifies what to do when timeout is reached ("ignore" or "fail")
 	// When "ignore" is specified, the request will continue processing even if facts sync times out.
@@ -38,11 +44,20 @@ type WaitForSyncOptions struct {
 	Policy config.FactsSyncTimeoutPolicy
 }
 
+// Deprecated: not exposed in v2: each service of the facts API has a WaitForSync method of its own,
+// such as permit.TenantsService.WaitForSync. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-facts-6.
 type IPermitBaseFactsApi interface {
 	lazyLoadPermitContext(ctx context.Context, methodApiLevelArg ...config.APIKeyLevel) error
+	// Deprecated: not exposed in v2: each service of the facts API has a WaitForSync method of its
+	// own, such as permit.TenantsService.WaitForSync. See
+	// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-facts-6.
 	WaitForSync(timeout *time.Duration, options WaitForSyncOptions) *PermitBaseFactsApi
 }
 
+// Deprecated: not exposed in v2, which declares no interface for its client: declare an interface
+// in your own code with the methods you call. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-client-10.
 type IPermitBaseApi interface {
 	lazyLoadPermitContext(ctx context.Context, methodApiLevelArg ...config.APIKeyLevel) error
 }
@@ -52,6 +67,10 @@ type IPermitBaseApi interface {
 // Parameters:
 //   - timeout: Required duration to wait for synchronization
 //   - options: Additional configuration options for facts synchronization
+//
+// Deprecated: not exposed in v2: each service of the facts API has a WaitForSync method of its own,
+// such as permit.TenantsService.WaitForSync. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-facts-6.
 func (a *PermitBaseFactsApi) WaitForSync(timeout *time.Duration, options WaitForSyncOptions) *PermitBaseFactsApi {
 	if a.config.GetProxyFactsViaPDP() {
 		stringTimeout := ""
@@ -122,6 +141,8 @@ func (a *permitBaseApi) lazyLoadPermitContext(ctx context.Context, methodApiLeve
 	return nil
 }
 
+// Deprecated: use permit.Client of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-client-9.
 type PermitApiClient struct {
 	config               *config.PermitConfig
 	logger               *zap.Logger
@@ -150,6 +171,9 @@ type PermitApiClient struct {
 // after permit.New and before other calls, with an organization or a project API key. It does
 // not return an error: when it fails, it logs the error and clears the project and environment
 // that an earlier call set.
+//
+// Deprecated: use permit.WithScope of v2 instead, or permit.Client.WithScope for another scope of a
+// built client. See https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-scope-1.
 func (p *PermitApiClient) SetContext(ctx context.Context, project string, environment string) {
 	permitContext, err := config.PermitContextFactory(ctx, p.client, project, environment, true)
 	if err != nil {
@@ -159,6 +183,9 @@ func (p *PermitApiClient) SetContext(ctx context.Context, project string, enviro
 	p.config.Context = permitContext
 }
 
+// Deprecated: not exposed in v2, which has no generated client: permit.New of v2 builds what the
+// client needs from its options. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-client-11.
 func NewClientConfig(config *config.PermitConfig) *openapi.Configuration {
 	clientConfig := openapi.NewConfiguration()
 	clientConfig.Host = getHostFromUrl(config.GetApiUrl())
@@ -168,6 +195,9 @@ func NewClientConfig(config *config.PermitConfig) *openapi.Configuration {
 	return clientConfig
 }
 
+// Deprecated: not exposed in v2, which has no generated client: permit.WithFactsViaPDP of v2 sends
+// the facts to the PDP container. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-facts-6.
 func NewFactsClientConfig(config *config.PermitConfig) *openapi.Configuration {
 	clientConfig := openapi.NewConfiguration()
 
@@ -192,6 +222,8 @@ func NewFactsClientConfig(config *config.PermitConfig) *openapi.Configuration {
 	return clientConfig
 }
 
+// Deprecated: use permit.New of v2 instead, which builds permit.Client. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-client-9.
 func NewPermitApiClient(config *config.PermitConfig) *PermitApiClient {
 	if config.Logger == nil {
 		config.Logger = zap.NewNop()
@@ -224,6 +256,9 @@ func NewPermitApiClient(config *config.PermitConfig) *PermitApiClient {
 	}
 }
 
+// Deprecated: not exposed in v2: each service of the facts API has a WaitForSync method of its own,
+// such as permit.TenantsService.WaitForSync. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-facts-6.
 func NewPermitBaseFactsApi(client *openapi.APIClient, config *config.PermitConfig) *PermitBaseFactsApi {
 	return &PermitBaseFactsApi{
 		permitBaseApi: permitBaseApi{

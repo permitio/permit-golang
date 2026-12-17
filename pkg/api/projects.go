@@ -13,10 +13,15 @@ import (
 
 // Projects manages the projects of the API key's organization. Its methods need no project or
 // environment in the client's context, so they work without SetContext.
+//
+// Deprecated: use permit.ProjectsService of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-projects-1.
 type Projects struct {
 	permitBaseApi
 }
 
+// Deprecated: v2 has no constructor for it: permit.New of v2 builds permit.ProjectsService. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-projects-1.
 func NewProjectsApi(client *openapi.APIClient, config *config.PermitConfig) *Projects {
 	return &Projects{
 		permitBaseApi{
@@ -31,6 +36,9 @@ func NewProjectsApi(client *openapi.APIClient, config *config.PermitConfig) *Pro
 // Usage Example:
 //
 //	`projects, err := PermitClient.Api.Projects.List(ctx, 1, 10)`
+//
+// Deprecated: use permit.ProjectsService.List of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-projects-3.
 func (p *Projects) List(ctx context.Context, page int, perPage int) ([]models.ProjectRead, error) {
 	perPageLimit := int32(DefaultPerPageLimit)
 	if !isPaginationInLimit(int32(page), int32(perPage), perPageLimit) {
@@ -57,6 +65,9 @@ func (p *Projects) List(ctx context.Context, page int, perPage int) ([]models.Pr
 // Usage Example:
 //
 //	`project, err := PermitClient.Api.Projects.Get(ctx, "project-key")`
+//
+// Deprecated: use permit.ProjectsService.Get of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-projects-2.
 func (p *Projects) Get(ctx context.Context, projectKey string) (*models.ProjectRead, error) {
 	err := p.lazyLoadPermitContext(ctx, config.OrganizationAPIKeyLevel)
 	if err != nil {
@@ -76,6 +87,9 @@ func (p *Projects) Get(ctx context.Context, projectKey string) (*models.ProjectR
 // Usage Example:
 //
 //	`project, err := PermitClient.Api.Projects.GetByKey(ctx, "project-key")`
+//
+// Deprecated: use permit.ProjectsService.Get of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-projects-2.
 func (p *Projects) GetByKey(ctx context.Context, projectKey string) (*models.ProjectRead, error) {
 	return p.Get(ctx, projectKey)
 }
@@ -84,6 +98,9 @@ func (p *Projects) GetByKey(ctx context.Context, projectKey string) (*models.Pro
 // Usage Example:
 //
 //	`project, err := PermitClient.Api.Projects.GetById(ctx, uuid.New())`
+//
+// Deprecated: use permit.ProjectsService.Get of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-projects-2.
 func (p *Projects) GetById(ctx context.Context, projectId uuid.UUID) (*models.ProjectRead, error) {
 	return p.Get(ctx, projectId.String())
 }
@@ -96,6 +113,9 @@ func (p *Projects) GetById(ctx context.Context, projectId uuid.UUID) (*models.Pr
 //	project, err := PermitClient.Api.Projects.Create(ctx, *projectCreate)
 //
 // ```
+//
+// Deprecated: use permit.ProjectsService.Create of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-projects-4.
 func (p *Projects) Create(ctx context.Context, projectCreate models.ProjectCreate) (*models.ProjectRead, error) {
 	err := p.lazyLoadPermitContext(ctx, config.OrganizationAPIKeyLevel)
 	if err != nil {
@@ -120,6 +140,9 @@ func (p *Projects) Create(ctx context.Context, projectCreate models.ProjectCreat
 //	project, err := PermitClient.Api.Projects.Update(ctx, "project-key", *projectUpdate)
 //
 // ```
+//
+// Deprecated: use permit.ProjectsService.Update of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-projects-5.
 func (p *Projects) Update(ctx context.Context, projectKey string, projectUpdate models.ProjectUpdate) (*models.ProjectRead, error) {
 	err := p.lazyLoadPermitContext(ctx, config.OrganizationAPIKeyLevel)
 	if err != nil {
@@ -138,6 +161,9 @@ func (p *Projects) Update(ctx context.Context, projectKey string, projectUpdate 
 // Delete a project, requires Project level API key, or higher.
 // Usage Example:
 // `err := PermitClient.Api.Projects.Delete(ctx, "project-key")`
+//
+// Deprecated: use permit.ProjectsService.Delete of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-projects-6.
 func (p *Projects) Delete(ctx context.Context, projectKey string) error {
 	err := p.lazyLoadPermitContext(ctx, config.OrganizationAPIKeyLevel)
 	if err != nil {

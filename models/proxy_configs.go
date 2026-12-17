@@ -118,8 +118,8 @@ type MappingRule struct {
 	// Resource is the key of the resource that a matched request acts on.
 	Resource string `json:"resource"`
 
-	// Headers are the headers of the rule, by name, which the PDP container's check of a URL does
-	// not compare. Nil leaves them out of a request, and an empty map that is not nil sends {}.
+	// Headers are the headers of the rule, by name. Do not rely on them to tell two requests
+	// apart. Nil leaves them out of a request, and an empty map that is not nil sends {}.
 	Headers map[string]string `json:"headers,omitzero"`
 
 	// Action is the action that a matched request does on the resource, or empty when the reply
@@ -150,8 +150,8 @@ type MappingRuleUpdate struct {
 	// Resource is the key of the resource that a matched request acts on.
 	Resource string `json:"resource"`
 
-	// Headers are the headers of the rule, by name, which the PDP container's check of a URL does
-	// not compare. Nil leaves them out, and an empty map that is not nil sends {}.
+	// Headers are the headers of the rule, by name. Do not rely on them to tell two requests
+	// apart. Nil leaves them out, and an empty map that is not nil sends {}.
 	Headers map[string]string `json:"headers,omitzero"`
 
 	// Action is the action that a matched request does on the resource. Set it in each rule, as

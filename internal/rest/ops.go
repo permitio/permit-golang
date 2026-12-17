@@ -480,11 +480,11 @@ var defaultOps = []Op{
 	// and the detailed list a paginated object, of at most 100 relationship tuples. The bulk
 	// routes take a JSON object that holds at most 1000 tuples, and the spec gives their replies
 	// no field, so the SDK reads none. A delete, one or in bulk, leaves the tuples deleted, so it
-	// does the same when sent twice. The API accepts the create of one tuple that exists, and
-	// what it answers to a bulk create of tuples that exist is not confirmed; neither create is
-	// Idempotent, so each is sent again only after a 429. A delete names the tuples in its body,
-	// not in its path, so it is not DeleteSelf: a 404 can mean a mistyped key. The SDK never sends
-	// the deprecated query parameters of the list, detailed and include_total_count.
+	// does the same when sent twice. The API accepts the create of tuples that exist, one or in
+	// bulk; neither create is Idempotent all the same, so each is sent again only after a 429. A
+	// delete names the tuples in its body, not in its path, so it is not DeleteSelf: a 404 can
+	// mean a mistyped key. The SDK never sends the deprecated query parameters of the list,
+	// detailed and include_total_count.
 	{
 		ID: "list_relationship_tuples", Method: http.MethodGet,
 		Route: "/v2/facts/{proj_id}/{env_id}/relationship_tuples", Idempotent: true, Facts: true,
@@ -1059,9 +1059,9 @@ var defaultOps = []Op{
 	// most 100 items. A removal of a role or of a group leaves it removed, so it does the same when
 	// sent twice; the API answers the removal of a role that the group no longer has with 404, and
 	// accepts the removal of a group that is no longer a child. Its body names what it removes, so
-	// it is not DeleteSelf: a 404 can mean a mistyped key. What the API answers to the assignment
-	// of a role or of a group that the group has already is not confirmed, so neither assignment
-	// is Idempotent.
+	// it is not DeleteSelf: a 404 can mean a mistyped key. The API accepts the assignment of a role
+	// that the group has already, and answers that of a group that it has already with 409; neither
+	// assignment is Idempotent.
 	{
 		ID: "assign_role_to_group", Method: http.MethodPost,
 		Route:    "/v2/schema/{proj_id}/{env_id}/groups/{group_instance_key}/roles",

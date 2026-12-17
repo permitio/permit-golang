@@ -118,8 +118,8 @@ func tenantUsersRequest(tenantKey string, opts *TenantUsersListOptions) (request
 // to hold its answer to the create until the new tenant reaches its policy, for at most timeout, so
 // that a check made after the create returns sees the tenant. A call through the copy sends the
 // headers X-Wait-Timeout, the timeout in decimal seconds, such as 0 for a timeout of 0 or 0.5 for
-// 500 milliseconds, or -1 for a timeout less than zero, which makes the container wait without a
-// limit, as [WithWaitForSync] says; and X-Timeout-Policy when opts give a policy with
+// 500 milliseconds, or -1 for a timeout less than zero, which sets no limit on the wait, as
+// [WithWaitForSync] says; and X-Timeout-Policy when opts give a policy with
 // [WithSyncPolicy], or else the policy of WithWaitForSync, when it gives one. The copy's wait
 // replaces the wait of WithWaitForSync. The service that WaitForSync is called on, and its other
 // copies, keep their own waits: the copy shares no state with them.

@@ -12,6 +12,21 @@
 - The documentation says where the API's limits of the bulk calls are listed, that `Tenants.Delete`
   and `Tenants.BulkDelete` delete the related data of a tenant, and when `Tenants.RemoveUser`
   deletes the user from the environment.
+- The documentation of every service is checked against what the API and the PDP do, and says it
+  where it was wrong, left out or not confirmed. The SDK itself does not change. The corrections to
+  know of:
+  - `Resources.Update` and `Resources.Replace` delete each action, attribute, role and relation that
+    a map of the request does not name, with what depends on it; a nil map leaves them as they are.
+  - The cloud PDP evaluates no attribute-based rules: it denies what only such a rule allows, and
+    leaves it out of a list, with no error.
+  - `Users.Get` and the lists of users do not return the roles on resource instances:
+    `RoleAssignments.List` does.
+  - The lists of API keys hold no secrets, and the methods that act on one key also take a key with
+    admin access to its project or its environment.
+  - `Groups.ListUsers`, `ListRoles`, `ListChildren` and `ListParents` call routes that the API marks
+    as early access.
+  - The PDP container gives a facts call 60 seconds by default, whatever the timeout of
+    `WithWaitForSync`.
 - The release workflow signs the zip that the module proxy serves, after the version is tagged.
   The GitHub release no longer holds a module zip and an SBOM:
   [Verify a release](README.md#verify-a-release) says how to check the zip of the proxy.

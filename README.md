@@ -944,6 +944,8 @@ that it is in early access.
 - `client.PolicyGuards`: the policy guard scopes of the organization, the projects that each
   scope guards, and its rules, which set a permission in every environment of those projects and
   lock it there.
+- The lists of one group in `client.Groups`: `ListUsers`, `ListRoles`, `ListChildren` and
+  `ListParents`, and their `All` forms. The rest of the service is generally available.
 
 ## Support policy
 

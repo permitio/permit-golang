@@ -1,0 +1,36 @@
+name: scratch-env-sweep
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+    inputs:
+      delete:
+        description: Delete
+        type: boolean
+        default: false
+env:
+  SWEEP_CRON: '17 5 * * *'
+permissions: {}
+concurrency:
+  group: scratch-env-sweep
+  cancel-in-progress: false
+jobs:
+  sweep:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Sweep
+        env:
+          PERMIT_E2E_PROJECT_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
+          DELETE: >-
+            ${{ vars.SCRATCH_ENV_SWEEP == 'delete' && (github.event_name == 'schedule'
+            || (github.event_name == 'workflow_dispatch' && inputs.delete)) }}
+          SCRATCH_ENV_SWEEP: ${{ vars.SCRATCH_ENV_SWEEP }}
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          "$RUNNER_TEMP/scratchenvs" sweep -older-than-hours 6 -delete="$DELETE" \
+            -summary "$GITHUB_STEP_SUMMARY"

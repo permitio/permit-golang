@@ -1,26 +1,24 @@
 package scripts
 
 import (
-	"maps"
-	"os"
 	"path/filepath"
 	"testing"
 )
 
 // ciGoStub is a stand-in for go, for the scripts of the CI steps that run it. It records its
-// arguments, without -C, in the file STUB_LOG names. For go env GOVERSION it prints STUB_GOVERSION,
-// and for go list it prints STUB_LIST. For go build it writes to the -o file, relative to the -C
-// directory, a program that records its name, prints STUB_BUILT_OUTPUT and exits with
-// STUB_BUILT_EXIT. For go test with -json it prints the line that go test prints for the tests of
-// tools/scripts, with STUB_SCRIPTS_SECONDS as the time when that is set; every go test exits with
-// STUB_TEST_EXIT.
+// arguments, without -C, in the file STUB_LOG names. For go env GOVERSION it prints STUB_GOVERSION.
+// For go build it writes to the -o file, relative to the -C directory, a program that records its
+// name, prints STUB_BUILT_OUTPUT and exits with STUB_BUILT_EXIT. For go test with -json it prints
+// the line that go test prints for the tests of tools/scripts, with STUB_SCRIPTS_SECONDS as the
+// time when that is set. A go test whose arguments, with -C, match the pattern STUB_TESTS exits
+// with STUB_TEST_EXIT, and any other with 0.
 const ciGoStub = `#!/bin/sh
+args=$*
 dir=.
 if [ "$1" = -C ]; then dir=$2; shift 2; fi
 echo "go $*" >>"$STUB_LOG"
 case $1 in
 env) echo "$STUB_GOVERSION" ;;
-list) printf '%s\n' "$STUB_LIST" ;;
 build)
 	while [ $# -gt 0 ]; do
 		if [ "$1" = -o ]; then out=$2; fi
@@ -48,7 +46,9 @@ test)
 		fi
 		;;
 	esac
-	exit "$STUB_TEST_EXIT"
+	case $args in
+	$STUB_TESTS) exit "$STUB_TEST_EXIT" ;;
+	esac
 	;;
 esac
 `
@@ -77,10 +77,7 @@ func runCIScript(t *testing.T, name string, files, stubs, vars map[string]string
 	linkScripts(t, root, name)
 	writeExecutable(t, root, ".github/scripts/fetch-tool.sh", ciLogStub)
 	writeFiles(t, root, files)
-	writeFiles(t, root, map[string]string{"output": "", "summary": ""})
-	if err := os.MkdirAll(filepath.Join(root, "runner"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	writeFiles(t, root, map[string]string{"output": "", "summary": "", "runner/empty": ""})
 	bin := t.TempDir()
 	writeExecutable(t, bin, "go", ciGoStub)
 	writeExecutable(t, bin, "git", ciLogStub)
@@ -88,30 +85,21 @@ func runCIScript(t *testing.T, name string, files, stubs, vars map[string]string
 		writeExecutable(t, bin, stub, content)
 	}
 	log := filepath.Join(t.TempDir(), "calls.log")
-	defaults := map[string]string{
-		"PATH": bin + string(os.PathListSeparator) +
-			os.Getenv("PATH"), //nolint:forbidigo // the stubs go before the inherited PATH
+	env := environ(map[string]string{
+		"PATH":                 pathWith(bin),
 		"STUB_LOG":             log,
+		"GITHUB_WORKSPACE":     root,
 		"RUNNER_TEMP":          filepath.Join(root, "runner"),
 		"GITHUB_OUTPUT":        filepath.Join(root, "output"),
 		"GITHUB_STEP_SUMMARY":  filepath.Join(root, "summary"),
 		"OFFLINE_PROXY":        "http://127.0.0.1:9",
 		"STUB_GOVERSION":       "go1.27.2",
-		"STUB_LIST":            "",
 		"STUB_BUILT_EXIT":      "0",
 		"STUB_BUILT_OUTPUT":    "",
+		"STUB_TESTS":           "*",
 		"STUB_TEST_EXIT":       "0",
 		"STUB_SCRIPTS_SECONDS": "12.5",
-	}
-	maps.Copy(defaults, vars)
-	var env []string
-	for key, value := range defaults {
-		env = append(env, key+"="+value)
-	}
-	result := runScript(t, root, env, filepath.Join(root, ".github", "scripts", name))
-	calls, err := os.ReadFile(log)
-	if err != nil && !os.IsNotExist(err) {
-		t.Fatal(err)
-	}
-	return ciRun{scriptResult: result, calls: string(calls), root: root}
+	}, vars)
+	result := runLinked(t, root, env, name)
+	return ciRun{scriptResult: result, calls: readFile(t, log), root: root}
 }

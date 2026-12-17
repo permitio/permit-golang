@@ -170,7 +170,7 @@ func (s *sweep) finish(code int) int {
 	}
 	failed := false
 	if s.summary != "" {
-		if err := appendFile(s.summary, s.markdown); err != nil {
+		if err := s.out.appendFile(s.summary, s.markdown); err != nil {
 			s.out.logf("writing the summary: %v", err)
 			failed = true
 		}
@@ -180,7 +180,7 @@ func (s *sweep) finish(code int) int {
 	}
 	if s.output != "" {
 		fmt.Fprintf(&outputs, "exit=%d\n", code)
-		if err := appendFile(s.output, outputs.String()); err != nil {
+		if err := s.out.appendFile(s.output, outputs.String()); err != nil {
 			s.out.logf("writing the outputs: %v", err)
 			if code == exitGone {
 				code = s.out.didNotRun("the outputs could not be written")

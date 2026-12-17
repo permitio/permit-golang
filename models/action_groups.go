@@ -77,13 +77,15 @@ type ResourceActionGroupUpdate struct {
 	// Name is the action group's new name. Empty leaves it out.
 	Name string `json:"name,omitzero"`
 
-	// Description is the action group's new description: unset, the zero value, leaves it out;
-	// [Null] sends null, and [Some] sends the value.
+	// Description is the action group's new description: unset, the zero value, leaves it out,
+	// and the group keeps its description; [Null] sends null, which clears it, and [Some] sends
+	// the value.
 	Description Optional[string] `json:"description,omitzero"`
 
-	// Attributes are the action group's new attributes, its metadata. Nil leaves them out, and a
-	// map that is not nil sends that map, {} for an empty one.
-	Attributes Attributes `json:"attributes,omitzero"`
+	// Attributes are the action group's new attributes, its metadata, as a whole: unset leaves
+	// them out, and the group keeps its own; [Null] sends null, which clears them, and [Some]
+	// sends the map, an empty map as {}.
+	Attributes Optional[Attributes] `json:"attributes,omitzero"`
 
 	// Actions are the keys of the actions of the resource that the group holds after the update,
 	// which replace those it holds. Nil leaves them out, as the type says, and an empty slice that

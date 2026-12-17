@@ -18,11 +18,13 @@
 // TestE2ESurfaceComplete runs the scenarios in a dry run of its own and checks that each public
 // method is in exactly one end-to-end state, as tools/e2e/framework/surface describes.
 //
-// The run exits 2, DID NOT RUN, when the ledger of what it created does not reconcile, which
-// means that it may have left objects behind, when a dry run's fake still holds, after its
-// teardown, an object that the run created, which the run's ledger never removes, when its
-// configuration or an input of the gate is broken, or when its record cannot be written; 1,
-// FAIL, when a test fails; and 0, PASS, otherwise. CONTRIBUTING.md says how to run it.
+// The run exits 2, DID NOT RUN, when a ledger does not reconcile, which means that the run may
+// have left objects behind, when a dry run's fake still holds, after its teardown, an object that
+// the run created, which the run's ledger never removes, when its configuration or an input of
+// the gate is broken, or when its record cannot be written; 1, FAIL, when a test fails; and 0,
+// PASS, otherwise. The ledger of a live run holds the environments that the scenarios create, and
+// not the objects in its scratch environment, which are deleted with it. CONTRIBUTING.md says how
+// to run it.
 package e2e
 
 import (
@@ -85,22 +87,12 @@ func legPDP(legName string) pdpKind {
 	return containerPDP
 }
 
-// legLastValue reports whether the PDP container of the leg legName sends a request under /facts
-// on to the Permit API with only the last value of each query parameter that the request
-// repeats, as a release older than 0.9.17 does: on the leg pinned, whose container,
-// PDP_IMAGE_PINNED_TAG of ci.yml, is 0.9.16. The container of each other leg, such as the 0.9.17
-// of latest, sends on every value, and the leg local is taken to run 0.9.17 or later. When the
-// pin moves to 0.9.17 or later, pinned sends on every value too.
-func legLastValue(legName string) bool {
-	return legName == pinnedLeg
-}
-
 // How long a scenario waits for its seed to reach the PDP, and how long between two tries: a live
 // PDP syncs the seed from the Permit API, and the fake PDP of a dry run reads it at once, so in a
 // dry run only a scenario that fails waits it out.
 const (
 	liveSync           = 2 * time.Minute
-	liveSyncInterval   = 2 * time.Second
+	liveSyncInterval   = 500 * time.Millisecond
 	dryRunSync         = 2 * time.Second
 	dryRunSyncInterval = 100 * time.Millisecond
 )
@@ -149,11 +141,6 @@ type config struct {
 	// pdp is the kind of PDP that the clients of a live run call, as its leg says. A dry run
 	// fakes both and runs the scenarios of each leg, as legs says.
 	pdp pdpKind
-
-	// lastValue says that the PDP container of a live run's leg sends on only the last value of
-	// a query parameter that a request under /facts repeats, as legLastValue says. A dry run
-	// fakes a container of each kind.
-	lastValue bool
 
 	// syncTimeout bounds the wait of a scenario for its seed to reach the PDP, and syncInterval
 	// is the wait between two tries.
@@ -343,8 +330,7 @@ func configure() (config, string, error) {
 		projectKey: getenv(envProjectKey), prefix: prefix,
 		env: framework.ExistingEnvironment(getenv(envProjectID), getenv(envEnvID), string(prefix),
 			getenv(envEnvAPIKey)),
-		pdp: legPDP(*leg), lastValue: legLastValue(*leg), syncTimeout: liveSync,
-		syncInterval: liveSyncInterval,
+		pdp: legPDP(*leg), syncTimeout: liveSync, syncInterval: liveSyncInterval,
 	}, "", nil
 }
 
@@ -400,7 +386,10 @@ func TestVerdict(t *testing.T) {
 // TestConfigure checks the settings of a run without -e2e.dryrun: a live run, against the API at
 // PERMIT_E2E_API_URL, in the scratch environment whose ID, project ID and API key
 // .github/scripts/e2e-env.sh create exports, a run that fails without one of them or the API's
-// URL, and one that skips without the project's key.
+// URL, and one that skips without the project's key; and, for each leg that ci.yml passes, the kind
+// of PDP that its clients call, and whether its container sends on only the last value of a
+// query parameter that a request under /facts repeats, as that of pinned alone does. Without
+// -e2e.leg, the leg is pinned.
 func TestConfigure(t *testing.T) {
 	saved := *dryRun
 	*dryRun = false
@@ -429,34 +418,27 @@ func TestConfigure(t *testing.T) {
 		if err != nil || skip != "" || cfg.mode != testhook.Live || cfg.env != want ||
 			string(cfg.prefix) != prefix || cfg.project != "project-id-1" ||
 			cfg.projectKey != "permit_key_FAKEproject" || cfg.apiURL != "https://api.example.com" ||
-			cfg.pdp != legPDP(*leg) || cfg.lastValue != legLastValue(*leg) ||
 			cfg.syncTimeout != liveSync || cfg.syncInterval != liveSyncInterval {
 			t.Errorf("configure() = %+v (environment %s), %q, %v; want a live run in %s", cfg,
 				cfg.env, skip, err, want)
 		}
 	})
-	t.Run("the cloud PDP's leg", func(t *testing.T) {
-		savedLeg := *leg
-		*leg = cloudPDPLeg
-		t.Cleanup(func() { *leg = savedLeg })
-		setenv(t, "")
-		cfg, _, err := configure()
-		if err != nil || cfg.pdp != cloudPDP || cfg.lastValue ||
-			string(cfg.prefix) != "gosdk-ci-1234-2-cloudpdp" {
-			t.Errorf("configure() = %+v, %v; want a live run of the cloud PDP", cfg, err)
-		}
-	})
-	t.Run("the pinned container's leg", func(t *testing.T) {
-		savedLeg := *leg
-		*leg = pinnedLeg
-		t.Cleanup(func() { *leg = savedLeg })
-		setenv(t, "")
-		cfg, _, err := configure()
-		if err != nil || cfg.pdp != containerPDP || !cfg.lastValue {
-			t.Errorf("configure() = %+v, %v; want a live run of a PDP container that sends on "+
-				"only the last value of a repeated query parameter", cfg, err)
-		}
-	})
+	for legName, want := range map[string]pdpKind{
+		"cloudpdp": cloudPDP, "pinned": containerPDP, "latest": containerPDP,
+	} {
+		t.Run("the leg "+legName, func(t *testing.T) {
+			savedLeg := *leg
+			*leg = legName
+			t.Cleanup(func() { *leg = savedLeg })
+			setenv(t, "")
+			cfg, _, err := configure()
+			if err != nil || cfg.pdp != want ||
+				string(cfg.prefix) != "gosdk-ci-1234-2-"+legName {
+				t.Errorf("configure() = %+v, %v; want a live run of the leg %s, whose PDP is %q",
+					cfg, err, legName, want)
+			}
+		})
+	}
 	for _, name := range []string{envEnvID, envProjectID, envEnvAPIKey, envRun, envAPIURL} {
 		t.Run("without "+name, func(t *testing.T) {
 			setenv(t, name)
@@ -476,24 +458,6 @@ func TestConfigure(t *testing.T) {
 				skip, err)
 		}
 	})
-}
-
-// TestLegPDP checks the kind of PDP that the clients of each leg call: the cloud PDP on the leg
-// cloudpdp, and the PDP container on every other, such as pinned, the leg of a run without
-// -e2e.leg, latest and local; and that only the container of pinned sends on only the last value
-// of a query parameter that a request under /facts repeats.
-func TestLegPDP(t *testing.T) {
-	for legName, want := range map[string]pdpKind{
-		"cloudpdp": cloudPDP, "pinned": containerPDP, "latest": containerPDP,
-		"local": containerPDP,
-	} {
-		if got := legPDP(legName); got != want {
-			t.Errorf("legPDP(%q) = %q, want %q", legName, got, want)
-		}
-		if got := legLastValue(legName); got != (legName == "pinned") {
-			t.Errorf("legLastValue(%q) = %t, want %t", legName, got, !got)
-		}
-	}
 	if f := flag.Lookup("e2e.leg"); f == nil || f.DefValue != pinnedLeg {
 		t.Errorf("-e2e.leg is %+v, want the default %s, the leg that ci.yml's job e2e passes", f,
 			pinnedLeg)

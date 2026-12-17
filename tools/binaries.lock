@@ -50,17 +50,19 @@ sha256.linux/amd64 = 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2
 sha256.linux/arm64 = e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
 
 [golangci-lint]
-version = 2.14.0
+version = 2.16.0
 url = https://github.com/golangci/golangci-lint/releases/download/v{version}/golangci-lint-{version}-{os}-{arch}.tar.gz
 archive = tar.gz
 binary = golangci-lint-{version}-{os}-{arch}/golangci-lint
-sha256.darwin/arm64 = 5ef5f36a7147e91dc58ef9ef4d11bb7bad5ead0c76eb6c01327a73c641d1dcc3
-sha256.darwin/amd64 = a5667c1c3536be1740133213e1e822bfb8f0d98ea12903174d6d5f635e4ed68d
-sha256.linux/amd64 = ab90aeb7b066f92a33415b638a50fe5344bbb75a0d32ad30cc248d88f81032ab
-sha256.linux/arm64 = ee7ec5f3453d15ddf106fae5a4d6c71737712348a979d1fe9cd52ec7ea299bae
+sha256.darwin/arm64 = 8f3104e0d219eab74e020263cc3b7a19f5b8868bbf4778ccce2eaaa86bfe5bcf
+sha256.darwin/amd64 = 7710ab59de86192b35ec8426689c2f872a76ee4bd9bb32d1b5250a46bcdbe073
+sha256.linux/amd64 = 9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758
+sha256.linux/arm64 = 528fd13315d32c624407cbd1f8e0193cbb469c3911ff5c998fbc5a40091e1066
 
 # Run gremlins only through tools/cmd/mutationgate, which bounds its test runs; CONTRIBUTING.md
 # says how.
+# The gate stands in for the git and go commands that 0.6.0 runs. 0.7.0 runs another git diff, and
+# 0.8.0 also tests a mutant without copying the module, so a newer one needs a change of the gate.
 [gremlins]
 version = 0.6.0
 url = https://github.com/go-gremlins/gremlins/releases/download/v{version}/gremlins_{version}_{os}_{arch}.tar.gz
@@ -72,7 +74,7 @@ sha256.linux/amd64 = b02a42e47935f891c9a411d68c07e211c7082609e79c2435b67c85ee965
 sha256.linux/arm64 = 686542674e54559afb7e86d6994d342c19a856cfd970c315748989537936664c
 
 [prek]
-version = 0.5.5
+version = 0.6.1
 url = https://github.com/j178/prek/releases/download/v{version}/prek-{arch}-{os}.tar.gz
 archive = tar.gz
 binary = prek-{arch}-{os}/prek
@@ -80,13 +82,13 @@ os.darwin = apple-darwin
 os.linux = unknown-linux-gnu
 arch.amd64 = x86_64
 arch.arm64 = aarch64
-sha256.darwin/arm64 = e4bc3132023b50020e62b073bc3147082828bf250d8b9282850c6f2bed5471b6
-sha256.darwin/amd64 = 9ea09639374a34b6f0b7d2a2567c175221cd37e44004e9b1cf591f31f9dda1b3
-sha256.linux/amd64 = 5470e4aa0fc0ad9d3de7dfaf088fb746d59c2eda3b173c06418e7c8861a520eb
-sha256.linux/arm64 = 420451a13aaf3de670dfe73b25e18dbca0d96bc3b153cc3924b9d01c3b7caa12
+sha256.darwin/arm64 = eb5fbb30a3e66f0c574dc2aa2459151809a47c5263f9979f20a9a991036441e8
+sha256.darwin/amd64 = c33d0ed219970ee3eb1bd0c3ff62743bf60bec29018addaaabb97a4bc02b1dfa
+sha256.linux/amd64 = 4b227c3b6c6d0cba663971b1e0ad5a9c10eae0cc40bf5690778201e08be5c9b5
+sha256.linux/arm64 = 482ae200b8da48dc75ce96cc139b70e67e3a0f8e3112c6e242cc0681906497ec
 
 [trivy]
-version = 0.75.0
+version = 0.77.0
 url = https://github.com/aquasecurity/trivy/releases/download/v{version}/trivy_{version}_{os}-{arch}.tar.gz
 archive = tar.gz
 binary = trivy
@@ -94,19 +96,19 @@ os.darwin = macOS
 os.linux = Linux
 arch.amd64 = 64bit
 arch.arm64 = ARM64
-sha256.darwin/arm64 = 4a77108cccf8e55c8d6823e1e759939a622277e66cd0daa3c1fc621ed69e4568
-sha256.darwin/amd64 = 291edaa9778acbe4693d067b5ad60ee11570e5ac68296e85595417528ca641e4
-sha256.linux/amd64 = c6e65abddb348e25f10549df887045629cf28cc72453cd1c63acb717316b3f3f
-sha256.linux/arm64 = a1ee9f6ffb7d112b64ff726a2a0717c21175c1114361391f4a132956751a13b3
+sha256.darwin/arm64 = 83a0ed9b360e31c07b9bdfed3dadea01136f83fbe3b7f6f57112b2aa033783c5
+sha256.darwin/amd64 = 80418b41b3371b2013a28d438f6051e0d430ba6619a71efb4bcb423b367fdfd7
+sha256.linux/amd64 = c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+sha256.linux/arm64 = fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595
 
 # Run only through .github/scripts/security-scan.sh, which never prints its output: with
 # --results=verified, it reports secrets that work.
 [trufflehog]
-version = 3.99.2
+version = 3.100.1
 url = https://github.com/trufflesecurity/trufflehog/releases/download/v{version}/trufflehog_{version}_{os}_{arch}.tar.gz
 archive = tar.gz
 binary = trufflehog
-sha256.darwin/arm64 = b612143d840b4c75d41fe40436c5932efead001951283f18c87013c4145e1675
-sha256.darwin/amd64 = c23a1b10522b8b84cfd04dc88a3a8819d3dc23b20f15e23540ba442b4b2fbeed
-sha256.linux/amd64 = 3c7b0d1dc4278294269bfdd7594bca8bb28c78da0a4a06ad202ded37b48deca4
-sha256.linux/arm64 = 929b81efffca752eafd58bf6f17bf725d354f338636a7bbbee65c086d2f9ddf3
+sha256.darwin/arm64 = baf7600403c029adcaabbc7efd262c5e26b7c654fb88d7334eb56682aaa2f000
+sha256.darwin/amd64 = 928cb350c72861077e1e05cca1570513418c54ad22a4fd61141f9fc97634c62f
+sha256.linux/amd64 = b2460688116f29ce33f1afe16d14fef3fa3db928e74ba55a6c9fed392c60ad69
+sha256.linux/arm64 = 017b4f2124199c164579caff85c07839be1c79f6e5908b0f1dd3bccc775c6452

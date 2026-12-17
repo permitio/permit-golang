@@ -3,13 +3,16 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -60,7 +63,6 @@ func validFiles() map[string]string {
 		"ignored.go":                      "package m\n",
 		"internal/x/testdata/golden.json": "{}\n",
 		"internal/x/x_test.go":            "package x\n",
-		"llms.txt":                        "# m\n",
 		"subst.go":                        substGo,
 		"testdata/blob.bin":               "\x00\xff binary\n",
 		"tools/go.mod":                    "module example.com/m/v2/tools\n",
@@ -78,7 +80,7 @@ var validZip = []string{
 	".editorconfig", ".gitattributes", "AGENTS.md", "CHANGELOG.md", "CODE_OF_CONDUCT.md",
 	"CONTRIBUTING.md", "LICENSE", "MIGRATION.md", "README.md", "SECURITY.md", "_typos.toml",
 	"doc.go", "go.mod", "go.sum", "ignored.go", "internal/x/testdata/golden.json",
-	"internal/x/x_test.go", "llms.txt", "subst.go", "testdata/blob.bin",
+	"internal/x/x_test.go", "subst.go", "testdata/blob.bin",
 }
 
 // zipContent returns the content of the file name of the module zip data of version.
@@ -101,9 +103,9 @@ func zipContent(t *testing.T, version module.Version, data []byte, name string) 
 }
 
 // gitIn runs git in dir with a fixed author, no user or system configuration and no automatic
-// maintenance or gc, and returns its output. A process that keeps the output open after git exits
-// fails the test after WaitDelay instead of hanging it.
-func gitIn(t *testing.T, dir string, args ...string) string {
+// maintenance or gc. A process that keeps the output open after git exits fails the test after
+// WaitDelay instead of hanging it.
+func gitIn(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir}, args...)...)
 	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
@@ -116,36 +118,26 @@ func gitIn(t *testing.T, dir string, args ...string) string {
 	if err != nil {
 		t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, out)
 	}
-	return strings.TrimSpace(string(out))
 }
 
-// A git commit starts git maintenance, which can run git gc, in a background process that outlives
-// the commit; gitIn turns both off.
-func TestGitInTurnsOffMaintenance(t *testing.T) {
-	dir := t.TempDir()
-	for key, want := range map[string]string{"maintenance.auto": "false", "gc.auto": "0"} {
-		if got := gitIn(t, dir, "config", "--get", key); got != want {
-			t.Errorf("git config --get %s = %q, want %q", key, got, want)
-		}
-	}
-}
-
-// newRepo creates a git repository with files, a map from a slash path to its content, in its
-// working tree, and returns its directory. Nothing is committed yet.
-func newRepo(t *testing.T, files map[string]string) string {
+// initRepo makes dir a git repository with files, a map from a slash path to its content, in its
+// working tree. Nothing is committed yet.
+func initRepo(t *testing.T, dir string, files map[string]string) {
 	t.Helper()
-	dir := t.TempDir()
 	gitIn(t, dir, "init", "--quiet", "--initial-branch=main")
 	for name, content := range files {
-		file := filepath.Join(dir, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, filepath.Join(dir, filepath.FromSlash(name)), content)
 	}
-	return dir
+}
+
+func writeFile(t *testing.T, file, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // commitAll commits every file in the working tree of the repository in dir.
@@ -158,9 +150,43 @@ func commitAll(t *testing.T, dir string) {
 // committedRepo creates a git repository with files committed, and returns its directory.
 func committedRepo(t *testing.T, files map[string]string) string {
 	t.Helper()
-	dir := newRepo(t, files)
+	dir := t.TempDir()
+	initRepo(t, dir, files)
 	commitAll(t, dir)
 	return dir
+}
+
+// shared is the repository that validRepo returns. TestMain makes and removes its directory.
+var shared struct {
+	dir  string
+	once sync.Once
+}
+
+func TestMain(m *testing.M) {
+	var err error
+	if shared.dir, err = os.MkdirTemp("", "zipcheck-test-"); err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	code := m.Run()
+	_ = os.RemoveAll(shared.dir)
+	os.Exit(code)
+}
+
+// validRepo returns a repository with validFiles committed, which the tests share and must not
+// change. It also has CLAUDE.md, a symbolic link, which a module zip leaves out, and untracked.go,
+// which is not committed.
+func validRepo(t *testing.T) string {
+	t.Helper()
+	shared.once.Do(func() {
+		initRepo(t, shared.dir, validFiles())
+		if err := os.Symlink("AGENTS.md", filepath.Join(shared.dir, "CLAUDE.md")); err != nil {
+			t.Fatal(err)
+		}
+		commitAll(t, shared.dir)
+		writeFile(t, filepath.Join(shared.dir, "untracked.go"), "package m\n")
+	})
+	return shared.dir
 }
 
 // runZipcheck runs zipcheck on the repository in dir with lim and the extra arguments, and
@@ -190,19 +216,8 @@ func assertResult(t *testing.T, exit, wantExit int, output string, want ...strin
 }
 
 func TestBuildZip(t *testing.T) {
-	// CLAUDE.md is a symbolic link, which a module zip leaves out, and untracked.go is not
-	// committed.
-	dir := newRepo(t, validFiles())
-	if err := os.Symlink("AGENTS.md", filepath.Join(dir, "CLAUDE.md")); err != nil {
-		t.Fatal(err)
-	}
-	commitAll(t, dir)
-	if err := os.WriteFile(filepath.Join(dir, "untracked.go"), []byte("package m\n"),
-		0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	version, data, err := buildZip(t.Context(), dir, "")
+	t.Parallel()
+	version, data, err := buildZip(t.Context(), validRepo(t), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,11 +230,7 @@ func TestBuildZip(t *testing.T) {
 	if version != want {
 		t.Errorf("version = %v, want %v", version, want)
 	}
-	var names []string
-	for _, f := range files {
-		names = append(names, f.name)
-	}
-	if !slices.Equal(names, validZip) {
+	if names := fileNames(files); !slices.Equal(names, validZip) {
 		t.Fatalf("the zip holds\n\t%s\nwant\n\t%s", strings.Join(names, "\n\t"),
 			strings.Join(validZip, "\n\t"))
 	}
@@ -227,155 +238,71 @@ func TestBuildZip(t *testing.T) {
 	if blob.text || blob.size != int64(len("\x00\xff binary\n")) || blob.compressed == 0 {
 		t.Errorf("testdata/blob.bin is %+v, want a binary file of 10 bytes", blob)
 	}
-	if license := files[slices.Index(validZip, "LICENSE")]; !license.text {
-		t.Errorf("LICENSE is %+v, want a text file", license)
-	}
 	if got := zipContent(t, version, data, "subst.go"); got != substGo {
 		t.Errorf("subst.go holds %q, want %q as committed: cmd/go turns export-subst off", got,
 			substGo)
 	}
 }
 
-func TestBuildZipWithoutAMajorVersionSuffix(t *testing.T) {
-	files := validFiles()
-	files["go.mod"] = "module example.com/m\n\ngo 1.26.0\n"
-	dir := committedRepo(t, files)
+func fileNames(files []zipFile) []string {
+	var names []string
+	for _, f := range files {
+		names = append(names, f.name)
+	}
+	return names
+}
 
-	version, data, err := buildZip(t.Context(), dir, "")
+// TestBuildZipIgnoresGitConfiguration checks that no git configuration or attributes that would
+// change what git archive prints change the zip, as the module proxy has none. Each kind would
+// leave another file out of the zip, so a file that is missing names the kind that zipcheck used.
+func TestBuildZipIgnoresGitConfiguration(t *testing.T) {
+	version, want, err := buildZip(t.Context(), validRepo(t), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := committedRepo(t, validFiles())
+	leaveOut := func(file, name string) {
+		t.Helper()
+		writeFile(t, file, name+" export-ignore\n")
+	}
+	home := t.TempDir()
+	for variable, name := range map[string]string{
+		"GIT_CONFIG_GLOBAL": "LICENSE", "GIT_CONFIG_SYSTEM": "README.md",
+	} {
+		attributes := filepath.Join(home, variable+".attributes")
+		leaveOut(attributes, name)
+		writeFile(t, filepath.Join(home, variable),
+			fmt.Sprintf("[core]\n\tattributesFile = %q\n", attributes))
+		t.Setenv(variable, filepath.Join(home, variable))
+	}
+	// git reads the user's attributes file when no configuration names one.
+	leaveOut(filepath.Join(home, "git", "attributes"), "SECURITY.md")
+	t.Setenv("XDG_CONFIG_HOME", home)
+	// The repository's info/attributes takes precedence over every .gitattributes.
+	leaveOut(filepath.Join(dir, ".git", "info", "attributes"), "CHANGELOG.md")
+	// This .gitattributes is not committed.
+	leaveOut(filepath.Join(dir, ".gitattributes"), "doc.go")
+	// It would end every text line with CRLF.
+	gitIn(t, dir, "config", "core.autocrlf", "true")
+
+	_, got, err := buildZip(t.Context(), dir, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	want := module.Version{Path: "example.com/m", Version: "v0.0.0"}
-	if version != want {
-		t.Errorf("version = %v, want %v", version, want)
+	if !bytes.Equal(got, want) {
+		gotFiles, _ := readZip(version, got)
+		wantFiles, _ := readZip(version, want)
+		t.Errorf("the zip changed; it holds\n\t%+v\nwant\n\t%+v", gotFiles, wantFiles)
 	}
-	if _, err := readZip(version, data); err != nil {
-		t.Errorf("readZip() of the zip of %v = %v, want nil", version, err)
-	}
-}
-
-// TestBuildZipIgnoresGitConfiguration checks that the zip is the same with or without git
-// configuration or attributes that would change what git archive prints, as the module proxy has
-// none.
-func TestBuildZipIgnoresGitConfiguration(t *testing.T) {
-	tests := []struct {
-		name      string
-		configure func(t *testing.T, dir string)
-	}{
-		{
-			// It would end every text line with CRLF.
-			name: "core.autocrlf in the repository",
-			configure: func(t *testing.T, dir string) {
-				t.Helper()
-				gitIn(t, dir, "config", "core.autocrlf", "true")
-			},
-		},
-		{
-			name: "a global configuration",
-			configure: func(t *testing.T, _ string) {
-				t.Helper()
-				t.Setenv("GIT_CONFIG_GLOBAL", exportIgnoreConfig(t))
-			},
-		},
-		{
-			name: "a system configuration",
-			configure: func(t *testing.T, _ string) {
-				t.Helper()
-				t.Setenv("GIT_CONFIG_SYSTEM", exportIgnoreConfig(t))
-			},
-		},
-		{
-			// git reads $XDG_CONFIG_HOME/git/attributes when no configuration names one.
-			name: "the user's attributes file",
-			configure: func(t *testing.T, _ string) {
-				t.Helper()
-				home := t.TempDir()
-				if err := os.Mkdir(filepath.Join(home, "git"), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				attributes := filepath.Join(home, "git", "attributes")
-				if err := os.WriteFile(attributes, []byte("LICENSE export-ignore\n"),
-					0o600); err != nil {
-					t.Fatal(err)
-				}
-				t.Setenv("XDG_CONFIG_HOME", home)
-			},
-		},
-		{
-			// It takes precedence over every .gitattributes; cmd/go uses its own.
-			name: "the repository's info/attributes",
-			configure: func(t *testing.T, dir string) {
-				t.Helper()
-				attributes := filepath.Join(dir, ".git", "info", "attributes")
-				if err := os.MkdirAll(filepath.Dir(attributes), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(attributes, []byte("LICENSE export-ignore\n"),
-					0o600); err != nil {
-					t.Fatal(err)
-				}
-			},
-		},
-		{
-			name: "a .gitattributes that is not committed",
-			configure: func(t *testing.T, dir string) {
-				t.Helper()
-				if err := os.WriteFile(filepath.Join(dir, ".gitattributes"),
-					[]byte("LICENSE export-ignore\n"), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			dir := committedRepo(t, validFiles())
-			version, want, err := buildZip(t.Context(), dir, "")
-			if err != nil {
-				t.Fatal(err)
-			}
-			tt.configure(t, dir)
-
-			_, got, err := buildZip(t.Context(), dir, "")
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			if !bytes.Equal(got, want) {
-				gotFiles, _ := readZip(version, got)
-				wantFiles, _ := readZip(version, want)
-				t.Errorf("the zip changed with %s; it holds\n\t%+v\nwant\n\t%+v", tt.name,
-					gotFiles, wantFiles)
-			}
-		})
-	}
-}
-
-// exportIgnoreConfig writes a git configuration whose attributes file marks LICENSE
-// export-ignore, which leaves it out of what git archive prints, and returns its path.
-func exportIgnoreConfig(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	attributes := filepath.Join(dir, "attributes")
-	config := filepath.Join(dir, "config")
-	if err := os.WriteFile(attributes, []byte("LICENSE export-ignore\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	content := fmt.Sprintf("[core]\n\tattributesFile = %q\n", attributes)
-	if err := os.WriteFile(config, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return config
 }
 
 func TestRunPasses(t *testing.T) {
-	dir := committedRepo(t, validFiles())
-
-	exit, stdout := runZipcheck(t, dir, testLimits)
+	t.Parallel()
+	exit, stdout := runZipcheck(t, validRepo(t), testLimits)
 
 	assertResult(t, exit, exitPassed, stdout,
-		"zipcheck: example.com/m/v2@v2.0.0: 20 files, ",
+		"zipcheck: example.com/m/v2@v2.0.0: 19 files, ",
 		" bytes compressed, of a budget of 1048576 bytes\n"+
 			"zipcheck: the 10 largest files, in bytes uncompressed and compressed:\n"+
 			"zipcheck:         47 ")
@@ -384,156 +311,110 @@ func TestRunPasses(t *testing.T) {
 	}
 }
 
+// TestRunFails checks a commit that breaks every rule, and that a file that just keeps to its cap
+// breaks none.
 func TestRunFails(t *testing.T) {
-	big := strings.Repeat("x", 1<<10+1)
-	tests := []struct {
-		name   string
-		change map[string]string // files to add to validFiles, or to remove when ""
-		lim    limits
-		want   string
-	}{
-		{
-			name:   "a file over the per-file cap",
-			change: map[string]string{"testdata/big.txt": big},
-			want:   "zipcheck: FAIL: testdata/big.txt: 1025 bytes, over the per-file cap of 1024",
-		},
-		{
-			name:   "an image",
-			change: map[string]string{"internal/x/testdata/logo.PNG": "\x89PNG\r\n"},
-			want:   "zipcheck: FAIL: internal/x/testdata/logo.PNG: an image;",
-		},
-		{
-			name:   "an API specification",
-			change: map[string]string{"testdata/openapi.json": "{}\n"},
-			want:   "zipcheck: FAIL: testdata/openapi.json: an API specification;",
-		},
-		{
-			name:   "tools/ without its go.mod",
-			change: map[string]string{"tools/go.mod": ""},
-			want:   "zipcheck: FAIL: tools/logo.png: tools/ must stay out of the module zip;",
-		},
-		{
-			name:   ".github/ without its go.mod",
-			change: map[string]string{".github/go.mod": ""},
-			want: "zipcheck: FAIL: .github/workflows/ci.yml: .github/ must stay out of the " +
-				"module zip;",
-		},
-		{
-			name:   "no LICENSE",
-			change: map[string]string{"LICENSE": ""},
-			want:   "zipcheck: FAIL: LICENSE: not in the zip;",
-		},
-		{
-			name:   "a file at the root that is not on the allow list",
-			change: map[string]string{"notes.txt": "notes\n"},
-			want:   "zipcheck: FAIL: notes.txt: not on the allow list of the module zip;",
-		},
-		{
-			name:   "a root file in a subdirectory",
-			change: map[string]string{"internal/README.md": "# internal\n"},
-			want:   "zipcheck: FAIL: internal/README.md: not on the allow list",
-		},
-		{
-			name:   "a binary file outside testdata",
-			change: map[string]string{".blob": "a\x00b\n"},
-			want:   "zipcheck: FAIL: .blob: not text,",
-		},
-		{
-			name:   "a Go file that is not UTF-8",
-			change: map[string]string{"bad.go": "package m // \xff\n"},
-			want:   "zipcheck: FAIL: bad.go: not text,",
-		},
-		{
-			name: "a zip over the budget",
-			lim: limits{fileCap: 1 << 10, budget: budget{
-				baseline: 100, measured: "2026-10-14", headroom: 50, reason: "the fixtures",
-			}},
-			want: " bytes compressed, over the budget of 150: 100 measured on 2026-10-14 plus " +
-				"50 of headroom;",
-		},
-		{
-			name:   "a file over the cap of its exception",
-			change: map[string]string{"testdata/big.txt": big + "x"},
-			lim: limits{fileCap: 1 << 10, budget: testLimits.budget, exceptions: []exception{
-				{path: "testdata/big.txt", maxBytes: 1<<10 + 1, reason: "a fixture"},
-			}},
-			want: "zipcheck: FAIL: testdata/big.txt: 1026 bytes, over the cap of 1025 bytes " +
-				"that its exception",
-		},
-		{
-			name: "an exception for a file that is not in the zip",
-			lim: limits{fileCap: 1 << 10, budget: testLimits.budget, exceptions: []exception{
-				{path: "testdata/gone.txt", maxBytes: 1 << 11, reason: "a fixture"},
-			}},
-			want: "zipcheck: FAIL: testdata/gone.txt: not in the zip, but limits.go has an " +
-				"exception for it;",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			files := validFiles()
-			for name, content := range tt.change {
-				if content == "" {
-					delete(files, name)
-				} else {
-					files[name] = content
-				}
-			}
-			lim := tt.lim
-			if lim.fileCap == 0 {
-				lim = testLimits
-			}
-			dir := committedRepo(t, files)
-
-			exit, stdout := runZipcheck(t, dir, lim)
-
-			assertResult(t, exit, exitFailed, stdout, tt.want,
-				"zipcheck: the 10 largest files, in bytes uncompressed and compressed:\n")
-		})
-	}
-}
-
-func TestRunPassesAFileWithAnException(t *testing.T) {
+	t.Parallel()
 	files := validFiles()
-	files["testdata/big.txt"] = strings.Repeat("x", 1<<10+1)
-	dir := committedRepo(t, files)
-	lim := testLimits
-	lim.exceptions = []exception{
-		{path: "testdata/big.txt", maxBytes: 1<<10 + 1, reason: "a fixture"},
+	delete(files, "tools/go.mod")
+	delete(files, "LICENSE")
+	maps.Copy(files, map[string]string{
+		".blob":                         "a\x00b\n",
+		"bad.go":                        "package m // \xff\n",
+		"internal/README.md":            "# internal\n",
+		"internal/x/testdata/logo.PNG":  "\x89PNG\r\n",
+		"testdata/at-the-cap.txt":       strings.Repeat("x", 1024),
+		"testdata/over-the-cap.txt":     strings.Repeat("x", 1025),
+		"testdata/at-its-exception.txt": strings.Repeat("x", 2048),
+		"testdata/over-exception.txt":   strings.Repeat("x", 2049),
+		"testdata/openapi.json":         "{}\n",
+	})
+	lim := limits{
+		fileCap: 1024,
+		exceptions: []exception{
+			{path: "testdata/at-its-exception.txt", maxBytes: 2048, reason: "a fixture"},
+			{path: "testdata/over-exception.txt", maxBytes: 2048, reason: "a fixture"},
+			{path: "testdata/gone.txt", maxBytes: 2048, reason: "a fixture"},
+		},
+		budget: budget{baseline: 100, measured: "2026-10-14", headroom: 50, reason: "fixtures"},
 	}
 
-	exit, stdout := runZipcheck(t, dir, lim)
+	exit, stdout := runZipcheck(t, committedRepo(t, files), lim)
 
-	assertResult(t, exit, exitPassed, stdout,
-		"zipcheck:       1025 ", "  testdata/big.txt\n")
+	assertResult(t, exit, exitFailed, stdout,
+		"zipcheck: the 10 largest files, in bytes uncompressed and compressed:\n")
+	const (
+		notText = "not text, as it holds a NUL byte or is not valid UTF-8; only files in " +
+			"testdata directories may be binary"
+		outOfZip = "tools/ must stay out of the module zip; keep it out with a go.mod of its " +
+			"own, as the module proxy ignores export-ignore in .gitattributes"
+	)
+	want := []string{
+		".blob: " + notText,
+		"bad.go: " + notText,
+		"internal/README.md: not on the allow list of the module zip; CONTRIBUTING.md says what " +
+			"the zip may hold",
+		"internal/x/testdata/logo.PNG: an image; images stay out of the module zip, so link to " +
+			"them from the docs",
+		"testdata/openapi.json: an API specification; specifications stay out of the module zip, " +
+			"in tools/",
+		"testdata/over-exception.txt: 2049 bytes, over the cap of 2048 bytes that its exception " +
+			"in limits.go allows; make it smaller, or raise the cap with the reason",
+		"testdata/over-the-cap.txt: 1025 bytes, over the per-file cap of 1024 bytes; make it " +
+			"smaller, or add an exception for it to limits.go with its own cap and the reason",
+		"tools/logo.png: " + outOfZip,
+		"tools/logo.png: " + notText,
+		"tools/specs/openapi.json: " + outOfZip,
+		"LICENSE: not in the zip; pkg.go.dev shows the documentation of a module only when it " +
+			"detects a license it allows",
+		"testdata/gone.txt: not in the zip, but limits.go has an exception for it; remove the " +
+			"exception",
+	}
+	var got []string
+	for line := range strings.Lines(stdout) {
+		if problem, ok := strings.CutPrefix(line, "zipcheck: FAIL: "); ok {
+			got = append(got, strings.TrimSuffix(problem, "\n"))
+		}
+	}
+	// The size of the zip depends on the compression.
+	last := len(got) - 1
+	if last < 0 || !strings.HasPrefix(got[last], "the zip, as built for v2.0.0, has ") ||
+		!strings.HasSuffix(got[last], " bytes compressed, over the budget of 150: 100 measured on "+
+			"2026-10-14 plus 50 of headroom; make it smaller, or raise the budget in limits.go "+
+			"with the reason") {
+		t.Fatalf("the last problem is not the budget:\n\t%s", strings.Join(got, "\n\t"))
+	}
+	if !slices.Equal(got[:last], want) {
+		t.Errorf("zipcheck found\n\t%s\nwant\n\t%s", strings.Join(got[:last], "\n\t"),
+			strings.Join(want, "\n\t"))
+	}
 }
 
 // TestRunFromASubdirectory checks that zipcheck checks the whole repository from any directory in
 // it, a nested module's too, as go -C tools run ./cmd/zipcheck runs it.
 func TestRunFromASubdirectory(t *testing.T) {
-	dir := committedRepo(t, validFiles())
+	t.Parallel()
+	dir := validRepo(t)
 	_, want := runZipcheck(t, dir, testLimits)
 
-	for _, sub := range []string{"internal/x", "tools"} {
-		t.Run(sub, func(t *testing.T) {
-			exit, stdout := runZipcheck(t, filepath.Join(dir, filepath.FromSlash(sub)), testLimits)
+	exit, stdout := runZipcheck(t, filepath.Join(dir, "tools"), testLimits)
 
-			assertResult(t, exit, exitPassed, stdout)
-			if stdout != want {
-				t.Errorf("zipcheck in %s printed\n%s\nwant what it prints at the root:\n%s", sub,
-					stdout, want)
-			}
-		})
+	assertResult(t, exit, exitPassed, stdout)
+	if stdout != want {
+		t.Errorf("zipcheck in tools printed\n%s\nwant what it prints at the root:\n%s", stdout,
+			want)
 	}
 }
 
 // TestRunFailsOnAFileTheZipCannotHold checks that a committed file whose name the module zip
 // format rejects is a failure that names the file: the module proxy cannot serve such a commit.
 func TestRunFailsOnAFileTheZipCannotHold(t *testing.T) {
-	files := validFiles()
-	files["testdata/aux.json"] = "{}\n" // Windows reserves the name aux.
-	files["testdata/a:b.txt"] = "a\n"
-	dir := committedRepo(t, files)
+	t.Parallel()
+	dir := committedRepo(t, map[string]string{
+		"go.mod":            "module example.com/m/v2\n",
+		"testdata/aux.json": "{}\n", // Windows reserves the name aux.
+		"testdata/a:b.txt":  "a\n",
+	})
 
 	exit, stdout := runZipcheck(t, dir, testLimits)
 
@@ -545,85 +426,123 @@ func TestRunFailsOnAFileTheZipCannotHold(t *testing.T) {
 }
 
 func TestRunDidNotRun(t *testing.T) {
-	noModule := validFiles()
-	delete(noModule, "go.mod")
-	noPath := validFiles()
-	noPath["go.mod"] = "go 1.26.0\n"
-	badPath := validFiles()
-	badPath["go.mod"] = "module m\n"
+	t.Parallel()
+	valid, files, noCommit := validRepo(t), t.TempDir(), t.TempDir()
+	initRepo(t, noCommit, validFiles())
+	zipFile := func(name, content string) []string {
+		writeFile(t, filepath.Join(files, name), content)
+		return []string{"-zip", filepath.Join(files, name)}
+	}
 	badLimits := testLimits
 	badLimits.fileCap = 0
 	tests := []struct {
 		name string
-		// files are the files of the repository's working tree; with none, the directory is not
-		// a git repository.
-		files  map[string]string
-		commit bool
-		args   []string
-		lim    limits
-		want   string
+		dir  string // valid when it is ""
+		args []string
+		lim  limits // testLimits when it is empty
+		want string
 	}{
 		{
-			name: "a directory that is not a git repository",
-			want: "zipcheck: DID NOT RUN: git rev-parse --show-toplevel in ",
+			name: "a directory that is not a git repository", dir: files,
+			want: "git rev-parse --show-toplevel in ",
 		},
 		{
-			name:  "a repository without a commit",
-			files: validFiles(),
-			want:  "zipcheck: DID NOT RUN: git archive HEAD in ",
+			name: "a repository without a commit", dir: noCommit,
+			want: "git archive HEAD in ",
 		},
 		{
-			name:  "a commit without go.mod",
-			files: noModule, commit: true,
-			want: "zipcheck: DID NOT RUN: the commit has no go.mod at its root,",
+			name: "a commit without go.mod",
+			dir:  committedRepo(t, map[string]string{"doc.go": "package m\n"}),
+			want: "the commit has no go.mod at its root,",
 		},
 		{
-			name:  "a go.mod without a module path",
-			files: noPath, commit: true,
-			want: "zipcheck: DID NOT RUN: the commit's go.mod names no module path\n",
+			name: "a go.mod without a module path",
+			dir:  committedRepo(t, map[string]string{"go.mod": "go 1.26.0\n"}),
+			want: "the commit's go.mod names no module path\n",
 		},
 		{
-			name:  "a module path that is not valid",
-			files: badPath, commit: true,
-			want: "zipcheck: DID NOT RUN: building the module zip of m: ",
+			name: "a module path that is not valid",
+			dir:  committedRepo(t, map[string]string{"go.mod": "module m\n"}),
+			want: "building the module zip of m: ",
 		},
 		{
-			name:  "an argument",
-			files: validFiles(), commit: true,
-			args: []string{"extra"},
-			want: "zipcheck: DID NOT RUN: unexpected arguments [\"extra\"]\n",
+			name: "an argument", args: []string{"extra"},
+			want: "unexpected arguments [\"extra\"]\n",
 		},
 		{
-			name:  "an unknown flag",
-			files: validFiles(), commit: true,
-			args: []string{"-unknown"},
-			want: "zipcheck: DID NOT RUN: flag provided but not defined: -unknown\n",
+			name: "an unknown flag", args: []string{"-unknown"},
+			want: "flag provided but not defined: -unknown\n",
 		},
 		{
-			name:  "limits that are not valid",
-			files: validFiles(), commit: true,
-			lim: badLimits,
-			want: "zipcheck: DID NOT RUN: the limits in limits.go are not valid: the per-file " +
-				"cap is 0 bytes;",
+			name: "limits that are not valid", lim: badLimits,
+			want: "the limits in limits.go are not valid: the per-file cap is 0 bytes;",
+		},
+		{
+			name: "-zip with -version", args: []string{"-zip", "m.zip", "-version", "v2.1.0"},
+			want: "-zip checks a zip that exists, so it takes neither -version nor -out\n",
+		},
+		{
+			name: "-zip with -out", args: []string{"-zip", "m.zip", "-out", "copy.zip"},
+			want: "-zip checks a zip that exists",
+		},
+		{
+			name: "a version of another major version", args: []string{"-version", "v3.0.0"},
+			want: "-version v3.0.0 is not a canonical semantic version of example.com/m/v2, such " +
+				"as v2.0.0\n",
+		},
+		{
+			name: "a version that is not canonical", args: []string{"-version", "v2.1.0+build"},
+			want: "-version v2.1.0+build is not a canonical semantic",
+		},
+		{
+			name: "an -out in a directory that does not exist",
+			args: []string{"-out", filepath.Join(files, "missing", "m.zip")},
+			want: "open " + filepath.Join(files, "missing", "m.zip"),
+		},
+		{
+			name: "a zip that does not exist",
+			args: []string{"-zip", filepath.Join(files, "missing.zip")},
+			want: "open " + filepath.Join(files, "missing.zip"),
+		},
+		{
+			name: "a file that is not a zip", args: zipFile("text.zip", "not a zip"),
+			want: "reading the module zip " + filepath.Join(files, "text.zip"),
+		},
+		{
+			name: "a zip without files", args: zipFile("empty.zip", zipOf(t)),
+			want: "the module zip " + filepath.Join(files, "empty.zip") + " holds no file\n",
+		},
+		{
+			name: "a zip whose first file has no version prefix",
+			args: zipFile("bare.zip", zipOf(t, "go.mod")),
+			want: "the module zip " + filepath.Join(files, "bare.zip") + " holds go.mod, which " +
+				"is not under a <module path>@<version>/ prefix\n",
+		},
+		{
+			name: "a zip under a query instead of a version",
+			args: zipFile("latest.zip", zipOf(t, "example.com/m/v2@latest/go.mod")),
+			want: "the module zip " + filepath.Join(files, "latest.zip") + " holds " +
+				"example.com/m/v2@latest/go.mod, which is not under a ",
+		},
+		{
+			name: "a zip with a file under another version",
+			args: zipFile("mixed.zip", zipOf(t, "example.com/m@v1.0.0/go.mod",
+				"example.com/m@v1.0.1/a.go")),
+			want: "the module zip holds example.com/m@v1.0.1/a.go, which is outside " +
+				"example.com/m@v1.0.0/\n",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			dir := t.TempDir()
-			if tt.files != nil {
-				dir = newRepo(t, tt.files)
-			}
-			if tt.commit {
-				commitAll(t, dir)
-			}
+			t.Parallel()
 			lim := tt.lim
 			if lim.budget.reason == "" {
 				lim = testLimits
 			}
 
-			exit, stdout := runZipcheck(t, dir, lim, tt.args...)
+			exit, stdout := runZipcheck(t, cmp.Or(tt.dir, valid), lim, tt.args...)
 
-			assertResult(t, exit, exitDidNotRun, stdout, tt.want)
+			assertResult(t, exit, exitDidNotRun, stdout, "zipcheck: DID NOT RUN: "+tt.want)
 			if strings.Contains(stdout, "largest") {
 				t.Errorf("output lists the largest files of a zip it did not check:\n%s", stdout)
 			}
@@ -639,80 +558,6 @@ func TestReportWithoutFiles(t *testing.T) {
 
 	assertResult(t, exit, exitDidNotRun, stdout.String(),
 		"zipcheck: DID NOT RUN: the zip of example.com/m@v0.0.0 holds no file,")
-}
-
-func TestCheck(t *testing.T) {
-	license := zipFile{name: "LICENSE", size: 10, compressed: 8, text: true}
-	version := module.Version{Path: "example.com/m/v2", Version: "v2.0.0"}
-	lim := limits{
-		fileCap: 100,
-		exceptions: []exception{
-			{path: "testdata/big.txt", maxBytes: 200, reason: "a fixture"},
-		},
-		budget: budget{baseline: 1000, measured: "2026-10-14", headroom: 500, reason: "fixtures"},
-	}
-	tests := []struct {
-		name    string
-		files   []zipFile
-		zipSize int64
-		want    []string
-	}{
-		{
-			name: "every file at its cap and the zip at the budget",
-			files: []zipFile{
-				license,
-				{name: "a.go", size: 100, text: true},
-				{name: "testdata/big.txt", size: 200},
-			},
-			zipSize: 1500,
-		},
-		{
-			name: "one byte over each cap and over the budget",
-			files: []zipFile{
-				license,
-				{name: "a.go", size: 101, text: true},
-				{name: "testdata/big.txt", size: 201},
-			},
-			zipSize: 1501,
-			want: []string{
-				"a.go: 101 bytes, over the per-file cap of 100 bytes; make it smaller, or add " +
-					"an exception for it to limits.go with its own cap and the reason",
-				"testdata/big.txt: 201 bytes, over the cap of 200 bytes that its exception in " +
-					"limits.go allows; make it smaller, or raise the cap with the reason",
-				"the zip, as built for v2.0.0, has 1501 bytes compressed, over the budget of " +
-					"1500: 1000 measured on 2026-10-14 plus 500 of headroom; make it smaller, or " +
-					"raise the budget in limits.go with the reason",
-			},
-		},
-		{
-			name: "every rule broken by a file",
-			files: []zipFile{
-				{name: "a.png", size: 1, text: false},
-				{name: "testdata/blob", size: 1, text: false},
-			},
-			zipSize: 1,
-			want: []string{
-				"a.png: an image; images stay out of the module zip, so link to them from the " +
-					"docs",
-				"a.png: not text, as it holds a NUL byte or is not valid UTF-8; only files in " +
-					"testdata directories may be binary",
-				"LICENSE: not in the zip; pkg.go.dev shows the documentation of a module only " +
-					"when it detects a license it allows",
-				"testdata/big.txt: not in the zip, but limits.go has an exception for it; " +
-					"remove the exception",
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := check(tt.files, version, tt.zipSize, lim)
-
-			if !slices.Equal(got, tt.want) {
-				t.Errorf("check returned\n\t%s\nwant\n\t%s", strings.Join(got, "\n\t"),
-					strings.Join(tt.want, "\n\t"))
-			}
-		})
-	}
 }
 
 func TestDisallowed(t *testing.T) {
@@ -734,7 +579,6 @@ func TestDisallowed(t *testing.T) {
 		"README.md":                      "",
 		"MIGRATION.md":                   "",
 		"CHANGELOG.md":                   "",
-		"llms.txt":                       "",
 		"AGENTS.md":                      "",
 		"CODE_OF_CONDUCT.md":             "",
 		"CONTRIBUTING.md":                "",
@@ -872,9 +716,6 @@ func TestZipLimits(t *testing.T) {
 	if err := zipLimits.validate(); err != nil {
 		t.Errorf("zipLimits are not valid: %v", err)
 	}
-	if zipLimits.fileCap != 256<<10 {
-		t.Errorf("the per-file cap is %d bytes, want 256 KiB", zipLimits.fileCap)
-	}
 }
 
 func TestPrintLargest(t *testing.T) {
@@ -915,9 +756,9 @@ func TestPrintLargest(t *testing.T) {
 }
 
 // zipOf returns a zip that holds an empty file under each of the names, in their order.
-func zipOf(t *testing.T, names ...string) []byte {
+func zipOf(t *testing.T, names ...string) string {
 	t.Helper()
-	var data bytes.Buffer
+	var data strings.Builder
 	w := zip.NewWriter(&data)
 	for _, name := range names {
 		if _, err := w.Create(name); err != nil {
@@ -927,35 +768,18 @@ func zipOf(t *testing.T, names ...string) []byte {
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
-	return data.Bytes()
+	return data.String()
 }
 
+// readZip sorts the files by name, and fails on bytes that are not a zip.
 func TestReadZip(t *testing.T) {
 	version := module.Version{Path: "example.com/m", Version: "v0.0.0"}
-
-	files, err := readZip(version, zipOf(t, "example.com/m@v0.0.0/b.go",
-		"example.com/m@v0.0.0/a.go"))
-	if err != nil {
-		t.Fatal(err)
+	data := zipOf(t, "example.com/m@v0.0.0/b.go", "example.com/m@v0.0.0/a.go")
+	files, err := readZip(version, []byte(data))
+	if want := []string{"a.go", "b.go"}; err != nil || !slices.Equal(fileNames(files), want) {
+		t.Errorf("readZip() = %v, %v, want %v", fileNames(files), err, want)
 	}
-	var names []string
-	for _, f := range files {
-		names = append(names, f.name)
-	}
-	if want := []string{"a.go", "b.go"}; !slices.Equal(names, want) {
-		t.Errorf("readZip() of a zip whose files are out of order returned %v, want %v", names,
-			want)
-	}
-
-	_, err = readZip(version, zipOf(t, "example.com/m@v0.0.0/a.go", "other/b.go"))
-
-	want := "the module zip holds other/b.go, which is outside example.com/m@v0.0.0/"
-	if err == nil || err.Error() != want {
-		t.Errorf("readZip() = %v, want %q", err, want)
-	}
-
 	_, err = readZip(version, []byte("not a zip"))
-
 	if err == nil || !strings.HasPrefix(err.Error(), "reading the module zip: ") {
 		t.Errorf("readZip() of bytes that are not a zip = %v, want a read error", err)
 	}

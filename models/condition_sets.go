@@ -68,7 +68,8 @@ type ConditionSetRead struct {
 
 	// RenderIssue says why the API cannot generate the policy of this version of the set, or is
 	// nil when it knows of no issue. Until the set is fixed, the PDPs keep the policy that they
-	// last received for it, if any.
+	// last received for it, if any. The API finds an issue shortly after a change, so a read right
+	// after an update may not show it yet.
 	RenderIssue *ConditionSetRenderIssueRead `json:"render_issue,omitzero"`
 
 	// Name is the set's name.
@@ -162,7 +163,11 @@ type ConditionSetCreate struct {
 	// Conditions are the set's conditions, a JSON object of conditions on attributes joined with
 	// allOf and anyOf, such as {"allOf": [{"user.age": {"greater-than": 18}}]}, with values of
 	// any JSON type. Nil leaves them out, and an empty map that is not nil sends {}. The API
-	// requires them: it answers a create without conditions with 400.
+	// requires them: it answers a create without conditions with 400. It can also refuse groups
+	// that hold no condition on an attribute, such as {"allOf": []}. When it takes them, and no
+	// parent set has such a condition, a user set of them alone matches no user, and its
+	// [ConditionSetRead.RenderIssue] says why, while a resource set of them alone matches every
+	// resource of its type.
 	Conditions Attributes `json:"conditions,omitzero"`
 
 	// ParentID is the ID of the set's parent set. Empty leaves it out.
@@ -171,24 +176,29 @@ type ConditionSetCreate struct {
 
 // ConditionSetUpdate is a change to a condition set: the request holds only the fields that it
 // sets, and the set keeps the others, so the zero ConditionSetUpdate sends {} and changes nothing.
-// Its type and its resource cannot be changed. No field sends null, so an update cannot clear the
-// description or the parent of a set.
+// Its type and its resource cannot be changed.
 type ConditionSetUpdate struct {
 	// Name is the set's new name. Empty leaves it out, and the set keeps its name.
 	Name string `json:"name,omitzero"`
 
-	// Description is the set's new description. Empty leaves it out, and the set keeps its
-	// description.
-	Description string `json:"description,omitzero"`
+	// Description is the set's new description: unset, the zero value, leaves it out, and the
+	// set keeps its description; [Null] sends null, which clears it, and [Some] sends the value.
+	Description Optional[string] `json:"description,omitzero"`
 
 	// Conditions are the set's new conditions, which replace its conditions as a whole, with
 	// values of any JSON type. Nil leaves them out, and the set keeps its conditions; an empty
 	// map that is not nil sends {}.
+	//
+	// Do not empty a user set to take access away, with {} or with groups that hold no condition,
+	// such as {"allOf": []}: the API can refuse it, and when it takes it, the PDPs keep the policy
+	// that they last received for the set, as [ConditionSetRead.RenderIssue] describes, so the
+	// users who matched keep their access. Give the set a condition that they do not match
+	// instead.
 	Conditions Attributes `json:"conditions,omitzero"`
 
-	// ParentID is the ID of the set's new parent set. Empty leaves it out, and the set keeps its
-	// parent.
-	ParentID string `json:"parent_id,omitzero"`
+	// ParentID is the ID of the set's new parent set: unset leaves it out, and the set keeps its
+	// parent; [Null] sends null, after which the set has no parent, and [Some] sends the ID.
+	ParentID Optional[string] `json:"parent_id,omitzero"`
 }
 
 // ConditionSetRuleRead is a condition set rule of an environment, as the API returns it: a

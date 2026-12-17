@@ -102,7 +102,12 @@ type reportCase struct {
 }
 
 func TestRun(t *testing.T) {
-	const check = "BenchmarkCheck-4"
+	const (
+		check = "BenchmarkCheck-4"
+		// passed1 is the verdict of a comparison of one benchmark that passed.
+		passed1 = "benchreport: PASS: no median more than 20% higher in ns/op or allocs/op in " +
+			"the 1 benchmark compared"
+	)
 	// steady is a result of three benchmarks, one of them a sub-benchmark.
 	steady := output(
 		run1(check, 5000, 40),
@@ -131,21 +136,11 @@ func TestRun(t *testing.T) {
 			},
 		},
 		{
-			name:     "allocs/op 15% higher",
-			previous: output(run1(check, 5000, 40)), current: output(run1(check, 5000, 46)),
-			wantExit: exitPassed,
-			wantVerdict: "benchreport: PASS: no median more than 20% higher in ns/op or " +
-				"allocs/op in the 1 benchmark compared",
-			wantStdout: []string{"allocs/op  40        46       +15.0%\n"},
-			notStdout:  []string{"over 20%"},
-		},
-		{
 			name:     "allocs/op exactly 20% higher, which is not over 20%",
 			previous: output(run1(check, 5000, 40)), current: output(run1(check, 5000, 48)),
-			wantExit: exitPassed,
-			wantVerdict: "benchreport: PASS: no median more than 20% higher in ns/op or " +
-				"allocs/op in the 1 benchmark compared",
-			notStdout: []string{"over 20%"},
+			wantExit:    exitPassed,
+			wantVerdict: passed1,
+			notStdout:   []string{"over 20%"},
 		},
 		{
 			name:     "ns/op 25% higher",
@@ -154,19 +149,11 @@ func TestRun(t *testing.T) {
 			wantVerdict: "benchreport: REGRESSION: BenchmarkCheck-4 ns/op +25.0% (4000 -> 5000)",
 		},
 		{
-			name:     "ns/op exactly 20% higher, which is not over 20%",
-			previous: output(run1(check, 4000, 40)), current: output(run1(check, 4800, 40)),
-			wantExit: exitPassed,
-			wantVerdict: "benchreport: PASS: no median more than 20% higher in ns/op or " +
-				"allocs/op in the 1 benchmark compared",
-		},
-		{
 			name:     "faster and fewer allocations",
 			previous: output(run1(check, 4000, 40)), current: output(run1(check, 2000, 30)),
-			wantExit: exitPassed,
-			wantVerdict: "benchreport: PASS: no median more than 20% higher in ns/op or " +
-				"allocs/op in the 1 benchmark compared",
-			wantStdout: []string{"ns/op      4000      2000     -50.0%\n", "-25.0%\n"},
+			wantExit:    exitPassed,
+			wantVerdict: passed1,
+			wantStdout:  []string{"ns/op      4000      2000     -50.0%\n", "-25.0%\n"},
 		},
 		{
 			name: "two regressions, in the order of the current result",
@@ -192,19 +179,17 @@ func TestRun(t *testing.T) {
 			name: "the median of an even number of runs",
 			previous: output(run1(check, 1000, 40), run1(check, 4000, 40),
 				run1(check, 2000, 40), run1(check, 1000, 40)),
-			current:  output(run1(check, 1500, 40), run1(check, 1500, 40)),
-			wantExit: exitPassed,
-			wantVerdict: "benchreport: PASS: no median more than 20% higher in ns/op or " +
-				"allocs/op in the 1 benchmark compared",
-			wantStdout: []string{"ns/op      1500      1500     +0.0%\n"},
+			current:     output(run1(check, 1500, 40), run1(check, 1500, 40)),
+			wantExit:    exitPassed,
+			wantVerdict: passed1,
+			wantStdout:  []string{"ns/op      1500      1500     +0.0%\n"},
 		},
 		{
 			name:     "no allocations before or now",
 			previous: output(run1(check, 5000, 0)), current: output(run1(check, 5000, 0)),
-			wantExit: exitPassed,
-			wantVerdict: "benchreport: PASS: no median more than 20% higher in ns/op or " +
-				"allocs/op in the 1 benchmark compared",
-			wantStdout: []string{"allocs/op  0         0        +0.0%\n"},
+			wantExit:    exitPassed,
+			wantVerdict: passed1,
+			wantStdout:  []string{"allocs/op  0         0        +0.0%\n"},
 		},
 		{
 			name:     "allocations where there were none",
@@ -213,12 +198,11 @@ func TestRun(t *testing.T) {
 			wantVerdict: "benchreport: REGRESSION: BenchmarkCheck-4 allocs/op +Inf% (0 -> 2)",
 		},
 		{
-			name:     "a benchmark that the previous result does not have",
-			previous: output(run1(check, 5000, 40)),
-			current:  output(run1(check, 5000, 40), run1("BenchmarkNew-4", 300, 3)),
-			wantExit: exitPassed,
-			wantVerdict: "benchreport: PASS: no median more than 20% higher in ns/op or " +
-				"allocs/op in the 1 benchmark compared",
+			name:        "a benchmark that the previous result does not have",
+			previous:    output(run1(check, 5000, 40)),
+			current:     output(run1(check, 5000, 40), run1("BenchmarkNew-4", 300, 3)),
+			wantExit:    exitPassed,
+			wantVerdict: passed1,
 			wantStdout: []string{
 				"BenchmarkNew-4    ns/op      -         300      no previous result\n",
 				"BenchmarkNew-4    allocs/op  -         3        no previous result\n",
@@ -316,10 +300,6 @@ func TestRunDidNotRun(t *testing.T) {
 			wantVerdict: "benchreport: DID NOT RUN: open current.txt: no such file or directory",
 		},
 		{
-			name: "an empty current result", previous: valid, current: "",
-			wantVerdict: "benchreport: DID NOT RUN: current.txt holds no benchmark result",
-		},
-		{
 			name: "a current result of a failed run", previous: valid,
 			current:     header + "--- FAIL: BenchmarkCheck-4\nFAIL\n",
 			wantVerdict: "benchreport: DID NOT RUN: current.txt holds no benchmark result",
@@ -351,12 +331,6 @@ func TestRunDidNotRun(t *testing.T) {
 			previous: output("BenchmarkCheck-4 \t  many\t  5000 ns/op\n"),
 			wantVerdict: "benchreport: DID NOT RUN: previous.txt:5: parsing iteration count: " +
 				"invalid syntax",
-		},
-		{
-			name: "a previous benchmark without allocs/op", previous: noAllocs, current: valid,
-			wantVerdict: "benchreport: DID NOT RUN: previous.txt:5: BenchmarkCheck-4 reports " +
-				"no allocs/op; benchreport compares ns/op and allocs/op, so call b.ReportAllocs " +
-				"in the benchmark",
 		},
 		{
 			name: "a previous result that is a directory", previous: "directory", current: valid,

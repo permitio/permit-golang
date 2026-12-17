@@ -3,7 +3,6 @@ package permit_test
 import (
 	"context"
 	"encoding/json"
-	"iter"
 	"net/http"
 
 	"github.com/permitio/permit-golang/v2"
@@ -65,23 +64,6 @@ func listedActionGroups() []models.ResourceActionGroupRead {
 	}
 }
 
-// firstActionGroups returns the first n action groups that seq yields, and ends the loop there,
-// so that it asks for no page past them; or the first error that seq yields.
-func firstActionGroups(seq iter.Seq2[models.ResourceActionGroupRead, error], n int,
-) ([]models.ResourceActionGroupRead, error) {
-	var got []models.ResourceActionGroupRead
-	for group, err := range seq {
-		if err != nil {
-			return nil, err
-		}
-		got = append(got, group)
-		if len(got) == n {
-			break
-		}
-	}
-	return got, nil
-}
-
 // actionGroupCases returns the wire cases of the action groups of a resource. Each sends one
 // request to the API, along a route that the runner's scope fills, p and e, as WithScope gives it.
 // The keys of the resources and of the action groups hold characters that the path escapes, a
@@ -141,11 +123,12 @@ func actionGroupCases() []wireCase {
 			Route:  "GET " + groupsRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return firstActionGroups(c.ResourceActionGroups.All(ctx, resourceID(21), nil), 2)
+				return firstOf(c.ResourceActionGroups.All(ctx, resourceID(21),
+					&permit.ListOptions{Page: 2}), 2)
 			},
 			Request: wireRequest{
 				RawPath:  "/v2/schema/p/e/resources/" + resourceID(21) + "/action_groups",
-				RawQuery: "page=1&per_page=100",
+				RawQuery: "page=2&per_page=100",
 			},
 			Reply: mockpermit.Reply{
 				Body: replyFixture("list_resource_action_groups.200.json"),
@@ -208,12 +191,13 @@ func actionGroupCases() []wireCase {
 				return c.ResourceActionGroups.Update(ctx, "document", "a b",
 					models.ResourceActionGroupUpdate{
 						Name: "Renamed editing", Description: models.Null[string](),
-						Actions: []string{"read"},
+						Attributes: models.Null[models.Attributes](), Actions: []string{"read"},
 					})
 			},
 			Request: wireRequest{
 				RawPath: document + "/a%20b",
-				Body:    `{"name":"Renamed editing","description":null,"actions":["read"]}`,
+				Body: `{"name":"Renamed editing","description":null,"attributes":null,` +
+					`"actions":["read"]}`,
 			},
 			Reply: mockpermit.Reply{
 				Body: replyFixture("update_resource_action_group.200.json"),

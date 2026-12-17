@@ -4,7 +4,6 @@ package e2e
 
 import (
 	"context"
-	"errors"
 	"net/url"
 	"reflect"
 	"slices"
@@ -52,9 +51,8 @@ func roleKeysAt(config *models.ElementsConfigRead, level models.ElementsPermissi
 // updates only its name and its roles, moving the role to LEVEL_2; a get of the config then has
 // the role at LEVEL_2 only, and the type, the settings, the email notifications and the webhook of
 // the create. It reads the roles of the create with gets because the API's reply of a create
-// lists no roles; the update's reply lists them. It deletes the config, waits until a get of it
-// matches ErrNotFound, and deletes it again, which returns nil. The token joins the secrets that
-// no Debug log of the run may hold.
+// lists no roles; the update's reply lists them. It deletes the config, as deleteTwice says. The
+// token joins the secrets that no Debug log of the run may hold.
 func elementsConfigLifecycle(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		key := s.cfg.prefix.Key("sdk-elements")
@@ -99,8 +97,12 @@ func elementsConfigLifecycle(s *suite) func(t *testing.T) {
 			t.Errorf("List of a page of one Elements config returned %+v, %v; want one config",
 				page, err)
 		}
-		if !listedElementsConfig(ctx, t, c, created.ID) {
-			t.Errorf("All did not list the Elements config %s", created.ID)
+		all, err := allOf(c.ElementsConfigs.All(ctx, nil))
+		if err != nil || !slices.ContainsFunc(all, func(e models.ElementsConfigRead) bool {
+			return e.ID == created.ID
+		}) {
+			t.Errorf("All listed %d Elements configs, %v; want %s among them", len(all), err,
+				created.ID)
 		}
 		updated, err := c.ElementsConfigs.Update(ctx, key, models.ElementsConfigUpdate{
 			Name: key + "-renamed",
@@ -118,45 +120,29 @@ func elementsConfigLifecycle(s *suite) func(t *testing.T) {
 				"only", updated, key, role)
 		}
 		moved, err := c.ElementsConfigs.Get(ctx, created.ID)
-		if err != nil ||
-			!slices.Contains(roleKeysAt(moved, models.ElementsPermissionLevel2), role) ||
+		if err != nil {
+			t.Fatalf("Get of the updated Elements config %s: %v", created.ID, err)
+		}
+		if !slices.Contains(roleKeysAt(moved, models.ElementsPermissionLevel2), role) ||
 			slices.Contains(roleKeysAt(moved, models.ElementsPermissionLevel1), role) {
-			t.Errorf("Get of the updated Elements config %s returned %+v, %v; want the role %s "+
-				"at LEVEL_2 only", created.ID, moved, err, role)
+			t.Errorf("Get of the updated Elements config %s returned %+v, want the role %s at "+
+				"LEVEL_2 only", created.ID, moved, role)
 		}
-		checkElementsConfigKept(ctx, t, c, created)
-		if err := c.ElementsConfigs.Delete(ctx, key); err != nil {
-			t.Fatalf("Delete of the Elements config %s: %v", key, err)
-		}
-		gone := framework.Poll(ctx, framework.AbsenceTimeout, s.cfg.syncInterval,
-			func(ctx context.Context) (bool, error) {
+		checkElementsConfigKept(t, moved, created)
+		s.deleteTwice(ctx, t, "the Elements config "+key,
+			func(ctx context.Context) error { return c.ElementsConfigs.Delete(ctx, key) },
+			func(ctx context.Context) error {
 				_, err := c.ElementsConfigs.Get(ctx, created.ID)
-				if errors.Is(err, permit.ErrNotFound) {
-					return true, nil
-				}
-				return false, err
+				return err
 			})
-		if gone != nil {
-			t.Fatalf("Get of the deleted Elements config %s: %v", created.ID, gone)
-		}
-		if err := c.ElementsConfigs.Delete(ctx, key); err != nil {
-			t.Errorf("Delete of the Elements config %s that is gone returned %v, want nil", key,
-				err)
-		}
 	}
 }
 
-// checkElementsConfigKept fails t unless a get of created, a config of Permit Elements after an
-// update that sent only its name and its roles, has the type, the settings, the email
-// notifications and the webhook that created has: its ID, its type and its URL.
-func checkElementsConfigKept(ctx context.Context, t *testing.T, c *permit.Client,
-	created *models.ElementsConfigRead,
-) {
+// checkElementsConfigKept checks that got, the config of Permit Elements created after an update
+// that sent only its name and its roles, has the type, the settings, the email notifications and
+// the webhook that created has: its ID, its type and its URL.
+func checkElementsConfigKept(t *testing.T, got, created *models.ElementsConfigRead) {
 	t.Helper()
-	got, err := c.ElementsConfigs.Get(ctx, created.ID)
-	if err != nil {
-		t.Fatalf("Get of the updated Elements config %s: %v", created.ID, err)
-	}
 	if got.ElementsType != created.ElementsType {
 		t.Errorf("after an update without elements_type, the type is %q, want %q",
 			got.ElementsType, created.ElementsType)
@@ -174,18 +160,4 @@ func checkElementsConfigKept(ctx context.Context, t *testing.T, c *permit.Client
 		t.Errorf("after an update without a webhook, the webhook is %+v, want %+v", got.Webhook,
 			created.Webhook)
 	}
-}
-
-// listedElementsConfig reports whether All of c lists the config of Permit Elements whose ID is
-// id, and fails t when the iterator yields an error.
-func listedElementsConfig(ctx context.Context, t *testing.T, c *permit.Client, id string) bool {
-	t.Helper()
-	var ids []string
-	for config, err := range c.ElementsConfigs.All(ctx, nil) {
-		if err != nil {
-			t.Fatalf("All of the Elements configs: %v", err)
-		}
-		ids = append(ids, config.ID)
-	}
-	return slices.Contains(ids, id)
 }

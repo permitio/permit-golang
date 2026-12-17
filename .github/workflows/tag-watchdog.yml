@@ -6,12 +6,12 @@
 # provenance attestation that release.yml's draft job made of the module zip of its release,
 # which GitHub keeps, as it deletes workflow runs after the retention period.
 #
-# The security mode of ci.yml calls it twice a week (SECURITY_CRON), from master, which checks
+# scheduled.yml calls it twice a week, in the mode security (SECURITY_CRON), from master, and checks
 # every tag whatever its commit: that is the run to rely on. It also runs on a push of a tag v*,
 # from the tagged commit's own workflows, which build releasecheck and read accepted-tags.txt from
 # that commit; a tag on a commit that has no tag-watchdog.yml, such as a v1 commit, starts no
-# run. A finding, or a check that did not run, fails the job. In ci.yml's run, the outputs code
-# and tags are a part of the security message that ci.yml's security-notify job posts; on a push
+# run. A finding, or a check that did not run, fails the job. In scheduled.yml's run, the outputs
+# code and tags are a part of the security message that its security-notify job posts; on a push
 # of a tag, the notify job posts the result to the security channel, the organization secret
 # PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL, when the job did not pass.
 name: tag-watchdog
@@ -86,10 +86,10 @@ jobs:
 
   # After watchdog, on a push of a tag, when it did not pass, the run cancelled included:
   # .github/scripts/tag-watchdog-slack.ts posts to the security channel the tags that the release
-  # rules did not publish, or that the check did not complete and why. In ci.yml's run the event
-  # is ci.yml's, never a push, so this job does not run there: security-notify posts the result.
-  # Each step's if: starts with always(); when the post does not succeed, the last step posts
-  # that the run failed.
+  # rules did not publish, or that the check did not complete and why. In scheduled.yml's run the
+  # event is scheduled.yml's, never a push, so this job does not run there: security-notify posts
+  # the result. Each step's if: starts with always(); when the post does not succeed, the last
+  # step posts that the run failed.
   notify:
     name: tag-watchdog-notify
     needs: watchdog
@@ -109,7 +109,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
-          node-version-file: .nvmrc
+          node-version-file: .github/scripts/package.json
           package-manager-cache: false
       # The script prints workflow commands of its own, its notices and errors, so the run
       # resumes them before it starts the script, which prints no tool output.

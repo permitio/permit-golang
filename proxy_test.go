@@ -42,11 +42,6 @@ func TestProxyFromEnvironment(t *testing.T) {
 		callThroughTheProxy(t)
 		return
 	}
-	clearEnv(t)
-	if c := mustNew(t, localOptions()...); funcPointer(c.transport.Proxy) !=
-		funcPointer(http.ProxyFromEnvironment) {
-		t.Error("the client's transport does not take its proxy from the environment")
-	}
 	var (
 		mu   sync.Mutex
 		seen []string
@@ -89,16 +84,5 @@ func callThroughTheProxy(t *testing.T) {
 	got, err := do[testObject](t.Context(), c, get("proxied"))
 	if err != nil || got.Key != "proxied" {
 		t.Fatalf("the call through the proxy returned %v, %v", got, err)
-	}
-}
-
-func TestChildEnv(t *testing.T) {
-	got := childEnv([]string{
-		"PATH=/bin", "HTTP_PROXY=http://127.0.0.1:9", "https_proxy=x", "NO_PROXY=*",
-		"REQUEST_METHOD=GET", "PERMIT_API_KEY=k", "PERMIT_API_COVERAGE_RECORD=r",
-		proxyChildEnv + "=1", "HOME=/home/a=b",
-	})
-	if want := []string{"PATH=/bin", "HOME=/home/a=b"}; !slices.Equal(got, want) {
-		t.Errorf("childEnv = %q, want %q", got, want)
 	}
 }

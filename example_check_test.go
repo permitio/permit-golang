@@ -43,7 +43,10 @@ func ExampleClient_Check() {
 }
 
 // Ask the PDP for several decisions in one request, for different users, actions, resources and
-// tenants. The decisions come back in the order of the checks.
+// tenants. The decisions come back in the order of the checks. WithDecisionContext gives the
+// checks a context that they share, such as where the request comes from: each check sends it with
+// its own Context merged over it, key by key and into nested maps. Here the second check sends
+// {"request": {"ip": "192.0.2.1", "path": "/memo"}, "business_hours": false}.
 func ExampleClient_BulkCheck() {
 	client, err := permit.New(
 		permit.WithAPIKey(exampleAPIKey),
@@ -66,45 +69,6 @@ func ExampleClient_BulkCheck() {
 			User:     permit.User{Key: "bob"},
 			Action:   "delete",
 			Resource: permit.Resource{Type: "document", Key: "memo", Tenant: "tenant-b"},
-			Context:  map[string]any{"business_hours": false},
-		},
-	})
-	if err != nil {
-		fmt.Println(err)
-		return
-	}
-	fmt.Println(decisions)
-	// Output:
-	// [true false]
-}
-
-// Give the checks of a bulk check a context that they share, such as where the request comes
-// from. Each check sends the shared context with its own Context merged over it, key by key and
-// into nested maps: here the second check sends
-// {"request": {"ip": "192.0.2.1", "path": "/memo"}, "business_hours": false}.
-func ExampleClient_BulkCheck_sharedContext() {
-	client, err := permit.New(
-		permit.WithAPIKey(exampleAPIKey),
-		permit.WithAPIURL(exampleAPIURL),
-		permit.WithPDPURL(examplePDPURL),
-	)
-	if err != nil {
-		fmt.Println(err)
-		return
-	}
-	defer client.Close()
-
-	alice := permit.User{Key: "alice"}
-	decisions, err := client.BulkCheck(context.Background(), []permit.CheckRequest{
-		{
-			User:     alice,
-			Action:   "read",
-			Resource: permit.Resource{Type: "document", Key: "2026-report", Tenant: "tenant-a"},
-		},
-		{
-			User:     alice,
-			Action:   "edit",
-			Resource: permit.Resource{Type: "document", Key: "memo", Tenant: "tenant-a"},
 			Context: map[string]any{
 				"request":        map[string]any{"path": "/memo"},
 				"business_hours": false,

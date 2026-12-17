@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -73,16 +72,6 @@ func parseTemplate(path string) (template, error) {
 		}
 	}
 	return t, nil
-}
-
-// paramSegment matches a parameter of a path template, such as {user_id}.
-var paramSegment = regexp.MustCompile(`\{[^{}/]+\}`)
-
-// shape returns a route, or a path template, with each parameter's name left out, such as
-// GET /v2/users/{} for GET /v2/users/{user_id}: two routes of one shape are the same route,
-// whatever names a test or a file gives their parameters.
-func shape(route string) string {
-	return paramSegment.ReplaceAllString(route, "{}")
 }
 
 // splitPath returns the segments of a path as a client sent it, each unescaped. A segment may be

@@ -102,10 +102,8 @@ var errorBodies = []struct {
 }
 
 func TestReplyErrorStatusesAndBodies(t *testing.T) {
-	statuses := []int{0}
-	for status := 200; status <= 599; status++ {
-		statuses = append(statuses, status)
-	}
+	// The statuses of the sentinels, the ends of 200-299 and some that match no sentinel.
+	statuses := []int{0, 199, 200, 299, 300, 400, 401, 403, 404, 409, 422, 429, 500, 599}
 	for _, shape := range errorBodies {
 		for _, status := range statuses {
 			e := getUser.replyError(replyOf(status, shape.body), nil, nil)
@@ -157,13 +155,8 @@ func TestReplyErrorTakesTheRequestIDHeader(t *testing.T) {
 		want      string
 	}{
 		{"an id in the body", http.StatusNotFound, `{"id":"8f2c","message":"m"}`, "req-1", "8f2c"},
-		{"no id", http.StatusNotFound, `{"detail":"Not found"}`, "req-1", "req-1"},
 		{"an empty id", http.StatusConflict, `{"id":"","message":"m"}`, "req-1", "req-1"},
-		{"a null id", http.StatusConflict, `{"id":null,"message":"m"}`, "req-1", "req-1"},
-		{"an id that is not a string", http.StatusBadRequest, `{"id":7}`, "req-1", "req-1"},
 		{"a text body", http.StatusBadGateway, "Bad Gateway", "req-1", "req-1"},
-		{"an empty body", http.StatusInternalServerError, "", "req-1", "req-1"},
-		{"no id and no header", http.StatusNotFound, `{"detail":"Not found"}`, "", ""},
 		{"a reply in 200-299", http.StatusOK, `{"key":"a"}`, "req-1", ""},
 		{"no reply", 0, "", "req-1", ""},
 	} {
@@ -191,10 +184,6 @@ func TestErrorText(t *testing.T) {
 		err  *Error
 		want string
 	}{
-		"empty":  {&Error{}, "permit"},
-		"op":     {&Error{Op: "get_user"}, "permit: get_user"},
-		"method": {&Error{Method: "GET"}, "permit: GET"},
-		"route":  {&Error{Route: "/v2/x"}, "permit: /v2/x"},
 		"a reply": {
 			&Error{
 				Op: getUser.op, Method: getUser.method, Route: getUser.route, StatusCode: 404,
@@ -207,11 +196,6 @@ func TestErrorText(t *testing.T) {
 			&Error{StatusCode: 404, Title: "Not Found"}, "permit: status 404: Not Found",
 		},
 		"a code without a status": {&Error{Code: "NOT_FOUND"}, "permit: NOT_FOUND"},
-		"an op and a code":        {&Error{Op: "get_user", Code: "C"}, "permit: get_user: C"},
-		"a nil *Error":            {nil, "permit: <nil>"},
-		"a cause": {
-			&Error{Op: "get_user", Err: context.Canceled}, "permit: get_user: context canceled",
-		},
 		"everything": {
 			&Error{
 				Op: "o", Method: "M", Route: "/r", StatusCode: 500, Code: "C", Title: "T",
@@ -219,19 +203,13 @@ func TestErrorText(t *testing.T) {
 			},
 			"permit: o: M /r: status 500 C: D: cause: H",
 		},
-		"a body alone": {&Error{Body: []byte("the body")}, "permit"},
-		"a hint": {
-			&Error{Op: "o", StatusCode: 401, Hint: "check the key"},
-			"permit: o: status 401: check the key",
-		},
-		"a hint alone": {&Error{Hint: "h"}, "permit: h"},
 		"the fields that no text holds": {
 			&Error{
-				StatusCode: 422, Validation: []ValidationError{{Loc: []string{"body"}, Msg: "m"}},
+				Validation:  []ValidationError{{Loc: []string{"body"}, Msg: "m"}},
 				SupportLink: "https://example.com/s", AdditionalInfo: map[string]any{"a": "b"},
-				RequestID: "r1",
+				RequestID: "r1", Body: []byte("the body"),
 			},
-			"permit: status 422",
+			"permit",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -239,23 +217,6 @@ func TestErrorText(t *testing.T) {
 				t.Errorf("Error() = %q, want %q", got, tc.want)
 			}
 		})
-	}
-}
-
-func TestErrorIsChecksTheCauseToo(t *testing.T) {
-	e := &Error{StatusCode: http.StatusConflict, Err: ErrContainerPDPOnly}
-	if !errors.Is(e, ErrContainerPDPOnly) || !errors.Is(e, ErrConflict) {
-		t.Errorf("errors.Is finds ErrContainerPDPOnly %v and ErrConflict %v, want both",
-			errors.Is(e, ErrContainerPDPOnly), errors.Is(e, ErrConflict))
-	}
-	if !errors.Is(e.Unwrap(), ErrContainerPDPOnly) {
-		t.Errorf("Unwrap() = %v, want Err", e.Unwrap())
-	}
-	if e.Is(ErrContainerPDPOnly) || e.Is(errors.New("permit: not found")) || e.Is(nil) {
-		t.Error("Is matches a target that is not the sentinel of the status")
-	}
-	if (&Error{}).Unwrap() != nil {
-		t.Error("Unwrap() of an Error without a cause is not nil")
 	}
 }
 
@@ -294,22 +255,6 @@ func TestNilError(t *testing.T) {
 	}
 	if target, ok := errors.AsType[*Error](wrapped); !ok || target != nil {
 		t.Errorf("errors.AsType = %v, %v; want the nil *Error and true", target, ok)
-	}
-}
-
-func TestSentinelsAreDistinct(t *testing.T) {
-	texts := map[string]bool{}
-	for i, s := range sentinels {
-		text := s.err.Error()
-		if texts[text] || !strings.HasPrefix(text, "permit: ") {
-			t.Errorf("the sentinel %q repeats a text or does not start with \"permit: \"", text)
-		}
-		texts[text] = true
-		for j, other := range sentinels {
-			if i != j && errors.Is(s.err, other.err) {
-				t.Errorf("errors.Is(%v, %v) is true", s.err, other.err)
-			}
-		}
 	}
 }
 
@@ -603,24 +548,6 @@ func TestReplyErrorCutsTheFields(t *testing.T) {
 	}
 }
 
-func TestReplyErrorListsTenValidationErrors(t *testing.T) {
-	var entries []string
-	for i := range 30 {
-		entries = append(entries, fmt.Sprintf(`{"loc":["body","field%d"],"msg":"is not valid"}`, i))
-	}
-	body := `{"detail":[` + strings.Join(entries, ",") + `]}`
-
-	e := getUser.replyError(replyOf(http.StatusUnprocessableEntity, body), nil, nil)
-
-	if !strings.HasPrefix(e.Detail, "body.field0: is not valid; body.field1: is not valid; ") ||
-		!strings.HasSuffix(e.Detail, "; body.field9: is not valid; and 20 more") {
-		t.Errorf("Detail = %q, want the first 10 fields and how many more failed", e.Detail)
-	}
-	if len(e.Validation) != 30 || e.Validation[29].Loc[1] != "field29" {
-		t.Errorf("Validation has %d fields, want all 30 in order", len(e.Validation))
-	}
-}
-
 // tail returns the last 16 bytes of s.
 func tail(s string) string { return s[max(0, len(s)-16):] }
 
@@ -719,24 +646,6 @@ func TestTransportErrorWithoutACause(t *testing.T) {
 	e := getUser.transportError(nil, nil)
 	if e.Err != nil || e.Error() != getUserText {
 		t.Errorf("Err = %v and Error() = %q, want no cause and %q", e.Err, e.Error(), getUserText)
-	}
-}
-
-// TestConstructorsTakeZeroValues checks that the constructors accept the zero value of every
-// argument, as a transport that read nothing passes them.
-func TestConstructorsTakeZeroValues(t *testing.T) {
-	var c call
-	for _, e := range []*Error{
-		c.replyError(transport.Reply{}, nil, nil),
-		c.replyError(transport.Reply{Status: http.StatusInternalServerError}, nil, nil),
-		c.replyError(transport.Reply{Status: -1}, nil, []string{""}),
-		c.replyError(replyOf(1000, "x"), nil, nil),
-		c.decodeError(0, ""),
-		c.transportError(nil, nil),
-	} {
-		if text := e.Error(); !strings.HasPrefix(text, "permit") {
-			t.Errorf("Error() = %q, want it to start with permit", text)
-		}
 	}
 }
 

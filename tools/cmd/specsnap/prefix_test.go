@@ -1,153 +1,57 @@
 package main
 
 import (
-	"reflect"
 	"strings"
 	"testing"
 )
 
-// controlPlane returns the parsed control plane fixture, which has the defect of the pre-fix.
-func controlPlane(t *testing.T) map[string]any {
-	t.Helper()
-	return mustParse(t, readFixture(t, "control-plane.json"))
-}
-
-// asList returns v as an array or fails the test.
-func asList(t *testing.T, v any) []any {
-	t.Helper()
-	list, ok := v.([]any)
-	if !ok {
-		t.Fatalf("%v is not an array", v)
-	}
-	return list
-}
-
-func TestPrefixFixesTheDefects(t *testing.T) {
-	doc := controlPlane(t)
-	lines, err := prefix(doc, controlPlanePatches)
-	if err != nil {
-		t.Fatalf("prefix: %v", err)
-	}
-	wantLines := []string{`pre-fix "repeated Bulk Operations tag": fixed 1 place`}
-	if !reflect.DeepEqual(lines, wantLines) {
-		t.Errorf("lines = %q, want %q", lines, wantLines)
-	}
-	var names []string
-	for _, tag := range asList(t, doc["tags"]) {
-		name, _ := lookup(tag, "name").(string)
-		names = append(names, name)
-	}
-	if want := []string{"Bulk Operations", "Things"}; !reflect.DeepEqual(names, want) {
-		t.Errorf("tags = %q, want %q", names, want)
-	}
-}
-
-// TestPrefixFixNoLongerNeeded checks that each patch fails when the spec no longer has its
-// defect, as when the API fixes its spec.
-func TestPrefixFixNoLongerNeeded(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		patch string
-		fix   func(t *testing.T, doc map[string]any)
+// TestPrefix checks the pre-fix of the control plane's spec: it leaves out the second declaration
+// of the tag Bulk Operations, and fails, for the patch to be removed or updated, when the spec no
+// longer has the defect or has it in more places.
+func TestPrefix(t *testing.T) {
+	const bulk, things = `{"name": "Bulk Operations"}`, `{"name": "Things"}`
+	for name, tc := range map[string]struct {
+		spec string
+		// want is the spec after the pre-fix, or "" when the pre-fix leaves it as it is.
+		want string
+		// err is what the failure says, or "" when the pre-fix succeeds.
+		err string
 	}{
-		{
-			name:  "the tag is declared once",
-			patch: "repeated Bulk Operations tag",
-			fix: func(t *testing.T, doc map[string]any) {
-				t.Helper()
-				doc["tags"] = asList(t, doc["tags"])[:2]
-			},
+		"the defect": {
+			spec: `{"tags": [` + bulk + `, ` + things + `, ` + bulk + `]}`,
+			want: `{"tags": [` + bulk + `, ` + things + `]}`,
 		},
-		{
-			name:  "the spec has no tags",
-			patch: "repeated Bulk Operations tag",
-			fix: func(t *testing.T, doc map[string]any) {
-				t.Helper()
-				delete(doc, "tags")
-			},
+		"the tag declared once, beside tags of other shapes": {
+			spec: `{"tags": ["Bulk Operations", {"name": "Bulk"}, ` + bulk + `]}`,
+			err: `pre-fix "repeated Bulk Operations tag": fix no longer needed: the spec no ` +
+				"longer has a second declaration of the tag Bulk Operations; remove the patch",
+		},
+		"no tags": {spec: `{"paths": {}}`, err: "fix no longer needed"},
+		"the tag declared three times": {
+			spec: `{"tags": [` + bulk + `, ` + bulk + `, ` + bulk + `]}`,
+			want: `{"tags": [` + bulk + `]}`,
+			err: `pre-fix "repeated Bulk Operations tag": the defect changed: it is in 2 places, ` +
+				"and the patch fixes 1 place; update the patch",
 		},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			doc := controlPlane(t)
-			tc.fix(t, doc)
+		t.Run(name, func(t *testing.T) {
+			doc := mustParse(t, []byte(tc.spec))
 			_, err := prefix(doc, controlPlanePatches)
-			if exitCode(err) != exitFailed {
-				t.Fatalf("prefix error = %v, want a failure", err)
+			switch {
+			case tc.err == "" && err != nil:
+				t.Errorf("prefix: %v", err)
+			case tc.err != "" && (err == nil || exitCode(err) != exitFailed ||
+				!strings.Contains(err.Error(), tc.err)):
+				t.Errorf("prefix error = %v, want a failure that contains %q", err, tc.err)
 			}
-			want := `pre-fix "` + tc.patch + `": fix no longer needed`
-			if !strings.Contains(err.Error(), want) ||
-				!strings.Contains(err.Error(), "remove the patch") {
-				t.Errorf("error = %q, want it to contain %q and say to remove the patch", err, want)
+			want := tc.want
+			if want == "" {
+				want = tc.spec
+			}
+			got := string(mustCanonical(t, doc))
+			if want = string(mustCanonical(t, mustParse(t, []byte(want)))); got != want {
+				t.Errorf("the pre-fixed spec is\n%s\nwant\n%s", got, want)
 			}
 		})
-	}
-}
-
-// TestPrefixDefectChanged checks that a patch fails when its defect is in other places than the
-// ones it fixes.
-func TestPrefixDefectChanged(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		change func(t *testing.T, doc map[string]any)
-		want   string
-	}{
-		{
-			name: "the tag three times",
-			change: func(t *testing.T, doc map[string]any) {
-				t.Helper()
-				doc["tags"] = append(asList(t, doc["tags"]),
-					map[string]any{"name": "Bulk Operations"})
-			},
-			want: `pre-fix "repeated Bulk Operations tag": the defect changed: it is in 2 places`,
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			doc := controlPlane(t)
-			tc.change(t, doc)
-			_, err := prefix(doc, controlPlanePatches)
-			if exitCode(err) != exitFailed {
-				t.Fatalf("prefix error = %v, want a failure", err)
-			}
-			if !strings.Contains(err.Error(), tc.want) ||
-				!strings.Contains(err.Error(), "update the patch") {
-				t.Errorf("error = %q, want it to contain %q", err, tc.want)
-			}
-		})
-	}
-}
-
-// TestFixesIgnoreOtherShapes checks that the patches leave alone what is not their defect.
-func TestFixesIgnoreOtherShapes(t *testing.T) {
-	doc := mustParse(t, []byte(`{
-		"tags": ["Bulk Operations", {"name": "Bulk"}, {"name": "Bulk Operations"}]
-	}`))
-	before := string(mustCanonical(t, doc))
-	for _, p := range controlPlanePatches {
-		if n := p.fix(doc); n != 0 {
-			t.Errorf("%s fixed %d places, want 0", p.name, n)
-		}
-	}
-	if after := string(mustCanonical(t, doc)); after != before {
-		t.Errorf("the patches changed the spec:\n%s\nwant:\n%s", after, before)
-	}
-}
-
-// TestFixRepeatedTagAddsNoTags checks that the tag patch does not add a tag list to a spec that
-// has none.
-func TestFixRepeatedTagAddsNoTags(t *testing.T) {
-	doc := map[string]any{"paths": map[string]any{}}
-	if n := fixRepeatedTag(doc); n != 0 {
-		t.Errorf("fixRepeatedTag = %d, want 0", n)
-	}
-	if _, ok := doc["tags"]; ok {
-		t.Errorf("fixRepeatedTag added tags: %v", doc)
-	}
-}
-
-func TestCount(t *testing.T) {
-	for n, want := range map[int]string{0: "0 places", 1: "1 place", 2: "2 places"} {
-		if got := count(n, "place"); got != want {
-			t.Errorf("count(%d, place) = %q, want %q", n, got, want)
-		}
 	}
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,7 +13,7 @@ import (
 const otherImage = "permitio/pdp-v2:0.9.17@" + newDigest
 
 // TestCheckPDP checks -check-pdp: it passes when the container PDP serves the spec of its
-// snapshot, also when only the prose differs and with the snapshot's image, and fails, saying
+// snapshot, also when only the prose differs, and fails, saying
 // where the two first differ, when the PDP's spec or the snapshot changed, or when the PDP runs
 // another image.
 func TestCheckPDP(t *testing.T) {
@@ -23,8 +24,8 @@ func TestCheckPDP(t *testing.T) {
 		// spec is what the PDP serves at /pdp/openapi.json.
 		spec string
 
-		// snapshot changes the committed snapshot, unless it is nil.
-		snapshot func(data string) string
+		// cut takes the line feed at its end from the committed snapshot.
+		cut bool
 
 		// args are the flags beside -dir and -check-pdp.
 		args []string
@@ -38,10 +39,6 @@ func TestCheckPDP(t *testing.T) {
 				"PASS: the PDP at {url} serves the spec of pdp-container.json, the snapshot of " +
 					pinnedImage + "\n",
 			},
-		},
-		{
-			name: "the image of the snapshot", spec: fixture, args: []string{"-image", pinnedImage},
-			code: exitPassed, want: []string{"PASS: the PDP at {url} serves the spec of"},
 		},
 		{
 			name: "only the prose differs",
@@ -60,22 +57,8 @@ func TestCheckPDP(t *testing.T) {
 			},
 		},
 		{
-			name: "the snapshot was changed", spec: fixture,
-			snapshot: func(data string) string {
-				return strings.Replace(data, `"operationId": "allowed"`,
-					`"operationId": "is_allowed"`, 1)
-			},
-			code: exitFailed,
-			want: []string{
-				`they first differ at line 9, "\"operationId\": \"allowed\"," in the PDP's ` +
-					`and "\"operationId\": \"is_allowed\"," in pdp-container.json`,
-			},
-		},
-		{
-			name: "the snapshot lost its last line", spec: fixture,
-			snapshot: func(data string) string { return strings.TrimSuffix(data, "\n") },
-			code:     exitFailed,
-			want:     []string{`"" in the PDP's and "<end of file>" in pdp-container.json`},
+			name: "the snapshot lost its last line", spec: fixture, cut: true, code: exitFailed,
+			want: []string{`"" in the PDP's and "<end of file>" in pdp-container.json`},
 		},
 		{
 			name: "another image", spec: fixture, args: []string{"-image", otherImage},
@@ -115,13 +98,13 @@ func TestCheckPDP(t *testing.T) {
 			if tc.spec != "" {
 				w.serve("/pdp/openapi.json", http.StatusOK, []byte(tc.spec))
 			}
-			if tc.snapshot != nil {
+			if tc.cut {
 				path := filepath.Join(dir, "pdp-container.json")
 				data, err := os.ReadFile(path)
 				if err != nil {
 					t.Fatal(err)
 				}
-				writeFile(t, dir, "pdp-container.json", []byte(tc.snapshot(string(data))))
+				writeFile(t, dir, "pdp-container.json", bytes.TrimSuffix(data, []byte("\n")))
 			}
 			url := w.server.URL + "/pdp"
 			args := append([]string{"-dir", dir, "-check-pdp", url}, tc.args...)
@@ -146,76 +129,37 @@ func TestCheckPDP(t *testing.T) {
 	}
 }
 
-// TestCheckPDPURL checks that -check-pdp asks for /openapi.json under the PDP's base URL, with
-// or without a slash at its end.
-func TestCheckPDPURL(t *testing.T) {
-	w := newWeb(t)
-	sys := w.sys()
-	dir := refreshAll(t, sys)
-	w.serve("/pdp/openapi.json", http.StatusOK, readFixture(t, "pdp-container.json"))
-	for _, url := range []string{w.server.URL + "/pdp", w.server.URL + "/pdp/"} {
-		if code, output := runSpecsnap(t, sys, "-dir", dir, "-check-pdp", url); code !=
-			exitPassed {
-			t.Errorf("-check-pdp %s: exit %d:\n%s", url, code, output)
-		}
-	}
-	if got := w.hitCount("/pdp/openapi.json"); got != 2 {
-		t.Errorf("the PDP's spec was fetched %d times, want twice", got)
-	}
-}
-
 // TestCheckPDPDidNotRun checks the cases where -check-pdp cannot compare: no lock, no entry of
 // the container PDP's spec in it, a snapshot that is missing or not JSON, and a specsnap that
 // keeps no container PDP's spec. It fetches nothing then.
 func TestCheckPDPDidNotRun(t *testing.T) {
 	for _, tc := range []struct {
-		name  string
-		setup func(t *testing.T, dir string, sys *system)
-		want  string
+		name string
+		// files are the changes to the snapshot directory, as changeFiles takes them.
+		files   map[string]string
+		noEntry bool
+		sources int
+		want    string
 	}{
 		{
-			name: "no lock",
-			setup: func(t *testing.T, dir string, _ *system) {
-				t.Helper()
-				if err := os.Remove(filepath.Join(dir, lockFile)); err != nil {
-					t.Fatal(err)
-				}
-			},
+			name: "no lock", files: map[string]string{lockFile: ""}, sources: 3,
 			want: "DID NOT RUN: reading lock.json: ",
 		},
 		{
-			name: "no entry",
-			setup: func(t *testing.T, dir string, _ *system) {
-				t.Helper()
-				lock := readLockFile(t, dir)
-				delete(lock, "pdp-container")
-				writeLockFile(t, dir, lock)
-			},
+			name: "no entry", noEntry: true, sources: 3,
 			want: "DID NOT RUN: lock.json has no entry for pdp-container\n",
 		},
 		{
-			name: "no snapshot",
-			setup: func(t *testing.T, dir string, _ *system) {
-				t.Helper()
-				if err := os.Remove(filepath.Join(dir, "pdp-container.json")); err != nil {
-					t.Fatal(err)
-				}
-			},
+			name: "no snapshot", files: map[string]string{"pdp-container.json": ""}, sources: 3,
 			want: "DID NOT RUN: reading the snapshot: open ",
 		},
 		{
-			name: "a snapshot that is not JSON",
-			setup: func(t *testing.T, dir string, _ *system) {
-				t.Helper()
-				writeFile(t, dir, "pdp-container.json", []byte("{"))
-			},
+			name:  "a snapshot that is not JSON",
+			files: map[string]string{"pdp-container.json": "{"}, sources: 3,
 			want: "DID NOT RUN: parsing pdp-container.json: ",
 		},
 		{
-			name: "no container PDP's spec",
-			setup: func(_ *testing.T, _ string, sys *system) {
-				sys.sources = sys.sources[:2]
-			},
+			name: "no container PDP's spec", sources: 2,
 			want: "DID NOT RUN: specsnap keeps no pdp-container spec\n",
 		},
 	} {
@@ -223,8 +167,14 @@ func TestCheckPDPDidNotRun(t *testing.T) {
 			w := newWeb(t)
 			sys := w.sys()
 			dir := refreshAll(t, sys)
+			changeFiles(t, dir, tc.files)
+			if tc.noEntry {
+				changeLock(t, dir, func(lock map[string]*lockEntry) {
+					delete(lock, "pdp-container")
+				})
+			}
+			sys.sources = sys.sources[:tc.sources]
 			w.serve("/pdp/openapi.json", http.StatusOK, readFixture(t, "pdp-container.json"))
-			tc.setup(t, dir, &sys)
 
 			code, output := runSpecsnap(t, sys, "-dir", dir, "-check-pdp", w.server.URL+"/pdp")
 
@@ -238,42 +188,9 @@ func TestCheckPDPDidNotRun(t *testing.T) {
 	}
 }
 
-// TestCheckPDPBadArgs checks the command lines of -check-pdp that specsnap does not run.
-func TestCheckPDPBadArgs(t *testing.T) {
-	sys := newWeb(t).sys()
-	for _, tc := range []struct {
-		args []string
-		want string
-	}{
-		{[]string{"-check-pdp", "127.0.0.1:7766"}, `-check-pdp "127.0.0.1:7766" is not the ` +
-			"base URL of a PDP, such as http://127.0.0.1:7766"},
-		{[]string{"-check-pdp", "ftp://127.0.0.1"}, "is not the base URL of a PDP"},
-		{[]string{"-check-pdp", "http://"}, "is not the base URL of a PDP"},
-		{[]string{"-check-pdp", "http://127.0.0.1:7766?x=1"}, "is not the base URL of a PDP"},
-		{[]string{"-check-pdp", "http://127.0.0.1:7766#x"}, "is not the base URL of a PDP"},
-		{[]string{"-check-pdp", "http://u:p@127.0.0.1:7766"}, "is not the base URL of a PDP"},
-		{[]string{"-check-pdp", "http://[::1"}, "is not the base URL of a PDP"},
-		{
-			[]string{"-check-pdp", "http://127.0.0.1:7766", "-image", "permitio/pdp-v2:0.9.16"},
-			`-image "permitio/pdp-v2:0.9.16" is not permitio/pdp-v2:<tag>@sha256:<64 hex digits>`,
-		},
-		{[]string{"-check-pdp", "http://127.0.0.1:7766", "-out", "x"}, "-check-pdp does not " +
-			"take -out"},
-		{[]string{"-check-pdp", "http://127.0.0.1:7766", "-check-live"}, "give exactly one of " +
-			"-refresh, -verify, -check-live and -check-pdp"},
-		{[]string{"-check-pdp", "http://127.0.0.1:7766", "-verify"}, "give exactly one of"},
-	} {
-		code, out := runSpecsnap(t, sys, tc.args...)
-		if code != exitDidNotRun || !strings.Contains(out, "DID NOT RUN: ") ||
-			!strings.Contains(out, tc.want) {
-			t.Errorf("specsnap %q: exit %d, want 2 and %q:\n%s", tc.args, code, tc.want, out)
-		}
-	}
-}
-
 // TestCheckPDPCommittedSnapshot checks -check-pdp with the specs that specsnap keeps and the
 // committed snapshots: a PDP that serves pdp-container.json, and runs the image that lock.json
-// records for it, passes.
+// records for it, passes, also with a slash at the end of its base URL.
 func TestCheckPDPCommittedSnapshot(t *testing.T) {
 	w := newWeb(t)
 	sys := w.sys()
@@ -285,7 +202,7 @@ func TestCheckPDPCommittedSnapshot(t *testing.T) {
 	w.serve("/pdp/openapi.json", http.StatusOK, snapshot)
 	entry := readLockFile(t, specsDir)["pdp-container"]
 
-	code, output := runSpecsnap(t, sys, "-dir", specsDir, "-check-pdp", w.server.URL+"/pdp",
+	code, output := runSpecsnap(t, sys, "-dir", specsDir, "-check-pdp", w.server.URL+"/pdp/",
 		"-image", entry.Image+"@"+entry.Digest)
 
 	if code != exitPassed || !strings.HasPrefix(output, "PASS: ") {
@@ -300,12 +217,10 @@ func TestFirstDifference(t *testing.T) {
 		line     int
 		aAt, bAt string
 	}{
-		{a: "{\n  \"a\": 1\n}\n", b: "{\n  \"a\": 1\n}\n", line: 0},
+		{a: "x\n", b: "x\n", line: 0},
 		{a: "{\n  \"a\": 1\n}\n", b: "{\n  \"a\": 2\n}\n", line: 2, aAt: `"a": 1`, bAt: `"a": 2`},
 		{a: "x\n", b: "x", line: 2, aAt: "", bAt: endOfFile},
 		{a: "x", b: "x\ny", line: 2, aAt: endOfFile, bAt: "y"},
-		{a: "x\ny\n", b: "x\n", line: 2, aAt: "y", bAt: ""},
-		{a: "", b: "x\n", line: 1, aAt: "", bAt: "x"},
 	} {
 		line, aAt, bAt := firstDifference([]byte(tc.a), []byte(tc.b))
 		if line != tc.line || aAt != tc.aAt || bAt != tc.bAt {

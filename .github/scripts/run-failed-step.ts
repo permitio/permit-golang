@@ -10,7 +10,7 @@
 // (mikefarah v4) on PATH, as GitHub's ubuntu-24.04 runners have them.
 
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -20,7 +20,7 @@ import type { Io } from "./slack.ts";
 const run = promisify(execFile);
 
 const WORKFLOWS = join(import.meta.dirname, "..", "workflows");
-const RUN_FAILED_STEP = "Post that the run failed";
+export const RUN_FAILED_STEP = "Post that the run failed";
 
 /**
  * Each expression the step's env uses, and the variable that holds its value: the one the
@@ -33,7 +33,6 @@ const EXPRESSIONS: Readonly<Record<string, string>> = {
   "needs.ci.result": "CI_RESULT",
   "needs.mutation-weekly.result": "MUTATION_RESULT",
   "needs.spec-drift.result": "SPEC_DRIFT_RESULT",
-  "needs.bench.result": "BENCH_RESULT",
   "needs.security-scan.result": "SCAN_RESULT",
   "needs.publish.result": "PUBLISH_RESULT",
   "needs.watchdog.result": "WATCHDOG_RESULT",
@@ -76,6 +75,29 @@ interface Step {
 export interface PostingJob {
   readonly file: string;
   readonly job: string;
+}
+
+/** What {@link jobsWithStep} reads of a workflow's step. */
+export interface WorkflowStep {
+  readonly name?: string;
+  readonly run?: string;
+}
+
+/** Each job of the workflows that has a step that `matches`. */
+export async function jobsWithStep(
+  matches: (step: WorkflowStep) => boolean,
+): Promise<PostingJob[]> {
+  const found: PostingJob[] = [];
+  for (const file of (await readdir(WORKFLOWS)).filter((name) => name.endsWith(".yml"))) {
+    const { stdout } = await run("yq", ["-o=json", ".jobs", join(WORKFLOWS, file)]);
+    const jobs = JSON.parse(stdout) as Record<string, { steps?: readonly WorkflowStep[] }>;
+    for (const [job, { steps }] of Object.entries(jobs)) {
+      if (steps?.some(matches) === true) {
+        found.push({ file, job });
+      }
+    }
+  }
+  return found;
 }
 
 async function readStep({ file, job }: PostingJob): Promise<Step> {

@@ -1,0 +1,797 @@
+# The checks that run on a schedule, as they need a secret, hours or a published release, or look
+# at something that changes without a commit. No pull request runs them: PULL_REQUEST_CHECKS below
+# names the job of ci.yml that covers each of them there. The comment above each job describes it.
+#
+# There is no job that decides the result of a run, as CI does in ci.yml: a job that fails turns
+# the run red, and a job that only posts tells Slack the result. cicheck checks that each job runs
+# on one cron and in its mode, and that the input mode offers exactly the modes that have a cron.
+name: CI (scheduled)
+
+# The mode security runs twice a week and weekly once a week; a maintainer can start either by
+# hand, from master. Each posts its results to Slack. Each cron is declared once more as
+# <MODE>_CRON in env, which gives it its mode; GitHub does not allow expressions in on:.
+on:
+  schedule:
+    - cron: "23 4 * * 1,4"
+    - cron: "41 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Which jobs to run
+        type: choice
+        options: [security, weekly]
+        required: true
+
+permissions: {}
+
+# Runs of one commit and mode wait for each other; none cancels another.
+concurrency:
+  group: scheduled-${{ inputs.mode || github.event_name }}-${{ github.sha }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+
+env:
+  SECURITY_CRON: "23 4 * * 1,4"
+  WEEKLY_CRON: "41 6 * * 1"
+  # For each job below, as job:check, the job of ci.yml that checks the same on a pull request, does
+  # a dry run of it or runs its tests, so that a change that breaks the job shows before the merge.
+  # Only cicheck reads it.
+  PULL_REQUEST_CHECKS: >-
+    prek-upstream:prek mutation-weekly:mutation mutation-weekly-notify:slack-scripts
+    security-scan:security-scan-pr tag-watchdog:test security-notify:slack-scripts
+    spec-drift:spec-drift-pr spec-drift-notify:slack-scripts
+  # As in ci.yml, which says what they are; cicheck checks that the values are the same.
+  EXPECTED_HOOKS: "28"
+  OFFLINE_PROXY: http://127.0.0.1:9
+
+jobs:
+  # Weekly, runs every hook twice: with prek's built-in versions of the pre-commit-hooks hooks,
+  # as the prek job of ci.yml does, and with PREK_NO_FAST_PATH=1, the upstream hooks. It fails
+  # when the two runs report a hook differently.
+  prek-upstream:
+    name: prek (upstream hooks)
+    if: github.event.schedule == '41 6 * * 1' || inputs.mode == 'weekly'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Install prek
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          .github/scripts/fetch-tool.sh prek
+      - name: Install the hooks
+        run: .github/scripts/prek-install.sh
+      - name: Compare the built-in hooks with the upstream ones
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/prek-count.sh --upstream
+
+  # Weekly, mutation tests of every Go file, with the limits of ci.yml's mutation job, no
+  # threshold and no budget, in a job for each module, so that a slow module does not stop the
+  # others. Each job reports the efficacy in its summary, uploads what mutationgate printed as an
+  # artifact, which mutation-weekly-notify posts to the R&D channel, and fails only when the run
+  # does not complete. A job that reaches timeout-minutes is cancelled and uploads nothing, so
+  # mutationgate stops some minutes earlier, at -time-limit, and reports that it did not complete.
+  # That limit is one and a half times the 87 minutes that the slowest module, the root, took on
+  # 2026-12-16. The matrix lists the modules that MUTATION_MODULES of mutation-weekly-notify
+  # names.
+  mutation-weekly:
+    name: mutation (weekly, ${{ matrix.module == '.' && 'root' || matrix.module }})
+    if: github.event.schedule == '41 6 * * 1' || inputs.mode == 'weekly'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 145
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [".", tools, tools/upgrade, skills/permit-golang-v2-migration]
+    env:
+      GOFLAGS: -mod=readonly
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Install gremlins
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          .github/scripts/fetch-tool.sh gremlins
+      - name: Run the mutation tests on every Go file of the module
+        env:
+          MODULE: ${{ matrix.module }}
+          REPORT: ${{ runner.temp }}/mutation-${{ strategy.job-index }}.txt
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          go mod download
+          go -C tools mod download
+          go -C tools/upgrade mod download
+          go -C tools build -o "$RUNNER_TEMP/mutationgate" ./cmd/mutationgate
+          export HTTP_PROXY=$OFFLINE_PROXY HTTPS_PROXY=$OFFLINE_PROXY
+          "$RUNNER_TEMP/mutationgate" -all -threshold 0 -skip '^(TestLive|TestRepository)' \
+            -gremlins bin/gremlins -workers 2 -timeout-coefficient 5 -cap 3m -memory-mib 4096 \
+            -time-limit 130m -summary "$GITHUB_STEP_SUMMARY" "$MODULE" | tee "$REPORT"
+      # Also after a failed run, whose report says why there is no result.
+      - name: Upload the report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: mutation-report-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/mutation-${{ strategy.job-index }}.txt
+          if-no-files-found: warn
+          overwrite: true
+
+  # After the jobs of mutation (weekly), whatever their result, the run cancelled included:
+  # .github/scripts/mutation-slack.ts posts each module's efficacy and count of mutants that lived
+  # to the R&D channel, PERMITIO_RND_SLACK_WEBHOOK_URL, or that the tests did not complete and why,
+  # in one message, from the artifacts of those jobs. It names a module whose report is missing.
+  # Its if: is always() && the if: of mutation (weekly), and each step's if: starts with always();
+  # when the post does not succeed, the last step posts that the run failed. A post that Slack
+  # refuses fails the job, and so does a missing webhook on permitio/permit-golang.
+  mutation-weekly-notify:
+    name: mutation-weekly-notify
+    needs: mutation-weekly
+    if: always() && (github.event.schedule == '41 6 * * 1' || inputs.mode == 'weekly')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        if: ${{ always() }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      # Node runs the script as it is; it needs no package (.github/scripts/slack.ts).
+      - name: Set up Node
+        if: ${{ always() }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version-file: .github/scripts/package.json
+          package-manager-cache: false
+      # A job that stopped before mutationgate ran left no report; the script says so.
+      - name: Download the reports
+        if: ${{ always() }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: mutation-report-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/mutation-reports
+      # awk ends each report with a newline, also one that was cut.
+      - name: Join the reports
+        if: ${{ always() }}
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          mkdir -p "$RUNNER_TEMP/mutation-reports"
+          find "$RUNNER_TEMP/mutation-reports" -type f -exec awk 1 {} + >"$RUNNER_TEMP/mutation.txt"
+      # The script prints workflow commands of its own, its notices and errors, so the run
+      # resumes them before it starts the script, which prints no tool output.
+      - name: Post the result to Slack
+        id: post
+        if: ${{ always() }}
+        env:
+          MUTATION_RESULT: ${{ needs.mutation-weekly.result }}
+          MUTATION_MODULES: . tools tools/upgrade skills/permit-golang-v2-migration
+          MUTATION_REPORT: ${{ runner.temp }}/mutation.txt
+          PERMITIO_RND_SLACK_WEBHOOK_URL: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          echo "::$token::"
+          trap - EXIT
+          node .github/scripts/mutation-slack.ts
+      # The post above did not succeed. This posts that the run failed, with the bash of every
+      # job that posts; see ci.yml's notify-gate-failure.
+      - name: Post that the run failed
+        if: ${{ always() && steps.post.outcome != 'success' }}
+        shell: bash
+        env:
+          WEBHOOK: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
+          SECRET_NAME: PERMITIO_RND_SLACK_WEBHOOK_URL
+          TITLE: ":rotating_light: Weekly mutation alert: the CI workflow failed"
+          DETAIL: >-
+            The weekly mutation run of ${{ github.repository }} (${{ github.ref_name }}) could not
+            post its result.
+          RESULT_OF: The mutation (weekly) job
+          RESULT: ${{ needs.mutation-weekly.result }}
+        run: |
+          set -euo pipefail
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          webhook=""
+          read -r webhook <<<"${WEBHOOK}" || true
+          not_set="${SECRET_NAME} is not set, so Slack was not told that this run failed."
+          if [[ -z ${webhook} ]]; then
+            if [[ ${GITHUB_REPOSITORY} == "permitio/permit-golang" &&
+              ${GITHUB_EVENT_NAME} != pull_request* ]]; then
+              echo "::error title=Slack not configured::${not_set}"
+              exit 1
+            fi
+            echo "::notice title=Slack not configured::${not_set}"
+            exit 0
+          fi
+          if [[ ! ${webhook} =~ ^https://hooks\.slack\.com/services/[A-Za-z0-9_/-]+$ ]]; then
+            not_slack="${SECRET_NAME} is not an https://hooks.slack.com/services/ URL."
+            echo "::error title=Slack post failed::${not_slack}"
+            exit 1
+          fi
+          payload="${RUNNER_TEMP}/slack-run-failed.json"
+          detail=${DETAIL}
+          # RESULT_OF names a job or a step whose result, RESULT, the message gives in words.
+          if [[ -n ${RESULT_OF:-} ]]; then
+            case ${RESULT:-} in
+              success) ended="passed" ;;
+              failure) ended="failed" ;;
+              cancelled) ended="was cancelled" ;;
+              skipped) ended="did not run" ;;
+              *) ended="has no result" ;;
+            esac
+            detail="${detail} ${RESULT_OF} ${ended}."
+          fi
+          # DETAIL can hold a branch name. As escapeMrkdwn in slack.ts does, it is kept on one
+          # line, and can neither ping, link nor format itself. It is cut after escaping, to 1400
+          # characters, so it fits in Slack's 3000 even when each character is an emoji, which
+          # counts as two.
+          jq -n --arg title "${TITLE}" --arg detail "${detail}" --arg run "${run_url}" '
+            def inert:
+              gsub("[\t\n\r\u000b\u000c]+"; " ") | gsub("[[:cntrl:]]|\\p{Cf}"; "")
+              | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;")
+              | gsub("@(?<m>channel|here|everyone)"; "@" + ([8203] | implode) + .m; "i")
+              | gsub("`"; [8217] | implode) | gsub("\\*"; [8727] | implode)
+              | gsub("_"; [65343] | implode) | gsub("~"; [65374] | implode);
+            def fit:
+              if length > 1400 then (.[:1399] | sub("&[a-z]*$"; "")) + ([8230] | implode)
+              else . end;
+            {
+              text: $title,
+              blocks: [
+                {type: "header", text: {type: "plain_text", text: $title, emoji: true}},
+                {type: "section",
+                  text: {type: "mrkdwn", verbatim: true, text: ($detail | inert | fit)}},
+                {type: "context",
+                  elements: [{type: "mrkdwn", verbatim: true, text: "<\($run)|View the run>"}]}
+              ],
+              unfurl_links: false,
+              unfurl_media: false
+            }' >"${payload}"
+          if ! curl --silent --show-error --fail --proto '=https' --max-time 10 --retry 2 \
+            --header 'Content-Type: application/json' --data-binary "@${payload}" \
+            "${webhook}" >/dev/null; then
+            refused="Slack did not take the message that this run failed."
+            echo "::error title=Slack post failed::${refused} Check the ${SECRET_NAME} secret."
+            exit 1
+          fi
+          echo "Posted that the run failed to Slack."
+
+  # Twice a week (SECURITY_CRON) and in the mode security: .github/scripts/security-scan.sh scans
+  # master's floor, ceiling and tools/, the SDK's latest release as an application resolves it,
+  # the open Dependabot alerts once the GitHub App below is set up, and the full history, and
+  # writes the report to the job summary. Findings are reported and pass; a source that did not
+  # complete fails the job, and so does a secret in the history that TruffleHog verified. The job
+  # runs in the security-scan environment, which deploys only from master and holds the
+  # variable DEPENDABOT_ALERTS_APP_CLIENT_ID and the secret DEPENDABOT_ALERTS_APP_PRIVATE_KEY of a
+  # GitHub App that can only read this repository's alerts, which the GITHUB_TOKEN cannot; the
+  # job's own token only checks out the repository. Only the step that gets
+  # the token sees the App's key, and only the step that runs the script gets the token and the
+  # accepted digests; the script passes each to the one command that needs it.
+  # The trees' results go to security-summary.json, an artifact, and the private sources, the
+  # history, TruffleHog and the alerts, give their counts only, as outputs: the repository is
+  # public, and anyone can download its artifacts. security-notify posts the result.
+  security-scan:
+    name: security-scan
+    if: github.event.schedule == '23 4 * * 1,4' || inputs.mode == 'security'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: security-scan
+    permissions:
+      contents: read
+    outputs:
+      history_exit: ${{ steps.scan.outputs.history_exit }}
+      history_findings: ${{ steps.scan.outputs.history_findings }}
+      history_new: ${{ steps.scan.outputs.history_new }}
+      verified_exit: ${{ steps.scan.outputs.verified_exit }}
+      verified: ${{ steps.scan.outputs.verified }}
+      alerts_exit: ${{ steps.scan.outputs.alerts_exit }}
+      alerts: ${{ steps.scan.outputs.alerts }}
+      locations: ${{ steps.locations.outcome }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Get a token that can read the Dependabot alerts
+        id: alerts-token
+        if: vars.DEPENDABOT_ALERTS_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ vars.DEPENDABOT_ALERTS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DEPENDABOT_ALERTS_APP_PRIVATE_KEY }}
+          permission-vulnerability-alerts: read
+      - name: Scan and report
+        id: scan
+        env:
+          DEPENDABOT_ALERTS_TOKEN: ${{ steps.alerts-token.outputs.token }}
+          GITLEAKS_HISTORY_ACCEPT_SHA256: ${{ secrets.GITLEAKS_HISTORY_ACCEPT_SHA256 }}
+          SECURITY_SUMMARY: ${{ runner.temp }}/security-summary.json
+          LOCATIONS_FILE: ${{ runner.temp }}/locations.txt
+        run: .github/scripts/security-scan.sh --trufflehog run
+      - name: Upload the summary of the trees
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: security-summary
+          path: ${{ runner.temp }}/security-summary.json
+          if-no-files-found: warn
+      # Where each verified secret and new finding in the history is must not leave this job, so
+      # it posts here, through .github/scripts/security-slack.ts, when a step failed, as a
+      # verified secret fails the scan; it posts nothing when the scan wrote no location. A
+      # cancelled scan stops at once, without it. The step has no "Post that the run failed":
+      # security-notify, which needs this job, reports a post that did not succeed, from the
+      # locations output.
+      - name: Set up Node
+        if: ${{ failure() }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version-file: .github/scripts/package.json
+          package-manager-cache: false
+      - name: Post where the secrets are to Slack
+        id: locations
+        if: ${{ failure() }}
+        env:
+          SLACK_NOTICE: where-secrets
+          LOCATIONS_FILE: ${{ runner.temp }}/locations.txt
+          PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL: >-
+            ${{ secrets.PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL }}
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          echo "::$token::"
+          trap - EXIT
+          node .github/scripts/security-slack.ts
+
+  # Twice a week (SECURITY_CRON) and in the mode security: .github/workflows/tag-watchdog.yml,
+  # which checks that the release rules published every version tag, whatever its commit. Its
+  # result is a part of security-notify's message; the called run posts nothing. A push of a tag
+  # runs that workflow too, on its own, and posts its own result.
+  tag-watchdog:
+    if: github.event.schedule == '23 4 * * 1,4' || inputs.mode == 'security'
+    # The workflow of the same commit, by its path, which cicheck and actionlint read.
+    uses: ./.github/workflows/tag-watchdog.yml  # zizmor: ignore[self-repository]
+    permissions:
+      contents: read
+      actions: read  # the runs of release.yml and of ci.yml
+      attestations: read  # the attestations of the module zips of the v2 releases
+
+  # After security-scan and tag-watchdog, twice a week (SECURITY_CRON) and in the mode security:
+  # .github/scripts/security-slack.ts posts the scan's result to the security channel,
+  # PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL: an alert, a notice, or nothing when every part ran
+  # and found nothing. Its parts are govulncheck and Trivy per tree, from security-summary.json;
+  # the counts of the history and of TruffleHog, and the open Dependabot alerts once the scan
+  # reads them, from security-scan's outputs; how the post of where the secrets are ended;
+  # the open Dependabot pull requests, which dependabot-queue.sh counts with the job's token; the
+  # tag watchdog's result; and the newer releases, at least 7 days old, of go.mod's toolchain, the
+  # test legs' Go releases, the release binaries and the Slack scripts' Node, which
+  # newer-releases.sh finds with the job's token. The job runs whatever the jobs it needs did, the
+  # run cancelled included, so each step's if: starts with always(); the steps before the post
+  # that can fail without stopping it set continue-on-error, and the post reports their outcome.
+  # When the post does not succeed, the last step says the run failed.
+  security-notify:
+    name: security-notify
+    needs: [security-scan, tag-watchdog]
+    if: always() && (github.event.schedule == '23 4 * * 1,4' || inputs.mode == 'security')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read  # the open Dependabot pull requests
+    steps:
+      - name: Checkout
+        if: ${{ always() }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      # Node runs the script as it is; it needs no package (.github/scripts/slack.ts).
+      - name: Set up Node
+        if: ${{ always() }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version-file: .github/scripts/package.json
+          package-manager-cache: false
+      # Without the summary the message says why, rather than implying clean trees.
+      - name: Download the summary of the trees
+        id: download
+        if: ${{ always() }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: security-summary
+          path: ${{ runner.temp }}/summary
+      # A failure leaves the counts empty, and the message says they were not counted.
+      - name: Count the Dependabot queue
+        id: queue
+        if: ${{ always() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/dependabot-queue.sh
+      # A failure leaves no report, or one that lists the pins not checked; the message says so.
+      - name: Find newer releases
+        if: ${{ always() }}
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEWER_RELEASES: ${{ runner.temp }}/newer-releases.json
+        run: .github/scripts/newer-releases.sh
+      # The script prints workflow commands of its own, its notices and errors, so the run
+      # resumes them before it starts the script, which prints no tool output.
+      - name: Post the result to Slack
+        id: post
+        if: ${{ always() }}
+        env:
+          SLACK_NOTICE: scan
+          SECURITY_SUMMARY: ${{ runner.temp }}/summary/security-summary.json
+          SUMMARY_DOWNLOAD: ${{ steps.download.outcome }}
+          SCAN_RESULT: ${{ needs.security-scan.result }}
+          HISTORY_EXIT: ${{ needs.security-scan.outputs.history_exit }}
+          HISTORY_FINDINGS: ${{ needs.security-scan.outputs.history_findings }}
+          HISTORY_NEW: ${{ needs.security-scan.outputs.history_new }}
+          VERIFIED_EXIT: ${{ needs.security-scan.outputs.verified_exit }}
+          VERIFIED: ${{ needs.security-scan.outputs.verified }}
+          ALERTS_EXIT: ${{ needs.security-scan.outputs.alerts_exit }}
+          ALERTS: ${{ needs.security-scan.outputs.alerts }}
+          LOCATIONS_POST: ${{ needs.security-scan.outputs.locations }}
+          DEPENDABOT_OPEN: ${{ steps.queue.outputs.open }}
+          DEPENDABOT_OLDEST_DAYS: ${{ steps.queue.outputs.oldest_days }}
+          TAG_WATCHDOG_RESULT: ${{ needs.tag-watchdog.result }}
+          TAG_WATCHDOG_EXIT: ${{ needs.tag-watchdog.outputs.code }}
+          TAG_WATCHDOG_TAGS: ${{ needs.tag-watchdog.outputs.tags }}
+          NEWER_RELEASES: ${{ runner.temp }}/newer-releases.json
+          PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL: >-
+            ${{ secrets.PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL }}
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          echo "::$token::"
+          trap - EXIT
+          node .github/scripts/security-slack.ts
+      # The post above did not succeed. This posts that the run failed, with the bash of every
+      # job that posts; see ci.yml's notify-gate-failure.
+      - name: Post that the run failed
+        if: ${{ always() && steps.post.outcome != 'success' }}
+        shell: bash
+        env:
+          WEBHOOK: ${{ secrets.PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL }}
+          SECRET_NAME: PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL
+          TITLE: ":rotating_light: Security alert: the security scan failed"
+          DETAIL: >-
+            The security scan of ${{ github.repository }} (${{ github.ref_name }}) could not
+            post its result.
+          RESULT_OF: The security-scan job
+          RESULT: ${{ needs.security-scan.result }}
+        run: |
+          set -euo pipefail
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          webhook=""
+          read -r webhook <<<"${WEBHOOK}" || true
+          not_set="${SECRET_NAME} is not set, so Slack was not told that this run failed."
+          if [[ -z ${webhook} ]]; then
+            if [[ ${GITHUB_REPOSITORY} == "permitio/permit-golang" &&
+              ${GITHUB_EVENT_NAME} != pull_request* ]]; then
+              echo "::error title=Slack not configured::${not_set}"
+              exit 1
+            fi
+            echo "::notice title=Slack not configured::${not_set}"
+            exit 0
+          fi
+          if [[ ! ${webhook} =~ ^https://hooks\.slack\.com/services/[A-Za-z0-9_/-]+$ ]]; then
+            not_slack="${SECRET_NAME} is not an https://hooks.slack.com/services/ URL."
+            echo "::error title=Slack post failed::${not_slack}"
+            exit 1
+          fi
+          payload="${RUNNER_TEMP}/slack-run-failed.json"
+          detail=${DETAIL}
+          # RESULT_OF names a job or a step whose result, RESULT, the message gives in words.
+          if [[ -n ${RESULT_OF:-} ]]; then
+            case ${RESULT:-} in
+              success) ended="passed" ;;
+              failure) ended="failed" ;;
+              cancelled) ended="was cancelled" ;;
+              skipped) ended="did not run" ;;
+              *) ended="has no result" ;;
+            esac
+            detail="${detail} ${RESULT_OF} ${ended}."
+          fi
+          # DETAIL can hold a branch name. As escapeMrkdwn in slack.ts does, it is kept on one
+          # line, and can neither ping, link nor format itself. It is cut after escaping, to 1400
+          # characters, so it fits in Slack's 3000 even when each character is an emoji, which
+          # counts as two.
+          jq -n --arg title "${TITLE}" --arg detail "${detail}" --arg run "${run_url}" '
+            def inert:
+              gsub("[\t\n\r\u000b\u000c]+"; " ") | gsub("[[:cntrl:]]|\\p{Cf}"; "")
+              | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;")
+              | gsub("@(?<m>channel|here|everyone)"; "@" + ([8203] | implode) + .m; "i")
+              | gsub("`"; [8217] | implode) | gsub("\\*"; [8727] | implode)
+              | gsub("_"; [65343] | implode) | gsub("~"; [65374] | implode);
+            def fit:
+              if length > 1400 then (.[:1399] | sub("&[a-z]*$"; "")) + ([8230] | implode)
+              else . end;
+            {
+              text: $title,
+              blocks: [
+                {type: "header", text: {type: "plain_text", text: $title, emoji: true}},
+                {type: "section",
+                  text: {type: "mrkdwn", verbatim: true, text: ($detail | inert | fit)}},
+                {type: "context",
+                  elements: [{type: "mrkdwn", verbatim: true, text: "<\($run)|View the run>"}]}
+              ],
+              unfurl_links: false,
+              unfurl_media: false
+            }' >"${payload}"
+          if ! curl --silent --show-error --fail --proto '=https' --max-time 10 --retry 2 \
+            --header 'Content-Type: application/json' --data-binary "@${payload}" \
+            "${webhook}" >/dev/null; then
+            refused="Slack did not take the message that this run failed."
+            echo "::error title=Slack post failed::${refused} Check the ${SECRET_NAME} secret."
+            exit 1
+          fi
+          echo "Posted that the run failed to Slack."
+
+  # Weekly: tools/cmd/specsnap -check-live fetches the control plane's and the cloud PDP's
+  # published specs, pre-fixes and canonicalizes them, and compares them with the snapshots in
+  # tools/specs, and Docker Hub's latest permitio/pdp-v2 with the image the container PDP's
+  # snapshot was taken from. The live snapshots are uploaded as the spec-snapshots artifact, and
+  # the drift tests of tools/drift check the models against them. What both checks printed is
+  # uploaded as the artifact spec-drift-report, and their steps' outcomes are the job's outputs,
+  # which spec-drift-notify posts. The job fails on drift, when the models do not match the live
+  # specs, and when a check did not complete. specsnap prints its verdict as its last line: PASS,
+  # FAIL or DID NOT RUN, a colon and what it found; a drift test that cannot run, such as for a
+  # schema keyword that tools/drift does not implement, prints DID NOT RUN.
+  spec-drift:
+    name: spec-drift
+    if: github.event.schedule == '41 6 * * 1' || inputs.mode == 'weekly'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      specs: ${{ steps.drift.outcome }}
+      models: ${{ steps.models.outcome }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Compare the live specs with the snapshots
+        id: drift
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          go -C tools build -o "$RUNNER_TEMP/specsnap" ./cmd/specsnap
+          "$RUNNER_TEMP/specsnap" -check-live -out "$RUNNER_TEMP/spec-snapshots" |
+            tee "$RUNNER_TEMP/spec-drift.txt"
+      # The drift tests of tools/drift, offline, against the live snapshots that the step above
+      # wrote: a model, an operation's models or a reply fixture that the published specs no
+      # longer describe fails here before tools/specs is refreshed. A snapshot that the step did
+      # not write, such as the container PDP's, is read from tools/specs. A test that prints DID
+      # NOT RUN, such as when the step above wrote no snapshot directory, did not run. The steps
+      # after the drift check run after a failure, and not after a run that a newer push
+      # cancelled.
+      - name: Check the models against the live specs
+        id: models
+        if: ${{ !cancelled() }}
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          go -C tools mod download
+          export HTTP_PROXY=$OFFLINE_PROXY HTTPS_PROXY=$OFFLINE_PROXY
+          go -C tools test -count=1 ./drift -args -specs "$RUNNER_TEMP/spec-snapshots" |
+            tee "$RUNNER_TEMP/models.txt"
+      # Report only: as the api-coverage job does, but with apicoverage -live, which reads the
+      # control plane's and the cloud PDP's specs from the live snapshots the step above wrote.
+      # An operation that the live specs add, change the stage of or drop shows in the job
+      # summary before tools/specs is refreshed. The drift decides the job's result, so this
+      # step's result does not change it.
+      - name: Report the API coverage against the live specs
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          go mod download
+          go -C tools build -o "$RUNNER_TEMP/apicoverage" ./cmd/apicoverage
+          export HTTP_PROXY=$OFFLINE_PROXY HTTPS_PROXY=$OFFLINE_PROXY
+          record=$RUNNER_TEMP/api-coverage.jsonl
+          PERMIT_API_COVERAGE_RECORD=$record go test -count=1 .
+          "$RUNNER_TEMP/apicoverage" -live "$RUNNER_TEMP/spec-snapshots" \
+            -summary "$GITHUB_STEP_SUMMARY" "$record"
+      - name: Upload the live snapshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: spec-snapshots
+          path: ${{ runner.temp }}/spec-snapshots
+          if-no-files-found: warn
+          overwrite: true
+      - name: Upload the report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: spec-drift-report
+          path: |
+            ${{ runner.temp }}/spec-drift.txt
+            ${{ runner.temp }}/models.txt
+          if-no-files-found: warn
+          overwrite: true
+
+  # After spec-drift, whatever its result, the run cancelled included:
+  # .github/scripts/spec-drift-slack.ts posts to the R&D channel, PERMITIO_RND_SLACK_WEBHOOK_URL,
+  # that both checks passed; or the drift, with the owner and the day by which a pull request must
+  # refresh tools/specs or fix the models; or which check did not complete and why. It reads the
+  # artifact spec-drift-report and the outcomes of the checks' steps, which spec-drift gives as
+  # outputs. Its if: is always() && the if: of spec-drift, and each step's if: starts with
+  # always(); when the post does not succeed, the last step posts that the run failed.
+  spec-drift-notify:
+    name: spec-drift-notify
+    needs: spec-drift
+    if: always() && (github.event.schedule == '41 6 * * 1' || inputs.mode == 'weekly')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        if: ${{ always() }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      # Node runs the script as it is; it needs no package (.github/scripts/slack.ts).
+      - name: Set up Node
+        if: ${{ always() }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version-file: .github/scripts/package.json
+          package-manager-cache: false
+      # There is no report when the job stopped before its checks ran; the script says so.
+      - name: Download the report
+        if: ${{ always() }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: spec-drift-report
+          path: ${{ runner.temp }}/spec-drift-report
+      # The script prints workflow commands of its own, its notices and errors, so the run
+      # resumes them before it starts the script, which prints no tool output.
+      - name: Post the result to Slack
+        id: post
+        if: ${{ always() }}
+        env:
+          SPEC_DRIFT_RESULT: ${{ needs.spec-drift.result }}
+          SPECS_OUTCOME: ${{ needs.spec-drift.outputs.specs }}
+          MODELS_OUTCOME: ${{ needs.spec-drift.outputs.models }}
+          SPECS_REPORT: ${{ runner.temp }}/spec-drift-report/spec-drift.txt
+          MODELS_REPORT: ${{ runner.temp }}/spec-drift-report/models.txt
+          PERMITIO_RND_SLACK_WEBHOOK_URL: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          echo "::$token::"
+          trap - EXIT
+          node .github/scripts/spec-drift-slack.ts
+      # The post above did not succeed. This posts that the run failed, with the bash of every
+      # job that posts; see ci.yml's notify-gate-failure.
+      - name: Post that the run failed
+        if: ${{ always() && steps.post.outcome != 'success' }}
+        shell: bash
+        env:
+          WEBHOOK: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
+          SECRET_NAME: PERMITIO_RND_SLACK_WEBHOOK_URL
+          TITLE: ":rotating_light: Spec drift alert: the CI workflow failed"
+          DETAIL: >-
+            The weekly spec drift check of ${{ github.repository }} (${{ github.ref_name }}) could
+            not post its result.
+          RESULT_OF: The spec-drift job
+          RESULT: ${{ needs.spec-drift.result }}
+        run: |
+          set -euo pipefail
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          webhook=""
+          read -r webhook <<<"${WEBHOOK}" || true
+          not_set="${SECRET_NAME} is not set, so Slack was not told that this run failed."
+          if [[ -z ${webhook} ]]; then
+            if [[ ${GITHUB_REPOSITORY} == "permitio/permit-golang" &&
+              ${GITHUB_EVENT_NAME} != pull_request* ]]; then
+              echo "::error title=Slack not configured::${not_set}"
+              exit 1
+            fi
+            echo "::notice title=Slack not configured::${not_set}"
+            exit 0
+          fi
+          if [[ ! ${webhook} =~ ^https://hooks\.slack\.com/services/[A-Za-z0-9_/-]+$ ]]; then
+            not_slack="${SECRET_NAME} is not an https://hooks.slack.com/services/ URL."
+            echo "::error title=Slack post failed::${not_slack}"
+            exit 1
+          fi
+          payload="${RUNNER_TEMP}/slack-run-failed.json"
+          detail=${DETAIL}
+          # RESULT_OF names a job or a step whose result, RESULT, the message gives in words.
+          if [[ -n ${RESULT_OF:-} ]]; then
+            case ${RESULT:-} in
+              success) ended="passed" ;;
+              failure) ended="failed" ;;
+              cancelled) ended="was cancelled" ;;
+              skipped) ended="did not run" ;;
+              *) ended="has no result" ;;
+            esac
+            detail="${detail} ${RESULT_OF} ${ended}."
+          fi
+          # DETAIL can hold a branch name. As escapeMrkdwn in slack.ts does, it is kept on one
+          # line, and can neither ping, link nor format itself. It is cut after escaping, to 1400
+          # characters, so it fits in Slack's 3000 even when each character is an emoji, which
+          # counts as two.
+          jq -n --arg title "${TITLE}" --arg detail "${detail}" --arg run "${run_url}" '
+            def inert:
+              gsub("[\t\n\r\u000b\u000c]+"; " ") | gsub("[[:cntrl:]]|\\p{Cf}"; "")
+              | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;")
+              | gsub("@(?<m>channel|here|everyone)"; "@" + ([8203] | implode) + .m; "i")
+              | gsub("`"; [8217] | implode) | gsub("\\*"; [8727] | implode)
+              | gsub("_"; [65343] | implode) | gsub("~"; [65374] | implode);
+            def fit:
+              if length > 1400 then (.[:1399] | sub("&[a-z]*$"; "")) + ([8230] | implode)
+              else . end;
+            {
+              text: $title,
+              blocks: [
+                {type: "header", text: {type: "plain_text", text: $title, emoji: true}},
+                {type: "section",
+                  text: {type: "mrkdwn", verbatim: true, text: ($detail | inert | fit)}},
+                {type: "context",
+                  elements: [{type: "mrkdwn", verbatim: true, text: "<\($run)|View the run>"}]}
+              ],
+              unfurl_links: false,
+              unfurl_media: false
+            }' >"${payload}"
+          if ! curl --silent --show-error --fail --proto '=https' --max-time 10 --retry 2 \
+            --header 'Content-Type: application/json' --data-binary "@${payload}" \
+            "${webhook}" >/dev/null; then
+            refused="Slack did not take the message that this run failed."
+            echo "::error title=Slack post failed::${refused} Check the ${SECRET_NAME} secret."
+            exit 1
+          fi
+          echo "Posted that the run failed to Slack."

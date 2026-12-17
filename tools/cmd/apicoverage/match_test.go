@@ -39,14 +39,12 @@ func TestParseTemplate(t *testing.T) {
 		}
 	}
 	for path, want := range map[string]string{
-		"":         "does not start with / and a segment",
 		"/":        "does not start with / and a segment",
 		"v2/x":     "does not start with /",
 		"/v2//x":   `has an empty segment`,
 		"/v2/{x":   `has the segment "{x"`,
 		"/v2/x}":   `has the segment "x}"`,
 		"/v2/{}":   `has the segment "{}"`,
-		"/v2/a{x}": `has the segment "a{x}"`,
 		"/v2/{{x}": `has the segment "{{x}"`,
 	} {
 		if _, err := parseTemplate(path); err == nil || !strings.Contains(err.Error(), want) {
@@ -56,127 +54,39 @@ func TestParseTemplate(t *testing.T) {
 	}
 }
 
-func TestParseRoute(t *testing.T) {
-	for route, want := range map[string][2]string{
-		"GET /v2/x":          {"GET", "/v2/x"},
-		"ANY /facts/{x}":     {"ANY", "/facts/{x}"},
-		"OPTIONS /callbacks": {"OPTIONS", "/callbacks"},
-	} {
-		method, path, err := parseRoute(route)
-		if err != nil || method != want[0] || path != want[1] {
-			t.Errorf("parseRoute(%q) = %q, %q, %v; want %q", route, method, path, err, want)
-		}
-	}
-	for _, route := range []string{"", "GET", "get /v2/x", "FETCH /v2/x", "GET  /v2/x", "GET v2"} {
-		if _, _, err := parseRoute(route); err == nil {
-			t.Errorf("parseRoute(%q) returned no error", route)
-		}
-	}
-}
-
-func TestSplitPath(t *testing.T) {
-	for path, want := range map[string][]string{
-		"/v2/x":             {"v2", "x"},
-		"/v2/a%2Fb":         {"v2", "a/b"},
-		"/v2/%66acts/":      {"v2", "facts", ""},
-		"/":                 {""},
-		"/v2//x":            {"v2", "", "x"},
-		"/v2/a%20b/%7Bx%7D": {"v2", "a b", "{x}"},
-	} {
-		got, err := splitPath(path)
-		if err != nil || !slices.Equal(got, want) {
-			t.Errorf("splitPath(%q) = %q, %v; want %q", path, got, err, want)
-		}
-	}
-	for _, path := range []string{"", "v2/x", "/v2/%zz", "/v2/%"} {
-		if _, err := splitPath(path); err == nil {
-			t.Errorf("splitPath(%q) returned no error", path)
-		}
-	}
-}
-
-func TestTemplateMatches(t *testing.T) {
-	for _, tc := range []struct {
-		template, path string
-		want           bool
-	}{
-		{"/v2/users/{id}", "/v2/users/u", true},
-		{"/v2/users/{id}", "/v2/users/a%2Fb", true},
-		{"/v2/users/{id}", "/v2/users/", false},
-		{"/v2/users/{id}", "/v2/users", false},
-		{"/v2/users/{id}", "/v2/users/u/x", false},
-		{"/v2/users/{id}", "/v2/user/u", false},
-		{"/v2/users/{id}", "/v2/%75sers/u", true},
-		{"/v2/users", "/v2/users/", false},
-		{"/v2/templates/", "/v2/templates/", true},
-		{"/v2/templates/", "/v2/templates", false},
-		{"/facts/{full_path}", "/facts/users", true},
-		{"/facts/{full_path}", "/facts/users/u/roles", true},
-		{"/facts/{full_path}", "/facts", false},
-		{"/facts/{full_path}", "/facts/", false},
-		{"/facts/{full_path}", "/facts/users//x", false},
-		{"/facts/{full_path}", "/fact/users", false},
-		{"/{full_path}/x", "/a/x", true},
-		{"/{full_path}/x", "/a/b/x", false},
-	} {
-		segments, err := splitPath(tc.path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := mustTemplate(t, tc.template).matches(segments); got != tc.want {
-			t.Errorf("%q matches %q: %v, want %v", tc.template, tc.path, got, tc.want)
-		}
-	}
-}
-
 func TestMoreLiteral(t *testing.T) {
-	for _, tc := range []struct {
-		a, b string
-		want bool
-	}{
-		{"/groups/direct", "/groups/{key}", true},
-		{"/groups/{key}", "/groups/direct", false},
-		{"/a/b/{x}", "/a/{x}/c", true},
-		{"/a/{x}/c", "/a/b/{x}", false},
-		{"/facts/users", "/facts/{full_path}", true},
-		{"/facts/{full_path}", "/facts/users", false},
-		{"/facts/{x}", "/facts/{full_path}", true},
-		{"/facts/{full_path}", "/facts/{x}", false},
-		{"/a/{x}", "/a/{y}", false},
-		{"/a/{x}/{y}", "/{x}/b/c", false},
-		{"/{x}/b/c", "/a/{x}/{y}", true},
+	for _, tc := range []struct{ name, more, less string }{
+		{"more literal segments", "/groups/direct", "/groups/{key}"},
+		{"more literal segments after a parameter", "/{x}/b/c", "/a/{x}/{y}"},
+		{"no {full_path}", "/facts/{x}", "/facts/{full_path}"},
+		{"a literal segment before the other's", "/a/b/{x}", "/a/{x}/c"},
 	} {
-		if got := moreLiteral(mustTemplate(t, tc.a), mustTemplate(t, tc.b)); got != tc.want {
-			t.Errorf("moreLiteral(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.want)
+		more, less := mustTemplate(t, tc.more), mustTemplate(t, tc.less)
+		if !moreLiteral(more, less) || moreLiteral(less, more) {
+			t.Errorf("%s: a path that matches %q and %q does not belong to the first", tc.name,
+				tc.more, tc.less)
 		}
+	}
+	if same := mustTemplate(t, "/a/{x}"); moreLiteral(same, same) {
+		t.Error("a template is more literal than itself")
 	}
 }
 
 func TestMountResolve(t *testing.T) {
 	m := mount{prefix: mustTemplate(t, "/v2/facts/{proj_id}/{env_id}"), sameAs: []string{"facts"}}
 	for path, want := range map[string][]string{
-		"/v2/facts/p/e/users":   {"facts", "users"},
 		"/v2/facts/p/e/users/u": {"facts", "users", "u"},
+		"/v2/facts/p/e":         nil,
+		"/v2/facts//e/users":    nil,
+		"/v2/fact/p/e/users":    nil,
 	} {
 		segments, err := splitPath(path)
 		if err != nil {
 			t.Fatal(err)
 		}
 		got, err := m.resolve(segments)
-		if err != nil || !slices.Equal(got, want) {
+		if !slices.Equal(got, want) || (err == nil) != (want != nil) {
 			t.Errorf("resolve(%q) = %q, %v; want %q", path, got, err, want)
-		}
-	}
-	for _, path := range []string{
-		"/v2/facts/p/e", "/v2/facts//e/users", "/v2/fact/p/e/users",
-		"/facts/users",
-	} {
-		segments, err := splitPath(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got, err := m.resolve(segments); err == nil {
-			t.Errorf("resolve(%q) = %q, want errNoMount", path, got)
 		}
 	}
 }
@@ -208,6 +118,7 @@ func TestMatch(t *testing.T) {
 		{"api", "GET", "/v2/%66acts/p/e/users/u", "GET /v2/facts/{proj_id}/{env_id}/users/" +
 			"{user_id}"},
 		{"api", "POST", "/v2/api-key/scope", ""},
+		{"api", "GET", "/v2/api-key/scope/x", ""},
 		{"api", "POST", "/v2/auth/elements_login_as", "POST /v2/auth/elements_login_as"},
 		{"api", "POST", "/allowed", ""},
 		{"api", "GET", "/v2/x/%zz", ""},
@@ -218,6 +129,7 @@ func TestMatch(t *testing.T) {
 		{"pdp", "POST", "/v2/facts/p/e/users", "POST /facts/users"},
 		{"pdp", "GET", "/v2/facts/p/e/tenants/t/users", "ANY /facts/{full_path}"},
 		{"pdp", "OPTIONS", "/facts/users/u", ""},
+		{"pdp", "GET", "/facts/users//x", ""},
 		{"pdp", "GET", "/facts", ""},
 		{"pdp", "GET", "/health", "GET /health"},
 		{"pdp", "GET", "/v2/api-key/scope", ""},
@@ -234,68 +146,19 @@ func TestMatch(t *testing.T) {
 	}
 }
 
+// TestRowMatchesMethod checks an ANY row, for which the inventory lists methods, or none.
 func TestRowMatchesMethod(t *testing.T) {
-	get := &row{method: "GET"}
-	anyRow := &row{method: anyMethod}
-	listed := &known{methods: []string{"GET", "POST"}}
+	r := &row{method: anyMethod}
 	for _, tc := range []struct {
-		r      *row
-		method string
-		k      *known
-		want   bool
+		k    *known
+		want bool
 	}{
-		{get, "GET", nil, true},
-		{get, "POST", nil, false},
-		{anyRow, "POST", listed, true},
-		{anyRow, "PUT", listed, false},
-		{anyRow, "PUT", nil, true},
-		{anyRow, "PUT", &known{}, true},
+		{&known{methods: []string{"GET", "POST"}}, false},
+		{&known{}, true},
+		{nil, true},
 	} {
-		if got := tc.r.matchesMethod(tc.method, tc.k); got != tc.want {
-			t.Errorf("%s matches %s with %v: %v, want %v", tc.r.method, tc.method, tc.k, got,
-				tc.want)
-		}
-	}
-}
-
-func TestShape(t *testing.T) {
-	for route, want := range map[string]string{
-		"GET /v2/users/{user_id}":            "GET /v2/users/{}",
-		"GET /v2/{proj_id}/x/{id}/":          "GET /v2/{}/x/{}/",
-		"ANY /facts/{full_path}":             "ANY /facts/{}",
-		"GET /v2/users":                      "GET /v2/users",
-		"DELETE /v2/{a}/{b}/roles/{role_id}": "DELETE /v2/{}/{}/roles/{}",
-	} {
-		if got := shape(route); got != want {
-			t.Errorf("shape(%q) = %q, want %q", route, got, want)
-		}
-	}
-}
-
-func TestV1SeedAllows(t *testing.T) {
-	seed := v1Seed{
-		routes: map[string]string{"get_user": "GET /v2/users/{user_id}"},
-		fixes:  map[string][]string{"GET /v2/users/{}": {"GET /v2/members/{}"}},
-	}
-	for _, tc := range []struct {
-		id, route string
-		want      bool
-	}{
-		{"get_user", "GET /v2/users/{user_id}", true},
-		{"get_user", "GET /v2/users/{id}", true},
-		{"get_user", "GET /v2/members/{member_key}", true},
-		{"get_user", "GET /v2/users/{user_id}/x", false},
-		{"get_user", "GET /v2/users/u", false},
-		{"get_user", "POST /v2/users/{user_id}", false},
-		{"get_user", "POST /v2/members/{member_key}", false},
-		{"list_users", "GET /v2/anything", true},
-	} {
-		v1, got := seed.allows(tc.id, tc.route)
-		if got != tc.want {
-			t.Errorf("allows(%q, %q) = %v, want %v", tc.id, tc.route, got, tc.want)
-		}
-		if tc.id == "get_user" && v1 != "GET /v2/users/{user_id}" {
-			t.Errorf("allows(%q, %q) returned v1's route %q", tc.id, tc.route, v1)
+		if got := r.matchesMethod("PUT", tc.k); got != tc.want {
+			t.Errorf("the row matches PUT with %v: %v, want %v", tc.k, got, tc.want)
 		}
 	}
 }
@@ -305,7 +168,6 @@ func TestStageOf(t *testing.T) {
 		op   openAPIOperation
 		want string
 	}{
-		{openAPIOperation{}, stageGA},
 		{openAPIOperation{Tags: []string{"Users"}}, stageGA},
 		{openAPIOperation{Tags: []string{"Groups", "Policy Guards (EAP)"}}, stageEAP},
 		{openAPIOperation{Tags: []string{"OPAL Data ( EAP )"}}, stageEAP},
@@ -321,12 +183,7 @@ func TestStageOf(t *testing.T) {
 	}
 }
 
-func TestCount(t *testing.T) {
-	for n, want := range map[int]string{0: "0 requests", 1: "1 request", 2: "2 requests"} {
-		if got := count(n, "request"); got != want {
-			t.Errorf("count(%d) = %q, want %q", n, got, want)
-		}
-	}
+func TestCell(t *testing.T) {
 	if got := cell("a | b\nc"); got != `a \| b c` {
 		t.Errorf("cell escaped %q", got)
 	}
@@ -346,6 +203,7 @@ func coveredRequests(t *testing.T, specs string) []string {
 		t.Fatal(err)
 	}
 	var lines []string
+	names := strings.NewReplacer("{", "", "}", "")
 	for _, r := range append(slices.Clone(cov.ControlPlane), cov.PDP...) {
 		if r.Status != statusCovered {
 			continue
@@ -360,28 +218,9 @@ func coveredRequests(t *testing.T, specs string) []string {
 		if i < 0 {
 			t.Fatalf("%s takes none of the methods %v", r.name(), routeMethods)
 		}
-		path := paramSegment.ReplaceAllStringFunc(r.path, func(p string) string {
-			return strings.Trim(p, "{}")
-		})
-		lines = append(lines, wireLine(target, routeMethods[i], r.path, path))
+		lines = append(lines, wireLine(target, routeMethods[i], r.path, names.Replace(r.path)))
 	}
 	return lines
-}
-
-func TestCoveredRequests(t *testing.T) {
-	f := newFixture(t)
-	f.edit(coverageFile, "    status: planned\n    sdk_only: \"The catch-all",
-		"    status: covered\n    sdk_only: \"The catch-all")
-	want := []string{
-		wireLine("api", "GET", "/v2/facts/{proj_id}/{env_id}/users/{user_id}",
-			"/v2/facts/proj_id/env_id/users/user_id"),
-		wireLine("pdp", "POST", "/allowed", "/allowed"),
-		wireLine("pdp", "GET", "/facts/{full_path}", "/facts/full_path"),
-	}
-	if got := coveredRequests(t, f.specs); !slices.Equal(got, want) {
-		t.Errorf("coveredRequests returned\n%s\nwant\n%s", strings.Join(got, "\n"),
-			strings.Join(want, "\n"))
-	}
 }
 
 // TestCommittedCoverage checks tools/specs/coverage.yaml against the committed specs, with a

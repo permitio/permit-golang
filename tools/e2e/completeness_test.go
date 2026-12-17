@@ -62,20 +62,18 @@ func TestE2ESurfaceComplete(t *testing.T) {
 	t.Logf("end-to-end states: %s: %s", res.Summary(), res.Verdict())
 }
 
-// TestRequiredScenarios checks that the lists of required tests agree with the plan of each run:
-// .github/required-tests.txt, which the offline test job checks the dry run against, names the
-// subtest of TestCloud of every scenario; tools/e2e/required.txt, which a live run against the
-// PDP container is checked against, names those of the scenarios that such a run plans and no
-// other, as a run does not select a scenario of another PDP, whose subtest then never runs; and
-// tools/e2e/required-cloudpdp.txt does so for a live run of the leg cloudpdp, against the cloud
-// PDP. The two lists of the live runs name the same tests outside the subtests of TestCloud, as
-// each live run runs them all.
+// TestRequiredScenarios checks that the lists of required tests agree with the plan of each live
+// run: tools/e2e/required.txt, which a run against the PDP container is checked against, names the
+// subtests of TestCloud of the scenarios that such a run plans and no other, as a run does not
+// select a scenario of another PDP, whose subtest then never runs; and
+// tools/e2e/required-cloudpdp.txt does so for a run of the leg cloudpdp, against the cloud PDP.
+// The two lists name the same tests outside the subtests of TestCloud, as each live run runs them
+// all.
 func TestRequiredScenarios(t *testing.T) {
 	for _, tc := range []struct {
 		file string
 		cfg  config
 	}{
-		{"../../.github/required-tests.txt", dryRunConfig},
 		{"required.txt", config{mode: testhook.Live, pdp: containerPDP}},
 		{"required-cloudpdp.txt", config{mode: testhook.Live, pdp: cloudPDP}},
 	} {

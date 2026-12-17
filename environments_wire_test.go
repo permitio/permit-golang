@@ -3,7 +3,6 @@ package permit_test
 import (
 	"context"
 	"encoding/json"
-	"iter"
 	"net/http"
 	"time"
 
@@ -89,23 +88,6 @@ func listedEnvironments() []models.EnvironmentReadWithEmailConfig {
 	}
 }
 
-// firstEnvironments returns the first n environments that seq yields, and ends the loop there,
-// so that it asks for no page past them; or the first error that seq yields.
-func firstEnvironments(seq iter.Seq2[models.EnvironmentReadWithEmailConfig, error], n int,
-) ([]models.EnvironmentReadWithEmailConfig, error) {
-	var got []models.EnvironmentReadWithEmailConfig
-	for environment, err := range seq {
-		if err != nil {
-			return nil, err
-		}
-		got = append(got, environment)
-		if len(got) == n {
-			break
-		}
-	}
-	return got, nil
-}
-
 // environmentCases returns the wire cases of the environments of a project. Each sends one request
 // to the API, and none needs the scope of the client: the runner gives the client a scope for the
 // routes with {proj_id}, which the calls do not read, as they take the project. The keys of the
@@ -162,7 +144,7 @@ func environmentCases() []wireCase {
 			Route:  "GET " + envsRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return firstEnvironments(c.Environments.All(ctx, ".hidden", nil), 2)
+				return firstOf(c.Environments.All(ctx, ".hidden", nil), 2)
 			},
 			Request: wireRequest{
 				RawPath: "/v2/projects/.hidden/envs", RawQuery: "page=1&per_page=100",

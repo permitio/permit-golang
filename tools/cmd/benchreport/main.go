@@ -9,9 +9,9 @@
 //	benchreport previous current
 //
 // previous and current name files of go test -bench output, whose benchmarks report allocs/op, as
-// b.ReportAllocs makes them. A previous file that does not exist, such as when no earlier run
-// kept a result, is no previous result, and so is a previous result that has none of the
-// benchmarks of current; neither is a failure.
+// b.ReportAllocs makes them. Write both on one machine, as ns/op depends on the machine. A
+// previous file that does not exist is no previous result, and so is a previous result that has
+// none of the benchmarks of current; neither is a failure.
 //
 // benchreport prints a table with a row for each benchmark of current and each of the two units:
 // the median of the previous and of the current runs, and the change, which is "over 20%" for a

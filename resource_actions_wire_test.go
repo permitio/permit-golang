@@ -3,7 +3,6 @@ package permit_test
 import (
 	"context"
 	"encoding/json"
-	"iter"
 	"net/http"
 
 	"github.com/permitio/permit-golang/v2"
@@ -53,23 +52,6 @@ func listedActions() []models.ResourceActionRead {
 	share := actionOf("share", 82, "Share", "2026-10-15T08:00:00Z", "2026-10-15T08:00:00Z")
 	share.Description, share.Attributes = "Share a document", models.Attributes{"risk": "low"}
 	return []models.ResourceActionRead{read, share}
-}
-
-// firstActions returns the first n actions that seq yields, and ends the loop there, so that it
-// asks for no page past them; or the first error that seq yields.
-func firstActions(seq iter.Seq2[models.ResourceActionRead, error], n int,
-) ([]models.ResourceActionRead, error) {
-	var got []models.ResourceActionRead
-	for action, err := range seq {
-		if err != nil {
-			return nil, err
-		}
-		got = append(got, action)
-		if len(got) == n {
-			break
-		}
-	}
-	return got, nil
 }
 
 // resourceActionCases returns the wire cases of the actions of a resource of an environment. Each
@@ -139,14 +121,17 @@ func resourceActionCases() []wireCase {
 			Route:  "GET " + actionsRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return firstActions(c.ResourceActions.All(ctx, "50|é",
+				return firstOf(c.ResourceActions.All(ctx, "50|é",
 					&permit.ResourceActionsListOptions{
-						Attributes: []permit.AttributeFilter{permit.AttributeEquals("risk", "low")},
+						ListOptions: permit.ListOptions{Page: 2},
+						Attributes: []permit.AttributeFilter{
+							permit.AttributeEquals("risk", "low"),
+						},
 					}), 2)
 			},
 			Request: wireRequest{
 				RawPath:  resources + "/50%7C%C3%A9/actions",
-				RawQuery: "attr_risk=low&page=1&per_page=100",
+				RawQuery: "attr_risk=low&page=2&per_page=100",
 			},
 			Reply:      mockpermit.Reply{Body: replyFixture("list_resource_actions.200.json")},
 			WantResult: listedActions(),

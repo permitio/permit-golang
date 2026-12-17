@@ -29,6 +29,6 @@
 // models, the root package, the root's testdata/replies, and the snapshots in tools/specs, or
 // those in the directory that -specs names, such as the live snapshots of specsnap -check-live
 // -out. The other tests check the walker and the checks on the fixtures in testdata.
-// CONTRIBUTING.md, section Model drift, says how to write a row of the map, an entry of the
-// allowlist and a reply fixture.
+// The headers of model-map.yaml and allow.yaml say how to write a row and an entry, and
+// CONTRIBUTING.md, section Model drift, how to find a null policy and when to add an entry.
 package drift

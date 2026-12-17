@@ -2,7 +2,6 @@ package permit_test
 
 import (
 	"context"
-	"iter"
 	"net/http"
 
 	"github.com/permitio/permit-golang/v2"
@@ -97,23 +96,6 @@ func updatedProxyConfig() *models.ProxyConfigRead {
 	return &c
 }
 
-// firstProxyConfigs returns the first n configs of seq, stopping the loop there, or the first
-// error it yields.
-func firstProxyConfigs(seq iter.Seq2[models.ProxyConfigRead, error], n int,
-) ([]models.ProxyConfigRead, error) {
-	var got []models.ProxyConfigRead
-	for config, err := range seq {
-		if err != nil {
-			return nil, err
-		}
-		got = append(got, config)
-		if len(got) == n {
-			break
-		}
-	}
-	return got, nil
-}
-
 // proxyConfigCases returns the wire cases of the proxy configs of an environment. Each sends one
 // request to the API, along a route of /v2/facts/ that the runner's scope fills, p and e, as
 // WithScope gives it, and none runs through the PDP container, which does not serve the proxy
@@ -171,7 +153,7 @@ func proxyConfigCases() []wireCase {
 			Route:  "GET " + configsRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return firstProxyConfigs(c.ProxyConfigs.All(ctx, nil), 3)
+				return firstOf(c.ProxyConfigs.All(ctx, nil), 3)
 			},
 			Request:    wireRequest{RawPath: configs, RawQuery: "page=1&per_page=100"},
 			Reply:      mockpermit.Reply{Body: replyFixture("list_proxy_configs.200.json")},

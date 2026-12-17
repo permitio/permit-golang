@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -245,7 +246,7 @@ func (a *API) Call(ctx context.Context, r Request, out any) error {
 		return err
 	}
 	if reply.Status < 200 || reply.Status > 299 {
-		return statusError(r, reply)
+		return a.statusError(r, reply)
 	}
 	if out == nil {
 		return nil
@@ -256,11 +257,12 @@ func (a *API) Call(ctx context.Context, r Request, out any) error {
 	return nil
 }
 
-// statusError returns the error of reply, the reply to r with an unexpected status.
-func statusError(r Request, reply Response) error {
-	body := reply.Body
+// statusError returns the error of reply, the reply to r with an unexpected status. It hides the
+// API key in the body before it cuts the body, so that no part of a key that the cut divides stays.
+func (a *API) statusError(r Request, reply Response) error {
+	body := strings.ReplaceAll(string(reply.Body), a.key, "[key]")
 	if len(body) > 300 {
-		body = append(body[:300:300], "..."...)
+		body = body[:300] + "..."
 	}
 	return fmt.Errorf("framework: %s answered %d: %s", r, reply.Status, body)
 }
@@ -284,7 +286,7 @@ func (a *API) RemoverWithBody(path string, body any) func(context.Context) error
 		case http.StatusOK, http.StatusNoContent, http.StatusNotFound:
 			return nil
 		}
-		return statusError(r, reply)
+		return a.statusError(r, reply)
 	}
 }
 
@@ -312,7 +314,7 @@ func (a *API) Unlisted(path string, timeout time.Duration,
 			case reply.Status == http.StatusNotFound:
 				return true, nil
 			case reply.Status != http.StatusOK:
-				return false, statusError(r, reply)
+				return false, a.statusError(r, reply)
 			}
 			found, err := listed(reply.Body)
 			if err != nil {

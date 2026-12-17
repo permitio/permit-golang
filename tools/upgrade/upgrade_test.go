@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	v1config "github.com/permitio/permit-golang/pkg/config"
@@ -55,8 +56,9 @@ const teardownTimeout = 5 * time.Minute
 // TestUpgrade runs the steps of steps in a scratch environment, in order: each writes objects
 // with v1, reads each of them with v2, and checks with upgrade.Diff that v2 read each field that
 // v1 wrote. A step whose write fails stops the run, as the steps after it need what it writes.
-// Each object is registered in the run's ledger before v1 writes it, and the ledger tears the
-// objects down at the end, the last written first, and must reconcile.
+// Each object is registered in the run's ledger before v1 writes it. A dry run tears the ledger
+// down at its end, the last written first, and must reconcile it; a live run leaves the objects to
+// the deletion of the scratch environment, which the end-to-end job deletes after the test.
 func TestUpgrade(t *testing.T) {
 	r := start(t)
 	old := r.v1Client()
@@ -80,7 +82,7 @@ type run struct {
 	// apiURL is the URL of the Permit API: in a dry run, the fake's.
 	apiURL string
 
-	// env is the scratch environment, and api, with its API key, removes what the run writes in
+	// env is the scratch environment, and api, with its API key, removes what a dry run writes in
 	// it and checks that it is gone, as ledger, the run's ledger, says.
 	env    framework.Environment
 	api    *framework.API
@@ -95,14 +97,14 @@ type run struct {
 }
 
 // start starts a run on t: in a dry run, with a fake of the Permit API and a scratch environment
-// that it creates; in a live run, in the scratch environment of the end-to-end job. It skips t
-// when neither is set up, and registers the teardown of the run's ledger on t.
+// that it creates, with the teardown of the run's ledger registered on t; in a live run, in the
+// scratch environment of the end-to-end job. It skips t when neither is set up.
 func start(t *testing.T) *run {
 	t.Helper()
 	httpClient := &http.Client{Timeout: time.Minute}
 	r := &run{
 		ledger: &framework.Ledger{},
-		sent:   &recorder{next: http.DefaultTransport, sleep: sleepContext},
+		sent:   &recorder{next: http.DefaultTransport},
 		ids:    map[string]string{},
 	}
 	switch {
@@ -136,7 +138,6 @@ func start(t *testing.T) *run {
 		r.apiURL = getenv(envAPIURL)
 		r.env = framework.ExistingEnvironment(getenv(envProjectID), getenv(envEnvID), "",
 			getenv(envEnvAPIKey))
-		r.registerTeardown(t)
 	}
 	api, err := framework.NewAPI(r.apiURL, r.env.APIKey(), httpClient)
 	if err != nil {
@@ -338,27 +339,12 @@ const (
 type recorder struct {
 	next http.RoundTripper
 
-	// sleep waits d before a request is sent again, or until ctx is done, and then returns
-	// ctx's error: sleepContext, or a fake of a test.
-	sleep func(ctx context.Context, d time.Duration) error
-
 	mu     sync.Mutex
 	bodies [][]byte
 }
 
-// sleepContext waits d, or until ctx is done, and then returns ctx's error.
-func sleepContext(ctx context.Context, d time.Duration) error {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-// RoundTrip records the body of req and sends req with next.
+// RoundTrip records the body of req and sends req with next. It returns the error of req's context
+// when that ends before a wait does.
 func (r *recorder) RoundTrip(req *http.Request) (*http.Response, error) {
 	var body []byte
 	if req.Body != nil {
@@ -399,8 +385,10 @@ func (r *recorder) RoundTrip(req *http.Request) (*http.Response, error) {
 		} else {
 			backoff *= 2
 		}
-		if err := r.sleep(req.Context(), min(wait, retryMax)); err != nil {
-			return nil, err
+		select {
+		case <-time.After(min(wait, retryMax)):
+		case <-req.Context().Done():
+			return nil, req.Context().Err()
 		}
 	}
 }
@@ -421,143 +409,110 @@ func (r *recorder) take() [][]byte {
 // starts at retryFirst for each request, doubles after each wait that it gives, and starts again
 // from retryFirst after a reply with a Retry-After; no wait is longer than retryMax.
 func TestRecorder(t *testing.T) {
-	type reply struct {
-		status     int
-		retryAfter string
-	}
-	var (
-		mu       sync.Mutex
-		received []string
-		// The replies to the POST, in order; the GET after it always gets 429 without a
-		// Retry-After.
-		replies = []reply{
-			{http.StatusTooManyRequests, ""},
-			{http.StatusTooManyRequests, "soon"},
-			{http.StatusTooManyRequests, "0"},
-			{http.StatusTooManyRequests, ""},
-			{http.StatusTooManyRequests, "120"},
-			{http.StatusOK, ""},
-		}
-		waits []time.Duration
-	)
-	next := roundTripper(func(req *http.Request) (*http.Response, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		var data []byte
-		if req.Body != nil {
-			var err error
-			if data, err = io.ReadAll(req.Body); err != nil {
+	synctest.Test(t, func(t *testing.T) {
+		// The Retry-After of each 429 that the POST gets before its 200. The GET after it gets
+		// 429 alone, without one.
+		retryAfter := []string{"", "soon", "0", "", "120"}
+		var received []string
+		var waits []time.Duration
+		last := time.Now()
+		rec := &recorder{next: roundTripper(func(req *http.Request) (*http.Response, error) {
+			body, err := io.ReadAll(req.Body)
+			if err != nil {
 				return nil, err
 			}
+			resp := &http.Response{
+				StatusCode: http.StatusTooManyRequests, Header: http.Header{},
+				Body: io.NopCloser(strings.NewReader("{}")),
+			}
+			switch n := len(received); {
+			case n < len(retryAfter):
+				resp.Header.Set("Retry-After", retryAfter[n])
+			case n == len(retryAfter):
+				resp.StatusCode = http.StatusOK
+			}
+			received = append(received, req.Method+" "+string(body))
+			waits = append(waits, time.Since(last))
+			last = time.Now()
+			return resp, nil
+		})}
+		for _, tc := range []struct {
+			method, body string
+			want         int
+		}{
+			{http.MethodPost, `{"key":"k"}`, http.StatusOK},
+			{http.MethodGet, "", http.StatusTooManyRequests},
+		} {
+			req, err := http.NewRequestWithContext(t.Context(), tc.method, "http://127.0.0.1:1/x",
+				strings.NewReader(tc.body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp, err := rec.RoundTrip(req)
+			if err != nil {
+				t.Fatalf("%s: %v", tc.method, err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != tc.want {
+				t.Errorf("%s after its 429s: status %d, want %d", tc.method, resp.StatusCode,
+					tc.want)
+			}
 		}
-		received = append(received, req.Method+" "+string(data))
-		answer := reply{status: http.StatusTooManyRequests}
-		if len(replies) > 0 {
-			answer, replies = replies[0], replies[1:]
+
+		want := slices.Concat(slices.Repeat([]string{`POST {"key":"k"}`}, retryAttempts),
+			slices.Repeat([]string{"GET "}, retryAttempts))
+		if !slices.Equal(received, want) {
+			t.Errorf("the transport received %q, want %q", received, want)
 		}
-		header := http.Header{}
-		if answer.retryAfter != "" {
-			header.Set("Retry-After", answer.retryAfter)
+		wantWaits := []time.Duration{
+			// The POST: the backoff without a Retry-After, and again, doubled, after one that
+			// gives no seconds; the Retry-After of 0; the backoff, which starts again from
+			// retryFirst; and retryMax in place of the Retry-After of 120 seconds.
+			0, retryFirst, 2 * retryFirst, 0, retryFirst, retryMax,
+			// The GET: the backoff, from retryFirst, doubled after each wait.
+			0, retryFirst, 2 * retryFirst, 4 * retryFirst, 8 * retryFirst, 16 * retryFirst,
 		}
-		return &http.Response{
-			StatusCode: answer.status, Header: header,
-			Body: io.NopCloser(strings.NewReader("{}")),
-		}, nil
+		if !slices.Equal(waits, wantWaits) {
+			t.Errorf("the recorder waited %v, want %v", waits, wantWaits)
+		}
+		if bodies := rec.take(); len(bodies) != 1 || string(bodies[0]) != `{"key":"k"}` {
+			t.Errorf("take() = %q, want the POST's body once", bodies)
+		}
+		if bodies := rec.take(); len(bodies) != 0 {
+			t.Errorf("a second take() = %q, want nothing", bodies)
+		}
 	})
-	rec := &recorder{next: next, sleep: func(_ context.Context, d time.Duration) error {
-		mu.Lock()
-		defer mu.Unlock()
-		waits = append(waits, d)
-		return nil
-	}}
-	client := &http.Client{Transport: rec}
-	send := func(method, body string) int {
-		t.Helper()
-		var reader io.Reader
-		if body != "" {
-			reader = strings.NewReader(body)
-		}
-		req, err := http.NewRequestWithContext(t.Context(), method, "http://127.0.0.1:1/x", reader)
+}
+
+// TestRecorderStopsWaitingWhenTheContextEnds checks that the recorder stops waiting to send a
+// request again after a 429 when the request's context ends, and returns the context's error.
+func TestRecorderStopsWaitingWhenTheContextEnds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		attempts := 0
+		rec := &recorder{next: roundTripper(func(*http.Request) (*http.Response, error) {
+			attempts++
+			return &http.Response{
+				StatusCode: http.StatusTooManyRequests, Header: http.Header{}, Body: http.NoBody,
+			}, nil
+		})}
+		ctx, cancel := context.WithTimeout(t.Context(), retryFirst/2)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:1/x", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		resp, err := client.Do(req)
-		if err != nil {
-			t.Fatalf("%s: %v", method, err)
+		start := time.Now()
+		resp, err := rec.RoundTrip(req)
+		if resp != nil {
+			_ = resp.Body.Close()
 		}
-		defer resp.Body.Close()
-		return resp.StatusCode
-	}
-
-	if status := send(http.MethodPost, `{"key":"k"}`); status != http.StatusOK {
-		t.Errorf("POST after five 429s: status %d, want 200", status)
-	}
-	if status := send(http.MethodGet, ""); status != http.StatusTooManyRequests {
-		t.Errorf("GET that always gets 429: status %d, want 429 after the last attempt", status)
-	}
-
-	var want []string
-	for range retryAttempts {
-		want = append(want, `POST {"key":"k"}`)
-	}
-	for range retryAttempts {
-		want = append(want, "GET ")
-	}
-	if strings.Join(received, "\n") != strings.Join(want, "\n") {
-		t.Errorf("the transport received\n%s\nwant\n%s", strings.Join(received, "\n"),
-			strings.Join(want, "\n"))
-	}
-	wantWaits := []time.Duration{
-		// The POST: the backoff without a Retry-After, and again, doubled, after one that gives
-		// no seconds; the Retry-After of 0; the backoff, which starts again from retryFirst; and
-		// retryMax in place of the Retry-After of 120 seconds.
-		retryFirst, 2 * retryFirst, 0, retryFirst, retryMax,
-		// The GET: the backoff, from retryFirst, doubled after each wait.
-		retryFirst, 2 * retryFirst, 4 * retryFirst, 8 * retryFirst, 16 * retryFirst,
-	}
-	if !slices.Equal(waits, wantWaits) {
-		t.Errorf("the recorder waited %v, want %v", waits, wantWaits)
-	}
-	if bodies := rec.take(); len(bodies) != 1 || string(bodies[0]) != `{"key":"k"}` {
-		t.Errorf("take() = %q, want the POST's body once", bodies)
-	}
-	if bodies := rec.take(); len(bodies) != 0 {
-		t.Errorf("a second take() = %q, want nothing", bodies)
-	}
-}
-
-// TestRecorderStopsWaitingWhenTheContextEnds checks that the recorder, with sleepContext, stops
-// waiting to send a request again after a 429 when the request's context ends, and returns the
-// context's error, and that sleepContext otherwise waits and returns nil.
-func TestRecorderStopsWaitingWhenTheContextEnds(t *testing.T) {
-	if err := sleepContext(t.Context(), time.Millisecond); err != nil {
-		t.Errorf("sleepContext with a live context: %v, want nil", err)
-	}
-	attempts := 0
-	rec := &recorder{
-		next: roundTripper(func(*http.Request) (*http.Response, error) {
-			attempts++
-			return &http.Response{
-				StatusCode: http.StatusTooManyRequests, Header: http.Header{"Retry-After": {"60"}},
-				Body: io.NopCloser(strings.NewReader("{}")),
-			}, nil
-		}),
-		sleep: sleepContext,
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:1/x", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp, err := rec.RoundTrip(req)
-	if resp != nil {
-		_ = resp.Body.Close()
-	}
-	if !errors.Is(err, context.Canceled) || attempts != 1 {
-		t.Errorf("RoundTrip with a context that ended: %v after %d attempts, want %v after 1",
-			err, attempts, context.Canceled)
-	}
+		if waited := time.Since(start); !errors.Is(err, context.DeadlineExceeded) ||
+			attempts != 1 || waited != retryFirst/2 {
+			t.Errorf("RoundTrip with a context that ends in the first wait: %v after %d attempts "+
+				"and %v, want %v after 1 and %v", err, attempts, waited, context.DeadlineExceeded,
+				retryFirst/2)
+		}
+	})
 }
 
 // roundTripper is an http.RoundTripper that is a function.

@@ -15,6 +15,7 @@ must_ignore=(
   a.pem sub/b.pem a.key x.p12 y.pfx
   z.tfstate z.tfstate.backup credentials.json credentials.yaml
   coverage.out bin/tool .claude/settings.local.json
+  .github/scripts/slack-previews/spec-drift--passed.json
 )
 must_track=(.env.example sub/.env.example sub/bin/tool)
 

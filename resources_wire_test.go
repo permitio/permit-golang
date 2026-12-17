@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"iter"
 	"net/http"
 
 	"github.com/permitio/permit-golang/v2"
@@ -97,23 +96,6 @@ func listedResources() []models.ResourceRead {
 	return []models.ResourceRead{document, folder}
 }
 
-// firstResources returns the first n resources that seq yields, and ends the loop there, so that
-// it asks for no page past them; or the first error that seq yields.
-func firstResources(seq iter.Seq2[models.ResourceRead, error], n int,
-) ([]models.ResourceRead, error) {
-	var got []models.ResourceRead
-	for resource, err := range seq {
-		if err != nil {
-			return nil, err
-		}
-		got = append(got, resource)
-		if len(got) == n {
-			break
-		}
-	}
-	return got, nil
-}
-
 // resourceCases returns the wire cases of the resources of an environment. Each sends one request
 // to the API, along a route that the runner's scope fills, p and e, as WithScope gives it. The keys
 // of the resources hold characters that the path escapes, a space, a | and a letter outside ASCII,
@@ -175,11 +157,12 @@ func resourceCases() []wireCase {
 			Route:  "GET " + resourcesRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return firstResources(c.Resources.All(ctx,
-					&permit.ResourcesListOptions{Search: "doc"}), 2)
+				return firstOf(c.Resources.All(ctx, &permit.ResourcesListOptions{
+					ListOptions: permit.ListOptions{Page: 2}, Search: "doc",
+				}), 2)
 			},
 			Request: wireRequest{
-				RawPath: resourcesPath, RawQuery: "page=1&per_page=100&search=doc",
+				RawPath: resourcesPath, RawQuery: "page=2&per_page=100&search=doc",
 			},
 			Reply:      mockpermit.Reply{Body: replyFixture("list_resources.200.json")},
 			WantResult: listedResources(),
@@ -241,7 +224,7 @@ func resourceCases() []wireCase {
 				return c.Resources.Update(ctx, ".hidden", models.ResourceUpdate{
 					Name: "Renamed document", Description: models.Null[string](),
 					Actions:        map[string]models.ActionBlockEditable{},
-					TypeAttributes: models.Attributes{"limit": 10},
+					TypeAttributes: models.Some(models.Attributes{"limit": 10}),
 				})
 			},
 			Request: wireRequest{
@@ -281,23 +264,27 @@ func newResource() models.ResourceCreate {
 		Description: "A report",
 		Actions: map[string]models.ActionBlockEditable{
 			"read": {
-				Name: "Read", Description: "Read a report", Attributes: models.Attributes{},
+				Name: "Read", Description: models.Some("Read a report"),
+				Attributes: models.Some(models.Attributes{}),
 			},
 		},
 		TypeAttributes: models.Attributes{"limit": 10},
 		Attributes: map[string]models.AttributeBlockEditable{
-			"owner": {Type: models.AttributeTypeString, Description: "Who owns it"},
+			"owner": {
+				Type: models.AttributeTypeString, Description: models.Some("Who owns it"),
+			},
 		},
 		Roles: map[string]models.RoleBlockEditable{"reader": {
-			Name: "Reader", Description: "Reads reports", Permissions: []string{"read"},
-			Attributes: models.Attributes{"level": 1}, Extends: []string{},
-			GrantedTo: &models.DerivedRoleBlockEdit{
+			Name: "Reader", Description: models.Some("Reads reports"),
+			Permissions: []string{"read"},
+			Attributes:  models.Some(models.Attributes{"level": 1}), Extends: []string{},
+			GrantedTo: models.Some(models.DerivedRoleBlockEdit{
 				UsersWithRole: []models.DerivedRoleRuleCreate{{
 					Role: "admin", OnResource: "folder", LinkedByRelation: "parent",
 					When: &models.DerivationSettings{NoDirectRolesOnObject: true},
 				}},
 				When: &models.DerivationSettings{},
-			},
+			}),
 		}},
 		Relations: map[string]string{"parent": "folder"},
 	}
@@ -332,7 +319,7 @@ func createdResource() *models.ResourceRead {
 // its description and two actions, one of them new.
 func replacement() models.ResourceReplace {
 	return models.ResourceReplace{
-		Name: "Document", Description: "Replaced",
+		Name: "Document", Description: models.Some("Replaced"),
 		Actions: map[string]models.ActionBlockEditable{"read": {}, "archive": {Name: "Archive"}},
 	}
 }

@@ -101,9 +101,9 @@ func ExampleRoleAssignmentsService_BulkAssign() {
 }
 
 // Assign a role through the PDP container, which holds its answer until the role assignment
-// reaches its policy, for at most 10 seconds, so that a check right after it sees the role. Only
-// the assignment and the unassignment of a role wait: a list through the same copy is an error
-// that matches ErrInvalidConfig, and sends nothing.
+// reaches its policy, for at most 10 seconds, so that a check right after it sees the role, and
+// fails the assignment when the time runs out. Only the assignment and the unassignment of a role
+// wait: a list through the same copy is an error that matches ErrInvalidConfig, and sends nothing.
 func ExampleRoleAssignmentsService_WaitForSync() {
 	client, err := permit.New(
 		permit.WithAPIKey(exampleAPIKey),
@@ -118,7 +118,8 @@ func ExampleRoleAssignmentsService_WaitForSync() {
 	defer client.Close()
 
 	ctx := context.Background()
-	assignments := client.RoleAssignments.WaitForSync(10 * time.Second)
+	assignments := client.RoleAssignments.WaitForSync(10*time.Second,
+		permit.WithSyncPolicy(permit.SyncPolicyFail))
 	assignment, err := assignments.Assign(ctx, models.RoleAssignmentCreate{
 		User: "idp|dave@example.com", Role: "editor", Tenant: "tenant-a",
 	})

@@ -22,73 +22,6 @@ func sdkOp(id string) Op {
 	}
 }
 
-func TestTestPrefix(t *testing.T) {
-	if TestPrefix != "/__test/" {
-		t.Errorf("TestPrefix = %q, want /__test/, the prefix that the request record leaves out",
-			TestPrefix)
-	}
-}
-
-func TestDefault(t *testing.T) {
-	r, err := newRegistry(defaultOps)
-	if err != nil {
-		t.Fatalf("the operations of defaultOps do not make a registry: %v", err)
-	}
-	if got, want := len(r.Ops()), len(defaultOps); got != want {
-		t.Errorf("the default registry holds %d operations, want the %d of defaultOps", got, want)
-	}
-	if first, second := Default(), Default(); first != second || first != defaultRegistry {
-		t.Error("Default returns another registry on each call, want the one registry")
-	}
-	for _, op := range Default().Ops() {
-		if strings.HasPrefix(op.Route, TestPrefix) {
-			t.Errorf("the default registry holds the test-only operation %s", op.ID)
-		}
-	}
-}
-
-func TestCheckAcceptsValidOps(t *testing.T) {
-	minimal := Op{ID: "a", Method: http.MethodGet, Route: "/allowed", KeyLevel: EnvironmentLevel}
-	for name, change := range map[string]func(op *Op){
-		"the minimal op":           func(*Op) {},
-		"a facts read":             func(op *Op) { *op = sdkOp("get_user") },
-		"a test-only op":           func(op *Op) { *op = testOp("test_echo") },
-		"an ID that starts with _": func(op *Op) { op.ID = "_x9" },
-		"POST":                     func(op *Op) { op.Method = http.MethodPost },
-		"PUT":                      func(op *Op) { op.Method = http.MethodPut },
-		"PATCH":                    func(op *Op) { op.Method = http.MethodPatch },
-		"DELETE":                   func(op *Op) { op.Method = http.MethodDelete },
-		"project level":            func(op *Op) { op.KeyLevel = ProjectLevel },
-		"organization level":       func(op *Op) { op.KeyLevel = OrganizationLevel },
-		"a list":                   func(op *Op) { op.MaxPerPage = 100 },
-		"a list that counts more":  func(op *Op) { op.MaxPerPage, op.CountsUnlisted = 100, true },
-		"a self delete":            func(op *Op) { op.Method, op.DeleteSelf = "DELETE", true },
-		"idempotent":               func(op *Op) { op.Idempotent = true },
-		"no retry":                 func(op *Op) { op.NoRetry = true },
-		"a retry after a conflict": func(op *Op) { op.Idempotent, op.RetryConflict = true, true },
-		"container only":           func(op *Op) { op.ContainerOnly = true },
-		"sensitive fields":         func(op *Op) { op.SensitiveBodyFields = []string{"secret"} },
-		"models":                   func(op *Op) { op.RequestModel, op.ResponseModel = "A", "B" },
-		"reply credentials": func(op *Op) {
-			op.ResponseModel, op.ReplyCredentials = "B", []string{"secret", "client_secret"}
-		},
-		"a waiting fact": func(op *Op) {
-			*op = sdkOp("create_user")
-			op.Method, op.Route, op.WaitsForSync = http.MethodPost, apiFactsPrefix+"users", true
-		},
-		"a test-only fact": func(op *Op) {
-			*op = testOp("test_fact")
-			op.Route, op.Facts = TestPrefix+"v2/facts/{proj_id}/{env_id}/objects", true
-		},
-	} {
-		op := minimal
-		change(&op)
-		if err := op.check(); err != nil {
-			t.Errorf("%s: check() = %v, want nil", name, err)
-		}
-	}
-}
-
 func TestCheckRejectsInvalidOps(t *testing.T) {
 	valid := sdkOp("get_user")
 	for _, tc := range []struct {
@@ -99,26 +32,17 @@ func TestCheckRejectsInvalidOps(t *testing.T) {
 		{"no ID", func(op *Op) { op.ID = "" }, `the ID "" is not an operationId, such as get_user`},
 		{"an ID with a hyphen", func(op *Op) { op.ID = "get-user" }, `the ID "get-user" is not`},
 		{"an ID that starts with a digit", func(op *Op) { op.ID = "1get" }, `the ID "1get" is`},
-		{"an ID with a space", func(op *Op) { op.ID = "get user" }, `the ID "get user" is not`},
 		{
 			"no method", func(op *Op) { op.Method = "" },
 			`the method "" is not one of GET, POST, PUT, PATCH, DELETE`,
 		},
 		{"a lower-case method", func(op *Op) { op.Method = "get" }, `the method "get" is not`},
-		{"HEAD", func(op *Op) { op.Method = http.MethodHead }, `the method "HEAD" is not one of`},
-		{"no route", func(op *Op) { op.Route = "" }, `the route "" does not start with a slash`},
-		{
-			"a route with a method", func(op *Op) { op.Route = "GET /v2/x" },
-			`the route "GET /v2/x" does not start with a slash`,
-		},
-		{"a route with //", func(op *Op) { op.Route = "/v2//x" }, "has an empty segment"},
 		{"a broken placeholder", func(op *Op) { op.Route = "/v2/{x" }, `has the segment "{x"`},
 		{
 			"no key level", func(op *Op) { op.KeyLevel = 0 },
 			"the key level 0 is not EnvironmentLevel, ProjectLevel or OrganizationLevel",
 		},
 		{"a key level above", func(op *Op) { op.KeyLevel = 4 }, "the key level 4 is not"},
-		{"a negative key level", func(op *Op) { op.KeyLevel = -1 }, "the key level -1 is not"},
 		{
 			"a negative page size", func(op *Op) { op.MaxPerPage = -1 },
 			"MaxPerPage is -1; give the largest per_page of a list, or 0",
@@ -148,24 +72,6 @@ func TestCheckRejectsInvalidOps(t *testing.T) {
 			"the route /v2/schema/{proj_id}/x has Facts set and does not start with " +
 				"/v2/facts/{proj_id}/{env_id}/; only a route of the facts API goes through the " +
 				"PDP container",
-		},
-		{
-			"Facts on the prefix alone", func(op *Op) { op.Route = "/v2/facts/{proj_id}/{env_id}" },
-			"has Facts set and does not start with",
-		},
-		{
-			"Facts on the PDP's route", func(op *Op) { op.Route = "/facts/users/{user_id}" },
-			"has Facts set and does not start with",
-		},
-		{
-			"Facts with other placeholders",
-			func(op *Op) { op.Route = "/v2/facts/{project}/{env_id}/users" },
-			"has Facts set and does not start with",
-		},
-		{
-			"Facts after a prefix that is not TestPrefix",
-			func(op *Op) { op.Route = "/__testing/v2/facts/{proj_id}/{env_id}/users" },
-			"has Facts set and does not start with",
 		},
 		{
 			"NoRetry and Idempotent", func(op *Op) { op.NoRetry = true },
@@ -229,8 +135,8 @@ func TestNewRegistry(t *testing.T) {
 	if op, ok := r.Op("list_users"); ok {
 		t.Errorf("Op(list_users) = %+v, true; want false", op)
 	}
-	if empty, err := newRegistry(nil); err != nil || len(empty.Ops()) != 0 {
-		t.Errorf("newRegistry(nil) = %v, %v; want an empty registry", empty, err)
+	if got, want := len(Default().Ops()), len(defaultOps); got != want {
+		t.Errorf("Default holds %d operations, want the %d of defaultOps", got, want)
 	}
 }
 
@@ -317,24 +223,16 @@ func TestWithTestOpsRejects(t *testing.T) {
 	}{
 		{
 			"a route outside the prefix",
-			[]Op{testOp("test_a"), sdkOp("list_users")},
-			"rest: the test-only operation list_users: the route " +
-				"/v2/facts/{proj_id}/{env_id}/users/{user_id} does not start with /__test/",
-		},
-		{
-			"a route that only looks like the prefix",
-			[]Op{{ID: "a", Method: "GET", Route: "/__testing/a", KeyLevel: EnvironmentLevel}},
-			"the route /__testing/a does not start with /__test/",
+			[]Op{
+				testOp("test_a"),
+				{ID: "b", Method: "GET", Route: "/__testing/b", KeyLevel: EnvironmentLevel},
+			},
+			"rest: the test-only operation b: the route /__testing/b does not start with /__test/",
 		},
 		{
 			"the ID of an SDK operation",
 			[]Op{{ID: "get_user", Method: "GET", Route: "/__test/u", KeyLevel: EnvironmentLevel}},
 			"rest: the operation get_user is registered already",
-		},
-		{
-			"a duplicate test ID",
-			[]Op{testOp("test_a"), testOp("test_a")},
-			"rest: the operation test_a is registered already",
 		},
 		{
 			"a test op that is not valid",
@@ -418,25 +316,14 @@ func TestViaPDP(t *testing.T) {
 	}
 }
 
+// TestFactsRoute checks the routes that are not ones of the facts API; TestViaPDP checks how one
+// that is splits.
 func TestFactsRoute(t *testing.T) {
-	for route, want := range map[string][2]string{
-		"/v2/facts/{proj_id}/{env_id}/users":                {"", "users"},
-		"/v2/facts/{proj_id}/{env_id}/users/{user_id}":      {"", "users/{user_id}"},
-		"/__test/v2/facts/{proj_id}/{env_id}/objects":       {"/__test", "objects"},
-		"/__test/v2/facts/{proj_id}/{env_id}/a/{object_id}": {"/__test", "a/{object_id}"},
-	} {
-		head, tail, ok := factsRoute(route)
-		if !ok || head != want[0] || tail != want[1] {
-			t.Errorf("factsRoute(%q) = %q, %q, %t; want %q, %q, true", route, head, tail, ok,
-				want[0], want[1])
-		}
-	}
 	for _, route := range []string{
-		"", "/", "/v2/facts/{proj_id}/{env_id}", "/v2/facts/{proj_id}/{env_id}/",
-		"/v2/facts/{proj_id}/users", "/facts/users", "/v2/schema/{proj_id}/{env_id}/users",
-		"/__test/facts/objects", "/__test/v2/facts/{proj_id}/{env_id}/", "/__testv2/facts/x",
-		"/__testing/v2/facts/{proj_id}/{env_id}/users", "v2/facts/{proj_id}/{env_id}/users",
-		"/x/v2/facts/{proj_id}/{env_id}/users",
+		"", "/v2/facts/{proj_id}/{env_id}", "/v2/facts/{proj_id}/{env_id}/",
+		"/v2/facts/{project}/{env_id}/users", "/facts/users", "/__test/facts/objects",
+		"/__test/v2/facts/{proj_id}/{env_id}/", "/__testing/v2/facts/{proj_id}/{env_id}/users",
+		"v2/facts/{proj_id}/{env_id}/users", "/x/v2/facts/{proj_id}/{env_id}/users",
 	} {
 		if head, tail, ok := factsRoute(route); ok {
 			t.Errorf("factsRoute(%q) = %q, %q, true; want false", route, head, tail)

@@ -5,14 +5,11 @@ package e2e
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"net/url"
 	"slices"
 	"testing"
 
 	permit "github.com/permitio/permit-golang/v2"
 	"github.com/permitio/permit-golang/v2/models"
-	"github.com/permitio/permit-golang/v2/tools/e2e/framework"
 )
 
 // roleLifecycle checks the calls of the roles with the environment-level API key of the scratch
@@ -26,30 +23,18 @@ import (
 // of a string. It gets child by its key and by its ID, reads the ancestors of child, base alone,
 // and the descendants of base, child alone, updates child to grant write and to extend no role,
 // then grants it share and removes write. It bulk-replaces base and a new role, bulk, which the
-// reply lists as replaced and created. It deletes the three roles, waits until a get of each
-// matches ErrNotFound, and deletes child again, which returns nil.
+// reply lists as replaced and created. It deletes child, as deleteTwice says.
 func roleLifecycle(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
-		schema := "/v2/schema/" + url.PathEscape(s.env.ProjectID) + "/" + url.PathEscape(s.env.ID)
-		register := func(what, path string) {
-			s.ledger.Register(what, s.api.Remover(schema+path),
-				s.api.Absence(schema+path, framework.AbsenceTimeout))
-		}
 		resource := s.cfg.prefix.Key("sdk-roles")
-		register("resource "+resource, "/resources/"+url.PathEscape(resource))
 		c := s.client(t, s.env.APIKey())
 		ctx := s.ctx(t)
-		if _, err := c.Resources.Create(ctx, models.ResourceCreate{
-			Key: resource, Name: resource,
-			Actions: map[string]models.ActionBlockEditable{"read": {}, "write": {}, "share": {}},
-		}); err != nil {
-			t.Fatalf("setup: Create of the resource %s: %v", resource, err)
-		}
+		s.createResource(ctx, t, c, resource, "read", "write", "share")
 		run := string(s.cfg.prefix)
 		base, child := s.cfg.prefix.Key("sdk-role-base"), s.cfg.prefix.Key("sdk-role-child")
 		bulk := s.cfg.prefix.Key("sdk-role-bulk")
 		for _, key := range []string{base, child, bulk} {
-			register("role "+key, "/roles/"+url.PathEscape(key))
+			s.register("schema", "roles", key)
 		}
 		created, err := c.Roles.Create(ctx, models.RoleCreate{
 			Key: base, Name: base, Permissions: []string{resource + ":read"},
@@ -119,27 +104,12 @@ func roleLifecycle(s *suite) func(t *testing.T) {
 				removed.Permissions, share)
 		}
 		bulkReplace(ctx, t, c, base, bulk)
-		for _, key := range []string{child, base, bulk} {
-			if err := c.Roles.Delete(ctx, key); err != nil {
-				t.Fatalf("Delete of the role %s: %v", key, err)
-			}
-		}
-		for _, key := range []string{child, base, bulk} {
-			gone := framework.Poll(ctx, framework.AbsenceTimeout, s.cfg.syncInterval,
-				func(ctx context.Context) (bool, error) {
-					_, err := c.Roles.Get(ctx, key)
-					if errors.Is(err, permit.ErrNotFound) {
-						return true, nil
-					}
-					return false, err
-				})
-			if gone != nil {
-				t.Fatalf("Get of the deleted role %s: %v", key, gone)
-			}
-		}
-		if err := c.Roles.Delete(ctx, child); err != nil {
-			t.Errorf("Delete of the role %s that is gone returned %v, want nil", child, err)
-		}
+		s.deleteTwice(ctx, t, "the role "+child,
+			func(ctx context.Context) error { return c.Roles.Delete(ctx, child) },
+			func(ctx context.Context) error {
+				_, err := c.Roles.Get(ctx, child)
+				return err
+			})
 	}
 }
 
@@ -158,19 +128,13 @@ func listRoles(ctx context.Context, t *testing.T, c *permit.Client, run, base, c
 	if keys := roleKeys(page.Data); !slices.Equal(keys, []string{child}) {
 		t.Errorf("List of the roles whose kind is child returned %q, want %s alone", keys, child)
 	}
-	var all []models.RoleRead
-	for role, err := range c.Roles.All(ctx, &permit.RolesListOptions{
+	all, err := allOf(c.Roles.All(ctx, &permit.RolesListOptions{
 		ListOptions: permit.ListOptions{PerPage: 1},
 		Attributes:  []permit.AttributeFilter{permit.AttributeEquals("run", run)},
-	}) {
-		if err != nil {
-			t.Fatalf("All of the roles whose run is %s: %v", run, err)
-		}
-		all = append(all, role)
-	}
-	if keys := roleKeys(all); !slices.Equal(keys, []string{base, child}) {
-		t.Errorf("All of the roles whose run is %s, one on a page, listed %q, want %s and %s",
-			run, keys, base, child)
+	}))
+	if keys := roleKeys(all); err != nil || !slices.Equal(keys, []string{base, child}) {
+		t.Errorf("All of the roles whose run is %s, one on a page, listed %q, %v; want %s and %s",
+			run, keys, err, base, child)
 	}
 }
 
@@ -222,10 +186,5 @@ func bulkReplace(ctx context.Context, t *testing.T, c *permit.Client, existing, 
 
 // roleKeys returns the keys of roles, sorted.
 func roleKeys(roles []models.RoleRead) []string {
-	keys := []string{}
-	for _, r := range roles {
-		keys = append(keys, r.Key)
-	}
-	slices.Sort(keys)
-	return keys
+	return sortedKeys(roles, func(r models.RoleRead) string { return r.Key })
 }

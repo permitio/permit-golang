@@ -1659,6 +1659,14 @@ and that the actions that the definition leaves out or renames lose their role a
 assignments. A replace is sent again after a 500, 502, 503 or 504 reply or a failed connection,
 as sending the same definition twice leaves the resource with it.
 
+A replace does not clear what the definition leaves out: the API keeps the description, the type
+attributes, the attributes, the roles and the relations that the resource has. The URN is the
+exception: the API replaces one that is left out with a URN that it generates, so send the URN of
+the resource to keep it. `Description` is a `models.Optional[string]` and `TypeAttributes` a
+`models.Optional[models.Attributes]`: `models.Null` sends null, which clears the field, and
+`models.Some` sends the value. A key that the environment does not have creates the resource, so
+check the key before a replace that must not create one.
+
 <a id="M-resources-7"></a>
 ### M-resources-7: Resources.Update takes models.ResourceUpdate, which can send a null description
 
@@ -1667,12 +1675,30 @@ as sending the same definition twice leaves the resource with it.
 
 Build the change as a struct literal of `models.ResourceUpdate`, in place of
 `models.NewResourceUpdate` and its setters. The request holds only the fields that are set.
-`Description` is a `models.Optional[string]`: unset leaves it out, `models.Null[string]()` sends
-null, which v1 could not send, and `models.Some("...")` sends the value. Each map, such as
-`Actions`, is sent as it is given, as a whole: nil leaves it out, an empty map that is not nil
-sends `{}`, and a map with some entries sends those entries only; the SDK never sends null for a
-map. An update is sent again after a 500, 502, 503 or 504 reply or a failed connection, as
-sending it twice sets the same fields.
+`Description` is a `models.Optional[string]` and `TypeAttributes` a
+`models.Optional[models.Attributes]`: unset leaves the field out, `models.Null` sends null, which
+clears it and which v1 could not send, and `models.Some` sends the value. `Actions`, `Attributes`,
+`Roles` and `Relations` are each sent as given, as a whole: nil leaves the map out, an empty map
+that is not nil sends `{}`, and a map with some entries sends those entries only; the SDK never
+sends null for it. An update is sent again after a 500, 502, 503 or 504 reply or a failed
+connection, as sending it twice sets the same fields.
+
+The entries of `Actions`, `Attributes` and `Roles` have `models.Optional` fields too, in a create
+and a replace as in an update: the `Description` of each, the `Attributes` of a
+`models.ActionBlockEditable` and of a `models.RoleBlockEditable`, and the `GrantedTo` of a
+`models.RoleBlockEditable`. `models.Some("...")` takes the place of v1's pointer to a string. Unset
+leaves the field out, so that an action, an attribute or a role that the resource has already keeps
+it, and `models.Null` sends null, which clears it and which v1 could not send. This clears the
+description of `read` and keeps the action `write` as it is:
+
+```go
+_, err := client.Resources.Update(ctx, "document", models.ResourceUpdate{
+	Actions: map[string]models.ActionBlockEditable{
+		"read":  {Description: models.Null[string]()},
+		"write": {},
+	},
+})
+```
 
 <a id="M-resources-8"></a>
 ### M-resources-8: Resources.Delete of a resource that is gone returns nil
@@ -2028,9 +2054,12 @@ request for the call.
 
 `ResourceActionGroupsService.Update(ctx, resourceKey, actionGroupKey, update)` is new: v1 had no
 update of an action group. It takes a `models.ResourceActionGroupUpdate`, whose request holds
-only the fields that are set. Its `Actions` are a `[]string`: nil leaves them out, and an empty
-slice that is not nil sends `[]`, a group without actions. Set the actions in each update, to the
-keys of the actions that the group keeps: an update that leaves them out may remove them all.
+only the fields that are set. Its `Description` is a `models.Optional[string]` and its `Attributes`
+are a `models.Optional[models.Attributes]`: unset leaves the field out, `models.Null` sends null,
+which clears it, and `models.Some` sends the value. Its `Actions` are a `[]string`: nil leaves them
+out, and an empty slice that is not nil sends `[]`, a group without actions. Set the actions in each
+update, to the keys of the actions that the group keeps: an update that leaves them out may remove
+them all.
 
 <a id="M-action-groups-2"></a>
 ### M-action-groups-2: GetById and GetByKey become Get
@@ -2978,19 +3007,22 @@ after a 429, as [M-wire-5](#M-wire-5) says, as the API may have created the set 
 no complete reply.
 
 <a id="M-condition-sets-5"></a>
-### M-condition-sets-5: ConditionSets.Update takes models.ConditionSetUpdate with plain fields
+### M-condition-sets-5: ConditionSets.Update takes models.ConditionSetUpdate, which can send null
 
 - v1: `api.ConditionSets.Update`
 - v2: `permit.ConditionSetsService.Update`
 
 Build the change as a struct literal of `models.ConditionSetUpdate`, in place of
-`models.NewConditionSetUpdate` and its setters. The request holds only the fields that are set: an
-empty name, description or parent is left out, and the set keeps it, and nil conditions are left
-out, while an empty map that is not nil sends `{}`, in place of the set's conditions. v1 sent an
-empty description given through `SetDescription("")`; v2 leaves an empty description out, so an
-update cannot send one. Like v1, v2 cannot send null for a field of the update. An update is sent
-again after a 500, 502, 503 or 504 reply or a failed connection, as sending it twice sets the same
-fields.
+`models.NewConditionSetUpdate` and its setters. The request holds only the fields that are set,
+and the set keeps the others. `Description` and `ParentID` are each a `models.Optional[string]`:
+unset leaves the field out, `models.Null[string]()` sends null, which v1 could not send and which
+clears the description or leaves the set without a parent, and `models.Some("...")` sends the
+value, also an empty description, as v1's `SetDescription("")` did. An empty name is left out, and
+so are nil conditions, while an empty map that is not nil sends `{}`, in place of the set's
+conditions. Do not empty the conditions of a user set to take access away: the API can refuse it,
+and when it takes it, the users who matched keep their access, so give the set a condition that they
+do not match instead. An update is sent again after a 500, 502, 503 or 504 reply or a failed
+connection, as sending it twice sets the same fields.
 
 <a id="M-condition-sets-6"></a>
 ### M-condition-sets-6: ConditionSets.Delete of a set that is gone returns nil
@@ -3047,7 +3079,8 @@ v1's `models.ConditionSetCreate` and `models.ConditionSetRead` held the resource
 in a `*models.ResourceId`, and they and `models.ConditionSetUpdate` held the parent of a set in a
 `*models.ParentId`, each a wrapper of a `*string`. v2's models hold them as the plain strings
 `ResourceID` and `ParentID`, empty when the set has none, as
-[M-condition-sets-1](#M-condition-sets-1) says.
+[M-condition-sets-1](#M-condition-sets-1) says, but for the `ParentID` of an update, which is a
+`models.Optional[string]`, as [M-condition-sets-5](#M-condition-sets-5) says.
 
 <a id="M-condition-set-rules-1"></a>
 ### M-condition-set-rules-1: AssignSetPermissions becomes ConditionSetRules.Create

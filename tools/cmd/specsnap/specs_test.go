@@ -9,8 +9,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"go.yaml.in/yaml/v3"
 )
 
 // specsDir is the committed snapshot directory, tools/specs.
@@ -85,10 +83,10 @@ func TestCommittedSnapshots(t *testing.T) {
 			Operations:   11,
 		},
 		"pdp-container": {
-			Image:        "permitio/pdp-v2:0.9.16",
-			Digest:       "sha256:e3cf30794ec2d256636b4714641df46e51ee58a3f1f0d24c606e214e0bf8669a",
-			Fetched:      "2026-09-30",
-			SourceSHA256: "863635167e13483f21ccce5b3f38d93a2f8625c4e480d5fdea306c56a461b46f",
+			Image:        "permitio/pdp-v2:0.9.17",
+			Digest:       "sha256:8ff1c2ce4d568ece7d9651d3909106b853ffb02d1a2f09d3c9e48fef76dbe848",
+			Fetched:      "2026-12-16",
+			SourceSHA256: "d1c1cc2050fedc3cf0373d41236b5ed9678f02afd4b02d5cbafcb25a83c6408e",
 			Operations:   34,
 		},
 	}
@@ -111,139 +109,6 @@ func TestCommittedSnapshots(t *testing.T) {
 	if hubTagsURL != "https://hub.docker.com/v2/repositories/permitio/pdp-v2/tags?"+
 		"page_size=100&ordering=last_updated" {
 		t.Errorf("Docker Hub's tag list is read from %s", hubTagsURL)
-	}
-}
-
-// v1Routes is v1-routes.json: the routes v1.2.8 sent that are in the control plane's spec.
-type v1Routes struct {
-	Tag    string `json:"tag"`
-	Commit string `json:"commit"`
-	Routes []struct {
-		Method      string `json:"method"`
-		Path        string `json:"path"`
-		OperationID string `json:"operation_id"`
-		Source      string `json:"source"`
-		Callers     []struct {
-			SDKMethod string `json:"sdk_method"`
-			Source    string `json:"source"`
-		} `json:"callers"`
-	} `json:"routes"`
-}
-
-// TestV1Routes checks v1-routes.json: 91 routes, each once, each an operation of the control
-// plane's spec with its ID, each with the line of v1.2.8 that holds the route and the methods
-// that send it.
-func TestV1Routes(t *testing.T) {
-	var doc v1Routes
-	readSpecsJSON(t, "v1-routes.json", &doc)
-	if doc.Tag != "v1.2.8" || doc.Commit != "78500657b487c63cba5fde8247d53d3bbc83fee7" {
-		t.Errorf("v1-routes.json is of %s at %s, want v1.2.8", doc.Tag, doc.Commit)
-	}
-	if len(doc.Routes) != 91 {
-		t.Errorf("v1-routes.json has %d routes, want 91", len(doc.Routes))
-	}
-	ops := specOperations(t, "control-plane.json")
-	seen := map[string]bool{}
-	for _, route := range doc.Routes {
-		key := route.Method + " " + route.Path
-		if seen[key] {
-			t.Errorf("%s is listed twice", key)
-		}
-		seen[key] = true
-		if id, ok := ops[key]; !ok || id != route.OperationID {
-			t.Errorf("%s: operation %q, and the spec has %q (in it: %v)", key, route.OperationID,
-				id, ok)
-		}
-		if !sourcePattern.MatchString(route.Source) ||
-			!strings.HasPrefix(route.Source, "pkg/openapi/") {
-			t.Errorf("%s: source %q is not a pkg/openapi file:line", key, route.Source)
-		}
-		if len(route.Callers) == 0 {
-			t.Errorf("%s: no caller", key)
-		}
-		for _, caller := range route.Callers {
-			if caller.SDKMethod == "" || !sourcePattern.MatchString(caller.Source) {
-				t.Errorf("%s: caller %+v", key, caller)
-			}
-		}
-	}
-}
-
-// routeFixes is v1-route-fixes.yaml.
-type routeFixes struct {
-	Fixes []struct {
-		ID      string `yaml:"id"`
-		Reason  string `yaml:"reason"`
-		Changes []struct {
-			V1Method string `yaml:"v1_method"` //nolint:tagliatelle // the file uses snake case.
-			Source   string `yaml:"source"`
-			V1       string `yaml:"v1"`
-			V2       string `yaml:"v2"`
-		} `yaml:"changes"`
-	} `yaml:"fixes"`
-}
-
-// TestV1RouteFixes checks v1-route-fixes.yaml: the five fixes, each change with its v1.2.8
-// line, and every route of the spec that a change names is in the spec, and in v1-routes.json
-// when v1 sent it.
-func TestV1RouteFixes(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join(specsDir, "v1-route-fixes.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var doc routeFixes
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
-	if err := dec.Decode(&doc); err != nil {
-		t.Fatal(err)
-	}
-	var ids []string
-	for _, fix := range doc.Fixes {
-		ids = append(ids, fix.ID)
-	}
-	wantIDs := []string{
-		"action-group-delete", "implicit-grant-delete", "parent-roles", "detailed-lists",
-		"facts-mount",
-	}
-	if !slices.Equal(ids, wantIDs) {
-		t.Errorf("fixes %q, want %q", ids, wantIDs)
-	}
-	var v1 v1Routes
-	readSpecsJSON(t, "v1-routes.json", &v1)
-	sent := map[string]bool{}
-	for _, route := range v1.Routes {
-		sent[route.Method+" "+route.Path] = true
-	}
-	ops := specOperations(t, "control-plane.json")
-	routePattern := regexp.MustCompile(`^(GET|PUT|POST|PATCH|DELETE|ANY) /[^ ]*$`)
-	changes := 0
-	for _, fix := range doc.Fixes {
-		if strings.TrimSpace(fix.Reason) == "" || len(fix.Changes) == 0 {
-			t.Errorf("%s has no reason or no change", fix.ID)
-		}
-		for _, change := range fix.Changes {
-			changes++
-			if change.V1Method == "" || !sourcePattern.MatchString(change.Source) ||
-				!strings.HasPrefix(change.Source, "pkg/") {
-				t.Errorf("%s: change %+v has no v1 method or source", fix.ID, change)
-			}
-			if !routePattern.MatchString(change.V1) {
-				t.Errorf("%s: v1 route %q", fix.ID, change.V1)
-			}
-			if _, inSpec := ops[change.V1]; inSpec && !sent[change.V1] {
-				t.Errorf("%s: v1 route %q is in the spec but not in v1-routes.json", fix.ID,
-					change.V1)
-			}
-			if change.V2 == "none" || strings.HasPrefix(change.V2, "ANY ") {
-				continue
-			}
-			if _, inSpec := ops[change.V2]; !inSpec {
-				t.Errorf("%s: v2 route %q is not in the control plane's spec", fix.ID, change.V2)
-			}
-		}
-	}
-	if changes != 10 {
-		t.Errorf("%d changes, want 10", changes)
 	}
 }
 
@@ -273,7 +138,7 @@ func TestContainerExtras(t *testing.T) {
 	var doc containerExtras
 	readSpecsJSON(t, "pdp-container.extra.json", &doc)
 	lock := readLockFile(t, specsDir)
-	if doc.Image != lock["pdp-container"].Image || doc.Tag != "0.9.16" ||
+	if doc.Image != lock["pdp-container"].Image || doc.Tag != "0.9.17" ||
 		doc.Repository != "https://github.com/permitio/PDP" {
 		t.Errorf("pdp-container.extra.json is of %s at %s %s, and the snapshot of %s", doc.Image,
 			doc.Repository, doc.Tag, lock["pdp-container"].Image)

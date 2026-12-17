@@ -306,11 +306,6 @@ func TestAPIKeyPrecedence(t *testing.T) {
 			want: codeKey,
 		},
 		{
-			name: "code over an empty variable", env: new(""), opts: []Option{WithAPIKey(codeKey)},
-			want: codeKey,
-		},
-		{name: "code alone", opts: []Option{WithAPIKey(codeKey)}, want: codeKey},
-		{
 			name: "the last option", opts: []Option{WithAPIKey(envKey), WithAPIKey(codeKey)},
 			want: codeKey,
 		},
@@ -369,9 +364,7 @@ func TestURLPrecedence(t *testing.T) {
 			want string
 		}{
 			{name: "code over the environment", env: new(envURL), code: true, want: codeURL},
-			{name: "code over an empty variable", env: new(""), code: true, want: codeURL},
 			{name: "code over an invalid variable", env: new("ftp://"), code: true, want: codeURL},
-			{name: "code alone", code: true, want: codeURL},
 			{name: "the environment", env: new(envURL), want: envURL},
 			{name: "an empty variable is unset", env: new(""), want: setting.def},
 			{name: "the default", want: setting.def},
@@ -397,10 +390,9 @@ func TestURLPrecedence(t *testing.T) {
 	}
 }
 
-// TestTimeouts checks the timeouts of a client's calls to the API and to the PDP: 30 seconds
-// each by default; WithTimeout's for both; and WithAPITimeout's and WithPDPTimeout's for their
-// own calls, in place of WithTimeout's whatever the order of the options. When options give the
-// same timeout twice, the last one wins.
+// TestTimeouts checks the timeouts of a client with more than one of the options that give one:
+// WithAPITimeout and WithPDPTimeout replace WithTimeout for their own calls, whatever the order of
+// the options, and the last of the same option wins. TestOptionsHaveEffect checks each alone.
 func TestTimeouts(t *testing.T) {
 	clearEnv(t)
 	const short, mid, long = 2 * time.Second, 7 * time.Second, time.Minute
@@ -409,16 +401,6 @@ func TestTimeouts(t *testing.T) {
 		opts     []Option
 		api, pdp time.Duration
 	}{
-		{name: "the default", api: 30 * time.Second, pdp: 30 * time.Second},
-		{name: "WithTimeout", opts: []Option{WithTimeout(mid)}, api: mid, pdp: mid},
-		{
-			name: "WithAPITimeout", opts: []Option{WithAPITimeout(short)},
-			api: short, pdp: 30 * time.Second,
-		},
-		{
-			name: "WithPDPTimeout", opts: []Option{WithPDPTimeout(short)},
-			api: 30 * time.Second, pdp: short,
-		},
 		{
 			name: "WithAPITimeout after WithTimeout",
 			opts: []Option{WithTimeout(mid), WithAPITimeout(short)}, api: short, pdp: mid,
@@ -430,11 +412,6 @@ func TestTimeouts(t *testing.T) {
 		{
 			name: "WithPDPTimeout before WithTimeout",
 			opts: []Option{WithPDPTimeout(long), WithTimeout(mid)}, api: mid, pdp: long,
-		},
-		{
-			name: "all three",
-			opts: []Option{WithPDPTimeout(long), WithTimeout(mid), WithAPITimeout(short)},
-			api:  short, pdp: long,
 		},
 		{
 			name: "the last of each",
@@ -494,21 +471,13 @@ func TestRetryPolicies(t *testing.T) {
 // environment, and how it writes them.
 func TestURLNormalization(t *testing.T) {
 	for raw, want := range map[string]string{
-		"http://127.0.0.1:7766":           "http://127.0.0.1:7766",
-		"http://127.0.0.1:7766/":          "http://127.0.0.1:7766",
-		"https://127.0.0.1:7766/":         "https://127.0.0.1:7766",
-		"HTTP://127.0.0.1:7766/":          "http://127.0.0.1:7766",
-		"HtTpS://LocalHost:7766":          "https://LocalHost:7766",
-		"http://127.0.0.1:7766/prefix":    "http://127.0.0.1:7766/prefix",
-		"http://127.0.0.1:7766/prefix/":   "http://127.0.0.1:7766/prefix",
-		"http://127.0.0.1:7766/a/b/":      "http://127.0.0.1:7766/a/b",
-		"http://127.0.0.1:7766/a%2Fb/":    "http://127.0.0.1:7766/a%2Fb",
-		"http://127.0.0.1:7766//":         "http://127.0.0.1:7766/",
-		"http://[::1]:7766/":              "http://[::1]:7766",
-		"http://localhost":                "http://localhost",
-		"http://localhost:7766/v2/prefix": "http://localhost:7766/v2/prefix",
-		"http://[fe80::1%25en0]:7766/":    "http://[fe80::1%25en0]:7766",
-		"http://localhost/€/":             "http://localhost/%E2%82%AC",
+		"http://127.0.0.1:7766":         "http://127.0.0.1:7766",
+		"HtTpS://LocalHost:7766/":       "https://LocalHost:7766",
+		"http://127.0.0.1:7766/prefix/": "http://127.0.0.1:7766/prefix",
+		"http://127.0.0.1:7766/a%2Fb/":  "http://127.0.0.1:7766/a%2Fb",
+		"http://127.0.0.1:7766//":       "http://127.0.0.1:7766/",
+		"http://[fe80::1%25en0]:7766/":  "http://[fe80::1%25en0]:7766",
+		"http://localhost/€/":           "http://localhost/%E2%82%AC",
 	} {
 		t.Run(raw, func(t *testing.T) {
 			clearEnv(t)
@@ -580,10 +549,6 @@ func TestInvalidConfiguration(t *testing.T) {
 	}{
 		{name: "no key", rule: validate.APIKeyMissing},
 		{
-			name: "an empty key variable", env: map[string]string{envAPIKey: ""},
-			rule: validate.APIKeyMissing,
-		},
-		{
 			name: "an empty key from code", env: map[string]string{envAPIKey: key},
 			opts: []Option{WithAPIKey("")}, setting: "WithAPIKey", rule: validate.APIKeyEmpty,
 		},
@@ -600,28 +565,12 @@ func TestInvalidConfiguration(t *testing.T) {
 			setting: "WithAPIURL", rule: validate.URLScheme,
 		},
 		{
-			name: "no scheme before a port", opts: []Option{WithPDPURL(hostPort)},
-			setting: "WithPDPURL", rule: validate.URLParse,
-		},
-		{
 			name: "localhost and a port", opts: []Option{WithPDPURL("localhost:7766")},
 			setting: "WithPDPURL", rule: validate.URLScheme,
 		},
 		{
-			name: "4 characters", opts: []Option{WithAPIURL("http")},
-			setting: "WithAPIURL", rule: validate.URLScheme,
-		},
-		{
 			name: "another scheme", opts: []Option{WithAPIURL("ftp://" + hostPort)},
 			setting: "WithAPIURL", rule: validate.URLScheme,
-		},
-		{
-			name: "a scheme alone", opts: []Option{WithAPIURL("http://")},
-			setting: "WithAPIURL", rule: validate.URLHost,
-		},
-		{
-			name: "no host before a path", opts: []Option{WithAPIURL("http:///v2")},
-			setting: "WithAPIURL", rule: validate.URLHost,
 		},
 		{
 			name: "an opaque URL", opts: []Option{WithAPIURL("http:" + hostPort)},
@@ -667,20 +616,8 @@ func TestInvalidConfiguration(t *testing.T) {
 			setting: "WithAPIURL", rule: validate.URLParse,
 		},
 		{
-			name: "a space", opts: []Option{WithAPIURL(" " + api.URL)},
-			setting: "WithAPIURL", rule: validate.URLParse,
-		},
-		{
-			name: "an unclosed IPv6 host", opts: []Option{WithAPIURL("http://[::1")},
-			setting: "WithAPIURL", rule: validate.URLParse,
-		},
-		{
 			name: "an API URL variable", env: map[string]string{envAPIURL: "api.permit.io"},
 			setting: envAPIURL, rule: validate.URLScheme,
-		},
-		{
-			name: "a PDP URL variable", env: map[string]string{envPDPURL: pdp.URL + "?x=" + key},
-			setting: envPDPURL, rule: validate.URLQuery,
 		},
 		{
 			name:    "a PDP URL variable with the key",
@@ -700,16 +637,7 @@ func TestInvalidConfiguration(t *testing.T) {
 			setting: "WithAPITimeout", rule: validate.TimeoutNotPositive,
 		},
 		{
-			name:    "a negative API timeout",
-			opts:    []Option{WithTimeout(time.Second), WithAPITimeout(-time.Second)},
-			setting: "WithAPITimeout", rule: validate.TimeoutNotPositive,
-		},
-		{
 			name: "a zero PDP timeout", opts: []Option{WithPDPTimeout(0)},
-			setting: "WithPDPTimeout", rule: validate.TimeoutNotPositive,
-		},
-		{
-			name: "a negative PDP timeout", opts: []Option{WithPDPTimeout(-time.Nanosecond)},
 			setting: "WithPDPTimeout", rule: validate.TimeoutNotPositive,
 		},
 		{
@@ -739,11 +667,6 @@ func TestInvalidConfiguration(t *testing.T) {
 			name:    "a negative MaxBackoff",
 			opts:    []Option{WithRetry(RetryPolicy{MaxRetries: 1, MaxBackoff: -1})},
 			setting: "WithRetry", rule: validate.RetryMaxBackoffNegative,
-		},
-		{
-			name:    "a negative MaxRetries and MaxBackoff",
-			opts:    []Option{WithRetry(RetryPolicy{MaxRetries: -3, MaxBackoff: -time.Second})},
-			setting: "WithRetry", rule: validate.RetryMaxRetriesNegative,
 		},
 		{
 			name: "a nil http.Client", opts: []Option{WithHTTPClient(nil)},

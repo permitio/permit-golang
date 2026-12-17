@@ -1,7 +1,0 @@
-{
-  "message": "ci-failure",
-  "case": "passed",
-  "channel": "rnd",
-  "when": "CI passed, which the job's if: never runs the script for, so nothing is posted if it does.",
-  "payload": null
-}

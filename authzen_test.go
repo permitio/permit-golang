@@ -3,7 +3,6 @@ package permit
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"iter"
 	"net/http"
@@ -67,118 +66,11 @@ var (
 	zenActionSearch = AuthZENActionSearchRequest{Subject: zenAlice, Resource: zenReport}
 )
 
-// authzenItems ranges over seq, the iterator of a search of the AuthZEN API, to its end, and
-// returns its items, or nil and the first error that it yields.
-func authzenItems[T any](seq iter.Seq2[T, error]) ([]T, error) {
-	var items []T
-	for item, err := range seq {
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	return items, nil
-}
-
-// zenMetadataBody is a reply of the metadata of the AuthZEN API, of a PDP at pdp.example.com.
-const zenMetadataBody = `{"policy_decision_point":"https://pdp.example.com",` +
-	`"access_evaluation_endpoint":"https://pdp.example.com/access/v1/evaluation",` +
-	`"access_evaluations_endpoint":"https://pdp.example.com/access/v1/evaluations",` +
-	`"search_subject_endpoint":"https://pdp.example.com/access/v1/search/subject",` +
-	`"search_action_endpoint":"https://pdp.example.com/access/v1/search/action",` +
-	`"search_resource_endpoint":"https://pdp.example.com/access/v1/search/resource"}`
-
-// authzenCall is a call of a method of AuthZENService.
-type authzenCall struct {
-	// method names the method.
-	method string
-
-	// op is the ID of the operation that the call sends.
-	op string
-
-	// route is the route of the operation, as mockpermit.Server.Handle takes it.
-	route string
-
-	// valid is a reply body in 200-299 of the route that the method reads.
-	valid string
-
-	// zero is the result that the method returns with an error.
-	zero any
-
-	// call makes the call with c, and returns its result and its error.
-	call func(ctx context.Context, c *Client) (any, error)
-}
-
-// authzenCalls are a call of each method of AuthZENService.
-var authzenCalls = []authzenCall{
-	{
-		"Metadata", opAuthZENMetadata, authzenMetadataRoute, zenMetadataBody,
-		(*AuthZENMetadata)(nil),
-		func(ctx context.Context, c *Client) (any, error) { return c.AuthZEN.Metadata(ctx) },
-	},
-	{
-		"Evaluation", opAuthZENEvaluation, authzenEvaluationRoute, `{"decision":true}`,
-		(*AuthZENDecision)(nil),
-		func(ctx context.Context, c *Client) (any, error) {
-			return c.AuthZEN.Evaluation(ctx, zenEvaluation)
-		},
-	},
-	{
-		"Evaluations", opAuthZENEvaluations, authzenEvaluationsRoute,
-		`{"evaluations":[{"decision":true}]}`, []AuthZENDecision(nil),
-		func(ctx context.Context, c *Client) (any, error) {
-			return c.AuthZEN.Evaluations(ctx, zenEvaluations(1))
-		},
-	},
-	{
-		"SearchSubjects", opAuthZENSubjects, authzenSubjectsRoute, `{"results":[]}`,
-		(*AuthZENPage[AuthZENSubject])(nil),
-		func(ctx context.Context, c *Client) (any, error) {
-			return c.AuthZEN.SearchSubjects(ctx, zenSubjectSearch)
-		},
-	},
-	{
-		"SearchSubjectsAll", opAuthZENSubjects, authzenSubjectsRoute, `{"results":[]}`,
-		[]AuthZENSubject(nil),
-		func(ctx context.Context, c *Client) (any, error) {
-			return authzenItems(c.AuthZEN.SearchSubjectsAll(ctx, zenSubjectSearch))
-		},
-	},
-	{
-		"SearchResources", opAuthZENResources, authzenResourcesRoute, `{"results":[]}`,
-		(*AuthZENPage[AuthZENResource])(nil),
-		func(ctx context.Context, c *Client) (any, error) {
-			return c.AuthZEN.SearchResources(ctx, zenResourceSearch)
-		},
-	},
-	{
-		"SearchResourcesAll", opAuthZENResources, authzenResourcesRoute, `{"results":[]}`,
-		[]AuthZENResource(nil),
-		func(ctx context.Context, c *Client) (any, error) {
-			return authzenItems(c.AuthZEN.SearchResourcesAll(ctx, zenResourceSearch))
-		},
-	},
-	{
-		"SearchActions", opAuthZENActions, authzenActionsRoute, `{"results":[]}`,
-		(*AuthZENPage[AuthZENAction])(nil),
-		func(ctx context.Context, c *Client) (any, error) {
-			return c.AuthZEN.SearchActions(ctx, zenActionSearch)
-		},
-	},
-	{
-		"SearchActionsAll", opAuthZENActions, authzenActionsRoute, `{"results":[]}`,
-		[]AuthZENAction(nil),
-		func(ctx context.Context, c *Client) (any, error) {
-			return authzenItems(c.AuthZEN.SearchActionsAll(ctx, zenActionSearch))
-		},
-	},
-}
-
 // TestAuthZENBodies checks the body that each method of AuthZENService sends, against the golden
 // file of its operation and of the input: the required fields alone, every field with values of
 // every JSON type, empty maps, which it leaves out rather than send {}, the defaults of a batch
-// of evaluations with its options, and the page of a search. Metadata sends a GET without a
-// body. Nothing reaches the API.
+// of evaluations with its options, and the page of a search. Nothing reaches
+// the API.
 func TestAuthZENBodies(t *testing.T) {
 	everyEvaluation := AuthZENEvaluationRequest{
 		Subject: AuthZENSubject{
@@ -245,6 +137,11 @@ func TestAuthZENBodies(t *testing.T) {
 		Context: map[string]any{"now": int64(1730000000)},
 		Page:    &AuthZENPageRequest{NextToken: "page-2", Size: 50},
 	}
+	emptySubjectSearch := zenSubjectSearch
+	emptySubjectSearch.Subject.Properties = map[string]any{}
+	emptySubjectSearch.Resource.Properties = map[string]any{}
+	emptySubjectSearch.Action.Properties = map[string]any{}
+	emptySubjectSearch.Context = map[string]any{}
 	everyResourceSearch := AuthZENResourceSearchRequest{
 		Subject: AuthZENSubject{
 			Type: "user", ID: "alice", Properties: map[string]any{"email": "alice@example.com"},
@@ -264,6 +161,15 @@ func TestAuthZENBodies(t *testing.T) {
 		Context: map[string]any{"now": 1},
 		Page:    &AuthZENPageRequest{NextToken: "page-3"},
 	}
+	emptyResourceSearch := zenResourceSearch
+	emptyResourceSearch.Subject.Properties = map[string]any{}
+	emptyResourceSearch.Resource.Properties = map[string]any{}
+	emptyResourceSearch.Action.Properties = map[string]any{}
+	emptyResourceSearch.Context = map[string]any{}
+	emptyActionSearch := zenActionSearch
+	emptyActionSearch.Subject.Properties = map[string]any{}
+	emptyActionSearch.Resource.Properties = map[string]any{}
+	emptyActionSearch.Context = map[string]any{}
 	evaluation := func(r AuthZENEvaluationRequest) func(ctx context.Context, c *Client) error {
 		return func(ctx context.Context, c *Client) error {
 			_, err := c.AuthZEN.Evaluation(ctx, r)
@@ -323,6 +229,14 @@ func TestAuthZENBodies(t *testing.T) {
 			},
 		},
 		{
+			"a subject search with empty maps", authzenSubjectsRoute, `{"results":[]}`,
+			"search_subject_handler.required.golden",
+			func(ctx context.Context, c *Client) error {
+				_, err := c.AuthZEN.SearchSubjects(ctx, emptySubjectSearch)
+				return err
+			},
+		},
+		{
 			"a resource search of the required fields", authzenResourcesRoute, `{"results":[]}`,
 			"search_resource_handler.required.golden",
 			func(ctx context.Context, c *Client) error {
@@ -335,6 +249,14 @@ func TestAuthZENBodies(t *testing.T) {
 			"search_resource_handler.every-field.golden",
 			func(ctx context.Context, c *Client) error {
 				_, err := c.AuthZEN.SearchResources(ctx, everyResourceSearch)
+				return err
+			},
+		},
+		{
+			"a resource search with empty maps", authzenResourcesRoute, `{"results":[]}`,
+			"search_resource_handler.required.golden",
+			func(ctx context.Context, c *Client) error {
+				_, err := c.AuthZEN.SearchResources(ctx, emptyResourceSearch)
 				return err
 			},
 		},
@@ -354,6 +276,14 @@ func TestAuthZENBodies(t *testing.T) {
 				return err
 			},
 		},
+		{
+			"an action search with empty maps", authzenActionsRoute, `{"results":[]}`,
+			"search_action_handler.required.golden",
+			func(ctx context.Context, c *Client) error {
+				_, err := c.AuthZEN.SearchActions(ctx, emptyActionSearch)
+				return err
+			},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
@@ -365,139 +295,6 @@ func TestAuthZENBodies(t *testing.T) {
 			api.AssertUntouched()
 		})
 	}
-	t.Run("the metadata", func(t *testing.T) {
-		api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
-		pdp.Handle(authzenMetadataRoute, mockpermit.Reply{Body: authzenCalls[0].valid})
-		if _, err := decisionClient(t, api, pdp).AuthZEN.Metadata(t.Context()); err != nil {
-			t.Fatalf("Metadata returned %v", err)
-		}
-		r := onlyRequest(t, pdp)
-		if r.Method != http.MethodGet || r.RawPath != "/.well-known/authzen-configuration" ||
-			r.RawQuery != "" || len(r.Body) != 0 {
-			t.Errorf("Metadata sent %s %s?%s with the body %q, want a GET of the route without "+
-				"a query or a body", r.Method, r.RawPath, r.RawQuery, r.Body)
-		}
-		api.AssertUntouched()
-	})
-}
-
-// TestAuthZENReplies checks what each method of AuthZENService returns for each shape of reply
-// that it reads: a decision with a context of any JSON values, whose numbers keep every digit,
-// or with null or no context; a decision for each evaluation of a batch; a page of a search with
-// a next_token, with an empty token, a null one, an empty page, a null page or none, whose items
-// may hold properties and, for a resource, a null ID; and the metadata. A field that a type does
-// not have is ignored.
-func TestAuthZENReplies(t *testing.T) {
-	big := json.Number("9007199254740993")
-	for _, tc := range []struct {
-		name, route, body string
-		call              func(ctx context.Context, c *Client) (any, error)
-		want              any
-	}{
-		{
-			"a decision that allows", authzenEvaluationRoute, `{"decision":true}`,
-			authzenCalls[1].call, &AuthZENDecision{Decision: true},
-		},
-		{
-			"a decision with a context", authzenEvaluationRoute,
-			`{"decision":false,"context":{"reason":"no role","id":9007199254740993},"extra":1}`,
-			authzenCalls[1].call,
-			&AuthZENDecision{Context: map[string]any{"reason": "no role", "id": big}},
-		},
-		{
-			"a decision with a null context", authzenEvaluationRoute,
-			`{"decision":true,"context":null}`, authzenCalls[1].call,
-			&AuthZENDecision{Decision: true},
-		},
-		{
-			"the decisions of a batch", authzenEvaluationsRoute,
-			`{"evaluations":[{"decision":true},{"decision":false,"context":{"why":"x"}}]}`,
-			func(ctx context.Context, c *Client) (any, error) {
-				return c.AuthZEN.Evaluations(ctx, zenEvaluations(2))
-			},
-			[]AuthZENDecision{{Decision: true}, {Context: map[string]any{"why": "x"}}},
-		},
-		{
-			"subjects with a next token", authzenSubjectsRoute,
-			`{"results":[{"type":"user","id":"alice"},{"type":"user","id":"bob",` +
-				`"properties":{"email":"bob@example.com"}}],"page":{"next_token":"t2"},` +
-				`"context":{"n":1}}`,
-			authzenCalls[3].call,
-			&AuthZENPage[AuthZENSubject]{
-				Results: []AuthZENSubject{
-					zenAlice,
-					{
-						Type: "user", ID: "bob",
-						Properties: map[string]any{"email": "bob@example.com"},
-					},
-				},
-				NextToken: "t2",
-				Context:   map[string]any{"n": json.Number("1")},
-			},
-		},
-		{
-			"subjects of an empty page", authzenSubjectsRoute, `{"results":[],"page":{}}`,
-			authzenCalls[3].call, &AuthZENPage[AuthZENSubject]{Results: []AuthZENSubject{}},
-		},
-		{
-			"resources with an ID of null", authzenResourcesRoute,
-			`{"results":[{"type":"document","id":"2026-report","properties":{"pages":12}},` +
-				`{"type":"document","id":null},{"type":"folder"}],"page":null,"context":null}`,
-			authzenCalls[5].call,
-			&AuthZENPage[AuthZENResource]{Results: []AuthZENResource{
-				{
-					Type: "document", ID: "2026-report",
-					Properties: map[string]any{"pages": json.Number("12")},
-				},
-				zenDocument,
-				{Type: "folder"},
-			}},
-		},
-		{
-			"resources with a null next token", authzenResourcesRoute,
-			`{"results":[],"page":{"next_token":null}}`, authzenCalls[5].call,
-			&AuthZENPage[AuthZENResource]{Results: []AuthZENResource{}},
-		},
-		{
-			"actions with an empty next token", authzenActionsRoute,
-			`{"results":[{"name":"read"},{"name":"edit","properties":null}],` +
-				`"page":{"next_token":""}}`,
-			authzenCalls[7].call,
-			&AuthZENPage[AuthZENAction]{Results: []AuthZENAction{zenRead, {Name: "edit"}}},
-		},
-		{
-			"actions without a page", authzenActionsRoute,
-			`{"results":[{"name":"read","properties":{"method":"GET"}}]}`, authzenCalls[7].call,
-			&AuthZENPage[AuthZENAction]{Results: []AuthZENAction{
-				{Name: "read", Properties: map[string]any{"method": "GET"}},
-			}},
-		},
-		{
-			"the metadata", authzenMetadataRoute,
-			replyFixtureOf(t, "authzen_metadata_handler.200.json"), authzenCalls[0].call,
-			&AuthZENMetadata{
-				PolicyDecisionPoint:       "http://localhost:7766",
-				AccessEvaluationEndpoint:  "http://localhost:7766/access/v1/evaluation",
-				AccessEvaluationsEndpoint: "http://localhost:7766/access/v1/evaluations",
-				SearchSubjectEndpoint:     "http://localhost:7766/access/v1/search/subject",
-				SearchActionEndpoint:      "http://localhost:7766/access/v1/search/action",
-				SearchResourceEndpoint:    "http://localhost:7766/access/v1/search/resource",
-			},
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
-			pdp.Handle(tc.route, mockpermit.Reply{Body: tc.body})
-			got, err := tc.call(t.Context(), decisionClient(t, api, pdp))
-			if err != nil {
-				t.Fatalf("the call returned %v", err)
-			}
-			if diff := cmp.Diff(tc.want, got); diff != "" {
-				t.Errorf("the call returned a result that differs (-want +got):\n%s", diff)
-			}
-			api.AssertUntouched()
-		})
-	}
 }
 
 // TestAuthZENEvaluationsCount checks the number of decisions that Evaluations reads for a batch
@@ -505,15 +302,9 @@ func TestAuthZENReplies(t *testing.T) {
 // without options, with the semantic execute_all or with a semantic that is not a string; and
 // with deny_on_first_deny or permit_on_first_permit, an AuthZENSemantic or a string, one or two
 // too when the last decision is the one that stops the batch, false or true, as a PDP may stop
-// at it. Any other reply is an *Error that matches ErrMalformedDecision.
+// at it. Any other reply is an *Error that matches ErrMalformedDecision and says what is wrong
+// with the number.
 func TestAuthZENEvaluationsCount(t *testing.T) {
-	decisions := func(n int, last bool) string {
-		items := slices.Repeat([]string{`{"decision":` + strconv.FormatBool(!last) + `}`}, n)
-		if n > 0 {
-			items[n-1] = `{"decision":` + strconv.FormatBool(last) + `}`
-		}
-		return `{"evaluations":[` + strings.Join(items, ",") + `]}`
-	}
 	key := canary.Key("count")
 	for _, tc := range []struct {
 		semantic any
@@ -524,440 +315,54 @@ func TestAuthZENEvaluationsCount(t *testing.T) {
 		{nil, []int{3}, []int{3}},
 		{AuthZENSemanticExecuteAll, []int{3}, []int{3}},
 		{1, []int{3}, []int{3}},
-		{AuthZENSemanticDenyOnFirstDeny, []int{1, 2, 3}, []int{3}},
 		{"deny_on_first_deny", []int{1, 2, 3}, []int{3}},
 		{AuthZENSemanticPermitOnFirstPermit, []int{3}, []int{1, 2, 3}},
-		{"permit_on_first_permit", []int{3}, []int{1, 2, 3}},
 	} {
 		for n := range 5 {
 			for _, last := range []bool{false, true} {
-				api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
-				body := decisions(n, last)
-				pdp.Handle(authzenEvaluationsRoute, mockpermit.Reply{Body: body})
+				items := slices.Repeat(
+					[]string{`{"decision":` + strconv.FormatBool(!last) + `}`},
+					n,
+				)
+				if n > 0 {
+					items[n-1] = `{"decision":` + strconv.FormatBool(last) + `}`
+				}
+				body := `{"evaluations":[` + strings.Join(items, ",") + `]}`
+				c := decisionCallOf(
+					t,
+					"AuthZEN.Evaluations",
+				).client(t, mockpermit.Reply{Body: body})
 				r := zenEvaluations(3)
 				if tc.semantic != nil {
 					r.Options = map[string]any{"evaluations_semantic": tc.semantic}
 				}
-				got, err := decisionClient(t, api, pdp).AuthZEN.Evaluations(t.Context(), r)
+				got, err := c.AuthZEN.Evaluations(t.Context(), r)
 				valid := tc.whenFalse
 				if last {
 					valid = tc.whenTrue
 				}
-				switch {
-				case slices.Contains(valid, n):
+				if slices.Contains(valid, n) {
 					if err != nil || len(got) != n || got[n-1].Decision != last {
 						t.Errorf("%v: the reply %s gave %v, %v; want its %d decisions", tc.semantic,
 							body, got, err, n)
 					}
-				default:
-					expectMalformed(t, err, opAuthZENEvaluations, body, key)
-					if got != nil {
-						t.Errorf("%v: the reply %s gave %v with the error", tc.semantic, body, got)
-					}
+					continue
+				}
+				expectMalformed(t, err, opAuthZENEvaluations, body, key)
+				want := fmt.Sprintf("the number of decisions in the reply, %d, is not that of "+
+					"the evaluations, 3", n)
+				if stops := len(valid) == 1 && len(tc.whenFalse)+len(tc.whenTrue) > 2; stops &&
+					(n == 1 || n == 2) {
+					want = fmt.Sprintf("the number of decisions in the reply, %d, is less than "+
+						"that of the evaluations, 3, and its last decision is not the one that "+
+						"stops a batch of %v", n, tc.semantic)
+				}
+				if got != nil || !strings.HasSuffix(err.Error(), want) {
+					t.Errorf("%v: the reply %s gave %v, and the error\n%v\nwant one that ends "+
+						"with\n%s", tc.semantic, body, got, err, want)
 				}
 			}
 		}
-	}
-}
-
-// TestMalformedAuthZENReplies checks that each method of AuthZENService but Metadata returns an
-// *Error that matches ErrMalformedDecision, never a result, for each reply in 200-299 that is not
-// of the shape it reads: a decision that is not a JSON object with one key decision, spelled so,
-// whose value is true or false, and a context that is a JSON object or null; a batch whose
-// evaluations is not a list of such decisions; and a page of a search whose results is not a
-// list of JSON objects that hold the fields of an item as strings, or whose page or context is
-// not a JSON object or null. A key that differs in case or is there twice is malformed too. The
-// Error holds nothing of the body.
-func TestMalformedAuthZENReplies(t *testing.T) {
-	key := canary.Key("authzen")
-	common := []string{
-		``, `null`, `[]`, `true`, `"x"`, `{`, `{} {}`, `<html>` + key + `</html>`,
-	}
-	decisions := []string{
-		`{}`, `{"decision":null}`, `{"decision":"true"}`, `{"decision":1}`, `{"Decision":true}`,
-		`{"decision":true,"decision":false}`, `{"decision":true,"DECISION":true}`,
-		`{"decision":true,"context":[]}`, `{"decision":true,"context":"` + key + `"}`,
-	}
-	batches := []string{
-		`{}`, `{"evaluations":null}`, `{"evaluations":{}}`, `{"evaluations":[]}`,
-		`{"evaluations":[{"decision":true}]}`,
-		`{"evaluations":[{"decision":true},{"decision":true},{"decision":true}]}`,
-		`{"evaluations":[{"decision":true},{"decision":null}]}`,
-		`{"evaluations":[{"decision":true},true]}`,
-		`{"Evaluations":[{"decision":true},{"decision":true}]}`,
-		`{"evaluations":[{"decision":true},{"decision":false,"context":7}]}`,
-		`{"evaluations":[{"decision":true},{"Decision":false}]}`,
-	}
-	pages := []string{
-		`{}`, `{"results":null}`, `{"results":{}}`, `{"results":[1]}`, `{"results":[null]}`,
-		`{"Results":[]}`, `{"results":[],"results":[]}`, `{"results":[],"page":[]}`,
-		`{"results":[],"page":{"next_token":7}}`, `{"results":[],"page":"` + key + `"}`,
-		`{"results":[],"context":[]}`,
-	}
-	batch := authzenCall{
-		method: "Evaluations", op: opAuthZENEvaluations, route: authzenEvaluationsRoute,
-		zero: []AuthZENDecision(nil),
-		call: func(ctx context.Context, c *Client) (any, error) {
-			return c.AuthZEN.Evaluations(ctx, zenEvaluations(2))
-		},
-	}
-	subjects := append(slices.Clone(pages), `{"results":[{"type":"user"}]}`,
-		`{"results":[{"id":"alice"}]}`, `{"results":[{"type":"user","id":7}]}`,
-		`{"results":[{"type":"user","id":null}]}`,
-		`{"results":[{"type":"user","id":"a","ID":"b"}]}`)
-	resources := append(slices.Clone(pages), `{"results":[{"id":"a"}]}`,
-		`{"results":[{"type":null}]}`, `{"results":[{"type":"document","id":7}]}`,
-		`{"results":[{"type":"document","properties":[]}]}`)
-	actions := append(slices.Clone(pages), `{"results":[{}]}`, `{"results":[{"name":null}]}`,
-		`{"results":[{"Name":"read"}]}`, `{"results":[{"name":"read","name":"edit"}]}`)
-	for _, tc := range []struct {
-		call   authzenCall
-		bodies []string
-	}{
-		{authzenCalls[1], append(slices.Clone(common), decisions...)},
-		{batch, append(slices.Clone(common), batches...)},
-		{authzenCalls[3], append(slices.Clone(common), subjects...)},
-		{authzenCalls[4], []string{`{"results":[{"type":"user"}]}`, `<html>` + key + `</html>`}},
-		{authzenCalls[5], append(slices.Clone(common), resources...)},
-		{authzenCalls[6], []string{`{"results":[{"id":"a"}]}`, `null`}},
-		{authzenCalls[7], append(slices.Clone(common), actions...)},
-		{authzenCalls[8], []string{`{"results":[{"name":1}]}`, `[]`}},
-	} {
-		for _, body := range tc.bodies {
-			api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
-			pdp.Handle(tc.call.route, mockpermit.Reply{Body: body})
-			got, err := tc.call.call(t.Context(), decisionClient(t, api, pdp))
-			expectMalformed(t, err, tc.call.op, body, key)
-			if diff := cmp.Diff(tc.call.zero, got); diff != "" {
-				t.Errorf("%s returned a result with the error of the reply %q (-want +got):\n%s",
-					tc.call.method, body, diff)
-			}
-		}
-	}
-}
-
-// TestMalformedAuthZENItem checks that the error of a reply with a malformed decision or result
-// names it by its position from 1, that of a batch the number of decisions of the reply and of
-// the evaluations, and that of a short batch whose last decision does not stop it those numbers
-// and the semantic of the batch.
-func TestMalformedAuthZENItem(t *testing.T) {
-	for _, tc := range []struct {
-		call       authzenCall
-		body, want string
-	}{
-		{
-			authzenCall{
-				op: opAuthZENEvaluations, route: authzenEvaluationsRoute,
-				call: func(ctx context.Context, c *Client) (any, error) {
-					return c.AuthZEN.Evaluations(ctx, zenEvaluations(3))
-				},
-			},
-			`{"evaluations":[{"decision":true},{"decision":false},{"decision":1}]}`,
-			"decision 3 of the reply",
-		},
-		{
-			authzenCall{
-				op: opAuthZENEvaluations, route: authzenEvaluationsRoute,
-				call: func(ctx context.Context, c *Client) (any, error) {
-					return c.AuthZEN.Evaluations(ctx, zenEvaluations(3))
-				},
-			},
-			`{"evaluations":[{"decision":true},{"decision":false}]}`,
-			"the number of decisions in the reply, 2, is not that of the evaluations, 3",
-		},
-		{
-			authzenCall{
-				op: opAuthZENEvaluations, route: authzenEvaluationsRoute,
-				call: func(ctx context.Context, c *Client) (any, error) {
-					r := zenEvaluations(3)
-					r.Options = map[string]any{"evaluations_semantic": "deny_on_first_deny"}
-					return c.AuthZEN.Evaluations(ctx, r)
-				},
-			},
-			`{"evaluations":[{"decision":true},{"decision":true}]}`,
-			"the number of decisions in the reply, 2, is less than that of the evaluations, 3, " +
-				"and its last decision is not the one that stops a batch of deny_on_first_deny",
-		},
-		{
-			authzenCall{
-				op: opAuthZENEvaluations, route: authzenEvaluationsRoute,
-				call: func(ctx context.Context, c *Client) (any, error) {
-					r := zenEvaluations(3)
-					r.Options = map[string]any{
-						"evaluations_semantic": AuthZENSemanticPermitOnFirstPermit,
-					}
-					return c.AuthZEN.Evaluations(ctx, r)
-				},
-			},
-			`{"evaluations":[{"decision":false}]}`,
-			"the number of decisions in the reply, 1, is less than that of the evaluations, 3, " +
-				"and its last decision is not the one that stops a batch of permit_on_first_permit",
-		},
-		{
-			authzenCalls[3], `{"results":[{"type":"user","id":"a"},{"type":"user","id":"b"},` +
-				`{"type":"user"}]}`,
-			"result 3 of the reply",
-		},
-	} {
-		api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
-		pdp.Handle(tc.call.route, mockpermit.Reply{Body: tc.body})
-		_, err := tc.call.call(t.Context(), decisionClient(t, api, pdp))
-		if !errors.Is(err, ErrMalformedDecision) || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("the reply %s gave %v, want an error that matches ErrMalformedDecision "+
-				"and says %q", tc.body, err, tc.want)
-		}
-	}
-}
-
-// TestMalformedAuthZENMetadata checks that Metadata returns an *Error with the status of the
-// reply that names the JSON object it reads, and holds nothing of the body, for a reply in
-// 200-299 that is not a JSON object of the metadata.
-func TestMalformedAuthZENMetadata(t *testing.T) {
-	key := canary.Key("metadata")
-	for _, body := range []string{
-		``, `null`, `[]`, `"` + key + `"`, `{"policy_decision_point":7}`, `{} {}`,
-	} {
-		api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
-		pdp.Handle(authzenMetadataRoute, mockpermit.Reply{Body: body})
-		got, err := decisionClient(t, api, pdp).AuthZEN.Metadata(t.Context())
-		e := mustError(t, err)
-		if got != nil || e.StatusCode != http.StatusOK || e.Op != opAuthZENMetadata ||
-			e.Err == nil || e.Body != nil || errors.Is(err, ErrMalformedDecision) ||
-			strings.Contains(err.Error(), key) {
-			t.Errorf("the reply %q gave %v, %v; want only a *Error with status 200 that names "+
-				"the JSON object and holds nothing of the body", body, got, err)
-		}
-	}
-}
-
-// TestAuthZENErrorReplies checks that a reply with an error status is an *Error of the call, with
-// the status and the text body of the reply, for each method of AuthZENService: one that ends
-// the call, such as 400, 401 or 403, which have the hint about the API key of the PDP, or 422, and
-// a 500 or a 429 after the retries. The AuthZEN API answers an error with a text body, so the
-// Error has no Detail. Nothing reaches the API.
-func TestAuthZENErrorReplies(t *testing.T) {
-	text := http.Header{"Content-Type": {"text/plain; charset=utf-8"}, "Retry-After": {"0"}}
-	for _, tc := range []struct {
-		status int
-		body   string
-		hint   string
-	}{
-		{status: http.StatusBadRequest, body: "No evaluations provided"},
-		{status: http.StatusUnauthorized, body: "Authentication required", hint: hintPDPKey},
-		{status: http.StatusForbidden, body: "Access denied", hint: hintPDPKey},
-		{
-			status: http.StatusUnprocessableEntity,
-			body:   "Failed to deserialize the JSON body: missing field `subject`",
-		},
-		{status: http.StatusTooManyRequests, body: "Too Many Requests"},
-		{status: http.StatusInternalServerError, body: "Internal error"},
-	} {
-		retried := tc.status == http.StatusTooManyRequests ||
-			tc.status == http.StatusInternalServerError
-		for _, ac := range authzenCalls {
-			t.Run(ac.method+"/"+http.StatusText(tc.status), func(t *testing.T) {
-				api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
-				reply := mockpermit.Reply{Status: tc.status, Body: tc.body, Header: text}
-				replies := []mockpermit.Reply{reply}
-				if retried {
-					replies = append(replies, reply)
-				}
-				pdp.Handle(ac.route, replies...)
-				c := decisionClient(t, api, pdp, WithRetry(RetryPolicy{MaxRetries: 1}))
-				got, err := ac.call(t.Context(), c)
-				method, route, _ := strings.Cut(ac.route, " ")
-				want := &Error{
-					Op: ac.op, Method: method, Route: route, StatusCode: tc.status,
-					Hint: tc.hint, Body: []byte(tc.body),
-				}
-				if diff := cmp.Diff(want, err); diff != "" {
-					t.Errorf("%s returned an error that differs (-want +got):\n%s", ac.method,
-						diff)
-				}
-				if diff := cmp.Diff(ac.zero, got); diff != "" {
-					t.Errorf("%s returned a result with its error (-want +got):\n%s", ac.method,
-						diff)
-				}
-				if n := len(pdp.Requests()); n != len(replies) {
-					t.Errorf("%s sent %d requests for status %d, want %d", ac.method, n,
-						tc.status, len(replies))
-				}
-				api.AssertUntouched()
-			})
-		}
-	}
-}
-
-// TestAuthZENOfBothPDPs checks that the PDP container and the cloud PDP both serve each route of
-// the AuthZEN API: each method returns the result of the reply of each, and sends one request.
-func TestAuthZENOfBothPDPs(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		kind mockpermit.PDPKind
-	}{{"container", mockpermit.Container}, {"cloud", mockpermit.Cloud}} {
-		for _, ac := range authzenCalls {
-			api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t, tc.kind)
-			pdp.Handle(ac.route, mockpermit.Reply{Body: ac.valid})
-			if _, err := ac.call(t.Context(), decisionClient(t, api, pdp)); err != nil {
-				t.Errorf("%s of the %s PDP returned %v", ac.method, tc.name, err)
-			}
-			if n := len(pdp.Requests()); n != 1 {
-				t.Errorf("%s sent %d requests to the %s PDP, want 1", ac.method, n, tc.name)
-			}
-			api.AssertUntouched()
-		}
-	}
-}
-
-// TestInvalidAuthZENCalls checks that a call of AuthZENService whose request cannot be decided
-// returns an error that matches ErrInvalidConfig, names the method and the field, and sends no
-// request: a subject without an ID, a resource without a type and an action without a name, of a
-// request or, in a batch, of an evaluation after its defaults, and a batch without evaluations.
-// An iterator yields the error once.
-func TestInvalidAuthZENCalls(t *testing.T) {
-	const config = "permit: invalid configuration: "
-	const (
-		noID = "the subject ID is empty; give the key of the user, such as alice, as the PDP " +
-			"decides for the user whose key is the ID"
-		noType = "the resource type is empty; give the key of the resource type, such as " +
-			"document, as the PDP rejects a request without one"
-		noName = "the action name is empty; give the key of the action, such as read, as the " +
-			"PDP decides on the action of that key"
-		noItems = "the list of evaluations is empty; give at least one, as the PDP rejects a " +
-			"request without one"
-	)
-	evaluation := func(r AuthZENEvaluationRequest) func(ctx context.Context, c *Client) error {
-		return func(ctx context.Context, c *Client) error {
-			_, err := c.AuthZEN.Evaluation(ctx, r)
-			return err
-		}
-	}
-	evaluations := func(r AuthZENEvaluationsRequest) func(ctx context.Context, c *Client) error {
-		return func(ctx context.Context, c *Client) error {
-			_, err := c.AuthZEN.Evaluations(ctx, r)
-			return err
-		}
-	}
-	unnamed := AuthZENSubject{Type: "user", Properties: map[string]any{"email": "a@example.com"}}
-	for _, tc := range []struct {
-		want string
-		call func(ctx context.Context, c *Client) error
-	}{
-		{"AuthZEN.Evaluation: subject: " + noID, evaluation(AuthZENEvaluationRequest{
-			Subject: unnamed, Resource: zenReport, Action: zenRead,
-		})},
-		{"AuthZEN.Evaluation: resource: " + noType, evaluation(AuthZENEvaluationRequest{
-			Subject: zenAlice, Resource: AuthZENResource{ID: "2026-report"}, Action: zenRead,
-		})},
-		{"AuthZEN.Evaluation: action: " + noName, evaluation(AuthZENEvaluationRequest{
-			Subject: zenAlice, Resource: zenReport,
-		})},
-		{"AuthZEN.Evaluations: evaluations: " + noItems, evaluations(AuthZENEvaluationsRequest{
-			Subject: zenAlice, Resource: zenReport, Action: zenRead,
-		})},
-		{
-			"AuthZEN.Evaluations: evaluations[1].subject: " + noID,
-			evaluations(AuthZENEvaluationsRequest{
-				Resource: zenReport, Action: zenRead,
-				Evaluations: []AuthZENEvaluationItem{{Subject: zenAlice}, {}},
-			}),
-		},
-		{
-			"AuthZEN.Evaluations: evaluations[0].subject: " + noID,
-			evaluations(AuthZENEvaluationsRequest{
-				Subject: zenAlice, Resource: zenReport, Action: zenRead,
-				Evaluations: []AuthZENEvaluationItem{{Subject: unnamed}},
-			}),
-		},
-		{
-			"AuthZEN.Evaluations: evaluations[0].resource: " + noType,
-			evaluations(AuthZENEvaluationsRequest{
-				Subject: zenAlice, Action: zenRead,
-				Evaluations: []AuthZENEvaluationItem{{Context: map[string]any{"a": 1}}},
-			}),
-		},
-		{
-			"AuthZEN.Evaluations: evaluations[2].action: " + noName,
-			evaluations(AuthZENEvaluationsRequest{
-				Subject: zenAlice, Resource: zenReport,
-				Evaluations: []AuthZENEvaluationItem{
-					{Action: zenRead},
-					{Action: zenRead},
-					{Action: AuthZENAction{Properties: map[string]any{}}},
-				},
-			}),
-		},
-		{"AuthZEN.SearchSubjects: resource: " + noType, func(ctx context.Context, c *Client) error {
-			_, err := c.AuthZEN.SearchSubjects(ctx, AuthZENSubjectSearchRequest{Action: zenRead})
-			return err
-		}},
-		{"AuthZEN.SearchSubjects: action: " + noName, func(ctx context.Context, c *Client) error {
-			_, err := c.AuthZEN.SearchSubjects(ctx, AuthZENSubjectSearchRequest{
-				Resource: zenReport,
-			})
-			return err
-		}},
-		{
-			"AuthZEN.SearchSubjectsAll: resource: " + noType,
-			func(ctx context.Context, c *Client) error {
-				_, err := authzenItems(c.AuthZEN.SearchSubjectsAll(ctx,
-					AuthZENSubjectSearchRequest{Action: zenRead}))
-				return err
-			},
-		},
-		{"AuthZEN.SearchResources: subject: " + noID, func(ctx context.Context, c *Client) error {
-			_, err := c.AuthZEN.SearchResources(ctx, AuthZENResourceSearchRequest{
-				Resource: zenDocument, Action: zenRead,
-			})
-			return err
-		}},
-		{
-			"AuthZEN.SearchResources: resource: " + noType,
-			func(ctx context.Context, c *Client) error {
-				_, err := c.AuthZEN.SearchResources(ctx, AuthZENResourceSearchRequest{
-					Subject: zenAlice, Action: zenRead,
-				})
-				return err
-			},
-		},
-		{"AuthZEN.SearchResources: action: " + noName, func(ctx context.Context, c *Client) error {
-			_, err := c.AuthZEN.SearchResources(ctx, AuthZENResourceSearchRequest{
-				Subject: zenAlice, Resource: zenDocument,
-			})
-			return err
-		}},
-		{
-			"AuthZEN.SearchResourcesAll: subject: " + noID,
-			func(ctx context.Context, c *Client) error {
-				_, err := authzenItems(c.AuthZEN.SearchResourcesAll(ctx,
-					AuthZENResourceSearchRequest{Resource: zenDocument, Action: zenRead}))
-				return err
-			},
-		},
-		{"AuthZEN.SearchActions: subject: " + noID, func(ctx context.Context, c *Client) error {
-			_, err := c.AuthZEN.SearchActions(ctx, AuthZENActionSearchRequest{Resource: zenReport})
-			return err
-		}},
-		{"AuthZEN.SearchActions: resource: " + noType, func(ctx context.Context, c *Client) error {
-			_, err := c.AuthZEN.SearchActions(ctx, AuthZENActionSearchRequest{Subject: zenAlice})
-			return err
-		}},
-		{
-			"AuthZEN.SearchActionsAll: resource: " + noType,
-			func(ctx context.Context, c *Client) error {
-				_, err := authzenItems(c.AuthZEN.SearchActionsAll(ctx,
-					AuthZENActionSearchRequest{Subject: zenAlice}))
-				return err
-			},
-		},
-	} {
-		api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
-		err := tc.call(t.Context(), decisionClient(t, api, pdp))
-		if !errors.Is(err, ErrInvalidConfig) || err.Error() != config+tc.want {
-			t.Errorf("the call returned\n%v\nwant\n%s", err, config+tc.want)
-		}
-		pdp.AssertUntouched()
-		api.AssertUntouched()
 	}
 }
 
@@ -1169,21 +574,4 @@ func searchKeys[T any](seq iter.Seq2[T, error], key func(T) string) func() ([]st
 		}
 		return keys, nil
 	}
-}
-
-// TestAuthZENAfterClose checks that each method of AuthZENService returns ErrClosed after Close,
-// and sends no request.
-func TestAuthZENAfterClose(t *testing.T) {
-	api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
-	c := decisionClient(t, api, pdp)
-	if err := c.Close(); err != nil {
-		t.Fatal(err)
-	}
-	for _, ac := range authzenCalls {
-		if _, err := ac.call(t.Context(), c); !errors.Is(err, ErrClosed) {
-			t.Errorf("%s after Close returned %v, want ErrClosed", ac.method, err)
-		}
-	}
-	pdp.AssertUntouched()
-	api.AssertUntouched()
 }

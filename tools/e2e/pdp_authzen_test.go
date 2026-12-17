@@ -4,13 +4,11 @@ package e2e
 
 import (
 	"context"
-	"iter"
 	"slices"
 	"strings"
 	"testing"
 
 	permit "github.com/permitio/permit-golang/v2"
-	"github.com/permitio/permit-golang/v2/tools/e2e/framework/seed"
 )
 
 // authzenMethods are the public methods of the AuthZEN API.
@@ -21,70 +19,33 @@ var authzenMethods = []string{
 	"AuthZENService.SearchActions", "AuthZENService.SearchActionsAll",
 }
 
-// allOf returns the items that seq yields, or its first error.
-func allOf[T any](seq iter.Seq2[T, error]) ([]T, error) {
-	var items []T
-	for item, err := range seq {
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	return items, nil
-}
-
-// authzen checks the AuthZEN API of the PDP container, in the tenant zen-library, where the role
-// zen-scroll-reader of a user grants zen-scroll:read, and the resource role zen-scroll-owner of
-// another on the instance zen-scroll:atlas grants read and lend; a third user is a reader in
-// another tenant. The metadata gives the URL of each route; an evaluation and a batch decide as
-// checks do; the search of subjects finds the reader and the owner of atlas, that of resources
-// finds atlas for its owner, and that of actions finds read and lend for the owner, each on its
-// first page and through its iterator. The searches of resources and actions name no tenant.
+// authzen checks the AuthZEN API of the PDP container on the reports of tenantA, for a reader of
+// the tenant, the owner of report:doc-1, and a reader of another tenant. The metadata gives the
+// URL of each route; an evaluation and a batch decide as checks do; the search of subjects finds
+// each user who may read report:doc-1, that of resources finds report:doc-1 for its owner, and
+// that of actions finds read and write for the owner, each on its first page and through its
+// iterator. The searches of resources and actions name no tenant.
 func authzen(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
-		const resource, tenant = "zen-scroll", "zen-library"
-		const reader, owner, outsider = "zen-reader", "zen-owner", "zen-outsider"
-		s.seed(t, world{
-			resources: []seed.Resource{{Key: resource, Actions: []string{"read", "lend"}}},
-			roles: []seed.Role{
-				{Key: "zen-scroll-reader", Permissions: []string{resource + ":read"}},
-			},
-			resourceRoles: []seed.ResourceRole{
-				{
-					Resource: resource, Key: "zen-scroll-owner",
-					Permissions: []string{"read", "lend"},
-				},
-			},
-			tenants:   []string{tenant, "zen-archive"},
-			users:     []string{reader, owner, outsider},
-			instances: []seed.Instance{{Resource: resource, Key: "atlas", Tenant: tenant}},
-			assignments: []seed.RoleAssignment{
-				{User: reader, Role: "zen-scroll-reader", Tenant: tenant},
-				{
-					User: owner, Role: "zen-scroll-owner", Tenant: tenant,
-					ResourceInstance: resource + ":atlas",
-				},
-				{User: outsider, Role: "zen-scroll-reader", Tenant: "zen-archive"},
-			},
-		})
+		s.seedReports(t)
 		c := s.client(t, s.env.APIKey())
 		user := func(key string) permit.AuthZENSubject {
 			return permit.AuthZENSubject{Type: "user", ID: key}
 		}
-		inTenant := map[string]any{"tenant": tenant}
-		scrolls := permit.AuthZENResource{Type: resource, Properties: inTenant}
-		atlas := permit.AuthZENResource{Type: resource, ID: "atlas", Properties: inTenant}
+		inTenant := map[string]any{"tenant": tenantA}
+		all := permit.AuthZENResource{Type: "report", Properties: inTenant}
+		doc1 := permit.AuthZENResource{Type: "report", ID: "doc-1", Properties: inTenant}
 		read := permit.AuthZENAction{Name: "read"}
 
 		authzenMetadata(t, s, c)
 		await(t, s, "the Evaluations of the reader, the outsider and the owner",
 			[]bool{true, false, true}, func(ctx context.Context) ([]bool, error) {
 				decisions, err := c.AuthZEN.Evaluations(ctx, permit.AuthZENEvaluationsRequest{
-					Resource: scrolls, Action: read,
+					Resource: all, Action: read,
 					Evaluations: []permit.AuthZENEvaluationItem{
-						{Subject: user(reader)},
-						{Subject: user(outsider)},
-						{Subject: user(owner), Resource: atlas},
+						{Subject: user(reportMember)},
+						{Subject: user(reportVisitor)},
+						{Subject: user(reportOwner), Resource: doc1},
 					},
 				})
 				var allowed []bool
@@ -93,9 +54,9 @@ func authzen(s *suite) func(t *testing.T) {
 				}
 				return allowed, err
 			})
-		for key, want := range map[string]bool{reader: true, outsider: false} {
+		for key, want := range map[string]bool{reportMember: true, reportVisitor: false} {
 			d, err := c.AuthZEN.Evaluation(s.ctx(t), permit.AuthZENEvaluationRequest{
-				Subject: user(key), Resource: scrolls, Action: read,
+				Subject: user(key), Resource: all, Action: read,
 			})
 			if err != nil || d.Decision != want {
 				t.Errorf("the Evaluation of %s returned %+v, %v; want the decision %t", key, d,
@@ -104,9 +65,10 @@ func authzen(s *suite) func(t *testing.T) {
 		}
 
 		subjects := permit.AuthZENSubjectSearchRequest{
-			Subject: permit.AuthZENSearchSubject{Type: "user"}, Resource: atlas, Action: read,
+			Subject: permit.AuthZENSearchSubject{Type: "user"}, Resource: doc1, Action: read,
 		}
-		await(t, s, "the subjects of SearchSubjects", []string{owner, reader},
+		readers := []string{reportEditor, reportMember, reportOwner}
+		await(t, s, "the subjects of SearchSubjects", readers,
 			func(ctx context.Context) ([]string, error) {
 				page, err := c.AuthZEN.SearchSubjects(ctx, subjects)
 				if err != nil {
@@ -115,11 +77,11 @@ func authzen(s *suite) func(t *testing.T) {
 				return subjectIDs(page.Results), nil
 			})
 		found, err := allOf(c.AuthZEN.SearchSubjectsAll(s.ctx(t), subjects))
-		if got := subjectIDs(found); err != nil || !slices.Equal(got, []string{owner, reader}) {
-			t.Errorf("SearchSubjectsAll yielded %v, %v; want %s and %s", got, err, owner, reader)
+		if got := subjectIDs(found); err != nil || !slices.Equal(got, readers) {
+			t.Errorf("SearchSubjectsAll yielded %v, %v; want %v", got, err, readers)
 		}
 
-		authzenSearches(t, s, c, user(owner))
+		authzenSearches(t, s, c, user(reportOwner))
 	}
 }
 
@@ -145,16 +107,16 @@ func authzenMetadata(t *testing.T, s *suite, c *permit.Client) {
 	}
 }
 
-// authzenSearches checks the searches of resources and of actions for owner, the owner of the
-// instance zen-scroll:atlas: the search of resources finds atlas, and that of actions finds read
-// and lend, named with or without the type, each on its first page and through its iterator.
+// authzenSearches checks the searches of resources and of actions for owner, the owner of
+// report:doc-1: the search of resources finds doc-1, and that of actions finds read and write,
+// named with or without the type, each on its first page and through its iterator.
 func authzenSearches(t *testing.T, s *suite, c *permit.Client, owner permit.AuthZENSubject) {
 	t.Helper()
-	scrolls := permit.AuthZENResource{Type: "zen-scroll"}
+	all := permit.AuthZENResource{Type: "report"}
 	resources := permit.AuthZENResourceSearchRequest{
-		Subject: owner, Resource: scrolls, Action: permit.AuthZENAction{Name: "read"},
+		Subject: owner, Resource: all, Action: permit.AuthZENAction{Name: "read"},
 	}
-	await(t, s, "the resources of SearchResources", []string{"atlas"},
+	await(t, s, "the resources of SearchResources", []string{"doc-1"},
 		func(ctx context.Context) ([]string, error) {
 			page, err := c.AuthZEN.SearchResources(ctx, resources)
 			if err != nil {
@@ -162,54 +124,41 @@ func authzenSearches(t *testing.T, s *suite, c *permit.Client, owner permit.Auth
 			}
 			return resourceIDs(page.Results), nil
 		})
-	actions := permit.AuthZENActionSearchRequest{Subject: owner, Resource: scrolls}
-	await(t, s, "the actions of SearchActions", []string{"lend", "read"},
+	actions := permit.AuthZENActionSearchRequest{Subject: owner, Resource: all}
+	await(t, s, "the actions of SearchActions", []string{"read", "write"},
 		func(ctx context.Context) ([]string, error) {
 			page, err := c.AuthZEN.SearchActions(ctx, actions)
 			if err != nil {
 				return nil, err
 			}
-			return actionNames(page.Results, scrolls.Type), nil
+			return actionNames(page.Results, all.Type), nil
 		})
 
 	found, err := allOf(c.AuthZEN.SearchResourcesAll(s.ctx(t), resources))
-	if got := resourceIDs(found); err != nil || !slices.Equal(got, []string{"atlas"}) {
-		t.Errorf("SearchResourcesAll yielded %v, %v; want atlas", got, err)
+	if got := resourceIDs(found); err != nil || !slices.Equal(got, []string{"doc-1"}) {
+		t.Errorf("SearchResourcesAll yielded %v, %v; want doc-1", got, err)
 	}
 	names, err := allOf(c.AuthZEN.SearchActionsAll(s.ctx(t), actions))
-	if got := actionNames(names, scrolls.Type); err != nil ||
-		!slices.Equal(got, []string{"lend", "read"}) {
-		t.Errorf("SearchActionsAll yielded %v, %v; want lend and read", got, err)
+	if got := actionNames(names, all.Type); err != nil ||
+		!slices.Equal(got, []string{"read", "write"}) {
+		t.Errorf("SearchActionsAll yielded %v, %v; want read and write", got, err)
 	}
 }
 
 // subjectIDs returns the IDs of subjects, sorted.
 func subjectIDs(subjects []permit.AuthZENSubject) []string {
-	ids := []string{}
-	for _, subject := range subjects {
-		ids = append(ids, subject.ID)
-	}
-	slices.Sort(ids)
-	return ids
+	return sortedKeys(subjects, func(s permit.AuthZENSubject) string { return s.ID })
 }
 
 // resourceIDs returns the IDs of resources, sorted.
 func resourceIDs(resources []permit.AuthZENResource) []string {
-	ids := []string{}
-	for _, r := range resources {
-		ids = append(ids, r.ID)
-	}
-	slices.Sort(ids)
-	return ids
+	return sortedKeys(resources, func(r permit.AuthZENResource) string { return r.ID })
 }
 
 // actionNames returns the names of actions, each without the prefix <resourceType>:, with which
 // the PDP container and the cloud PDP name them, sorted and each once.
 func actionNames(actions []permit.AuthZENAction, resourceType string) []string {
-	names := []string{}
-	for _, a := range actions {
-		names = append(names, strings.TrimPrefix(a.Name, resourceType+":"))
-	}
-	slices.Sort(names)
-	return slices.Compact(names)
+	return slices.Compact(sortedKeys(actions, func(a permit.AuthZENAction) string {
+		return strings.TrimPrefix(a.Name, resourceType+":")
+	}))
 }

@@ -1,5 +1,7 @@
 # gitleaks configuration: the default rules, plus a rule for Permit API keys, which the default
 # rules do not detect. Tests, examples and docs use fake keys that start with permit_key_FAKE.
+# gitleaks-range.sh, security-scan.sh and gitleaks-history-sarif.sh of .github/scripts hold a copy
+# of these rules: change each copy with them.
 title = "permit-golang"
 
 [extend]

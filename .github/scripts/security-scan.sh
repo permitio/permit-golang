@@ -2,9 +2,9 @@
 # security-scan.sh --trufflehog run|skip runs the scheduled security scan and writes its report to
 # the job summary, the summary that the security message is built from to a file, and the counts
 # of its private sources to the step's outputs. The security-scan job in
-# .github/workflows/ci.yml runs it twice a week and in the security mode, and its security-notify
-# job posts the message; it runs the same way on any clone with the full history. It needs the
-# network, jq, gh and Go, and reads these variables:
+# .github/workflows/scheduled.yml runs it twice a week, in the mode security, and its
+# security-notify job posts the message; it runs the same way on any clone with the full history.
+# It needs the network, jq, gh and Go, and reads these variables:
 #
 #   GITHUB_REPOSITORY               owner/name of the repository, which the report names and
 #                                   whose Dependabot alerts it reads; required
@@ -17,6 +17,8 @@
 #                                   verified secret is to, one line each
 #   GITHUB_STEP_SUMMARY, GITHUB_OUTPUT, GITHUB_SERVER_URL and GITHUB_RUN_ID, which CI sets: the
 #   job summary, the step's outputs and the run's URL
+#   GITHUB_EVENT_NAME, which CI sets too: pull_request when the history scan runs without the
+#   accepted digests because a pull request cannot read them
 #
 # It reads each secret, unsets it, and passes it to the one command that needs it: the token to
 # gh and the digests to its own comparison. No scanner gets any of them.
@@ -33,7 +35,8 @@
 #   dependabot-alerts   only when DEPENDABOT_ALERTS_TOKEN is set: the open Dependabot alerts, read
 #                       with gh api; the log prints their count only
 #   history-secrets     gitleaks over the full history of a bare mirror of the repository
-#   verified-secrets    with --trufflehog run only: TruffleHog --results=verified over the mirror
+#   verified-secrets    with --trufflehog run only, as in CI: TruffleHog --results=verified over
+#                       the mirror
 #
 # vuln.sh --prepare builds govulncheck, vulnscan and secreport, installs Trivy and prepares the
 # ceiling for the first four. The history scan writes its own gitleaks configuration, the rules of
@@ -43,10 +46,13 @@
 # is accepted when the sha256 of its fingerprint is in GITLEAKS_HISTORY_ACCEPT_SHA256. Every
 # accepted digest must match a finding: one that matches none makes the source exit 2, since the
 # scan may have missed part of the history. Without the variable, every finding is new, and the
-# source's state says so. TruffleHog's output and log are never printed. TruffleHog's log must
-# count a scan that read something and verified as many secrets as it printed, or the source exits
-# 2. A value that a scanner or GitHub reports is cut to fit the report, so that no finding is
-# lost.
+# source's state says so. On a pull request, which cannot read the variable, that would report the
+# accepted findings every time: there the log and the job summary give the count of findings in
+# one line, which says that the scheduled scan compares them with the digests, and the report
+# leaves the source out; a history scan that did not complete still fails. TruffleHog's output
+# and log are never printed. TruffleHog's log must count a scan that read something and verified
+# as many secrets as it printed, or the source exits 2. A value that a scanner or GitHub reports
+# is cut to fit the report, so that no finding is lost.
 #
 # secreport (tools/cmd/secreport) reports the sources with -findings report: findings are listed
 # and pass, a source that did not complete fails, and so does a verified secret (-fail-on
@@ -432,9 +438,11 @@ TOML
 }
 
 # check_history compares the history's findings with the accepted digests, and returns the
-# source's exit code.
+# source's exit code. When it completed with findings on a pull request, which has no accepted
+# digests, it sets history_note to the line that stands for the source in place of the report.
 check_history() {
   local name=history-secrets total accepted=0 unmatched new_list='' index=0 digest note='' state
+  local on_pull_request=false
   scan_history || return 2
   printf '%s\n' "$accept_list" | tr -d ' \t\r' | sed '/^$/d' >"$work/accepted" || return 2
   if grep -Evq '^[0-9a-f]{64}$' "$work/accepted"; then
@@ -471,6 +479,11 @@ check_history() {
   history_findings=$total
   history_new=$((total - accepted))
   state="history: $total findings, $accepted accepted, $history_new new$note"
+  if [[ ${GITHUB_EVENT_NAME:-} == pull_request && ! -s $work/accepted && $total -gt 0 ]]; then
+    on_pull_request=true
+    state="history: $total findings; a pull request cannot read the accepted digests, so the"
+    state+=" scheduled scan compares the findings with them"
+  fi
   echo "$state"
   echo "$state" >"$results/$name.state"
   if [[ $unmatched -gt 0 ]]; then
@@ -482,20 +495,22 @@ check_history() {
     package: ("\(.File):\(.StartLine)" | clip(200)), version: (.Commit // "" | .[0:12]),
     fix: "revoke the secret, then add the sha256 of its fingerprint to the accepted digests",
     private: true}' "$work/history.json" >"$results/$name.findings" || return 2
+  [[ $on_pull_request == false ]] || history_note=$state
   [[ $total -eq $accepted ]] || return 1
 }
 
 # check_verified runs TruffleHog over the mirror with --results=verified, and returns the
 # source's exit code. Its output and its log may hold the secrets it found, so neither is
 # printed. The log ends with the count of what it scanned, which must show that it read
-# something and verified as many secrets as it printed.
+# something and verified as many secrets as it printed. Without --bare, TruffleHog looks for a
+# .git directory in the mirror and fails.
 check_verified() {
   local name=verified-secrets code=0 verified scanned
   install_tool trufflehog --version 'trufflehog ' || return 2
   mirror || return 2
   (cd -- "$work/empty" && GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
-    "$root/bin/trufflehog" git "file://$work/mirror.git" --results=verified --json \
-    --no-update --no-ignore-tag --fail-on-scan-errors) >"$work/trufflehog.json" \
+    "$root/bin/trufflehog" git "file://$work/mirror.git" --bare --results=verified \
+    --json --no-update --no-ignore-tag --fail-on-scan-errors) >"$work/trufflehog.json" \
     2>"$work/trufflehog.log" || code=$?
   if [[ $code -ne 0 ]]; then
     echo "security-scan: trufflehog exited $code; its log may hold secrets, so run it on your" \
@@ -606,6 +621,7 @@ go -C tools build -o "$root/bin/secreport" ./cmd/secreport || fail "building sec
 
 history_findings=''
 history_new=''
+history_note=''
 verified_count=''
 alerts_count=''
 echo "security-scan: preparing govulncheck, vulnscan, Trivy and the ceiling with vuln.sh"
@@ -629,7 +645,9 @@ else
     "not read; the GITHUB_TOKEN cannot read them"
 fi
 run_source history-secrets check_history
-names+=(history-secrets)
+if [[ -z $history_note ]]; then
+  names+=(history-secrets)
+fi
 report=(bin/secreport -id security-scan -title "Security scan" -dir "$results" -findings report)
 if [[ $trufflehog == run ]]; then
   run_source verified-secrets check_verified
@@ -646,6 +664,11 @@ if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
 fi
 code=0
 "${report[@]}" "${names[@]}" || code=$?
+if [[ -n $history_note && -n ${GITHUB_STEP_SUMMARY:-} ]] &&
+  ! printf '\n%s\n' "$history_note" >>"$GITHUB_STEP_SUMMARY"; then
+  echo "security-scan: writing the history's findings to the job summary failed"
+  code=2
+fi
 if [[ -n $summary_file ]] && ! write_summary; then
   echo "security-scan: writing the summary to $summary_file failed"
   code=2

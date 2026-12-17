@@ -14,19 +14,27 @@
 // Without a -print flag, cicheck checks these rules and prints each problem with its file and
 // line:
 //
-//   - One workflow has a job with the id ci and the name CI, the check the ruleset requires. Its
-//     if: is always(), its needs lists every other job of that workflow but the jobs that need
-//     CI, and a step's env sets EXPECTED_JOBS to the number of jobs it needs. PULL_REQUEST_JOBS,
-//     E2E_JOBS and ADVISORY_JOBS name only jobs CI needs, as does SCHEDULED_JOBS, whose entries
-//     are job:mode.
+//   - One workflow has a job with the id ci and the name CI, the one check the ruleset requires.
+//     Its if: is always(), its needs lists every other job of that workflow but the jobs that
+//     need CI, and a step's env sets EXPECTED_JOBS to the number of jobs it needs.
+//     FIRST_STAGE_JOBS, PULL_REQUEST_JOBS, E2E_JOBS and ADVISORY_JOBS name only jobs CI needs.
+//   - No other workflow runs on pull_request, as it would be outside the check CI.
+//   - The jobs in FIRST_STAGE_JOBS, at least one, check formatting, linting and secrets before
+//     any other job starts: each needs no job and is not in ADVISORY_JOBS, and every other job
+//     that CI needs has each of them in its needs.
+//   - A job that CI needs has no if:, so it runs in every run, but two kinds. A job in
+//     PULL_REQUEST_JOBS has the if: github.event_name == 'pull_request', and a job in E2E_JOBS
+//     the one below. None has a status function, such as !cancelled(), with which GitHub would
+//     run it after a first stage that failed or was cancelled.
 //   - A job that needs CI runs after it, to post when CI did not pass on a push, the run
-//     cancelled included: its if: is always() && !inputs.mode && github.event_name == 'push' &&
+//     cancelled included: its if: is always() && github.event_name == 'push' &&
 //     needs.ci.result != 'success', and CI does not need it.
-//   - A job in E2E_JOBS, an end-to-end job, has the if: (!inputs.mode && github.event_name ==
-//     'push') || inputs.mode == 'e2e' || inputs.mode == 'release', which no pull request of the
-//     CI workflow matches, and every job of that workflow that runs in the integration
-//     environment is in E2E_JOBS. Its env: sets LEG to its leg, one of pinned, latest and
-//     cloudpdp, and no other end-to-end job sets the same leg, as e2e-env.sh names the job's
+//   - A job in E2E_JOBS, an end-to-end job, has the if: github.event_name != 'pull_request' ||
+//     (github.event.pull_request.head.repo.full_name == github.repository && github.actor !=
+//     'dependabot[bot]'), as GitHub gives a pull request from a fork, or a run that Dependabot
+//     triggered, no secrets; ci-aggregate.sh fails CI there. Its env: sets LEG to its leg, one of
+//     pinned, latest and cloudpdp,
+//     and no other end-to-end job sets the same leg, as e2e-env.sh names the job's
 //     scratch environment by it; e2e, the job with the pinned PDP, sets pinned. A command line of
 //     a step of it runs go test on ./e2e and passes, in its last -e2e.leg, "$LEG", ${LEG} or the
 //     leg itself, and that step's PERMIT_PDP_URL, its own, its job's or its workflow's, is the
@@ -47,12 +55,10 @@
 //     ${{ env.NAME }} in it is replaced with the job's or the workflow's value. A job of the leg
 //     cloudpdp runs no pdp-up.sh up, and uploads no artifact, so that its request record stays
 //     out of the API coverage: its one request to POST /allowed_url gets a 404 from a PDP that
-//     does not serve that route. A job that ADVISORY_JOBS names uses its environment with
-//     deployment: false, so that it makes no deployment: a pull request into master needs a
-//     successful deployment to the integration environment, which a job that may fail must not
-//     decide. When a job runs pdp-up.sh up, a step after the first such step runs specsnap
-//     -check-pdp with the if: !cancelled() && steps.<id>.outcome == 'success', where <id> is the
-//     id: of the step that starts the PDP, so the PDP's spec is checked whatever the tests did.
+//     does not serve that route. When a job runs pdp-up.sh up, a step after the first such step
+//     runs specsnap -check-pdp with the if: !cancelled() && steps.<id>.outcome == 'success',
+//     where <id> is the id: of the step that starts the PDP, so the PDP's spec is checked
+//     whatever the tests did.
 //     On a leg other than latest, that command passes -image and has no shell operator, such as
 //     ||, so that a difference from the snapshot fails the job. The leg latest may report a
 //     difference and pass, as the snapshot is of the pinned image.
@@ -82,8 +88,8 @@
 //     and no .github/ in its run:, whose bash is the same in every job that posts, and whose env
 //     sets SECRET_NAME to one of the organization's two Slack webhooks and WEBHOOK, as the post
 //     sets the variable of that name, to ${{ secrets.<SECRET_NAME> }}.
-//   - Only a job in the integration environment that E2E_JOBS of the CI workflow names, an
-//     end-to-end job, and the job sweep of scratch-env-sweep.yml read the organization secret
+//   - Only a job that E2E_JOBS of the CI workflow names, an end-to-end job, and the job sweep of
+//     scratch-env-sweep.yml read the organization secret
 //     PERMITIO_SDK_CI_PROJECT_API_KEY, the project-level API key of the CI project, and only in
 //     the env: of a step, so that only the steps that call the Permit API get it; such a job
 //     reads no other secret: an organization secret reaches every job of the repository. The
@@ -93,35 +99,23 @@
 //     and on: read none of these and not the key, as every job of the workflow would see them.
 //     GitHub matches the names of secrets and variables in any case, so these rules do too.
 //   - A job that calls a workflow passes no secrets: inherit. A call of the CI workflow passes
-//     only PERMITIO_SDK_CI_PROJECT_API_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}, in the
-//     modes e2e and release, which run the end-to-end jobs, and not in another mode: a called
-//     workflow gets only the secrets that its caller passes. A call of another workflow does not
-//     pass the key.
-//   - A workflow other than the CI one runs on pull_request only when pullRequestLanes lists
-//     it, as it is outside the check the ruleset requires: e2e-pr.yml, the pull request lane of
-//     the end-to-end tests. Each of its jobs that calls a workflow, runs in an environment or
-//     reads a secret has the if: github.event.pull_request.head.repo.full_name ==
-//     github.repository && github.actor != 'dependabot[bot]', as GitHub gives a pull request
-//     from a fork, or a run that Dependabot triggered, no secrets; and each that calls a
-//     workflow passes it mode: e2e.
+//     mode: release, the one mode that it takes, and of the secrets only
+//     PERMITIO_SDK_CI_PROJECT_API_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}, which its
+//     end-to-end jobs need: a called workflow gets only the secrets that its caller passes. A
+//     call of another workflow does not pass the key.
 //   - A job that calls a workflow of this repository, uses: ./.github/workflows/<file>, grants
 //     every permission that a job of that workflow asks for, with its own permissions: or its
 //     workflow's: GitHub refuses to start the call otherwise, whatever the called job's if:.
-//   - A job in SCHEDULED_JOBS runs on exactly one cron and one mode: its if: is
-//     (!inputs.mode && github.event.schedule == '<cron>') || inputs.mode == '<mode>', where the
-//     workflow's env declares <cron> as <MODE>_CRON. A called run sees its caller's schedule;
-//     !inputs.mode keeps the cron from selecting the job in a run that has a mode. A job that is
-//     also in ADVISORY_JOBS may run on a push too, with the if:
-//     (!inputs.mode && (github.event_name == 'push' || github.event.schedule == '<cron>')) ||
-//     inputs.mode == '<mode>'; only such a job, since no pull request runs it before the push.
-//   - Every other job of that workflow but CI has the if: of the pull request checks, exactly as
-//     ci.yml writes it: (!inputs.mode && (github.event_name == 'pull_request' ||
-//     github.event_name == 'push')) || inputs.mode == 'pr' || inputs.mode == 'release'. A job in
-//     PULL_REQUEST_JOBS has !inputs.mode && github.event_name == 'pull_request' instead.
-//   - A job of that workflow that posts to Slack with a script the result of the jobs it needs,
-//     other than CI, has the if: always() && (<if>), where <if> is the if: of each job it needs:
-//     it posts in the runs that select those jobs, a cancelled run included. The rules above for
-//     the list that the job is in check <if>.
+//   - Each job of .github/workflows/scheduled.yml, when it exists, runs on exactly one cron and
+//     in one mode: its if: is github.event.schedule == '<cron>' || inputs.mode == '<mode>', where
+//     the workflow's env declares <cron> as <MODE>_CRON. A job of it that posts to Slack with a
+//     script the result of the jobs it needs has the if: always() && (<if>), where <if> is the
+//     if: of each job it needs: it posts in the runs that select those jobs, a cancelled run
+//     included. The input mode of its workflow_dispatch offers exactly the modes that have a
+//     cron. PULL_REQUEST_CHECKS in its env has one entry, job:check, for each of its jobs, none
+//     of which a pull request runs: check is a job that CI needs, which checks the same, does a
+//     dry run of it or runs its tests, so that a change that breaks the job shows before the
+//     merge. A variable that its env and that of the CI workflow both set has one value.
 //   - The crons in on.schedule are exactly the values of the workflow env's <MODE>_CRON
 //     variables, each declared once.
 //   - .github/workflows/scratch-env-sweep.yml, when it exists, runs on a schedule and on
@@ -169,6 +163,9 @@
 //     .trivyignore.yaml anywhere in the repository: .github/scripts/trivy.sh gives Trivy every
 //     setting on its command line, and such a file could weaken a scan that reads it. Files git
 //     does not track, such as those of another worktree, are not checked.
+//   - No committed file is in a directory named slack-previews: slack-format.test.ts checks
+//     the Slack messages as it renders them, and a person writes the previews there to look
+//     at them.
 //   - Every Go module, a directory with a go.mod that git tracks outside testdata directories
 //     and zipMarkerDirs, has a gomod entry in .github/dependabot.yml whose directory, or one of
 //     whose directories, is / followed by the module's directory, such as /tools, and that has
@@ -258,29 +255,26 @@ const (
 	runner = "ubuntu-24.04"
 	// lockFile is the lock of the release binaries that scripts download.
 	lockFile = "tools/binaries.lock"
-	// gateIf is the if: of the pull request checks, the jobs of the CI workflow outside
-	// SCHEDULED_JOBS and PULL_REQUEST_JOBS: they run on pull_request and push, and in the modes
-	// pr and release.
-	gateIf = "(!inputs.mode && (github.event_name == 'pull_request' || " +
-		"github.event_name == 'push')) || inputs.mode == 'pr' || inputs.mode == 'release'"
 	// pullRequestIf is the if: of a job in PULL_REQUEST_JOBS, which runs on pull_request only.
-	pullRequestIf = "!inputs.mode && github.event_name == 'pull_request'"
+	pullRequestIf = "github.event_name == 'pull_request'"
 	// afterCIIf is the if: of a job that needs CI: it runs when CI did not pass on a push, the
-	// run cancelled included. The result of each scheduled job is posted, and release.yml posts
-	// the release's.
-	afterCIIf = "always() && !inputs.mode && github.event_name == 'push' && " +
-		"needs.ci.result != 'success'"
-	// e2eIf is the if: of a job in E2E_JOBS, an end-to-end job: it runs on a push, in the mode
-	// e2e and in a release, and never on a pull request of the CI workflow.
-	e2eIf = "(!inputs.mode && github.event_name == 'push') || inputs.mode == 'e2e' || " +
-		"inputs.mode == 'release'"
-	// e2eEnvironment is the GitHub environment of the end-to-end jobs, whose deployment branch
-	// policies decide which runs start them, and e2eKey the name of the organization secret that
-	// they read, the project-level API key of the CI project.
-	e2eEnvironment = "integration"
-	e2eKey         = "PERMITIO_SDK_CI_PROJECT_API_KEY"
+	// run cancelled included. release.yml posts the result of a release.
+	afterCIIf = "always() && github.event_name == 'push' && needs.ci.result != 'success'"
+	// e2eIf is the if: of a job in E2E_JOBS, an end-to-end job: it runs in every run but that of
+	// a pull request from a fork and one that Dependabot triggered, as GitHub gives neither a
+	// secret.
+	e2eIf = "github.event_name != 'pull_request' || " +
+		"(github.event.pull_request.head.repo.full_name == github.repository && " +
+		"github.actor != 'dependabot[bot]')"
+	// releaseMode is the mode that a call of the CI workflow passes, the one that it takes.
+	releaseMode = "release"
+	// e2eKey is the name of the organization secret that the end-to-end jobs read, the
+	// project-level API key of the CI project.
+	e2eKey = "PERMITIO_SDK_CI_PROJECT_API_KEY"
+	// scheduledYAML is the workflow of the periodic jobs, which no pull request runs.
+	scheduledYAML = ".github/workflows/scheduled.yml"
 	// sweepYAML is the workflow that sweeps up the scratch environments that CI left behind,
-	// and sweepJob its job, the one job outside the integration environment that reads e2eKey.
+	// and sweepJob its job, the one job beside the end-to-end jobs that reads e2eKey.
 	sweepYAML = ".github/workflows/scratch-env-sweep.yml"
 	sweepJob  = "sweep"
 	// sweepDelete is the DELETE of the step that runs scratchenvs sweep, which it passes to
@@ -299,13 +293,7 @@ const (
 	// minSweepHours is the least age of an environment that the sweep picks: past the longest
 	// job that creates one, and GitHub's limit of 6 hours on a job.
 	minSweepHours = 6
-	// sameRepoIf is the if: of a job of a pull request lane that reads secrets: it runs only for
-	// a pull request from a branch of this repository, in a run that Dependabot did not trigger,
-	// as GitHub gives the others no secrets.
-	sameRepoIf = "github.event.pull_request.head.repo.full_name == github.repository && " +
-		"github.actor != 'dependabot[bot]'"
-	// pinnedE2EJob is the end-to-end job with the pinned PDP, which a push to master and a
-	// release require.
+	// pinnedE2EJob is the end-to-end job with the pinned PDP, the one that is not advisory.
 	pinnedE2EJob = "e2e"
 	// containerRequiredTests lists the tests that every run of the end-to-end scenarios against
 	// the PDP container must pass, and cloudRequiredTests those of a run of the leg cloudPDPLeg.
@@ -374,17 +362,9 @@ var (
 	hardVersion = regexp.MustCompile(`(?:^|[^0-9.])(v?[0-9]+\.[0-9]+\.[0-9]+)(?:[^0-9.]|$)`)
 	// cronName matches the name of a workflow env variable that declares a cron.
 	cronName = regexp.MustCompile(`^([A-Z][A-Z0-9]*)_CRON$`)
-	// scheduledIf matches the if: of a job in SCHEDULED_JOBS, and captures its cron and mode.
-	scheduledIf = regexp.MustCompile(`^\(!inputs\.mode\s*&&\s*github\.event\.schedule\s*==\s*` +
-		`'([^']*)'\)\s*\|\|\s*inputs\.mode\s*==\s*'([^']*)'$`)
-	// scheduledPushIf matches the if: of a job in SCHEDULED_JOBS and ADVISORY_JOBS that runs on
-	// a push too, and captures its cron and mode.
-	scheduledPushIf = regexp.MustCompile(`^\(!inputs\.mode\s*&&\s*\(github\.event_name\s*==\s*` +
-		`'push'\s*\|\|\s*github\.event\.schedule\s*==\s*'([^']*)'\)\)\s*\|\|\s*` +
+	// scheduledIf matches the if: of a job of scheduledYAML, and captures its cron and mode.
+	scheduledIf = regexp.MustCompile(`^github\.event\.schedule\s*==\s*'([^']*)'\s*\|\|\s*` +
 		`inputs\.mode\s*==\s*'([^']*)'$`)
-	// refersToSchedule matches an if: that depends on the schedule.
-	refersToSchedule = regexp.MustCompile(
-		`github\.event\.schedule|github\.event_name\s*==\s*'schedule'`)
 	// settingRef matches a read of a secret or a variable, secrets.NAME or secrets['NAME'], in
 	// any case, and captures the context and the name.
 	settingRef = regexp.MustCompile(`(?i)\b(secrets|vars)\s*(?:\.\s*([A-Za-z_][A-Za-z0-9_]*)|` +
@@ -427,7 +407,7 @@ var (
 	// startsWithAlways matches the if: of a step of a job that posts to Slack: always() alone,
 	// or before the step's own condition.
 	startsWithAlways = regexp.MustCompile(`^\$\{\{ always\(\)(?: && .+)? \}\}$`)
-	// resultIf matches the if: of a job of the CI workflow that posts to Slack the result of the
+	// resultIf matches the if: of a job of scheduledYAML that posts to Slack the result of the
 	// jobs it needs, always() && (<their if:>), and captures their if:.
 	resultIf = regexp.MustCompile(`^always\(\) && \((.+)\)$`)
 )
@@ -448,17 +428,9 @@ type workflowStep struct{ path, job, step string }
 // anyone can download. A job that only posts sends every other message.
 var inJobPosts = []workflowStep{
 	{
-		path: ".github/workflows/ci.yml", job: "security-scan",
+		path: scheduledYAML, job: "security-scan",
 		step: "Post where the secrets are to Slack",
 	},
-}
-
-// pullRequestLanes are the workflows that run on pull requests outside the CI workflow, so
-// outside the check the ruleset requires, by path, with what each is. Their jobs that read
-// secrets run only on a pull request from a branch of this repository.
-var pullRequestLanes = map[string]string{
-	".github/workflows/e2e-pr.yml": "the pull request lane of the end-to-end tests, whose " +
-		"deployment to the integration environment pull requests into master need",
 }
 
 // retiredSettings are the secrets and variables that no workflow may read, by name, with why, or
@@ -540,7 +512,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return abort(stdout, err)
 	}
 	return check(stdout, workflows, scripts, files, repository{
-		trivyFiles: findTrivyFiles(committed), modules: modules, cloudPDP: cloudPDP,
+		trivyFiles: findTrivyFiles(committed), slackPreviews: findSlackPreviews(committed),
+		modules: modules, cloudPDP: cloudPDP,
 	})
 }
 
@@ -783,6 +756,21 @@ func findTrivyFiles(committed []string) []string {
 	return found
 }
 
+// slackPreviewsDir is the name of the directory that slack-previews.ts writes the previews to,
+// which .gitignore ignores.
+const slackPreviewsDir = "slack-previews"
+
+// findSlackPreviews returns the committed files in a directory named slackPreviewsDir.
+func findSlackPreviews(committed []string) []string {
+	var found []string
+	for _, name := range committed {
+		if slices.Contains(strings.Split(path.Dir(name), "/"), slackPreviewsDir) {
+			found = append(found, name)
+		}
+	}
+	return found
+}
+
 // resolve follows an alias to the node it names.
 func resolve(n *yaml.Node) *yaml.Node {
 	for n != nil && n.Kind == yaml.AliasNode {
@@ -872,10 +860,12 @@ type checker struct {
 	prefixes []groupPrefix
 	// cloudPDP is the URL of the cloud PDP, which the clients of the leg cloudpdp call.
 	cloudPDP string
-	// keyReads holds the reads of e2eKey in jobs of the integration environment, and e2eJobs
-	// the jobs that E2E_JOBS of the CI workflow names, by workflow and job.
-	keyReads []keyRead
-	e2eJobs  map[workflowJob]bool
+	// secretReads holds the reads of secrets in jobs other than sweepJob, and e2eJobs the
+	// jobs that E2E_JOBS of the CI workflow names, by workflow and job.
+	secretReads []secretRead
+	e2eJobs     map[workflowJob]bool
+	// ci is the CI workflow.
+	ci ciWorkflow
 	// runFailed is the first "Post that the run failed" step, whose bash every other copy has.
 	runFailed runFailedCopy
 }
@@ -883,13 +873,21 @@ type checker struct {
 // runFailedCopy is the bash of a "Post that the run failed" step, and where the step is.
 type runFailedCopy struct{ bash, where string }
 
+// ciWorkflow is what the rules of scheduledYAML need to know of the CI workflow: its path, its env
+// and the jobs that CI needs.
+type ciWorkflow struct {
+	path  string
+	env   map[string]envVar
+	needs map[string]bool
+}
+
 // workflowJob is a job of a workflow, by the workflow's path and the job's id.
 type workflowJob struct{ path, job string }
 
-// keyRead is a read of e2eKey by a job, at a line.
-type keyRead struct {
+// secretRead is a read of a secret by a job.
+type secretRead struct {
 	workflowJob
-	line int
+	setting
 }
 
 // groupPrefix is the literal start of a concurrency group.
@@ -909,6 +907,8 @@ func (c *checker) add(path string, line int, format string, args ...any) {
 type repository struct {
 	// trivyFiles are the committed files named like Trivy's settings or ignore files.
 	trivyFiles []string
+	// slackPreviews are the committed files that slack-previews.ts writes.
+	slackPreviews []string
 	// modules are the Go modules and the configurations that update and tidy them.
 	modules moduleSetup
 	// cloudPDP is the URL of the cloud PDP, the origin of the url of the pdp-cloud entry of
@@ -929,10 +929,13 @@ func check(output io.Writer, workflows []workflow, scripts, files map[string]str
 	}
 	c.checkCalls(workflows)
 	c.checkInJobEntries(workflows)
-	c.checkKeyReads()
+	c.checkSecretReads()
 	for _, w := range workflows {
-		if w.path == sweepYAML {
+		switch w.path {
+		case sweepYAML:
 			c.checkSweep(w)
+		case scheduledYAML:
+			c.checkScheduled(w)
 		}
 	}
 	// Without any job there is nothing to check, which the verdict reports as not having run.
@@ -954,6 +957,11 @@ func check(output io.Writer, workflows []workflow, scripts, files map[string]str
 		c.add(path, 0, "Trivy reads its settings or ignored findings from a file of this name; "+
 			".github/scripts/trivy.sh gives Trivy every setting on its command line, and this "+
 			"file could weaken a scan that reads it; remove it")
+	}
+	for _, path := range repo.slackPreviews {
+		c.add(path, 0, "the previews of the Slack messages are not committed: "+
+			"slack-format.test.ts checks the messages as it renders them; remove it with "+
+			"git rm --cached")
 	}
 	entries := c.checkModules(repo.modules)
 
@@ -994,13 +1002,19 @@ type envVar struct {
 	line  int
 }
 
-// checkWorkflow checks one workflow and reports whether it has the CI job.
-func (c *checker) checkWorkflow(w workflow, scripts map[string]string) bool {
+// workflowEnv returns the variables of a workflow's top-level env.
+func workflowEnv(w workflow) map[string]envVar {
 	env := map[string]envVar{}
 	for _, p := range pairs(field(w.doc, "env")) {
 		value, _ := scalar(p.value)
 		env[p.key] = envVar{value: value, line: p.line}
 	}
+	return env
+}
+
+// checkWorkflow checks one workflow and reports whether it has the CI job.
+func (c *checker) checkWorkflow(w workflow, scripts map[string]string) bool {
+	env := workflowEnv(w)
 	c.checkTriggers(w, env)
 	c.checkWorkflowSettings(w)
 	c.collectPrefix(w.path, field(w.doc, "concurrency"))
@@ -1019,7 +1033,9 @@ func (c *checker) checkWorkflow(w workflow, scripts map[string]string) bool {
 	case hasCI:
 		c.checkCI(w, jobs, env)
 	case runsOnPullRequest(w):
-		c.checkPullRequestLane(w, jobs)
+		c.add(w.path, 0, "runs on pull_request outside the CI workflow, so outside the check %s, "+
+			"the one check that the ruleset requires; check pull requests in the CI workflow",
+			ciName)
 	}
 	return hasCI
 }
@@ -1029,38 +1045,6 @@ func runsOnPullRequest(w workflow) bool {
 	on := field(w.doc, "on")
 	return field(on, "pull_request") != nil || slices.ContainsFunc(items(on),
 		func(trigger *yaml.Node) bool { return trigger.Value == "pull_request" })
-}
-
-// checkPullRequestLane checks a workflow other than the CI workflow that runs on pull requests:
-// it must be one of pullRequestLanes; each of its jobs that calls a workflow, runs in an
-// environment or reads a secret must run only on a pull request from a branch of this
-// repository, in a run that Dependabot did not trigger; and each call passes mode: e2e.
-func (c *checker) checkPullRequestLane(w workflow, jobs []pair) {
-	if _, ok := pullRequestLanes[w.path]; !ok {
-		c.add(w.path, 0, "runs on pull_request outside the CI workflow, so outside the check the "+
-			"ruleset requires; check pull requests in the CI workflow, or list this workflow in "+
-			"cicheck's pullRequestLanes")
-		return
-	}
-	for _, job := range jobs {
-		readsSecret := slices.ContainsFunc(settingRefs(job.value), func(r setting) bool {
-			return r.context == "secrets"
-		})
-		uses, calls := scalar(field(job.value, "uses"))
-		if !calls && environment(job.value) == "" && !readsSecret {
-			continue
-		}
-		if cond, _ := scalar(field(job.value, "if")); expression(cond) != sameRepoIf {
-			c.add(w.path, job.line, "job %s of the pull request lane can read secrets, so its if: "+
-				"must be %s; a pull request from a fork, or a run that Dependabot triggered, gets "+
-				"no secrets", job.key, sameRepoIf)
-		}
-		if mode, _ := scalar(field(field(job.value, "with"), "mode")); calls && mode != "e2e" {
-			c.add(w.path, job.line, "job %s of the pull request lane calls %s with mode: %s; "+
-				"pass mode: e2e, so that the called run is the end-to-end jobs", job.key, uses,
-				mode)
-		}
-	}
 }
 
 // permissionLevels orders the levels of a permission of the GITHUB_TOKEN.
@@ -1137,9 +1121,8 @@ func (c *checker) checkCalls(workflows []workflow) {
 }
 
 // checkCallSecrets checks the secrets that a job that calls a workflow passes to it. A call of
-// the CI workflow passes only e2eKey, from the secret of that name, in the modes e2e and release,
-// which run the end-to-end jobs, and not in another mode. A call of another workflow does not
-// pass e2eKey, which only the end-to-end jobs read.
+// the CI workflow passes the mode releaseMode and only e2eKey, from the secret of that name, which
+// its end-to-end jobs need. A call of another workflow does not pass e2eKey.
 func (c *checker) checkCallSecrets(path string, job pair, callsCI bool) {
 	uses, _ := scalar(field(job.value, "uses"))
 	passed := field(job.value, "secrets")
@@ -1165,16 +1148,14 @@ func (c *checker) checkCallSecrets(path string, job pair, callsCI bool) {
 			passesKey = true
 		}
 	}
-	mode, _ := scalar(field(field(job.value, "with"), "mode"))
-	switch runsE2E := mode == "e2e" || mode == "release"; {
-	case runsE2E && !passesKey:
-		c.add(path, job.line, "job %s calls %s in the mode %s without the secret %s; a called "+
-			"workflow gets only the secrets that its caller passes, so its end-to-end jobs would "+
-			"have no key: pass %s: %s", job.key, uses, mode, e2eKey, e2eKey, want)
-	case !runsE2E && mode != "" && passesKey:
-		c.add(path, job.line, "job %s passes the secret %s to %s in the mode %s, which runs no "+
-			"end-to-end job; pass it only in the modes e2e and release", job.key, e2eKey, uses,
-			mode)
+	if mode, _ := scalar(field(field(job.value, "with"), "mode")); mode != releaseMode {
+		c.add(path, job.line, "job %s calls %s in the mode %q; pass mode: %s, the one mode that "+
+			"the CI workflow takes", job.key, uses, mode, releaseMode)
+	}
+	if !passesKey {
+		c.add(path, job.line, "job %s calls %s without the secret %s; a called workflow gets only "+
+			"the secrets that its caller passes, so its end-to-end jobs would have no key: pass "+
+			"%s: %s", job.key, uses, e2eKey, e2eKey, want)
 	}
 }
 
@@ -1192,27 +1173,21 @@ func readsOnlyKey(value string) bool {
 	return inner != text && m != nil && m[0] == inner && isKeyRead(newSetting(m, 0))
 }
 
-// checkKeyReads checks that each job of the integration environment that reads e2eKey is an
-// end-to-end job, one that E2E_JOBS of the CI workflow names.
-func (c *checker) checkKeyReads() {
-	for _, read := range c.keyReads {
-		if !c.e2eJobs[read.workflowJob] {
+// checkSecretReads checks that each job that reads e2eKey, other than sweepJob, is an end-to-end
+// job, one that E2E_JOBS of the CI workflow names, and that such a job reads no other secret.
+func (c *checker) checkSecretReads() {
+	for _, read := range c.secretReads {
+		switch key, e2e := read.name == e2eKey, c.e2eJobs[read.workflowJob]; {
+		case key && !e2e:
 			c.add(read.path, read.line, "job %s reads the secret %s, but it is not an end-to-end "+
 				"job, one that E2E_JOBS of the CI workflow names; an organization secret reaches "+
 				"every job of the repository, so only the end-to-end jobs may read it", read.job,
 				e2eKey)
+		case !key && e2e:
+			c.add(read.path, read.line, "job %s is an end-to-end job and reads the secret %s; "+
+				"read only the secret %s there", read.job, read.name, e2eKey)
 		}
 	}
-}
-
-// environment returns the name of the GitHub environment that a job runs in, or "".
-func environment(job *yaml.Node) string {
-	env := field(job, "environment")
-	if name, ok := scalar(env); ok {
-		return name
-	}
-	name, _ := scalar(field(env, "name"))
-	return name
 }
 
 // setting is a read of a secret or a variable: its context, secrets or vars, its name and its
@@ -1305,13 +1280,12 @@ func jobReads(job *yaml.Node) []jobRead {
 }
 
 // checkSettings checks the secrets and variables that a job reads: their names
-// (checkSettingName), e2eKey only in the integration environment, or in sweepJob of
-// sweepYAML, and only in the env: of a step, where it records the read for checkKeyReads,
-// and no other secret in that environment or that job. A job that calls a workflow passes e2eKey
-// under secrets:, not as an input; what it passes there reaches only the called workflow, whose
-// jobs read it, so checkCalls checks it instead.
+// (checkSettingName), e2eKey only in the env: of a step, and no other secret in sweepJob of
+// sweepYAML. It records the reads of the other jobs for checkSecretReads, which runs once the
+// end-to-end jobs are known. A job that calls a workflow passes e2eKey under secrets:, not as an
+// input; what it passes there reaches only the called workflow, whose jobs read it, so checkCalls
+// checks it instead.
 func (c *checker) checkSettings(path string, job pair) {
-	env := environment(job.value)
 	_, calls := scalar(field(job.value, "uses"))
 	sweep := path == sweepYAML && job.key == sweepJob
 	for _, read := range jobReads(job.value) {
@@ -1320,29 +1294,25 @@ func (c *checker) checkSettings(path string, job pair) {
 			read.passed {
 			continue
 		}
-		switch key := ref.name == e2eKey; {
-		case key && calls:
+		key := ref.name == e2eKey
+		if key && calls {
 			c.add(path, ref.line, "job %s reads the secret %s in %s; pass %s under secrets:, not "+
 				"as an input", job.key, ref.name, read.where, e2eKey)
-		case key && env != e2eEnvironment && !sweep:
-			c.add(path, ref.line, "job %s reads the secret %s outside the %s environment; give "+
-				"it environment: %s, so that only the runs that environment allows get it",
-				job.key, ref.name, e2eEnvironment, e2eEnvironment)
-		case key && !read.stepEnv:
+			continue
+		}
+		if key && !read.stepEnv {
 			c.add(path, ref.line, "job %s reads the secret %s in %s; read it only in the env: of "+
 				"a step that calls the Permit API, so that only that step gets it", job.key,
 				ref.name, read.where)
-		case key && sweep:
-		case key:
-			c.keyReads = append(c.keyReads, keyRead{
-				workflowJob: workflowJob{path: path, job: job.key}, line: ref.line,
+		}
+		switch {
+		case !sweep:
+			c.secretReads = append(c.secretReads, secretRead{
+				workflowJob: workflowJob{path: path, job: job.key}, setting: ref,
 			})
-		case sweep:
+		case !key:
 			c.add(path, ref.line, "job %s sweeps the scratch environments and reads the secret "+
 				"%s; read only the secret %s there", job.key, ref.name, e2eKey)
-		case env == e2eEnvironment:
-			c.add(path, ref.line, "job %s runs in the %s environment and reads the secret %s; "+
-				"read only the secret %s there", job.key, e2eEnvironment, ref.name, e2eKey)
 		}
 	}
 }
@@ -1358,8 +1328,8 @@ func (c *checker) checkWorkflowSettings(w workflow) {
 			}
 			if isKeyRead(ref) {
 				c.add(w.path, ref.line, "%s reads the secret %s, which would reach every job of "+
-					"the workflow; read it in the env of a step of a job in the %s environment",
-					reader, ref.name, e2eEnvironment)
+					"the workflow; read it in the env of a step of an end-to-end job", reader,
+					ref.name)
 			}
 		}
 	}
@@ -1855,10 +1825,9 @@ func (c *checker) checkCI(w workflow, jobs []pair, env map[string]envVar) {
 			}
 		}
 	}
-	conds := c.jobConds(w.path, jobs, after)
 	if name, _ := scalar(field(ci.value, "name")); name != ciName {
-		c.add(w.path, ci.line, "job %s is named %q; name it %s, the check the ruleset requires",
-			ciJob, name, ciName)
+		c.add(w.path, ci.line, "job %s is named %q; name it %s: the ruleset requires the check "+
+			"%s, and every pull request would wait for it forever", ciJob, name, ciName, ciName)
 	}
 	if cond, _ := scalar(field(ci.value, "if")); expression(cond) != "always()" {
 		c.add(w.path, ci.line, "job %s needs if: always(), so it reports when a job it needs "+
@@ -1886,6 +1855,8 @@ func (c *checker) checkCI(w workflow, jobs []pair, env map[string]envVar) {
 		}
 	}
 
+	c.ci = ciWorkflow{path: w.path, env: env, needs: needs}
+
 	stepEnv, line := c.ciStepEnv(w.path, ci)
 	if stepEnv == nil {
 		return
@@ -1899,42 +1870,23 @@ func (c *checker) checkCI(w workflow, jobs []pair, env map[string]envVar) {
 	advisory := c.listedJobs(w.path, line, stepEnv, "ADVISORY_JOBS", needs)
 	if advisory[pinnedE2EJob] {
 		c.add(w.path, line, "ADVISORY_JOBS names %s, the end-to-end job with the pinned PDP, "+
-			"which a push to master and a release require; only the other end-to-end jobs may "+
-			"be advisory", pinnedE2EJob)
+			"which every run requires; only the other end-to-end jobs may be advisory",
+			pinnedE2EJob)
 	}
-	scheduled := map[string]bool{}
-	value, _ := scalar(field(stepEnv, "SCHEDULED_JOBS"))
-	for entry := range strings.FieldsSeq(value) {
-		name, mode, ok := strings.Cut(entry, ":")
-		switch {
-		case !ok || name == "" || mode == "":
-			c.add(w.path, line, "SCHEDULED_JOBS entry %q is not job:mode", entry)
-		case !needs[name]:
-			c.add(w.path, line, "SCHEDULED_JOBS names %s, which CI does not need", name)
-		default:
-			scheduled[name] = true
-			c.checkScheduledJob(w.path, scheduledJob{
-				name: name, mode: mode, value: byID[name], cond: conds[name],
-				advisory: advisory[name],
-			}, env)
-		}
-	}
+	first := c.listedJobs(w.path, line, stepEnv, "FIRST_STAGE_JOBS", needs)
+	c.checkFirstStage(position{w.path, line}, jobs, first, advisory, after)
 	// legJobs holds the end-to-end job of each leg.
 	legJobs := map[string]string{}
 	for _, job := range jobs {
 		switch {
-		case job.key == ciJob || scheduled[job.key]:
+		case job.key == ciJob:
 		case after[job.key]:
-			if cond, _ := scalar(field(job.value, "if")); expression(cond) != afterCIIf {
-				c.add(w.path, job.line, "job %s needs CI, so it runs after CI to report a "+
-					"failure, and its if: must be %s", job.key, afterCIIf)
-			}
+			c.checkIf(w.path, job, afterCIIf, "needs CI, to report a failure of it on master")
+		case pullRequest[job.key] && !first[job.key]:
+			c.checkIf(w.path, job, pullRequestIf, "is in PULL_REQUEST_JOBS")
 		case e2e[job.key]:
 			c.e2eJobs[workflowJob{path: w.path, job: job.key}] = true
-			if cond, _ := scalar(field(job.value, "if")); expression(cond) != e2eIf {
-				c.add(w.path, job.line, "job %s is in E2E_JOBS, so its if: must be %s", job.key,
-					e2eIf)
-			}
+			c.checkIf(w.path, job, e2eIf, "is in E2E_JOBS")
 			leg := c.checkE2EJob(w.path, job, env, advisory[job.key])
 			switch other := legJobs[leg]; {
 			case leg == "":
@@ -1945,21 +1897,49 @@ func (c *checker) checkCI(w workflow, jobs []pair, env map[string]envVar) {
 			default:
 				legJobs[leg] = job.key
 			}
-		case environment(job.value) == e2eEnvironment:
-			c.add(w.path, job.line, "job %s runs in the %s environment, so list it in E2E_JOBS, "+
-				"whose if: keeps it off this workflow's pull requests, which may come from forks",
-				job.key, e2eEnvironment)
-		default:
-			c.checkGateIf(w.path, job, conds[job.key], pullRequest[job.key])
+		case field(job.value, "if") != nil:
+			c.add(w.path, job.line, "job %s runs in every run of this workflow, so it must have "+
+				"no if:; only a job in PULL_REQUEST_JOBS or E2E_JOBS, or one that needs CI, has "+
+				"one", job.key)
 		}
 	}
 }
 
-// jobConds returns the if: of each job of the CI workflow, without a ${{ }} around it, for the
-// rules of the list each job is in. A job that posts to Slack the result of the jobs it needs,
-// other than CI, runs in the runs that select those jobs, a cancelled run included: its if: is
-// always() && (<their if:>), and the rules check their if:. after holds the jobs that need CI.
-func (c *checker) jobConds(path string, jobs []pair, after map[string]bool) map[string]string {
+// checkIf checks that the if: of a job is want, as what the job is or does, why, calls for.
+func (c *checker) checkIf(path string, job pair, want, why string) {
+	if cond, _ := scalar(field(job.value, "if")); expression(cond) != want {
+		c.add(path, job.line, "job %s %s, so its if: must be %s", job.key, why, want)
+	}
+}
+
+// checkScheduled checks scheduledYAML, whose jobs no pull request runs: each runs on one declared
+// cron and in its mode, the input mode offers each mode that has a cron, and PULL_REQUEST_CHECKS
+// names the job of the CI workflow that checks each of them on a pull request. A variable that the
+// env of the CI workflow sets too has the same value there.
+func (c *checker) checkScheduled(w workflow) {
+	env := workflowEnv(w)
+	jobs := pairs(field(w.doc, "jobs"))
+	conds := c.resultConds(w.path, jobs)
+	for _, job := range jobs {
+		if cond, ok := conds[job.key]; ok {
+			c.checkScheduledIf(w.path, job, cond, env)
+		}
+	}
+	c.checkModes(w, env)
+	c.checkPullRequestChecks(w.path, jobs, env)
+	for name, v := range env {
+		if other, ok := c.ci.env[name]; ok && other.value != v.value {
+			c.add(w.path, v.line, "env sets %s to %q, but %s sets it to %q; give it one value in "+
+				"both", name, v.value, c.ci.path, other.value)
+		}
+	}
+}
+
+// resultConds returns the if: of each job of scheduledYAML, without a ${{ }} around it. A job that
+// posts to Slack the result of the jobs it needs runs in the runs that select those jobs, a
+// cancelled run included: its if: is always() && (<their if:>), and resultConds returns their if:,
+// or reports the job and leaves it out.
+func (c *checker) resultConds(path string, jobs []pair) map[string]string {
 	byID := map[string]*yaml.Node{}
 	for _, job := range jobs {
 		byID[job.key] = job.value
@@ -1970,7 +1950,7 @@ func (c *checker) jobConds(path string, jobs []pair, after map[string]bool) map[
 		conds[job.key] = expression(cond)
 		needs := items(field(job.value, "needs"))
 		posts := slackPosts(items(field(job.value, "steps")))
-		if after[job.key] || len(needs) == 0 || len(posts) == 0 {
+		if len(needs) == 0 || len(posts) == 0 {
 			continue
 		}
 		m := resultIf.FindStringSubmatch(conds[job.key])
@@ -1978,18 +1958,67 @@ func (c *checker) jobConds(path string, jobs []pair, after map[string]bool) map[
 			c.add(path, job.line, "job %s posts to Slack the result of the jobs it needs, so its "+
 				"if: must be always() && (<their if:>), to post in the runs that select them, a "+
 				"cancelled run included", job.key)
+			delete(conds, job.key)
 			continue
 		}
 		conds[job.key] = m[1]
 		for _, need := range needs {
 			needCond, _ := scalar(field(byID[need.Value], "if"))
 			if want := expression(needCond); want != m[1] {
+				delete(conds, job.key)
 				c.add(path, job.line, "job %s posts the result of job %s, so the if: inside its "+
 					"always() && (...) must be that job's: %s", job.key, need.Value, want)
 			}
 		}
 	}
 	return conds
+}
+
+// checkScheduledIf checks that a job of scheduledYAML, whose if: is cond as resultConds returns it,
+// runs on one declared cron and in its mode.
+func (c *checker) checkScheduledIf(path string, job pair, cond string, env map[string]envVar) {
+	m := scheduledIf.FindStringSubmatch(cond)
+	if m == nil {
+		c.add(path, job.line, "job %s needs the if: github.event.schedule == '<cron>' || "+
+			"inputs.mode == '<mode>', with the value and the mode of one <MODE>_CRON variable of "+
+			"the workflow env", job.key)
+		return
+	}
+	name := cronVariable(m[2])
+	switch declared, ok := env[name]; {
+	case !ok:
+		c.add(path, job.line, "job %s runs in the mode %s, but the workflow env has no %s", job.key,
+			m[2], name)
+	case declared.value != m[1]:
+		c.add(path, job.line, "job %s's if: names the cron %q, but %s is %q", job.key, m[1], name,
+			declared.value)
+	}
+}
+
+// cronVariable returns the name of the workflow env variable that declares the cron of mode.
+func cronVariable(mode string) string {
+	return strings.ToUpper(mode) + "_CRON"
+}
+
+// checkModes checks that the input mode of scheduledYAML's workflow_dispatch offers exactly the
+// modes that have a cron.
+func (c *checker) checkModes(w workflow, env map[string]envVar) {
+	dispatch := field(field(w.doc, "on"), "workflow_dispatch")
+	offered := map[string]bool{}
+	for _, option := range items(field(field(field(dispatch, "inputs"), "mode"), "options")) {
+		name := cronVariable(option.Value)
+		offered[name] = true
+		if _, ok := env[name]; !ok {
+			c.add(w.path, option.Line, "the input mode offers %s, but the workflow env has no %s, "+
+				"so a run in that mode would run no job", option.Value, name)
+		}
+	}
+	for name, v := range env {
+		if m := cronName.FindStringSubmatch(name); m != nil && !offered[name] {
+			c.add(w.path, v.line, "the input mode does not offer %s, the mode of %s, so no one "+
+				"could start that mode by hand", strings.ToLower(m[1]), name)
+		}
+	}
 }
 
 // checkE2EJob checks a job in E2E_JOBS and returns its leg. Its env sets LEG to its leg, one of
@@ -1999,8 +2028,7 @@ func (c *checker) jobConds(path string, jobs []pair, after map[string]bool) map[
 // create, its last step deletes it with scratchenvs delete, as checkDeleteStep checks;
 // each step that starts the PDP with pdp-up.sh up gives it a release by its tag, pinned by digest,
 // and a later step checks the PDP's spec; the job of the leg cloudpdp starts no PDP and uploads no
-// artifact; the jobs of the legs latest and cloudpdp are advisory; and an advisory job makes no
-// deployment.
+// artifact; and the jobs of the legs latest and cloudpdp are advisory.
 func (c *checker) checkE2EJob(path string, job pair, env map[string]envVar, advisory bool) string {
 	leg, _ := scalar(field(field(job.value, "env"), "LEG"))
 	knownLeg := slices.Contains(e2eLegs, leg)
@@ -2074,9 +2102,6 @@ func (c *checker) checkE2EJob(path string, job pair, env map[string]envVar, advi
 		c.add(path, job.line, "job %s runs the leg %s, against a PDP other than the pinned one, "+
 			"so ADVISORY_JOBS names it: the candidate release of the PDP, or a change of the "+
 			"cloud PDP, must not fail CI", job.key, leg)
-	}
-	if advisory {
-		c.checkNoDeployment(path, job)
 	}
 	c.checkPDPSpec(path, job, leg)
 	return leg
@@ -2292,18 +2317,6 @@ func legRequiredTests(leg string) string {
 		return cloudRequiredTests
 	}
 	return containerRequiredTests
-}
-
-// checkNoDeployment checks that an advisory job in E2E_JOBS uses its environment with
-// deployment: false: a pull request into master needs a successful deployment to the integration
-// environment, which a job that may fail must not decide.
-func (c *checker) checkNoDeployment(path string, job pair) {
-	if value, _ := scalar(field(field(job.value, "environment"), "deployment")); value != "false" {
-		c.add(path, job.line, "job %s is in ADVISORY_JOBS, so it uses the %s environment with "+
-			"deployment: false and makes no deployment: a pull request into master needs a "+
-			"successful deployment to that environment, which a job that may fail must not "+
-			"decide", job.key, e2eEnvironment)
-	}
 }
 
 // stepRuns reports whether a command line of the run: of step matches.
@@ -2592,21 +2605,86 @@ func (c *checker) listedJobs(path string, line int, env *yaml.Node, list string,
 	return listed
 }
 
-// checkGateIf checks the if: of a job of the CI workflow outside SCHEDULED_JOBS, cond as jobConds
-// returns it: the if: of the pull request checks, or the one of a job that runs on pull requests
-// only.
-func (c *checker) checkGateIf(path string, job pair, cond string, pullRequestOnly bool) {
-	want, where := gateIf, "is outside SCHEDULED_JOBS and PULL_REQUEST_JOBS"
-	if pullRequestOnly {
-		want, where = pullRequestIf, "is in PULL_REQUEST_JOBS"
+// position is a line of a workflow.
+type position struct {
+	path string
+	line int
+}
+
+// checkPullRequestChecks checks PULL_REQUEST_CHECKS in the env of scheduledYAML: one entry,
+// job:check, for each of its jobs, where check is a job that CI needs.
+func (c *checker) checkPullRequestChecks(path string, jobs []pair, env map[string]envVar) {
+	const list = "PULL_REQUEST_CHECKS"
+	entries := env[list]
+	ids := map[string]bool{}
+	for _, job := range jobs {
+		ids[job.key] = true
 	}
-	switch {
-	case cond == want:
-	case refersToSchedule.MatchString(cond):
-		c.add(path, job.line, "job %s's if: depends on the schedule; list it in "+
-			"SCHEDULED_JOBS as %s:<mode>, with the if: that rule describes", job.key, job.key)
-	default:
-		c.add(path, job.line, "job %s %s, so its if: must be %s", job.key, where, want)
+	checked := map[string]bool{}
+	for entry := range strings.FieldsSeq(entries.value) {
+		name, check, _ := strings.Cut(entry, ":")
+		switch {
+		case name == "" || check == "":
+			c.add(path, entries.line, "%s entry %q is not job:check", list, entry)
+			continue
+		case !ids[name]:
+			c.add(path, entries.line, "%s names %s, which is not a job of this workflow", list,
+				name)
+		case checked[name]:
+			c.add(path, entries.line, "%s names %s twice", list, name)
+		case !c.ci.needs[check]:
+			c.add(path, entries.line, "%s gives job %s the check %s, which CI does not need", list,
+				name, check)
+		}
+		checked[name] = true
+	}
+	for _, job := range jobs {
+		if !checked[job.key] {
+			c.add(path, job.line, "no pull request runs job %s, so %s must name the job of the CI "+
+				"workflow that checks the same on a pull request, does a dry run of it or runs "+
+				"its tests, as %s:<job>", job.key, list, job.key)
+		}
+	}
+}
+
+// checkFirstStage checks that the first stage comes first: the jobs in first, those of
+// FIRST_STAGE_JOBS, need no job and are not advisory, and every other job needs them all, but CI
+// and the jobs in after, which need CI. checkCI checks the if: of each job.
+func (c *checker) checkFirstStage(at position, jobs []pair,
+	first, advisory, after map[string]bool,
+) {
+	const list = "FIRST_STAGE_JOBS"
+	if len(first) == 0 {
+		c.add(at.path, at.line, "%s names no job; list the jobs that check formatting, "+
+			"linting and secrets, which every other job waits for", list)
+		return
+	}
+	names := slices.Sorted(maps.Keys(first))
+	for _, name := range names {
+		if advisory[name] {
+			c.add(at.path, at.line, "ADVISORY_JOBS names %s, a job in %s, which every other job "+
+				"waits for", name, list)
+		}
+	}
+	for _, job := range jobs {
+		needs := map[string]bool{}
+		for _, need := range items(field(job.value, "needs")) {
+			needs[need.Value] = true
+		}
+		switch {
+		case job.key == ciJob || after[job.key]:
+		case first[job.key]:
+			if len(needs) > 0 {
+				c.add(at.path, job.line, "job %s is in %s, so it must need no job", job.key, list)
+			}
+		default:
+			for _, name := range names {
+				if !needs[name] {
+					c.add(at.path, job.line, "job %s must need %s, a job in %s, so that it does "+
+						"not run when that job fails", job.key, name, list)
+				}
+			}
+		}
 	}
 }
 
@@ -2628,60 +2706,6 @@ func (c *checker) ciStepEnv(path string, ci pair) (*yaml.Node, int) {
 	}
 	c.add(path, ci.line, "%d steps of job %s set EXPECTED_JOBS; keep one", len(found), ciJob)
 	return nil, 0
-}
-
-// scheduledJob is a job in SCHEDULED_JOBS: its id, its mode, the job, its if: as jobConds
-// returns it, and whether ADVISORY_JOBS names it too.
-type scheduledJob struct {
-	name, mode, cond string
-	value            *yaml.Node
-	advisory         bool
-}
-
-// checkScheduledJob checks that a job in SCHEDULED_JOBS runs on one declared cron and one mode,
-// and on a push too only when it is in ADVISORY_JOBS: no pull request runs such a job before the
-// push, so its failure must not fail CI on master.
-func (c *checker) checkScheduledJob(path string, job scheduledJob, env map[string]envVar) {
-	name, mode, cond := job.name, job.mode, job.cond
-	condNode := field(job.value, "if")
-	line := 0
-	if condNode != nil {
-		line = condNode.Line
-	}
-	cronVar := strings.ToUpper(mode) + "_CRON"
-	want := fmt.Sprintf("(!inputs.mode && github.event.schedule == '<%s>') || "+
-		"inputs.mode == '%s'", cronVar, mode)
-	if job.advisory {
-		want += fmt.Sprintf(", or, as it is in ADVISORY_JOBS, to run on a push too: "+
-			"(!inputs.mode && (github.event_name == 'push' || github.event.schedule == '<%s>')) "+
-			"|| inputs.mode == '%s'", cronVar, mode)
-	}
-	m := scheduledIf.FindStringSubmatch(cond)
-	onPush := false
-	if m == nil {
-		m = scheduledPushIf.FindStringSubmatch(cond)
-		onPush = m != nil
-	}
-	if m == nil {
-		c.add(path, line, "job %s is in SCHEDULED_JOBS, so its if: must be %s", name, want)
-		return
-	}
-	if onPush && !job.advisory {
-		c.add(path, line, "job %s runs on a push too, which no pull request checks first; list "+
-			"it in ADVISORY_JOBS, so that it cannot fail CI on master", name)
-	}
-	declared, ok := env[cronVar]
-	switch {
-	case m[2] != mode:
-		c.add(path, line, "job %s is in SCHEDULED_JOBS for mode %s, but its if: names mode %s",
-			name, mode, m[2])
-	case !ok:
-		c.add(path, line, "job %s runs in mode %s, but the workflow env has no %s", name, mode,
-			cronVar)
-	case declared.value != m[1]:
-		c.add(path, line, "job %s's if: names the cron %q, but %s is %q", name, m[1], cronVar,
-			declared.value)
-	}
 }
 
 // checkScripts checks the scripts in .github/scripts for hard-coded versions and fixed

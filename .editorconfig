@@ -22,9 +22,8 @@ indent_size = 2
 indent_style = space
 indent_size = 2
 
-# API spec snapshots, test fixtures, the release binary lock and the list of required tests have
-# lines that cannot be wrapped.
-[{testdata/**,**/testdata/**,tools/specs/**,tools/binaries.lock,.github/required-tests.txt}]
+# API spec snapshots, test fixtures and the release binary lock have lines that cannot be wrapped.
+[{testdata/**,**/testdata/**,tools/specs/**,tools/binaries.lock}]
 max_line_length = off
 
 # The pnpm version that the Slack scripts' package.json pins, with its hash, cannot be wrapped.
@@ -35,6 +34,6 @@ max_line_length = off
 [{.github/allowed-skips.txt,tools/e2e/allowed-skips.txt}]
 max_line_length = off
 
-# The v1 surface that apisurface writes has routes that cannot be wrapped.
+# The v1 surface has routes that cannot be wrapped.
 [tools/migration/v1-surface.txt]
 max_line_length = off

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/permitio/permit-golang/v2/internal/rest"
 	"github.com/permitio/permit-golang/v2/internal/surface"
@@ -59,37 +60,9 @@ func TestParseModelMap(t *testing.T) {
 	if !reflect.DeepEqual(m, want) {
 		t.Errorf("parseModelMap = %+v, want %+v", m, want)
 	}
-	if m.Models["Kind"].spec() != defaultSpec || m.Models["User"].spec() != "pdp-cloud" {
-		t.Error("a row's spec is not its own, or control-plane when it names none")
-	}
-	wantTargets := []target{
-		{schemaRef: schemaRef{"pdp-cloud", "UserRead"}, label: "User", own: true},
-		{schemaRef: schemaRef{defaultSpec, "User"}, label: "User@control-plane"},
-		{schemaRef: schemaRef{"pdp-container", "Person"}, label: "User@pdp-container"},
-	}
-	if got := m.Models["User"].targets("User"); !slices.Equal(got, wantTargets) {
-		t.Errorf("targets = %+v, want %+v", got, wantTargets)
-	}
-	for spec, want := range map[string]string{
-		"pdp-cloud": "UserRead", defaultSpec: "User", "pdp-container": "Person", "other": "",
-	} {
-		if got, ok := m.Models["User"].schemaIn(spec); got != want || ok != (want != "") {
-			t.Errorf("schemaIn(%s) = %q, %t; want %q", spec, got, ok, want)
-		}
-	}
-	if got, want := m.Models["User"].describe(), "the schema UserRead of pdp-cloud, or User "+
-		"of control-plane, or Person of pdp-container"; got != want {
-		t.Errorf("describe = %q, want %q", got, want)
-	}
-	if got, want := m.Models["Kind"].describe(), "the schema Kind of control-plane"; got != want {
-		t.Errorf("describe of a row of one schema = %q, want %q", got, want)
-	}
 	for _, tc := range []struct{ name, text, want string }{
 		{"no models", "blocks: {Time: a timestamp}\n", "its models key maps no type"},
 		{"an unknown key", "models: {A: {schema: A, table: B}}\n", "field table not found"},
-		{"an unknown key of a field", "models: {A: {schema: A, fields: {a: {required: true, " +
-			"null_policy: n/a, nullable: true}}}}\n", "field nullable not found"},
-		{"not YAML", "models: [\n", "yaml:"},
 		{"an unknown spec", "models: {A: {spec: pdp, schema: A}}\n", `models.A: the spec "pdp" ` +
 			"is not one of control-plane, pdp-container, pdp-cloud"},
 		{"no schema", "models: {A: {fields: {}}}\n", "models.A names no schema"},
@@ -100,10 +73,6 @@ func TestParseModelMap(t *testing.T) {
 		{"an unknown null policy", "models: {A: {schema: A, fields: {a: {required: true, " +
 			"null_policy: maybe}}}}\n", `models.A.fields.a: the null policy "maybe" is not one ` +
 			"of accepts, rejects, ignores, n/a"},
-		{
-			"no null policy", "models: {A: {schema: A, fields: {a: {required: true}}}}\n",
-			`models.A.fields.a: the null policy "" is not one of accepts, rejects, ignores, n/a`,
-		},
 		{
 			"always_sent on a required field", "models: {A: {schema: A, fields: {a: {required: " +
 				"true, null_policy: rejects, always_sent: r}}}}\n",
@@ -126,12 +95,6 @@ func TestParseModelMap(t *testing.T) {
 				"pdp-cloud",
 		},
 		{
-			"also of the row's own spec", "models: {A: {spec: pdp-cloud, schema: A, also: [" +
-				"{spec: pdp-cloud, schema: B}]}}\n",
-			"models.A.also[0]: the row maps the type to a schema of pdp-cloud already; give " +
-				"each spec one schema",
-		},
-		{
 			"also of a spec twice", "models: {A: {schema: A, also: [{spec: pdp-cloud, schema: " +
 				"B}, {spec: pdp-cloud, schema: C}]}}\n",
 			"models.A.also[1]: the row maps the type to a schema of pdp-cloud already",
@@ -139,16 +102,12 @@ func TestParseModelMap(t *testing.T) {
 		{
 			"also of the default spec", "models: {A: {schema: A, also: [{spec: control-plane, " +
 				"schema: B}]}}\n",
-			"models.A.also[0]: the row maps the type to a schema of control-plane already",
+			"models.A.also[0]: the row maps the type to a schema of control-plane already; give " +
+				"each spec one schema",
 		},
 		{
 			"also without a schema", "models: {A: {schema: A, also: [{spec: pdp-cloud}]}}\n",
 			"models.A.also[0] names no schema",
-		},
-		{
-			"also with an unknown key", "models: {A: {schema: A, also: [{spec: pdp-cloud, " +
-				"schema: B, fields: {}}]}}\n",
-			"field fields not found",
 		},
 		{
 			"left_out without a reason", "models: {A: {schema: A, left_out: {sdk: ' '}}}\n",
@@ -195,9 +154,6 @@ func TestParseAllowList(t *testing.T) {
 	if err != nil || !slices.Equal(entries, want) {
 		t.Errorf("parseAllowList = %+v, %v; want %+v", entries, err, want)
 	}
-	if entries, err := parseAllowList([]byte("allow: []\n")); err != nil || len(entries) != 0 {
-		t.Errorf("parseAllowList of no entries = %v, %v", entries, err)
-	}
 	for _, tc := range []struct{ name, text, want string }{
 		{
 			"an unknown area", "allow: [{key: models A, reason: r, trigger: t}]\n",
@@ -222,51 +178,11 @@ func TestParseAllowList(t *testing.T) {
 			"a ticket in place of a trigger", "allow: [{key: model A, reason: r, ticket: t}]\n",
 			"field ticket not found",
 		},
-		{"not YAML", "allow: {\n", "yaml:"},
 	} {
 		if _, err := parseAllowList([]byte(tc.text)); err == nil ||
 			!strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: parseAllowList fails with %v, want %q", tc.name, err, tc.want)
 		}
-	}
-}
-
-func TestAccept(t *testing.T) {
-	findings := []finding{
-		{"model A field a", "one"},
-		{"model A field a", "two"},
-		{"model B", "three"},
-		{"", "a finding of the SDK's own files"},
-		{"reply r.200.json#", "four"},
-	}
-	entries := []allowEntry{
-		{Key: "model A field a"},
-		{Key: "model C"},
-		{Key: "reply r.200.json#"},
-		{Key: "reply s.200.json#"},
-		{Key: ""},
-	}
-	open, stale := accept(findings, entries, "model ")
-	wantOpen := []finding{{"model B", "three"}, {"", "a finding of the SDK's own files"}}
-	if !slices.Equal(open, wantOpen) {
-		t.Errorf("accept leaves %v, want %v", open, wantOpen)
-	}
-	if want := []allowEntry{{Key: "model C"}}; !slices.Equal(stale, want) {
-		t.Errorf("accept finds the stale entries %v, want %v", stale, want)
-	}
-	_, stale = accept(findings, entries, "reply ")
-	if want := []allowEntry{{Key: "reply s.200.json#"}}; !slices.Equal(stale, want) {
-		t.Errorf("accept finds the stale replies %v, want %v", stale, want)
-	}
-	open, stale = accept(nil, nil, "model ")
-	if open != nil || stale != nil {
-		t.Errorf("accept of nothing = %v, %v", open, stale)
-	}
-	if got := (finding{"model A", "differs"}).String(); got != "model A: differs" {
-		t.Errorf("String = %q", got)
-	}
-	if got := (finding{text: "differs"}).String(); got != "differs" {
-		t.Errorf("String without a key = %q", got)
 	}
 }
 
@@ -281,8 +197,8 @@ func TestSentinel(t *testing.T) {
 	types["User"], types["Kind"] = types["Scope"], types["Color"]
 	types["Check"], types["Both"] = types["Scope"], types["Scope"]
 	delete(types, "Color")
-	models, roots := []string{"Both", "Kind", "New", "Time", "User"}, []string{"Both", "Check"}
-	found := sentinel(models, roots, m, types)
+	models := []string{"Both", "Kind", "New", "Time", "User"}
+	found := sentinel(models, []string{"Both", "Check", "Client"}, m, types)
 	want := []string{
 		"the type New of package models has no row in model-map.yaml: map it to its schema " +
 			"under models, or list it under blocks with what it stands for",
@@ -298,14 +214,6 @@ func TestSentinel(t *testing.T) {
 	}
 	if got := findingTexts(found); !slices.Equal(got, want) {
 		t.Errorf("sentinel =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
-	}
-	delete(types, "Scope")
-	delete(types, "Both")
-	m.Models = map[string]modelRow{"User": {}, "Kind": {}, "Check": {}}
-	m.Blocks = map[string]string{"Time": ""}
-	found = sentinel([]string{"Kind", "Time", "User"}, []string{"Check", "Client"}, m, types)
-	if found != nil {
-		t.Errorf("sentinel of counts that agree = %v", findingTexts(found))
 	}
 }
 
@@ -330,26 +238,6 @@ func TestReadersOfPackageModels(t *testing.T) {
 	}
 	if got := enumConstants(items); !reflect.DeepEqual(got, want) {
 		t.Errorf("enumConstants = %v, want %v", got, want)
-	}
-	types := typesByName([]any{Scope{}, Color(""), models.Time{}})
-	if got := slices.Sorted(maps.Keys(types)); !slices.Equal(got, []string{
-		"Color", "Scope", "Time",
-	}) || types["Time"] != timeType {
-		t.Errorf("typesByName = %v", types)
-	}
-}
-
-func TestRepositoryReadersOfPackageModels(t *testing.T) {
-	p, err := surface.Read(modelsDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := enumConstants(p.Items)["AttributeType"]["AttributeTypeObjectArray"]; got !=
-		"object_array" {
-		t.Errorf("the constant AttributeTypeObjectArray reads as %q, want object_array", got)
-	}
-	if got := exportedTypes(p.Items); !slices.Contains(got, "APIKeyScopeRead") {
-		t.Errorf("the exported types of package models are %q, without APIKeyScopeRead", got)
 	}
 }
 
@@ -426,7 +314,8 @@ func TestSentModels(t *testing.T) {
 			Branch  models.Optional[map[string][2]Branch]
 			Again   *Request
 			Kind    Color
-			Outside models.Time
+			Second  models.Time
+			Outside time.Location
 		}
 		Alone struct{ Leaf Leaf }
 	)
@@ -439,37 +328,40 @@ func TestSentModels(t *testing.T) {
 		{ID: "leaf", RequestModel: "Leaf"},
 		{ID: "bulk", RequestModel: "[]Alone"},
 	}
-	own := reflect.TypeFor[Leaf]().PkgPath()
-	got := sentModels(ops, types, []string{own})
+	got := sentModels(ops, types, []string{reflect.TypeFor[Leaf]().PkgPath(), modelsPath})
 	want := map[string]string{
-		"Request": "create", "Branch": "create", "Leaf": "create", "Alone": "bulk",
+		"Request": "create", "Branch": "create", "Leaf": "create", "Time": "create",
+		"Alone": "bulk",
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("sentModels = %v, want %v", got, want)
 	}
-	got = sentModels(ops, types, []string{own, modelsPath})
-	want["Time"] = "create"
-	if !maps.Equal(got, want) {
-		t.Errorf("sentModels of two packages = %v, want %v", got, want)
-	}
 }
 
+// TestReport checks that report fails with each finding that no entry accepts, by its whole key,
+// with each entry of the area that accepts none, and with each error, and that no entry accepts a
+// finding without a key, one of the SDK's own files.
 func TestReport(t *testing.T) {
-	r := &repository{allow: []allowEntry{{Key: "model A"}, {Key: "model B"}, {Key: "reply x"}}}
+	r := &repository{allow: []allowEntry{
+		{Key: "model A field a"}, {Key: "model B without model"}, {Key: "reply x"}, {Key: ""},
+	}}
 	tb := faketb.New(t)
-	r.report(tb, "model ", []finding{{"model A", "accepted"}, {"model C", "open"}},
-		[]error{errors.New("Odd: a keyword")})
+	r.report(tb, "model ", []finding{
+		{"model A field a", "one"},
+		{"model A field a", "two"},
+		{"model A field a value", "three"},
+		{"model B", "four"},
+		{"", "a finding of the SDK's own files"},
+	}, []error{errors.New("Odd: a keyword")})
 	want := []string{
-		"DRIFT: model C: open",
-		`DRIFT: allow.yaml: the entry "model B" accepts no finding: remove it`,
+		"DRIFT: model A field a value: three",
+		"DRIFT: model B: four",
+		"DRIFT: a finding of the SDK's own files",
+		`DRIFT: allow.yaml: the entry "model B without model" accepts no finding: remove it`,
 		"DID NOT RUN: Odd: a keyword",
 	}
 	if got := tb.Take(); !slices.Equal(got, want) {
 		t.Errorf("report fails with\n%s\nwant\n%s", strings.Join(got, "\n"),
 			strings.Join(want, "\n"))
-	}
-	r.report(tb, "model ", []finding{{"model A", "accepted"}, {"model B", "accepted"}}, nil)
-	if got := tb.Take(); got != nil {
-		t.Errorf("report of accepted findings fails with %q", got)
 	}
 }

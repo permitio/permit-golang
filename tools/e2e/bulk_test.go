@@ -5,7 +5,6 @@ package e2e
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"slices"
 	"testing"
 
@@ -14,17 +13,6 @@ import (
 	"github.com/permitio/permit-golang/v2/tools/e2e/framework"
 	"github.com/permitio/permit-golang/v2/tools/e2e/framework/seed"
 )
-
-// registerFact registers the teardown of the object ident of the collection of the facts API
-// collection, such as tenants, with the suite's ledger, before the request that creates it: a
-// deletion of the object by its identifier, its key or, for a resource instance,
-// <resource>:<key>, and the check that it is gone.
-func (s *suite) registerFact(collection, ident string) {
-	self := "/v2/facts/" + url.PathEscape(s.env.ProjectID) + "/" + url.PathEscape(s.env.ID) +
-		"/" + collection + "/" + url.PathEscape(ident)
-	s.ledger.Register(collection+" "+ident, s.api.Remover(self),
-		s.api.Absence(self, framework.AbsenceTimeout))
-}
 
 // bulkLifecycle checks the bulk calls of the users, the tenants and the resource instances with
 // the environment-level API key of the scratch environment, and no WithScope, so that the client
@@ -47,13 +35,13 @@ func bulkLifecycle(s *suite) func(t *testing.T) {
 		docs := []string{s.cfg.prefix.Key("sdk-bulk-doc-1"), s.cfg.prefix.Key("sdk-bulk-doc-2")}
 		instances := []string{resource + ":" + docs[0], resource + ":" + docs[1]}
 		for _, key := range tenants {
-			s.registerFact("tenants", key)
+			s.register("facts", "tenants", key)
 		}
 		for _, key := range users {
-			s.registerUser(key, func() string { return "" })
+			s.register("facts", "users", key)
 		}
 		for _, name := range instances {
-			s.registerFact("resource_instances", name)
+			s.register("facts", "resource_instances", name)
 		}
 		c := s.client(t, s.env.APIKey())
 		ctx := s.ctx(t)

@@ -2,7 +2,6 @@ package permit_test
 
 import (
 	"context"
-	"iter"
 	"net/http"
 
 	"github.com/permitio/permit-golang/v2"
@@ -66,23 +65,6 @@ func fixtureAttribute() *models.ResourceAttributeRead {
 	return &a
 }
 
-// firstAttributes returns the first n attributes that seq yields, and ends the loop there, so
-// that it asks for no page past them; or the first error that seq yields.
-func firstAttributes(seq iter.Seq2[models.ResourceAttributeRead, error], n int,
-) ([]models.ResourceAttributeRead, error) {
-	var got []models.ResourceAttributeRead
-	for attribute, err := range seq {
-		if err != nil {
-			return nil, err
-		}
-		got = append(got, attribute)
-		if len(got) == n {
-			break
-		}
-	}
-	return got, nil
-}
-
 // resourceAttributeCases returns the wire cases of the attributes of a resource of an environment.
 // Each sends one request to the API, along a route that the runner's scope fills, p and e, as
 // WithScope gives it. The keys of the resources and the attributes hold characters that the path
@@ -142,10 +124,11 @@ func resourceAttributeCases() []wireCase {
 			Route:  "GET " + attributesRoute,
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return firstAttributes(c.ResourceAttributes.All(ctx, "50|é", nil), 8)
+				return firstOf(c.ResourceAttributes.All(ctx, "50|é",
+					&permit.ListOptions{Page: 2}), 8)
 			},
 			Request: wireRequest{
-				RawPath: resources + "/50%7C%C3%A9/attributes", RawQuery: "page=1&per_page=100",
+				RawPath: resources + "/50%7C%C3%A9/attributes", RawQuery: "page=2&per_page=100",
 			},
 			Reply:      mockpermit.Reply{Body: replyFixture("list_resource_attributes.200.json")},
 			WantResult: listedAttributes(),

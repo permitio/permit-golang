@@ -6,11 +6,10 @@ users, tenants, roles and resources, through the Permit API.
 
 ## Status
 
-This branch holds v2 of the SDK, the module `github.com/permitio/permit-golang/v2`. v2 is under
-development and is not released: the `go get` below works once it is.
+This is v2 of the SDK, the module `github.com/permitio/permit-golang/v2`.
 
-If you use v1, the module `github.com/permitio/permit-golang`, stay on v1.3.x until v2 is
-released. v1.4.0 will be the last v1 release, and v1 gets no fixes after it. See
+If you use v1, the module `github.com/permitio/permit-golang`, stay on v1.3.x until you move to
+v2. v1.4.0 will be the last v1 release, and v1 gets no fixes after it. See
 [SECURITY.md](SECURITY.md), and [MIGRATION.md](MIGRATION.md) for the move to v2.
 
 ## Quick start
@@ -27,7 +26,6 @@ This program creates the user alice in the environment of the API key, or replac
 exists, asks the PDP whether she may read the document doc-1 in the tenant tenant-a, and closes
 the client:
 
-<!-- compile -->
 ```go
 package main
 
@@ -114,7 +112,6 @@ when the configuration breaks a rule, such as a URL without `http://` or `https:
 names the option or the environment variable, and never holds the API key. A client prints its
 settings with `[REDACTED]` in place of the key:
 
-<!-- compile -->
 ```go
 package main
 
@@ -208,7 +205,6 @@ applies to every connection of the client, and `New` keeps a copy of it. The res
 own `*http.Client` stays as the [configuration](#configuration) describes it: it attempts HTTP/2,
 uses the proxy that the environment names, and `client.Close` closes its connections.
 
-<!-- compile -->
 ```go
 package main
 
@@ -353,6 +349,11 @@ tokens and stops after a page without one, and yields an error for a token that 
 At the time of this release, the PDP container and the cloud PDP answer each search on one page,
 without a next token, and read neither the token nor the number of results of the request.
 
+At the time of this release, a search of subjects in the PDP container finds the users whom a role
+allows. It finds a user whom only an attribute-based rule allows only when the request's `Context`
+holds the key `enable_abac_authorized_users` with the value `true`. Permit leaves the key off by
+default, as it makes the PDP do much more work.
+
 At the time of this release, both PDPs answer the searches of resources and of actions from the
 roles of the subject on resource instances. A search of resources returns every instance of the
 type on which the subject has a role, whatever the action of the request, so ask `Evaluation` or
@@ -368,7 +369,6 @@ before the request reaches them has the body of its other routes. A reply in 200
 not hold what the call reads is an error that matches `permit.ErrMalformedDecision`, as for the
 other decisions.
 
-<!-- compile -->
 ```go
 package main
 
@@ -476,7 +476,6 @@ as `-1`, makes it wait without a limit, until the write reaches its policy or th
 `WithAPITimeout`, or the deadline of its context ends the call. `New` returns an error that matches
 `permit.ErrInvalidConfig` for `WithWaitForSync` without `WithFactsViaPDP`.
 
-<!-- compile -->
 ```go
 package main
 
@@ -565,8 +564,9 @@ To act on another project or environment with the same API key, call
 as it is, so other goroutines may go on with their calls of `client`. The two share their
 connections, the settings of `New` and the credentials that they replace in their errors and log
 lines. `client.WithScope` checks the scope as `WithScope` does, and sends no request: a call
-outside the scope of the API key returns the API's error, such as one that matches
-`permit.ErrForbidden`. The scope reaches the calls to the Permit API only. A decision, such as
+outside the scope of the API key returns the API's error. For an environment that the key is not
+of, the API answers as for one that does not exist, with an error that matches
+`permit.ErrNotFound`. The scope reaches the calls to the Permit API only. A decision, such as
 `client.Check`, and, with `permit.WithFactsViaPDP`, a call of the facts API go to the PDP as they
 do from `client`, and act on the environment of the PDP's API key: such a write lands there, not in
 the scope given, and returns no error. For the decisions or the facts of another environment,
@@ -575,7 +575,6 @@ it. `client.Close` closes the connections and ends the calls of every client tha
 `client.WithScope` returned, which then return an error that matches `permit.ErrClosed`; `Close` of
 a client that `client.WithScope` returned ends its own calls only.
 
-<!-- compile -->
 ```go
 package main
 
@@ -620,7 +619,6 @@ Without `WithScope`, call `client.Scope` after `New` to look up the scope of the
 check the key, at once rather than with the first call that needs them. With `WithScope`,
 `client.Scope` returns what the option gives and sends no request.
 
-<!-- compile -->
 ```go
 package main
 
@@ -677,7 +675,6 @@ whether it comes sooner or later. A call that runs out of time returns an error 
 `permit.ErrInvalidConfig`. The client keeps its timeouts to itself: it does not change the
 `Timeout` of an `*http.Client` that `WithHTTPClient` gives.
 
-<!-- compile -->
 ```go
 package main
 
@@ -761,7 +758,6 @@ key answers; a 501 of the cloud PDP, which does not decide on ABAC or ReBAC poli
 check that the PDP answers with no decisions, as a PDP container older than 0.9.0 does before its
 policy has loaded.
 
-<!-- compile -->
 ```go
 package main
 
@@ -826,7 +822,6 @@ iterator reads on past it. It never stops because a page holds fewer items than 
 The searches of `client.AuthZEN` page by token instead, as [The AuthZEN API](#the-authzen-api)
 says. When a request fails, the iterator yields the error once and stops:
 
-<!-- compile -->
 ```go
 package main
 
@@ -871,7 +866,6 @@ handler keeps the lines at its level:
 - at `slog.LevelWarn`, a warning from `New` when the API URL uses `http://` to a host that is not
   loopback, and when `WithFactsViaPDP` is given with the URL of the cloud PDP.
 
-<!-- compile -->
 ```go
 package main
 
@@ -988,7 +982,6 @@ The first checks the build provenance, the second the SBOM; each exits with a st
 - [CHANGELOG.md](CHANGELOG.md): what each release changes.
 - [SECURITY.md](SECURITY.md): the supported versions, and how to report a vulnerability.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to build, test and change the SDK.
-- [llms.txt](llms.txt): an index of these documents for language models.
 
 ## License
 

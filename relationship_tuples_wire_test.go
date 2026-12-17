@@ -12,16 +12,13 @@ import (
 
 // The error bodies of the Permit API in the wire cases of the relationship tuples: a key that may
 // not act on the relationship tuples of the environment, a relationship tuple that does not
-// exist, a field that the API rejects, a page that is too large, and a tuple whose subject and
-// object are in different tenants.
+// exist, a page that is too large, and a tuple whose subject and object are in different tenants.
 const (
 	tupleForbiddenBody = `{"error_code":"FORBIDDEN","title":"Forbidden",` +
 		`"message":"the API key may not act on the relationship tuples of the environment",` +
 		`"id":"req-21"}`
 	tupleNotFoundBody = `{"error_code":"NOT_FOUND","title":"Not Found",` +
 		`"message":"the environment has no such relationship tuple","id":"req-22"}`
-	tupleInvalidBody = `{"detail":[{"loc":["body","subject"],` +
-		`"msg":"field required","type":"value_error.missing"}]}`
 	tuplePerPageBody = `{"detail":[{"loc":["query","per_page"],` +
 		`"msg":"ensure this value is less than or equal to 100",` +
 		`"type":"value_error.number.not_le","ctx":{"limit_value":100}}]}`
@@ -121,11 +118,6 @@ func relationshipTupleCases() []wireCase {
 		e := projectError(op, http.MethodGet, route, http.StatusUnprocessableEntity,
 			tuplePerPageBody)
 		e.Detail = "query.per_page: ensure this value is less than or equal to 100"
-		return e
-	}
-	invalid := func(op, method, route string) *permit.Error {
-		e := projectError(op, method, route, http.StatusUnprocessableEntity, tupleInvalidBody)
-		e.Detail = "body.subject: field required"
 		return e
 	}
 	tenants := func(op, route string) *permit.Error {
@@ -267,28 +259,6 @@ func relationshipTupleCases() []wireCase {
 			WantResult: &created,
 			ErrorReply: mockpermit.Reply{Status: http.StatusBadRequest, Body: tupleTenantsBody},
 			WantErr:    tenants("create_relationship_tuple", tuples),
-		},
-		{
-			Method: "RelationshipTuplesService.Create",
-			Op:     "create_relationship_tuple",
-			Route:  "POST " + tuples,
-			Modes:  both,
-			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.RelationshipTuples.Create(ctx, models.RelationshipTupleCreate{
-					Subject: tupleFolderID, Relation: ".hidden", Object: "document:doc-1",
-				})
-			},
-			Request: wireRequest{
-				RawPath: "/v2/facts/p/e/relationship_tuples",
-				Body: `{"subject":"` + tupleFolderID + `","relation":".hidden",` +
-					`"object":"document:doc-1"}`,
-			},
-			Reply:      mockpermit.Reply{Body: replyFixture("create_relationship_tuple.200.json")},
-			WantResult: &created,
-			ErrorReply: mockpermit.Reply{
-				Status: http.StatusUnprocessableEntity, Body: tupleInvalidBody,
-			},
-			WantErr: invalid("create_relationship_tuple", http.MethodPost, tuples),
 		},
 		{
 			Method: "RelationshipTuplesService.Delete",

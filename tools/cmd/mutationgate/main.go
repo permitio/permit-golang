@@ -91,6 +91,12 @@
 // module's report states the share of the mutants, lines and files the sample
 // covers.
 //
+// With -time-limit, the gate stops a run that takes longer, however many mutants are
+// left: it ends gremlins, starts no other package, and reports each module with a
+// package left as one that did not complete, with exit code 2. In CI a limit some
+// minutes below the job's leaves time to report that and to upload the report, as a job
+// that reaches its own limit is cancelled.
+//
 // Test runs skip the tests that -skip matches, by default the live tests
 // (^TestLive), which need Permit, and do not use the test cache (-count=1). -tags
 // passes build tags to go list, gremlins and go test.
@@ -128,13 +134,13 @@
 //	2  the run did not complete: the command line is wrong, a directory is in no
 //	   module, a changed Go file is in a module that none of the directories is in,
 //	   a Go file to mutate does not parse, the memory limit is not enforced,
-//	   gremlins failed, a mutant was left unrun or on other lines than the gate
-//	   chose, exec or the shims could not do their part, the module file of a
-//	   module cannot be written from its go.mod and go.sum, a package's tests fail
-//	   without a mutant in a copy of its module, Go lines changed and no mutant on
-//	   them ran, or with -all a directory holds no code that Go's coverage counts to
-//	   mutate, none of a module's mutants ran, or no mutant ran in any module; 2
-//	   wins over 1
+//	   gremlins failed, the run reached -time-limit, a mutant was left unrun or on
+//	   other lines than the gate chose, exec or the shims could not do their part,
+//	   the module file of a module cannot be written from its go.mod and go.sum, a
+//	   package's tests fail without a mutant in a copy of its module, Go lines
+//	   changed and no mutant on them ran, or with -all a directory holds no code
+//	   that Go's coverage counts to mutate, none of a module's mutants ran, or no
+//	   mutant ran in any module; 2 wins over 1
 package main
 
 import (

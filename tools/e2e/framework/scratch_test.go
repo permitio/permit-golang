@@ -41,6 +41,9 @@ func startFake(t *testing.T) *fake.Fake {
 	})
 }
 
+// TestCreateEnvironment checks that the ledger holds an environment before its create is sent, so
+// also when the create fails, and that the teardown deletes it; and that the environment does not
+// print its API key.
 func TestCreateEnvironment(t *testing.T) {
 	f := startFake(t)
 	api, apiErr := NewAPI(f.URL(), fakeKey, &http.Client{})
@@ -68,6 +71,13 @@ func TestCreateEnvironment(t *testing.T) {
 		nil || !strings.Contains(err.Error(), "answered 409") {
 		t.Errorf("a second create of the key returned %v, want the conflict", err)
 	}
+	if _, err := CreateEnvironment(t.Context(), api, &l, "other", "gosdk-ci-1-1-cloud"); err ==
+		nil || !strings.Contains(err.Error(), "answered 404") {
+		t.Errorf("a create in a project that does not exist returned %v", err)
+	}
+	if got := l.Counts(); got != (Counts{Registered: 3}) {
+		t.Errorf("the ledger has %v after two failed creates, want each registered", got)
+	}
 	if err := l.Teardown(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -83,41 +93,25 @@ func TestCreateEnvironment(t *testing.T) {
 	}
 }
 
-func TestCreateEnvironmentRegistersFirst(t *testing.T) {
-	f := startFake(t)
-	api, apiErr := NewAPI(f.URL(), fakeKey, &http.Client{})
-	if apiErr != nil {
-		t.Fatal(apiErr)
-	}
-	var l Ledger
-	if _, err := CreateEnvironment(t.Context(), api, &l, "other", "gosdk-ci-1-1-cloud"); err ==
-		nil || !strings.Contains(err.Error(), "answered 404") {
-		t.Errorf("a create in a project that does not exist returned %v", err)
-	}
-	if got := l.Counts(); got.Registered != 1 {
-		t.Errorf("the ledger has %v after a failed create, want it registered", got)
-	}
-}
-
 func TestCreateEnvironmentChecksReplies(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
-		replies []func(http.ResponseWriter)
+		replies []reply
 		want    string
 	}{
-		{"no id", []func(http.ResponseWriter){
+		{"no id", []reply{
 			answer(200, `{"key": "k", "project_id": "p"}`),
 		}, `was created as key "k", ID "" in the project "p"`},
-		{"another key", []func(http.ResponseWriter){
+		{"another key", []reply{
 			answer(200, `{"id": "e", "key": "x", "project_id": "p"}`),
 		}, `was created as key "x"`},
-		{"no project", []func(http.ResponseWriter){
+		{"no project", []reply{
 			answer(200, `{"id": "e", "key": "k"}`),
 		}, `in the project ""`},
-		{"no secret", []func(http.ResponseWriter){
+		{"no secret", []reply{
 			answer(200, `{"id": "e", "key": "k", "project_id": "p"}`), answer(200, `{}`),
 		}, "the API key of the environment k has no secret"},
-		{"no API key", []func(http.ResponseWriter){
+		{"no API key", []reply{
 			answer(200, `{"id": "e", "key": "k", "project_id": "p"}`), answer(403, `no`),
 		}, "GET /v2/api-key/p/e answered 403"},
 	} {
@@ -155,13 +149,13 @@ func TestRegisterEnvironment(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		id      string
-		replies []func(http.ResponseWriter)
+		replies []reply
 		want    []sent
 		err     string
 	}{
 		{
 			name: "found by its key for a while", id: "e1",
-			replies: []func(http.ResponseWriter){
+			replies: []reply{
 				answer(204, ""), answer(404, ""), answer(200, "{}"), answer(404, ""),
 				answer(404, ""),
 			},
@@ -175,7 +169,7 @@ func TestRegisterEnvironment(t *testing.T) {
 		},
 		{
 			name: "an ID that answers 404", id: "e1",
-			replies: []func(http.ResponseWriter){
+			replies: []reply{
 				answer(404, ""), answer(204, ""), answer(404, ""), answer(404, ""),
 			},
 			want: []sent{
@@ -184,25 +178,25 @@ func TestRegisterEnvironment(t *testing.T) {
 		},
 		{
 			name:    "no ID",
-			replies: []func(http.ResponseWriter){answer(404, ""), answer(404, "")},
+			replies: []reply{answer(404, ""), answer(404, "")},
 			want:    []sent{{"DELETE", envByKey}, {"GET", envByKey}},
 		},
 		{
 			name: "a removal by ID that fails", id: "e1",
-			replies: []func(http.ResponseWriter){answer(409, "in use")},
+			replies: []reply{answer(409, "in use")},
 			want:    []sent{{"DELETE", envByID}},
 			err: "removing environment k: framework: DELETE " + envByID +
 				" answered 409: in use",
 		},
 		{
 			name: "a removal by key that fails", id: "e1",
-			replies: []func(http.ResponseWriter){answer(404, ""), answer(403, "no")},
+			replies: []reply{answer(404, ""), answer(403, "no")},
 			want:    []sent{{"DELETE", envByID}, {"DELETE", envByKey}},
 			err:     "removing environment k: framework: DELETE " + envByKey + " answered 403: no",
 		},
 		{
 			name: "a check that fails", id: "e1",
-			replies: []func(http.ResponseWriter){
+			replies: []reply{
 				answer(200, ""), answer(404, ""), answer(403, "no"),
 			},
 			want: []sent{{"DELETE", envByID}, {"GET", envByID}, {"GET", envByKey}},
@@ -215,8 +209,7 @@ func TestRegisterEnvironment(t *testing.T) {
 			var l Ledger
 			RegisterEnvironment(&l, api, "p", "k", func() string { return tc.id })
 			err := l.Teardown(t.Context())
-			if tc.err == "" && err != nil || tc.err != "" && (err == nil ||
-				!strings.Contains(err.Error(), tc.err)) {
+			if textOf(err) != tc.err {
 				t.Errorf("Teardown = %v, want an error with %q", err, tc.err)
 			}
 			var got []sent
@@ -265,15 +258,15 @@ func TestRegisterEnvironmentGivesUp(t *testing.T) {
 // reply came: an error, or a reply for another key, gives no ID.
 func TestCreateEnvironmentRecordsTheID(t *testing.T) {
 	const created = `{"id": "e1", "key": "k", "project_id": "p"}`
-	gone := []func(http.ResponseWriter){answer(404, ""), answer(404, "")}
+	gone := []reply{answer(404, ""), answer(404, "")}
 	for _, tc := range []struct {
 		name    string
-		replies []func(http.ResponseWriter)
+		replies []reply
 		remove  string
 	}{
 		{
 			"a create that succeeded",
-			append([]func(http.ResponseWriter){
+			append([]reply{
 				answer(201, created), answer(403, "no"),
 				answer(204, ""),
 			}, gone...),
@@ -281,12 +274,12 @@ func TestCreateEnvironmentRecordsTheID(t *testing.T) {
 		},
 		{
 			"an error that names the key and an ID",
-			append([]func(http.ResponseWriter){answer(409, created), answer(404, "")}, gone...),
+			append([]reply{answer(409, created), answer(404, "")}, gone...),
 			envByKey,
 		},
 		{
 			"a reply for another key",
-			append([]func(http.ResponseWriter){
+			append([]reply{
 				answer(201, `{"id": "e1", "key": "x", "project_id": "p"}`), answer(404, ""),
 			}, gone...),
 			envByKey,

@@ -3,25 +3,17 @@ on:
   pull_request:
   push:
     branches: [master]
-  schedule:
-    - cron: "0 1 * * 1"
   workflow_dispatch:
-    inputs:
-      mode:
-        type: choice
-        options: [pr, weekly]
 permissions: {}
 concurrency:
   group: ci-${{ github.sha }}
 env:
   GO_OLD: "1.26.8"
   GO_NEW: "1.27.1"
-  WEEKLY_CRON: "0 1 * * 1"
+  HOOKS: "28"
 jobs:
   test:
-    if: >-
-      (!inputs.mode && (github.event_name == 'pull_request' || github.event_name == 'push'))
-      || inputs.mode == 'pr' || inputs.mode == 'release'
+    needs: format
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
@@ -45,30 +37,22 @@ jobs:
           echo "::stop-commands::$token"
           trap 'echo "::$token::"' EXIT
           go test ./...
-  weekly:
-    if: (!inputs.mode && github.event.schedule == '0 1 * * 1') || inputs.mode == 'weekly'
+  format:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 3
     steps:
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7.0.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - run: |
-          # A comment line.
-          .github/scripts/wrap.sh \
-            --flag
+      - uses: ./.github/actions/format
   ci:
     name: CI
     if: always()
-    needs: [test, weekly]
+    needs: [format, test]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Check the needed jobs
         env:
           EXPECTED_JOBS: 2
-          SCHEDULED_JOBS: weekly:weekly
+          FIRST_STAGE_JOBS: format
           PULL_REQUEST_JOBS: ""
           ADVISORY_JOBS: ""
         run: .github/scripts/wrap.sh

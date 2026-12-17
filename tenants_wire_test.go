@@ -3,7 +3,6 @@ package permit_test
 import (
 	"context"
 	"encoding/json"
-	"iter"
 	"net/http"
 
 	"github.com/permitio/permit-golang/v2"
@@ -63,22 +62,6 @@ func listedTenants() []models.TenantRead {
 			models.Attributes{"tier": "gold"}),
 		tenantAt("tenant-b", tenantBID, "Tenant B", "2026-10-15T08:00:00Z", models.Attributes{}),
 	}
-}
-
-// firstTenants returns the first n tenants that seq yields, and ends the loop there, so that it
-// asks for no page past them; or the first error that seq yields.
-func firstTenants(seq iter.Seq2[models.TenantRead, error], n int) ([]models.TenantRead, error) {
-	var got []models.TenantRead
-	for tenant, err := range seq {
-		if err != nil {
-			return nil, err
-		}
-		got = append(got, tenant)
-		if len(got) == n {
-			break
-		}
-	}
-	return got, nil
 }
 
 // tenantCases returns the wire cases of the tenants of an environment, each of which the runner
@@ -146,7 +129,7 @@ func tenantCases() []wireCase {
 			Route:  "GET " + tenants,
 			Modes:  both,
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return firstTenants(c.Tenants.All(ctx, nil), 2)
+				return firstOf(c.Tenants.All(ctx, nil), 2)
 			},
 			Request: wireRequest{
 				RawPath: "/v2/facts/p/e/tenants", RawQuery: "page=1&per_page=100",
@@ -231,14 +214,10 @@ func tenantCases() []wireCase {
 	}, tenantUserCases(forbidden)...)
 }
 
-// The error bodies of the Permit API in the wire cases of the users in a tenant: a user that
-// exists already, and a path that the API rejects.
-const (
-	tenantUserConflictBody = `{"error_code":"DUPLICATE_ENTITY","title":"Conflict",` +
-		`"message":"a user with the key erin exists already","id":"req-16"}`
-	tenantUserInvalidBody = `{"detail":[{"loc":["path","user_id"],` +
-		`"msg":"field required","type":"value_error.missing"}]}`
-)
+// tenantUserConflictBody is the error body of the Permit API in the wire case of the create of a
+// user in a tenant, for a user that exists already.
+const tenantUserConflictBody = `{"error_code":"DUPLICATE_ENTITY","title":"Conflict",` +
+	`"message":"a user with the key erin exists already","id":"req-16"}`
 
 // tenantUserCases returns the wire cases of the users in a tenant, in both modes, with the error of
 // a 403 that forbidden returns. The keys of the tenants and of the users hold characters that the
@@ -257,9 +236,6 @@ func tenantUserCases(forbidden func(op, method, route string) *permit.Error) []w
 		tenantUserConflictBody)
 	addErr.Code, addErr.Title, addErr.RequestID = "DUPLICATE_ENTITY", "Conflict", "req-16"
 	addErr.Detail = "a user with the key erin exists already"
-	removeErr := projectError("delete_tenant_user", http.MethodDelete, user,
-		http.StatusUnprocessableEntity, tenantUserInvalidBody)
-	removeErr.Detail = "path.user_id: field required"
 	both := []wireMode{apiMode, factsViaPDPMode}
 	return []wireCase{
 		{
@@ -290,7 +266,7 @@ func tenantUserCases(forbidden func(op, method, route string) *permit.Error) []w
 			Route:  "GET " + users,
 			Modes:  both,
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return firstUsers(c.Tenants.AllUsers(ctx, ".hidden", nil), 2)
+				return firstOf(c.Tenants.AllUsers(ctx, ".hidden", nil), 2)
 			},
 			Request: wireRequest{
 				RawPath: "/v2/facts/p/e/tenants/.hidden/users", RawQuery: "page=1&per_page=100",
@@ -333,22 +309,6 @@ func tenantUserCases(forbidden func(op, method, route string) *permit.Error) []w
 			WantResult: wireNoResult{},
 			ErrorReply: mockpermit.Reply{Status: http.StatusForbidden, Body: tenantForbiddenBody},
 			WantErr:    forbidden("delete_tenant_user", http.MethodDelete, user),
-		},
-		{
-			Method: "TenantsService.RemoveUser",
-			Op:     "delete_tenant_user",
-			Route:  "DELETE " + user,
-			Modes:  both,
-			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return wireNoResult{}, c.Tenants.RemoveUser(ctx, ".hidden", "a b")
-			},
-			Request:    wireRequest{RawPath: "/v2/facts/p/e/tenants/.hidden/users/a%20b"},
-			Reply:      mockpermit.Reply{Status: http.StatusNoContent},
-			WantResult: wireNoResult{},
-			ErrorReply: mockpermit.Reply{
-				Status: http.StatusUnprocessableEntity, Body: tenantUserInvalidBody,
-			},
-			WantErr: removeErr,
 		},
 	}
 }

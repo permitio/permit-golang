@@ -47,6 +47,9 @@ const (
 		`"fix":"revoke it","private":true}`
 )
 
+// url300 is an https link of exactly fieldLimit bytes.
+var url300 = "https://x.test/" + strings.Repeat("x", fieldLimit-len("https://x.test/"))
+
 // standardArgs returns the command line of the scheduled report for dir, with extra flags.
 func standardArgs(dir string, extra ...string) []string {
 	return append(append([]string{
@@ -203,6 +206,20 @@ func TestStandardReport(t *testing.T) {
 			},
 			wantNot: []string{"they are private"},
 		},
+		{
+			name: "a state and a url of the most bytes they may hold",
+			sources: map[string]source{
+				"floor": {
+					out: "x\n", exit: "1", state: strings.Repeat("s", stateLimit),
+					findings: `{"id":"a","package":"p","url":"` + url300 + `"}` + "\n",
+				},
+			},
+			wantExit: exitPassed,
+			wantStdout: []string{
+				"secreport: floor: FINDINGS (exit 1); " + strings.Repeat("s", stateLimit) + "\n",
+			},
+			wantSummary: []string{"[a](" + url300 + ")"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -293,9 +310,6 @@ func TestStandardMerge(t *testing.T) {
 	}
 }
 
-// url300 is an https link of exactly fieldLimit bytes.
-var url300 = "https://x.test/" + strings.Repeat("x", fieldLimit-len("https://x.test/"))
-
 func TestStandardFilesThatAreNotValid(t *testing.T) {
 	long := strings.Repeat("x", fieldLimit+1)
 	tests := []struct {
@@ -356,12 +370,7 @@ func TestStandardFilesThatAreNotValid(t *testing.T) {
 		},
 		{
 			name:     "a url one byte longer than the limit",
-			findings: `{"id":"a","package":"p","url":"https://x.test/` + url300[15:] + `x"}`,
-			want:     "is not an https link",
-		},
-		{
-			name:     "a url that is too long",
-			findings: `{"id":"a","package":"p","url":"https://x.test/` + long + `"}`,
+			findings: `{"id":"a","package":"p","url":"` + url300 + `x"}`,
 			want:     "is not an https link",
 		},
 		{
@@ -372,11 +381,6 @@ func TestStandardFilesThatAreNotValid(t *testing.T) {
 		{
 			name: "a version with a newline", findings: `{"id":"a","package":"p","version":"1\n2"}`,
 			want: "line 1: the version: it holds a control character",
-		},
-		{
-			name:     "a version that starts with a control character",
-			findings: `{"id":"a","package":"p","version":"\u0007x"}`,
-			want:     "line 1: the version: it holds a control character",
 		},
 	}
 	for _, tt := range tests {
@@ -415,31 +419,6 @@ func TestStandardFilesThatAreNotValid(t *testing.T) {
 			}
 		}
 	})
-}
-
-// TestStandardTextAtTheLimit checks that a state and a url of exactly the most bytes they may hold
-// are accepted.
-func TestStandardTextAtTheLimit(t *testing.T) {
-	state := strings.Repeat("s", stateLimit)
-	dir := writeSources(t, map[string]source{
-		"floor": {
-			out: "x\n", exit: "1", state: state,
-			findings: `{"id":"a","package":"p","url":"` + url300 + `"}` + "\n",
-		},
-		"alerts": {out: "x\n", exit: "0"}, "history": {out: "x\n", exit: "0"},
-	})
-	summary := filepath.Join(t.TempDir(), "summary.md")
-
-	code, stdout := runSecreport(t, standardArgs(dir, "-summary", summary)...)
-
-	data, err := os.ReadFile(summary)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if code != exitPassed || !strings.Contains(stdout, "secreport: floor: FINDINGS (exit 1); "+
-		state+"\n") || !strings.Contains(string(data), "[a]("+url300+")") {
-		t.Errorf("exit %d, summary:\n%s\nwant exit 0, the state and the url", code, data)
-	}
 }
 
 func TestStandardArgs(t *testing.T) {

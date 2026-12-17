@@ -76,7 +76,7 @@ func RegisterEnvironment(l *Ledger, api *API, project, key string, id func() str
 			case reply.Status == http.StatusOK || reply.Status == http.StatusNoContent:
 				return nil
 			case reply.Status != http.StatusNotFound:
-				return statusError(r, reply)
+				return api.statusError(r, reply)
 			}
 		}
 		return api.Remover(byKey)(ctx)
@@ -99,7 +99,7 @@ func RegisterEnvironment(l *Ledger, api *API, project, key string, id func() str
 						found = r.String()
 						return false, nil
 					case reply.Status != http.StatusNotFound:
-						return false, statusError(r, reply)
+						return false, api.statusError(r, reply)
 					}
 				}
 				return true, nil

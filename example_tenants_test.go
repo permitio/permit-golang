@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"time"
 
 	"github.com/permitio/permit-golang/v2"
 	"github.com/permitio/permit-golang/v2/models"
@@ -54,43 +53,6 @@ func ExampleTenantsService() {
 	// tenant-a - Tenant A - gold
 	// tenants: 11
 	// seats: 9007199254740993
-}
-
-// Create a tenant through the PDP container, which holds its answer until the tenant reaches its
-// policy, for at most 10 seconds, and fails the create when the time runs out. Only the create of
-// a tenant waits: a delete through the same copy is an error that matches ErrInvalidConfig, and
-// sends nothing.
-func ExampleTenantsService_WaitForSync() {
-	client, err := permit.New(
-		permit.WithAPIKey(exampleAPIKey),
-		permit.WithAPIURL(exampleAPIURL),
-		permit.WithPDPURL(examplePDPURL),
-		permit.WithFactsViaPDP(),
-	)
-	if err != nil {
-		fmt.Println(err)
-		return
-	}
-	defer client.Close()
-
-	ctx := context.Background()
-	tenants := client.Tenants.WaitForSync(10*time.Second,
-		permit.WithSyncPolicy(permit.SyncPolicyFail))
-	tenant, err := tenants.Create(ctx, models.TenantCreate{
-		Key: "tenant-c", Name: "Tenant C", Attributes: models.Attributes{"tier": "silver"},
-	})
-	if err != nil {
-		fmt.Println(err)
-		return
-	}
-	fmt.Println(tenant.Key, tenant.ID)
-
-	if err := tenants.Delete(ctx, "tenant-c"); errors.Is(err, permit.ErrInvalidConfig) {
-		fmt.Println("a delete does not wait for sync")
-	}
-	// Output:
-	// tenant-c 00000000-0000-4000-8000-000000000023
-	// a delete does not wait for sync
 }
 
 // List the users of the tenant tenant-a, add the user erin to it without a role, and remove erin

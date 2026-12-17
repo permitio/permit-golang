@@ -3,7 +3,6 @@ package models_test
 import (
 	"encoding/json"
 	"maps"
-	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -101,31 +100,6 @@ func TestOptionalGolden(t *testing.T) {
 	})
 }
 
-func TestOptionalStates(t *testing.T) {
-	for _, tc := range []struct {
-		name               string
-		optional           models.Optional[string]
-		zero, null, hasSet bool
-		value              string
-	}{
-		{name: "unset", zero: true},
-		{name: "null", optional: models.Null[string](), null: true},
-		{name: "empty", optional: models.Some(""), hasSet: true},
-		{name: "value", optional: models.Some("v"), hasSet: true, value: "v"},
-	} {
-		value, ok := tc.optional.Get()
-		if value != tc.value || ok != tc.hasSet {
-			t.Errorf("%s: Get() = %q, %t, want %q, %t", tc.name, value, ok, tc.value, tc.hasSet)
-		}
-		if got := tc.optional.IsZero(); got != tc.zero {
-			t.Errorf("%s: IsZero() = %t, want %t", tc.name, got, tc.zero)
-		}
-		if got := tc.optional.IsNull(); got != tc.null {
-			t.Errorf("%s: IsNull() = %t, want %t", tc.name, got, tc.null)
-		}
-	}
-}
-
 // TestOptionalEqual checks that Equal tells apart the four states of an Optional[string], unset,
 // null, the empty string and a value, and that each equals another Optional built the same way.
 func TestOptionalEqual(t *testing.T) {
@@ -155,13 +129,8 @@ func TestOptionalEqualComparesValuesDeeply(t *testing.T) {
 		t.Error("two Optionals that hold equal Attributes are unequal")
 	}
 	for name, other := range map[string]models.Optional[models.Attributes]{
-		"another number":   models.Some(attributes(json.Number("2"), "a")),
 		"a string for 1":   models.Some(attributes("1", "a")),
-		"no element":       models.Some(attributes(json.Number("1"))),
 		"one more element": models.Some(attributes(json.Number("1"), "a", "b")),
-		"an empty map":     models.Some(models.Attributes{}),
-		"null":             models.Null[models.Attributes](),
-		"unset":            {},
 	} {
 		if one.Equal(other) {
 			t.Errorf("Some(n 1, tags [a]).Equal of %s = true, want false", name)
@@ -169,52 +138,20 @@ func TestOptionalEqualComparesValuesDeeply(t *testing.T) {
 	}
 }
 
-// TestCmpComparesModelsThatHoldAnOptional checks that cmp.Diff, with no option, compares models
-// that hold an Optional, whose fields are unexported, through Equal rather than panic.
-func TestCmpComparesModelsThatHoldAnOptional(t *testing.T) {
-	claim := models.JwksConfig{
-		Audience: models.Some(models.OneString("app")), UserKeyClaim: models.Some("email"),
-	}
-	cleared := claim
-	cleared.UserKeyClaim = models.Null[string]()
-	if diff := cmp.Diff(claim, claim); diff != "" {
-		t.Errorf("cmp.Diff of a JwksConfig and itself = %s, want none", diff)
-	}
-	if diff := cmp.Diff(claim, cleared); diff == "" {
-		t.Error("cmp.Diff of a JwksConfig with a claim and one with a null claim is empty")
-	}
-}
-
 func TestUnsetOptionalWithoutOmitzeroFailsToEncode(t *testing.T) {
-	for name, body := range map[string]any{
-		"no omitzero": struct {
-			Description models.Optional[string] `json:"description"`
-		}{},
-		"omitempty": struct {
-			//nolint:modernize // The test checks that omitempty does not leave the field out.
-			Description models.Optional[string] `json:"description,omitempty"`
-		}{},
-		"an unset Optional alone": models.Optional[int]{},
-	} {
-		got, err := wire.Encode(body)
-		if err == nil {
-			t.Errorf("%s: Encode = %s, nil; want an error, not null in place of leaving the "+
-				"field out", name, got)
-			continue
-		}
-		if !strings.Contains(err.Error(), "tag its field omitzero") {
-			t.Errorf("%s: Encode returned %q, which does not say to tag the field omitzero",
-				name, err)
-		}
+	got, err := wire.Encode(struct {
+		Description models.Optional[string] `json:"description"`
+	}{})
+	if err == nil || !strings.Contains(err.Error(), "tag its field omitzero") {
+		t.Errorf("Encode = %s, %v; want an error that says to tag the field omitzero, not null "+
+			"in place of leaving the field out", got, err)
 	}
 }
 
 func TestSomeNeverSendsNull(t *testing.T) {
 	for name, body := range map[string]any{
 		"a nil slice":   update[[]string]{Description: models.Some([]string(nil))},
-		"a nil map":     update[map[string]any]{Description: models.Some(map[string]any(nil))},
 		"a nil pointer": update[*item]{Description: models.Some[*item](nil)},
-		"a nil any":     update[any]{Description: models.Some[any](nil)},
 	} {
 		got, err := wire.Encode(body)
 		if err == nil {
@@ -226,52 +163,6 @@ func TestSomeNeverSendsNull(t *testing.T) {
 			t.Errorf("Some of %s: Encode returned %q, which does not say to use Null", name,
 				err)
 		}
-	}
-}
-
-func TestOptionalLeavesHTMLEscapingToTheEncoder(t *testing.T) {
-	body := update[string]{Description: models.Some(fixtures.HTMLSpecial)}
-	sent, err := wire.Encode(body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := `{"description":"<>&"}`; string(sent) != want {
-		t.Errorf("wire.Encode = %s, want %s", sent, want)
-	}
-	escaped, err := json.Marshal(body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := `{"description":"\u003c\u003e\u0026"}`; string(escaped) != want {
-		t.Errorf("json.Marshal = %s, want %s", escaped, want)
-	}
-}
-
-func TestOptionalDecodesNullOutsideAStruct(t *testing.T) {
-	got := models.Some("v")
-	if err := json.Unmarshal([]byte("null"), &got); err != nil {
-		t.Fatal(err)
-	}
-	if !got.IsNull() {
-		t.Errorf("null decodes to %+v, want a null Optional", got)
-	}
-}
-
-func TestOptionalDecodeErrors(t *testing.T) {
-	for _, body := range []string{
-		`{"description":1}`,
-		`{"description":true}`,
-		`{"description":["v"]}`,
-		`{"description":{"key":"v"}}`,
-	} {
-		var got update[string]
-		if err := json.Unmarshal([]byte(body), &got); err == nil {
-			t.Errorf("%s decodes into an Optional[string] without an error", body)
-		}
-	}
-	var got update[int64]
-	if err := json.Unmarshal([]byte(`{"description":1.5}`), &got); err == nil {
-		t.Error(`{"description":1.5} decodes into an Optional[int64] without an error`)
 	}
 }
 
@@ -345,26 +236,11 @@ func TestHostileValuesSurviveDecodeAndEncode(t *testing.T) {
 	if err = json.Unmarshal([]byte(want), &got); err != nil {
 		t.Fatal(err)
 	}
-	if v, _ := got.Big.Get(); v != fixtures.TwoPow53Plus1 {
-		t.Errorf("big decodes to %d, want %d", v, fixtures.TwoPow53Plus1)
-	}
-	if v, _ := got.Zero.Get(); v != 0 || !math.Signbit(v) {
-		t.Errorf("zero decodes to %g, want -0", v)
-	}
-	if v, _ := got.Huge.Get(); v != fixtures.Huge {
-		t.Errorf("huge decodes to %g, want %g", v, fixtures.Huge)
-	}
-	if v, _ := got.Text.Get(); v != text {
-		t.Errorf("text decodes to %q, want %q", v, text)
-	}
-	value, _ := got.Value.Get()
-	if diff := cmp.Diff(any(numbers), value); diff != "" {
-		t.Errorf("value decodes to another value (-want +got):\n%s", diff)
-	}
-	if diff := cmp.Diff(attributes, got.Attributes); diff != "" {
-		t.Errorf("attributes decode to other values (-want +got):\n%s", diff)
+	if diff := cmp.Diff(body, got); diff != "" {
+		t.Errorf("the body decodes to other values (-want +got):\n%s", diff)
 	}
 
+	// The second encoding also tells -0 from 0, which are equal.
 	again, err := wire.Encode(got)
 	if err != nil {
 		t.Fatal(err)

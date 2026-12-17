@@ -2,745 +2,360 @@ package scripts
 
 import (
 	"maps"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 )
 
-// stopCommandsPattern matches a stop-commands line and the line that resumes the commands, and
-// captures the token of each.
-var stopCommandsPattern = regexp.MustCompile(
-	`(?s)::stop-commands::([0-9a-f]{32})\n(.*?)::([0-9a-f]{32})::\n`)
+// aggregateJobs are the jobs of the aggregate tests, one of each kind that ci.yml has: a job of
+// the first stage, a job of pull requests only, the pinned and an advisory end-to-end job, and a
+// check that waits for the first stage.
+var aggregateJobs = []string{"prek", "dco", "e2e", "e2e-latest", "test"}
 
-// assertWrapped checks that output stops workflow commands with a random-looking token and
-// resumes them with the same token, and that one of its stopped parts contains inside.
-func assertWrapped(t *testing.T, output, inside string) {
+// aggregateNeeds returns toJSON(needs) with the results of aggregateJobs, separated by commas.
+func aggregateNeeds(results string) string {
+	var jobs []string
+	for i, result := range strings.Split(results, ",") {
+		jobs = append(jobs, `"`+aggregateJobs[i]+`": {"result": "`+result+`", "outputs": {}}`)
+	}
+	return "{" + strings.Join(jobs, ", ") + "}"
+}
+
+// runAggregate runs ci-aggregate.sh as a pull request from a branch of the repository, on which
+// every job succeeded, with the lists of ci.yml and vars replacing or adding to that.
+func runAggregate(t *testing.T, vars map[string]string, args ...string) scriptResult {
 	t.Helper()
-	blocks := stopCommandsPattern.FindAllStringSubmatch(output, -1)
-	if blocks == nil {
-		t.Errorf("output has no ::stop-commands::<token> ... ::<token>:: block:\n%s", output)
-		return
-	}
-	found := false
-	for _, m := range blocks {
-		if m[1] != m[3] {
-			t.Errorf("stop-commands token %s is resumed with %s", m[1], m[3])
-		}
-		found = found || strings.Contains(m[2], inside)
-	}
-	if !found {
-		t.Errorf("no stopped part contains %q:\n%s", inside, output)
+	root := t.TempDir()
+	linkScripts(t, root, "ci-aggregate.sh")
+	return runLinked(t, root, environ(map[string]string{
+		"EVENT": "pull_request", "INPUT_MODE": "", "EXPECTED_JOBS": "5",
+		"HEAD_REPOSITORY": "owner/sdk", "REPOSITORY": "owner/sdk", "ACTOR": "dev",
+		"NEEDS":            aggregateNeeds("success,success,success,success,success"),
+		"FIRST_STAGE_JOBS": "prek", "PULL_REQUEST_JOBS": "dco",
+		"E2E_JOBS": "e2e e2e-latest", "ADVISORY_JOBS": "e2e-latest",
+	}, vars), "ci-aggregate.sh", args...)
+}
+
+// TestCIAggregate checks which jobs each run selects, by a run that skipped every job: the jobs
+// that its mode selects fail CI, those that wait for the first stage named apart from it, and
+// each other one gets a notice.
+func TestCIAggregate(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, event, input string
+		mode, selected     string
+	}{
+		{
+			name: "a pull request", event: "pull_request",
+			mode: "pull_request", selected: "prek dco e2e e2e-latest test",
+		},
+		{name: "a push", event: "push", mode: "push", selected: "prek e2e e2e-latest test"},
+		{
+			name: "a manual run", event: "workflow_dispatch", mode: "manual",
+			selected: "prek e2e e2e-latest test",
+		},
+		{
+			name:  "a release, which calls CI with the event of its caller",
+			event: "workflow_dispatch", input: "release", mode: "release",
+			selected: "prek e2e e2e-latest test",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			run := runAggregate(t, map[string]string{
+				"EVENT": tt.event, "INPUT_MODE": tt.input,
+				"NEEDS": aggregateNeeds("skipped,skipped,skipped,skipped,skipped"),
+			})
+
+			run.check(t, 1)
+			_, after := splitStopped(t, run.stdout)
+			var notices strings.Builder
+			var selected []string
+			for _, job := range aggregateJobs {
+				if strings.Contains(" "+tt.selected+" ", " "+job+" ") {
+					selected = append(selected, job)
+				} else {
+					notices.WriteString("::notice title=CI::" + job + " was not selected in mode " +
+						tt.mode + "\n")
+				}
+			}
+			problems := selected[0] + " skipped, although mode " + tt.mode + " selects it; jobs " +
+				"that did not run, as they wait for the first stage: " +
+				strings.Join(selected[1:], ", ")
+			want := "ci-aggregate: mode " + tt.mode + ": 5 job results\n" + notices.String() +
+				"::error title=CI::Jobs that did not succeed in mode " + tt.mode + ": " +
+				problems + "\n"
+			if after != want {
+				t.Errorf("printed:\n%s\nwant:\n%s", after, want)
+			}
+		})
 	}
 }
 
-func TestCIAggregate(t *testing.T) {
+// TestCIAggregateResults checks what the result of each job makes of a push: only an advisory job
+// may fail or be cancelled.
+func TestCIAggregateResults(t *testing.T) {
 	t.Parallel()
-	const (
-		securityCron = "23 4 * * 1,4"
-		weeklyCron   = "41 6 * * 1"
-	)
-	// needs returns toJSON(needs) for the results of the four jobs ci.yml needs, as
-	// "prek test crossbuild prek-upstream".
-	needs := func(prek, test, crossbuild, upstream string) string {
-		return `{"prek": {"result": "` + prek + `", "outputs": {}}, "test": {"result": "` + test +
-			`", "outputs": {}}, "crossbuild": {"result": "` + crossbuild +
-			`", "outputs": {}}, "prek-upstream": {"result": "` + upstream + `", "outputs": {}}}`
-	}
-	allPassed := needs("success", "success", "success", "skipped")
-	weeklyPassed := needs("skipped", "skipped", "skipped", "success")
-	noneRan := needs("skipped", "skipped", "skipped", "skipped")
-	type testCase struct {
+	const failed = "::error title=CI::Jobs that did not succeed in mode push: "
+	for _, tt := range []struct {
 		name string
-		// env replaces or adds to the variables the CI job sets: EVENT pull_request, NEEDS
-		// allPassed, EXPECTED_JOBS 4 and SCHEDULED_JOBS prek-upstream:weekly.
-		env        map[string]string
-		args       []string
-		wantExit   int
-		wantStdout []string
-	}
-	tests := []testCase{
+		// needs are the results of aggregateJobs, of which dco is not selected.
+		needs string
+		exit  int
+		want  []string
+	}{
 		{
-			name: "a pull request", wantExit: 0,
-			wantStdout: []string{
-				"ci-aggregate: mode pull_request: 4 job results\n",
-				"::notice title=CI::prek-upstream was not selected in mode pull_request\n",
-				"ci-aggregate: every job that mode pull_request selects succeeded\n",
-			},
+			name:  "every selected job succeeded",
+			needs: "success,skipped,success,success,success",
+			want:  []string{"ci-aggregate: every job that mode push selects succeeded\n"},
 		},
 		{
-			name: "a push", env: map[string]string{"EVENT": "push"}, wantExit: 0,
-			wantStdout: []string{"ci-aggregate: every job that mode push selects succeeded\n"},
+			name: "a failed and a cancelled job", exit: 1,
+			needs: "success,skipped,cancelled,success,failure",
+			want:  []string{failed + "e2e cancelled, test failure\n"},
 		},
 		{
-			name: "a run in mode pr",
-			env:  map[string]string{"EVENT": "workflow_dispatch", "INPUT_MODE": "pr"}, wantExit: 0,
-			wantStdout: []string{"ci-aggregate: every job that mode pr selects succeeded\n"},
+			name: "a first stage that failed, so that no other job ran", exit: 1,
+			needs: "failure,skipped,skipped,skipped,skipped",
+			want: []string{failed + "prek failure; jobs that did not run, as they wait for the " +
+				"first stage: e2e, e2e-latest, test\n"},
 		},
 		{
-			name: "a release, which calls CI with the caller's push event",
-			env:  map[string]string{"EVENT": "push", "INPUT_MODE": "release"}, wantExit: 0,
-			wantStdout: []string{"ci-aggregate: every job that mode release selects succeeded\n"},
+			name: "a first stage that was cancelled, and a job that a newer run cancelled", exit: 1,
+			needs: "cancelled,skipped,cancelled,skipped,skipped",
+			want: []string{failed + "prek cancelled, e2e cancelled; jobs that did not run, as " +
+				"they wait for the first stage: e2e-latest, test\n"},
 		},
 		{
-			name: "the weekly cron",
-			env: map[string]string{
-				"EVENT": "schedule", "SCHEDULE": weeklyCron, "NEEDS": weeklyPassed,
-			},
-			wantExit: 0,
-			wantStdout: []string{
-				"ci-aggregate: mode weekly: 4 job results\n",
-				"::notice title=CI::prek was not selected in mode weekly\n",
-				"ci-aggregate: every job that mode weekly selects succeeded\n",
-			},
+			name: "a job that did not run after a first stage that passed", exit: 1,
+			needs: "success,skipped,success,success,skipped",
+			want:  []string{failed + "test skipped, although mode push selects it\n"},
 		},
 		{
-			name: "mode weekly",
-			env: map[string]string{
-				"EVENT": "workflow_dispatch", "INPUT_MODE": "weekly", "NEEDS": weeklyPassed,
-			},
-			wantExit:   0,
-			wantStdout: []string{"ci-aggregate: every job that mode weekly selects succeeded\n"},
-		},
-		{
-			name: "the security cron, which selects none of these jobs",
-			env: map[string]string{
-				"EVENT": "schedule", "SCHEDULE": securityCron, "NEEDS": noneRan,
-			},
-			wantExit: 0,
-			wantStdout: []string{
-				"::notice title=CI::prek-upstream was not selected in mode security\n",
-				"ci-aggregate: every job that mode security selects succeeded\n",
-			},
-		},
-		{
-			name: "mode security",
-			env: map[string]string{
-				"EVENT": "workflow_dispatch", "INPUT_MODE": "security", "NEEDS": noneRan,
-			},
-			wantExit: 0,
-			wantStdout: []string{
-				"::notice title=CI::prek was not selected in mode security\n",
-				"ci-aggregate: every job that mode security selects succeeded\n",
-			},
-		},
-		{
-			name: "mode e2e",
-			env: map[string]string{
-				"EVENT": "workflow_dispatch", "INPUT_MODE": "e2e", "NEEDS": noneRan,
-			},
-			wantExit:   0,
-			wantStdout: []string{"ci-aggregate: every job that mode e2e selects succeeded\n"},
-		},
-		{
-			name:     "a failed job",
-			env:      map[string]string{"NEEDS": needs("success", "failure", "success", "skipped")},
-			wantExit: 1,
-			wantStdout: []string{
-				"::error title=CI::Jobs that did not succeed in mode pull_request: test failure\n",
-			},
-		},
-		{
-			name: "a cancelled job",
-			env: map[string]string{
-				"NEEDS": needs("success", "success", "cancelled", "skipped"),
-			},
-			wantExit: 1,
-			wantStdout: []string{
-				"::error title=CI::Jobs that did not succeed in mode pull_request: " +
-					"crossbuild cancelled\n",
-			},
-		},
-		{
-			name:     "a pull request check skipped on a pull request",
-			env:      map[string]string{"NEEDS": needs("skipped", "success", "success", "skipped")},
-			wantExit: 1,
-			wantStdout: []string{
-				"::error title=CI::Jobs that did not succeed in mode pull_request: prek skipped, " +
-					"although mode pull_request selects it\n",
-			},
-		},
-		{
-			name: "a pull request check skipped on a push",
-			env: map[string]string{
-				"EVENT": "push", "NEEDS": needs("success", "skipped", "success", "skipped"),
-			},
-			wantExit: 1,
-			wantStdout: []string{
-				"::error title=CI::Jobs that did not succeed in mode push: test skipped, " +
-					"although mode push selects it\n",
-			},
-		},
-		{
-			name: "a pull request check skipped in mode pr",
-			env: map[string]string{
-				"EVENT": "workflow_dispatch", "INPUT_MODE": "pr",
-				"NEEDS": needs("success", "success", "skipped", "skipped"),
-			},
-			wantExit:   1,
-			wantStdout: []string{"crossbuild skipped, although mode pr selects it"},
-		},
-		{
-			name: "a pull request check skipped in a release",
-			env: map[string]string{
-				"EVENT": "push", "INPUT_MODE": "release",
-				"NEEDS": needs("success", "skipped", "success", "skipped"),
-			},
-			wantExit: 1,
-			wantStdout: []string{
-				"test skipped, although mode release selects it",
-			},
-		},
-		{
-			name: "a scheduled job skipped on its cron",
-			env: map[string]string{
-				"EVENT": "schedule", "SCHEDULE": weeklyCron, "NEEDS": noneRan,
-			},
-			wantExit: 1,
-			wantStdout: []string{
-				"prek-upstream skipped, although mode weekly selects it",
-			},
-		},
-		{
-			name: "a scheduled job that failed",
-			env: map[string]string{
-				"EVENT": "workflow_dispatch", "INPUT_MODE": "weekly",
-				"NEEDS": needs("skipped", "skipped", "skipped", "failure"),
-			},
-			wantExit:   1,
-			wantStdout: []string{"in mode weekly: prek-upstream failure\n"},
-		},
-		{
-			name: "a failed advisory job",
-			env: map[string]string{
-				"ADVISORY_JOBS": "crossbuild",
-				"NEEDS":         needs("success", "success", "failure", "skipped"),
-			},
-			wantExit: 0,
-			wantStdout: []string{
-				"::warning title=CI::crossbuild failure; it is advisory, so CI does not fail\n",
-				"ci-aggregate: every job that mode pull_request selects succeeded\n",
-			},
-		},
-		{
-			name: "an advisory scheduled job that failed on a push",
-			env: map[string]string{
-				"EVENT": "push", "ADVISORY_JOBS": "prek-upstream",
-				"NEEDS": needs("success", "success", "success", "failure"),
-			},
-			wantExit: 0,
-			wantStdout: []string{
-				"::warning title=CI::prek-upstream failure; it is advisory, so CI does not fail\n",
+			name:  "a failed advisory job",
+			needs: "success,skipped,success,failure,success",
+			want: []string{
+				"::warning title=CI::e2e-latest failure; it is advisory, so CI does not fail\n",
 				"ci-aggregate: every job that mode push selects succeeded\n",
 			},
 		},
 		{
-			name: "an advisory job skipped in a run that selects it",
-			env: map[string]string{
-				"ADVISORY_JOBS": "crossbuild",
-				"NEEDS":         needs("success", "success", "skipped", "skipped"),
+			name:  "a cancelled advisory job",
+			needs: "success,skipped,success,cancelled,success",
+			want:  []string{"::warning title=CI::e2e-latest cancelled; it is advisory"},
+		},
+		{
+			name: "a failed job that the push does not select", exit: 1,
+			needs: "success,failure,success,success,success",
+			want:  []string{failed + "dco failure\n"},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			run := runAggregate(t, map[string]string{
+				"EVENT": "push", "NEEDS": aggregateNeeds(tt.needs),
+			})
+
+			run.check(t, tt.exit, tt.want...)
+			stopped, _ := splitStopped(t, run.stdout)
+			results := strings.Split(tt.needs, ",")
+			for i, job := range aggregateJobs {
+				if !strings.Contains("\n"+stopped, "\n"+job+" "+results[i]+"\n") {
+					t.Errorf("the log lacks the result of %s:\n%s", job, stopped)
+				}
+			}
+		})
+	}
+	// A token that a result could guess would let it resume workflow commands.
+	t.Run("a new token in each run", func(t *testing.T) {
+		t.Parallel()
+		first, second := runAggregate(t, nil), runAggregate(t, nil)
+		if first.stdout == second.stdout {
+			t.Errorf("two runs stopped workflow commands with the same token:\n%s", first.stdout)
+		}
+	})
+}
+
+// TestCIAggregateNoKey checks that a pull request whose run gets no API key, so that GitHub skipped
+// the live tests, never passes, and that the error says why and what a maintainer does.
+func TestCIAggregateNoKey(t *testing.T) {
+	t.Parallel()
+	const (
+		skipped = "success,success,skipped,skipped,success"
+		fork    = "::error title=CI::The live tests did not run, as a pull request from a fork " +
+			"gets no API key. A maintainer cherry-picks its commits onto a branch of this " +
+			"repository and opens a pull request from it.\n"
+		dependabot = "::error title=CI::The live tests did not run, as a run that Dependabot " +
+			"starts gets no API key. A maintainer reviews the update and pushes a commit to its " +
+			"branch, an empty one will do: the run of that push gets the key.\n"
+		failed = "::error title=CI::Jobs that did not succeed in mode pull_request: "
+	)
+	for _, tt := range []struct {
+		name string
+		vars map[string]string
+		exit int
+		// want is what the script prints after the results.
+		want string
+	}{
+		{
+			name: "a pull request from a fork", exit: 1,
+			vars: map[string]string{"HEAD_REPOSITORY": "fork/sdk"}, want: fork,
+		},
+		{
+			name: "a pull request from a fork that was deleted", exit: 1,
+			vars: map[string]string{"HEAD_REPOSITORY": ""}, want: fork,
+		},
+		{
+			name: "a run that Dependabot started", exit: 1,
+			vars: map[string]string{"ACTOR": "dependabot[bot]"}, want: dependabot,
+		},
+		{
+			name: "a fork whose tests failed too", exit: 1,
+			vars: map[string]string{
+				"HEAD_REPOSITORY": "fork/sdk",
+				"NEEDS":           aggregateNeeds("success,success,skipped,skipped,failure"),
 			},
-			wantExit:   1,
-			wantStdout: []string{"crossbuild skipped, although mode pull_request selects it"},
+			want: failed + "test failure\n" + fork,
 		},
 		{
-			name: "a pull request only job skipped on a push",
-			env: map[string]string{
-				"EVENT": "push", "PULL_REQUEST_JOBS": "crossbuild",
-				"NEEDS": needs("success", "success", "skipped", "skipped"),
+			name: "a fork whose first stage failed", exit: 1,
+			vars: map[string]string{
+				"HEAD_REPOSITORY": "fork/sdk",
+				"NEEDS":           aggregateNeeds("failure,skipped,skipped,skipped,skipped"),
 			},
-			wantExit: 0,
-			wantStdout: []string{
-				"::notice title=CI::crossbuild was not selected in mode push\n",
+			want: failed + "prek failure; jobs that did not run, as they wait for the first " +
+				"stage: dco, test\n" + fork,
+		},
+		{
+			name: "a branch of the repository, whose run gets the key", exit: 1,
+			want: failed + "e2e skipped, although mode pull_request selects it, e2e-latest " +
+				"skipped, although mode pull_request selects it\n",
+		},
+		{
+			name: "a push, whose run gets the key", exit: 1,
+			vars: map[string]string{
+				"EVENT": "push", "HEAD_REPOSITORY": "", "ACTOR": "dependabot[bot]",
+				"NEEDS": aggregateNeeds("success,success,skipped,success,success"),
 			},
+			want: "::error title=CI::Jobs that did not succeed in mode push: e2e skipped, " +
+				"although mode push selects it\n",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			vars := map[string]string{"NEEDS": aggregateNeeds(skipped)}
+			maps.Copy(vars, tt.vars)
+
+			run := runAggregate(t, vars)
+
+			run.check(t, tt.exit)
+			_, after := splitStopped(t, run.stdout)
+			if _, errors, _ := strings.Cut(after, " job results\n"); errors != tt.want {
+				t.Errorf("printed:\n%s\nwant:\n%s", errors, tt.want)
+			}
+		})
+	}
+}
+
+// TestCIAggregateDidNotRun checks that a run that could not check every job fails with exit 2.
+func TestCIAggregateDidNotRun(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name string
+		vars map[string]string
+		args []string
+		want string
+	}{
+		{
+			name: "a job that EXPECTED_JOBS does not count",
+			vars: map[string]string{"EXPECTED_JOBS": "4"},
+			want: "5 job results, but EXPECTED_JOBS is 4; CI did not check every job\n",
 		},
 		{
-			name: "a pull request only job skipped on a pull request",
-			env: map[string]string{
-				"PULL_REQUEST_JOBS": "crossbuild",
-				"NEEDS":             needs("success", "success", "skipped", "skipped"),
+			name: "EXPECTED_JOBS that is not a number",
+			vars: map[string]string{"EXPECTED_JOBS": "six"},
+			want: `EXPECTED_JOBS "six" is not a positive number`,
+		},
+		{
+			name: "NEEDS that is not JSON", vars: map[string]string{"NEEDS": "{prek: success"},
+			want: "NEEDS is not a JSON object of job results\n",
+		},
+		{
+			name: "NEEDS that is a JSON array", vars: map[string]string{"NEEDS": `["prek"]`},
+			want: "NEEDS is not a JSON object of job results\n",
+		},
+		{
+			name: "no NEEDS", vars: map[string]string{"NEEDS": ""},
+			want: "0 job results, but EXPECTED_JOBS is 5",
+		},
+		{
+			name: "a result that CI does not know",
+			vars: map[string]string{
+				"NEEDS": aggregateNeeds("neutral,success,success,success,success"),
 			},
-			wantExit:   1,
-			wantStdout: []string{"crossbuild skipped, although mode pull_request selects it"},
-		},
-		{
-			name: "E2E_JOBS with a job CI does not need",
-			env:  map[string]string{"E2E_JOBS": "e2e"}, wantExit: 2,
-			wantStdout: []string{"::error title=CI::E2E_JOBS names e2e, which CI does not need\n"},
-		},
-		{
-			name: "EXPECTED_JOBS off by one", env: map[string]string{"EXPECTED_JOBS": "5"},
-			wantExit: 2,
-			wantStdout: []string{
-				"::error title=CI::4 job results, but EXPECTED_JOBS is 5; CI did not check every " +
-					"job\n",
-			},
-		},
-		{
-			name: "EXPECTED_JOBS not a number", env: map[string]string{"EXPECTED_JOBS": "four"},
-			wantExit:   2,
-			wantStdout: []string{"EXPECTED_JOBS \"four\" is not a positive number"},
-		},
-		{
-			name: "NEEDS that is not JSON", env: map[string]string{"NEEDS": "{prek: success"},
-			wantExit:   2,
-			wantStdout: []string{"::error title=CI::NEEDS is not a JSON object of job results\n"},
-		},
-		{
-			name: "NEEDS that is a JSON array", env: map[string]string{"NEEDS": `["prek"]`},
-			wantExit:   2,
-			wantStdout: []string{"::error title=CI::NEEDS is not a JSON object of job results\n"},
-		},
-		{
-			name: "no NEEDS", env: map[string]string{"NEEDS": ""}, wantExit: 2,
-			wantStdout: []string{"0 job results, but EXPECTED_JOBS is 4"},
-		},
-		{
-			name: "a result CI does not know",
-			env: map[string]string{
-				"NEEDS": needs("success", "neutral", "success", "skipped"),
-			},
-			wantExit:   2,
-			wantStdout: []string{"job test has the result \"neutral\", which CI does not know"},
-		},
-		{
-			name:     "a mode CI does not know",
-			env:      map[string]string{"EVENT": "workflow_dispatch", "INPUT_MODE": "nightly"},
-			wantExit: 2,
-			wantStdout: []string{
-				"the mode \"nightly\" is not one of pr, release, e2e, security and weekly",
-			},
-		},
-		{
-			name: "a mode input that tries to issue a workflow command",
-			env: map[string]string{
-				"EVENT": "workflow_call", "INPUT_MODE": "pr\n::warning::injected",
-			},
-			wantExit: 2,
-			wantStdout: []string{
-				"::error title=CI::the mode input is not one of pr, release, e2e, security and " +
-					"weekly\n",
-			},
+			want: `job prek has the result "neutral", which CI does not know`,
 		},
 		{
 			name: "a job id with a space",
-			env: map[string]string{
-				"EXPECTED_JOBS": "1", "SCHEDULED_JOBS": "",
-				"NEEDS": `{"a job": {"result": "success"}}`,
-			},
-			wantExit: 2,
-			wantStdout: []string{
-				"NEEDS has a job id with characters other than letters, digits, - and _",
-			},
+			vars: map[string]string{"NEEDS": `{"a job": {"result": "success"}}`},
+			want: "NEEDS has a job id with characters other than letters, digits, - and _",
 		},
 		{
-			name: "an event without a mode",
-			env:  map[string]string{"EVENT": "workflow_dispatch"}, wantExit: 2,
-			wantStdout: []string{
-				"CI does not run on the event \"workflow_dispatch\" without a mode",
-			},
+			name: "a mode that CI does not know", vars: map[string]string{"INPUT_MODE": "nightly"},
+			want: `the mode "nightly" is not release, the one mode that a call passes`,
 		},
 		{
-			name: "a cron that no <MODE>_CRON declares",
-			env:  map[string]string{"EVENT": "schedule", "SCHEDULE": "0 0 * * *"}, wantExit: 2,
-			wantStdout: []string{"the cron \"0 0 * * *\" is not the value of any <MODE>_CRON"},
+			name: "a mode that tries to issue a workflow command",
+			vars: map[string]string{"INPUT_MODE": "release\n::warning::injected"},
+			want: "the mode input is not release, the one mode that a call passes\n",
 		},
 		{
-			name: "a cron for a mode CI does not know",
-			env: map[string]string{
-				"EVENT": "schedule", "SCHEDULE": "0 0 * * *", "NIGHTLY_CRON": "0 0 * * *",
-			},
-			wantExit:   2,
-			wantStdout: []string{"NIGHTLY_CRON names the mode nightly, which is not one of"},
+			name: "an event that CI does not run on", vars: map[string]string{"EVENT": "schedule"},
+			want: `CI does not run on the event "schedule"`,
 		},
 		{
-			name: "two crons with the same value",
-			env: map[string]string{
-				"EVENT": "schedule", "SCHEDULE": weeklyCron, "E2E_CRON": weeklyCron,
-			},
-			wantExit:   2,
-			wantStdout: []string{"two <MODE>_CRON variables are \"41 6 * * 1\""},
+			name: "a pull request without the name of the repository",
+			vars: map[string]string{"HEAD_REPOSITORY": "", "REPOSITORY": ""},
+			want: "REPOSITORY is not set, so whether the run gets the API key is not known\n",
 		},
 		{
-			name: "ADVISORY_JOBS with a job CI does not need",
-			env:  map[string]string{"ADVISORY_JOBS": "e2e"}, wantExit: 2,
-			wantStdout: []string{"ADVISORY_JOBS names e2e, which CI does not need"},
+			name: "FIRST_STAGE_JOBS with a job that CI does not need",
+			vars: map[string]string{"FIRST_STAGE_JOBS": "lint"},
+			want: "FIRST_STAGE_JOBS names lint, which CI does not need\n",
 		},
 		{
-			name: "PULL_REQUEST_JOBS with a job CI does not need",
-			env:  map[string]string{"PULL_REQUEST_JOBS": "lint"}, wantExit: 2,
-			wantStdout: []string{"::error title=CI::PULL_REQUEST_JOBS names lint, which CI does " +
-				"not need\n"},
+			name: "PULL_REQUEST_JOBS with a job that CI does not need",
+			vars: map[string]string{"PULL_REQUEST_JOBS": "lint"},
+			want: "PULL_REQUEST_JOBS names lint, which CI does not need\n",
 		},
 		{
-			name: "SCHEDULED_JOBS with a job CI does not need",
-			env:  map[string]string{"SCHEDULED_JOBS": "lint:weekly"}, wantExit: 2,
-			wantStdout: []string{"::error title=CI::SCHEDULED_JOBS names lint, which CI does " +
-				"not need\n"},
+			name: "E2E_JOBS with a job that CI does not need",
+			vars: map[string]string{"E2E_JOBS": "lint"},
+			want: "E2E_JOBS names lint, which CI does not need\n",
 		},
 		{
-			name: "a SCHEDULED_JOBS entry that is not job:mode",
-			env:  map[string]string{"SCHEDULED_JOBS": "prek-upstream"}, wantExit: 2,
-			wantStdout: []string{"SCHEDULED_JOBS entry \"prek-upstream\" is not job:<mode>"},
+			name: "ADVISORY_JOBS with a job that CI does not need",
+			vars: map[string]string{"ADVISORY_JOBS": "lint"},
+			want: "ADVISORY_JOBS names lint, which CI does not need\n",
 		},
 		{
-			name: "a SCHEDULED_JOBS entry for a mode that is not periodic",
-			env:  map[string]string{"SCHEDULED_JOBS": "prek-upstream:pr"}, wantExit: 2,
-			wantStdout: []string{
-				"SCHEDULED_JOBS entry \"prek-upstream:pr\" is not job:<mode>",
-			},
+			name: "arguments", args: []string{"x"},
+			want: "usage: ci-aggregate.sh (it takes no arguments)",
 		},
 		{
-			name: "arguments", args: []string{"x"}, wantExit: 2,
-			wantStdout: []string{"usage: ci-aggregate.sh (it takes no arguments)"},
+			name: "no jq", vars: map[string]string{"PATH": onlyTools(t, "bash")},
+			want: "jq is not installed",
 		},
-	}
-	for _, tt := range tests {
+	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			root := t.TempDir()
-			linkScripts(t, root, "ci-aggregate.sh")
-			vars := map[string]string{
-				"EVENT": "pull_request", "INPUT_MODE": "", "SCHEDULE": "", "NEEDS": allPassed,
-				"EXPECTED_JOBS": "4", "PULL_REQUEST_JOBS": "", "E2E_JOBS": "", "ADVISORY_JOBS": "",
-				"SCHEDULED_JOBS": "prek-upstream:weekly", "SECURITY_CRON": securityCron,
-				"WEEKLY_CRON": weeklyCron,
-			}
-			maps.Copy(vars, tt.env)
-			var env []string
-			for name, value := range vars {
-				env = append(env, name+"="+value)
-			}
 
-			result := runScript(t, root, env,
-				filepath.Join(root, ".github", "scripts", "ci-aggregate.sh"), tt.args...)
+			run := runAggregate(t, tt.vars, tt.args...)
 
-			if result.exit != tt.wantExit {
-				t.Errorf("exit = %d, want %d; stdout:\n%s\nstderr:\n%s", result.exit,
-					tt.wantExit, result.stdout, result.stderr)
-			}
-			for _, want := range tt.wantStdout {
-				if !strings.Contains(result.stdout, want) {
-					t.Errorf("stdout does not contain %q:\n%s", want, result.stdout)
-				}
-			}
-			if tt.wantExit != 2 {
-				assertWrapped(t, result.stdout, "prek ")
-			}
-			if strings.Contains(result.stdout, "injected") {
-				t.Errorf("stdout prints the mode input:\n%s", result.stdout)
-			}
-		})
-	}
-
-	t.Run("without jq", func(t *testing.T) {
-		t.Parallel()
-		root := t.TempDir()
-		linkScripts(t, root, "ci-aggregate.sh")
-		bin := t.TempDir()
-		for _, tool := range []string{"bash", "od", "tr"} {
-			path, err := exec.LookPath(tool)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Symlink(path, filepath.Join(bin, tool)); err != nil {
-				t.Fatal(err)
-			}
-		}
-		env := []string{
-			"PATH=" + bin, "EVENT=pull_request", "NEEDS=" + allPassed, "EXPECTED_JOBS=4",
-		}
-
-		result := runScript(t, root, env,
-			filepath.Join(root, ".github", "scripts", "ci-aggregate.sh"))
-
-		if result.exit != 2 || !strings.Contains(result.stdout, "jq is not installed") {
-			t.Errorf("exit = %d, want 2 with a message about jq; stdout:\n%s\nstderr:\n%s",
-				result.exit, result.stdout, result.stderr)
-		}
-	})
-
-	t.Run("a new token in each run", func(t *testing.T) {
-		t.Parallel()
-		root := t.TempDir()
-		linkScripts(t, root, "ci-aggregate.sh")
-		env := []string{
-			"EVENT=pull_request", "NEEDS=" + allPassed, "EXPECTED_JOBS=4",
-			"SCHEDULED_JOBS=prek-upstream:weekly",
-		}
-		script := filepath.Join(root, ".github", "scripts", "ci-aggregate.sh")
-		first := stopCommandsPattern.FindStringSubmatch(runScript(t, root, env, script).stdout)
-		second := stopCommandsPattern.FindStringSubmatch(runScript(t, root, env, script).stdout)
-		if first == nil || second == nil || first[1] == second[1] {
-			t.Errorf("want a different stop-commands token in each run, got %q and %q",
-				first, second)
-		}
-	})
-}
-
-// TestCIAggregateE2EJobs checks which runs select a job in E2E_JOBS, the end-to-end jobs: every
-// trigger of ci.yml, the pull request lane of e2e-pr.yml, which calls CI in the mode e2e on a
-// pull request, and a release. crossbuild stands in for the e2e job, and prek-upstream is the
-// weekly job.
-func TestCIAggregateE2EJobs(t *testing.T) {
-	t.Parallel()
-	needs := func(gate, e2e, weekly string) string {
-		return `{"prek": {"result": "` + gate + `"}, "test": {"result": "` + gate +
-			`"}, "crossbuild": {"result": "` + e2e + `"}, "prek-upstream": {"result": "` +
-			weekly + `"}}`
-	}
-	tests := []struct {
-		name, event, mode, schedule string
-		needs                       string
-		advisory                    string
-		wantExit                    int
-		want                        string
-	}{
-		{
-			name: "a pull request does not select it", event: "pull_request",
-			needs: needs("success", "skipped", "skipped"), wantExit: 0,
-			want: "::notice title=CI::crossbuild was not selected in mode pull_request\n",
-		},
-		{
-			name: "a push selects it", event: "push", needs: needs("success", "success", "skipped"),
-			wantExit: 0, want: "every job that mode push selects succeeded",
-		},
-		{
-			name: "a push that skipped it", event: "push",
-			needs: needs("success", "skipped", "skipped"), wantExit: 1,
-			want: "crossbuild skipped, although mode push selects it",
-		},
-		{
-			name: "a push on which it failed", event: "push",
-			needs: needs("success", "failure", "skipped"), wantExit: 1,
-			want: "Jobs that did not succeed in mode push: crossbuild failure",
-		},
-		{
-			name: "the mode pr does not select it", event: "workflow_dispatch", mode: "pr",
-			needs: needs("success", "skipped", "skipped"), wantExit: 0,
-			want: "crossbuild was not selected in mode pr",
-		},
-		{
-			name:  "the mode e2e selects it and no pull request check",
-			event: "workflow_dispatch", mode: "e2e", needs: needs("skipped", "success", "skipped"),
-			wantExit: 0, want: "prek was not selected in mode e2e",
-		},
-		{
-			name: "the mode e2e that skipped it", event: "workflow_dispatch", mode: "e2e",
-			needs: needs("skipped", "skipped", "skipped"), wantExit: 1,
-			want: "crossbuild skipped, although mode e2e selects it",
-		},
-		{
-			name: "the pull request lane, which calls CI in the mode e2e", event: "pull_request",
-			mode: "e2e", needs: needs("skipped", "success", "skipped"), wantExit: 0,
-			want: "every job that mode e2e selects succeeded",
-		},
-		{
-			name: "a release selects it", event: "workflow_dispatch", mode: "release",
-			needs: needs("success", "success", "skipped"), wantExit: 0,
-			want: "every job that mode release selects succeeded",
-		},
-		{
-			name: "a release that skipped it", event: "workflow_dispatch", mode: "release",
-			needs: needs("success", "skipped", "skipped"), wantExit: 1,
-			want: "crossbuild skipped, although mode release selects it",
-		},
-		{
-			name: "the weekly cron does not select it", event: "schedule", schedule: "41 6 * * 1",
-			needs: needs("skipped", "skipped", "success"), wantExit: 0,
-			want: "crossbuild was not selected in mode weekly",
-		},
-		{
-			name: "a manual run in the mode weekly does not select it", event: "workflow_dispatch",
-			mode: "weekly", needs: needs("skipped", "skipped", "success"), wantExit: 0,
-			want: "crossbuild was not selected in mode weekly",
-		},
-		{
-			name: "the security cron does not select it", event: "schedule",
-			schedule: "23 4 * * 1,4", needs: needs("skipped", "skipped", "skipped"), wantExit: 0,
-			want: "crossbuild was not selected in mode security",
-		},
-		{
-			name: "the mode security does not select it", event: "workflow_dispatch",
-			mode: "security", needs: needs("skipped", "skipped", "skipped"), wantExit: 0,
-			want: "crossbuild was not selected in mode security",
-		},
-		{
-			name: "an advisory e2e job that failed on a push", event: "push",
-			needs: needs("success", "failure", "skipped"), advisory: "crossbuild", wantExit: 0,
-			want: "::warning title=CI::crossbuild failure; it is advisory, so CI does not fail\n",
-		},
-		{
-			name: "an advisory e2e job skipped on a push", event: "push",
-			needs: needs("success", "skipped", "skipped"), advisory: "crossbuild", wantExit: 1,
-			want: "crossbuild skipped, although mode push selects it",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			root := t.TempDir()
-			linkScripts(t, root, "ci-aggregate.sh")
-			env := []string{
-				"EVENT=" + tt.event, "INPUT_MODE=" + tt.mode, "SCHEDULE=" + tt.schedule,
-				"NEEDS=" + tt.needs, "EXPECTED_JOBS=4", "PULL_REQUEST_JOBS=",
-				"E2E_JOBS=crossbuild", "ADVISORY_JOBS=" + tt.advisory,
-				"SCHEDULED_JOBS=prek-upstream:weekly", "SECURITY_CRON=23 4 * * 1,4",
-				"WEEKLY_CRON=41 6 * * 1",
-			}
-
-			result := runScript(t, root, env,
-				filepath.Join(root, ".github", "scripts", "ci-aggregate.sh"))
-
-			if result.exit != tt.wantExit || !strings.Contains(result.stdout, tt.want) {
-				t.Errorf("exit = %d, want %d with %q; stdout:\n%s\nstderr:\n%s", result.exit,
-					tt.wantExit, tt.want, result.stdout, result.stderr)
-			}
-		})
-	}
-}
-
-// TestCIAggregateAdvisoryE2ELegs checks which runs select the advisory legs of the end-to-end
-// jobs, e2e-latest and e2e-cloudpdp, beside e2e, the job of the pinned PDP, with the lists of
-// ci.yml: on every trigger, the legs run when e2e runs, and a leg that fails or is cancelled
-// makes CI warn, where a failure of e2e fails it. prek stands for the pull request checks and
-// prek-upstream for the weekly jobs; prek-upstream succeeds in every run, as a success never
-// fails CI, whatever the mode.
-func TestCIAggregateAdvisoryE2ELegs(t *testing.T) {
-	t.Parallel()
-	needs := func(gate, pinned, latest, cloud string) string {
-		return `{"prek": {"result": "` + gate + `"}, "e2e": {"result": "` + pinned +
-			`"}, "e2e-latest": {"result": "` + latest + `"}, "e2e-cloudpdp": {"result": "` +
-			cloud + `"}, "prek-upstream": {"result": "success"}}`
-	}
-	const (
-		latestWarning = "::warning title=CI::e2e-latest failure; it is advisory, so CI does not " +
-			"fail\n"
-		cloudWarning = "::warning title=CI::e2e-cloudpdp cancelled; it is advisory, so CI does " +
-			"not fail\n"
-	)
-	tests := []struct {
-		name, event, mode, schedule string
-		needs                       string
-		wantExit                    int
-		want                        []string
-	}{
-		{
-			name: "a pull request", event: "pull_request",
-			needs: needs("success", "skipped", "skipped", "skipped"), wantExit: 0,
-			want: []string{
-				"::notice title=CI::e2e-latest was not selected in mode pull_request\n",
-				"::notice title=CI::e2e-cloudpdp was not selected in mode pull_request\n",
-			},
-		},
-		{
-			name: "a push on which every leg passes", event: "push",
-			needs: needs("success", "success", "success", "success"), wantExit: 0,
-			want: []string{"every job that mode push selects succeeded"},
-		},
-		{
-			name: "a push on which the advisory legs fail", event: "push",
-			needs: needs("success", "success", "failure", "cancelled"), wantExit: 0,
-			want: []string{latestWarning, cloudWarning},
-		},
-		{
-			name: "a push on which the pinned job fails", event: "push",
-			needs: needs("success", "failure", "success", "success"), wantExit: 1,
-			want: []string{"Jobs that did not succeed in mode push: e2e failure"},
-		},
-		{
-			name: "a push that skipped an advisory leg", event: "push",
-			needs: needs("success", "success", "success", "skipped"), wantExit: 1,
-			want: []string{"e2e-cloudpdp skipped, although mode push selects it"},
-		},
-		{
-			name: "the mode pr", event: "workflow_dispatch", mode: "pr",
-			needs: needs("success", "skipped", "skipped", "skipped"), wantExit: 0,
-			want: []string{"e2e-cloudpdp was not selected in mode pr"},
-		},
-		{
-			name: "the mode e2e on which the advisory legs fail", event: "workflow_dispatch",
-			mode: "e2e", needs: needs("skipped", "success", "failure", "cancelled"), wantExit: 0,
-			want: []string{latestWarning, cloudWarning},
-		},
-		{
-			name: "the mode e2e that skipped the latest leg", event: "workflow_dispatch",
-			mode: "e2e", needs: needs("skipped", "success", "skipped", "success"), wantExit: 1,
-			want: []string{"e2e-latest skipped, although mode e2e selects it"},
-		},
-		{
-			name: "the pull request lane on which the advisory legs fail", event: "pull_request",
-			mode: "e2e", needs: needs("skipped", "success", "failure", "cancelled"), wantExit: 0,
-			want: []string{latestWarning, cloudWarning},
-		},
-		{
-			name: "the pull request lane on which the pinned job fails", event: "pull_request",
-			mode: "e2e", needs: needs("skipped", "failure", "success", "success"), wantExit: 1,
-			want: []string{"Jobs that did not succeed in mode e2e: e2e failure"},
-		},
-		{
-			name: "a release on which the advisory legs fail", event: "workflow_dispatch",
-			mode: "release", needs: needs("success", "success", "failure", "cancelled"),
-			wantExit: 0, want: []string{latestWarning, cloudWarning},
-		},
-		{
-			name: "a release that skipped the cloud leg", event: "workflow_dispatch",
-			mode: "release", needs: needs("success", "success", "success", "skipped"),
-			wantExit: 1,
-			want:     []string{"e2e-cloudpdp skipped, although mode release selects it"},
-		},
-		{
-			name: "a release on which the pinned job fails", event: "workflow_dispatch",
-			mode: "release", needs: needs("success", "failure", "success", "success"),
-			wantExit: 1, want: []string{"Jobs that did not succeed in mode release: e2e failure"},
-		},
-		{
-			name: "the weekly cron", event: "schedule", schedule: "41 6 * * 1",
-			needs: needs("skipped", "skipped", "skipped", "skipped"), wantExit: 0,
-			want: []string{"e2e-latest was not selected in mode weekly"},
-		},
-		{
-			name: "the mode weekly", event: "workflow_dispatch", mode: "weekly",
-			needs: needs("skipped", "skipped", "skipped", "skipped"), wantExit: 0,
-			want: []string{"e2e-cloudpdp was not selected in mode weekly"},
-		},
-		{
-			name: "the security cron", event: "schedule", schedule: "23 4 * * 1,4",
-			needs: needs("skipped", "skipped", "skipped", "skipped"), wantExit: 0,
-			want: []string{"e2e-latest was not selected in mode security"},
-		},
-		{
-			name: "the mode security", event: "workflow_dispatch", mode: "security",
-			needs: needs("skipped", "skipped", "skipped", "skipped"), wantExit: 0,
-			want: []string{"e2e-cloudpdp was not selected in mode security"},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			root := t.TempDir()
-			linkScripts(t, root, "ci-aggregate.sh")
-			env := []string{
-				"EVENT=" + tt.event, "INPUT_MODE=" + tt.mode, "SCHEDULE=" + tt.schedule,
-				"NEEDS=" + tt.needs, "EXPECTED_JOBS=5", "PULL_REQUEST_JOBS=",
-				"E2E_JOBS=e2e e2e-latest e2e-cloudpdp", "ADVISORY_JOBS=e2e-latest e2e-cloudpdp",
-				"SCHEDULED_JOBS=prek-upstream:weekly", "SECURITY_CRON=23 4 * * 1,4",
-				"WEEKLY_CRON=41 6 * * 1",
-			}
-
-			result := runScript(t, root, env,
-				filepath.Join(root, ".github", "scripts", "ci-aggregate.sh"))
-
-			if result.exit != tt.wantExit {
-				t.Errorf("exit = %d, want %d; stdout:\n%s\nstderr:\n%s", result.exit,
-					tt.wantExit, result.stdout, result.stderr)
-			}
-			for _, want := range tt.want {
-				if !strings.Contains(result.stdout, want) {
-					t.Errorf("stdout does not contain %q:\n%s", want, result.stdout)
-				}
+			run.check(t, 2, "::error title=CI::"+tt.want)
+			if strings.Count(run.stdout, "\n") != 1 {
+				t.Errorf("printed more than its one error:\n%s", run.stdout)
 			}
 		})
 	}

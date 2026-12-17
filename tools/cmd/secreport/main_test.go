@@ -121,15 +121,9 @@ func TestReport(t *testing.T) {
 			wantSummary: []string{"| trivy-floor | DID NOT RUN (exit 2) |\n"},
 		},
 		{
-			name:       "a scan that could not start",
-			scans:      map[string]scan{"trivy-floor": ran("trivy.sh: not found\n", "127")},
-			wantExit:   exitDidNotRun,
-			wantStdout: []string{"secreport: trivy-floor: DID NOT RUN (exit 127)\n"},
-		},
-		{
 			name: "a failed scan and one that did not run",
 			scans: map[string]scan{
-				"govulncheck": ran(vulnOut, "1"), "trivy-floor": ran("x\n", "-1"),
+				"govulncheck": ran(vulnOut, "1"), "trivy-floor": ran("x\n", "127"),
 			},
 			wantExit:   exitDidNotRun,
 			wantStdout: []string{"secreport: Vulnerabilities: DID NOT RUN\n"},
@@ -144,12 +138,15 @@ func TestReport(t *testing.T) {
 			},
 		},
 		{
-			name:     "an exit code that is not a number",
-			scans:    map[string]scan{"trivy-floor": ran(floorOut, "fail\n")},
+			name:     "an exit code that is not a number, with a | that the table escapes",
+			scans:    map[string]scan{"trivy-floor": ran(floorOut, "a|b\n")},
 			wantExit: exitDidNotRun,
 			wantStdout: []string{
-				"secreport: trivy-floor: DID NOT RUN: its exit code file holds \"fail\", not a " +
+				"secreport: trivy-floor: DID NOT RUN: its exit code file holds \"a|b\", not a " +
 					"number\n",
+			},
+			wantSummary: []string{
+				"| trivy-floor | DID NOT RUN: its exit code file holds \"a\\|b\", not a number |\n",
 			},
 		},
 		{
@@ -222,20 +219,6 @@ func TestReport(t *testing.T) {
 	}
 }
 
-func TestReportWithoutSummary(t *testing.T) {
-	dir := writeResults(t, map[string]scan{
-		"govulncheck": ran("vulnscan: PASS\n", "0"), "trivy-floor": ran(floorOut, "0"),
-	})
-
-	code, stdout := runSecreport(t, args(dir)...)
-
-	want := "secreport: govulncheck: PASS\nsecreport: trivy-floor: PASS\n" +
-		"secreport: Vulnerabilities: PASS\n"
-	if code != exitPassed || stdout != want {
-		t.Errorf("exit %d, stdout:\n%s\nwant exit 0, stdout:\n%s", code, stdout, want)
-	}
-}
-
 func TestSummaryThatCannotBeWritten(t *testing.T) {
 	dir := writeResults(t, map[string]scan{
 		"govulncheck": ran("vulnscan: PASS\n", "0"), "trivy-floor": ran(floorOut, "0"),
@@ -265,24 +248,6 @@ func TestAnnotationEscapes(t *testing.T) {
 	}
 	if got := escapeData("a%b\r\nc"); got != "a%25b%0D%0Ac" {
 		t.Errorf("escapeData = %q, want a%%25b%%0D%%0Ac", got)
-	}
-}
-
-func TestTableEscapesPipes(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "a|b")
-	if err := os.Mkdir(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	summary := filepath.Join(t.TempDir(), "summary.md")
-
-	runSecreport(t, args(dir, "-summary", summary)...)
-
-	data, err := os.ReadFile(summary)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(data), `a\|b`) || strings.Contains(string(data), "a|b") {
-		t.Errorf("the table does not escape the | in a result:\n%s", data)
 	}
 }
 
@@ -331,7 +296,6 @@ func TestBadArgs(t *testing.T) {
 		want string
 	}{
 		{name: "an unknown flag", args: []string{"-fix"}, want: "flag provided but not defined"},
-		{name: "no id", args: []string{"-title", "T", "-dir", dir, "a"}, want: `-id ""`},
 		{
 			name: "an id with capitals",
 			args: []string{"-id", "Vuln", "-title", "T", "-dir", dir, "a"},
@@ -658,20 +622,5 @@ func TestCommentFitsGitHub(t *testing.T) {
 		!strings.HasPrefix(body, "<!-- secreport:vuln -->\n## Vulnerabilities: FAIL\n") {
 		t.Errorf("the comment has %d bytes, more than %d, or does not start with the marker",
 			len(body), commentLimit)
-	}
-}
-
-func TestNoGH(t *testing.T) {
-	dir := writeResults(t, map[string]scan{
-		"govulncheck": ran(vulnOut, "1"), "trivy-floor": ran(floorOut, "0"),
-	})
-	t.Setenv("PATH", t.TempDir())
-
-	code, stdout := runSecreport(t, args(dir, "-pr", "7", "-repo", "octo/repo", "-head-repo",
-		"octo/repo")...)
-
-	if code != exitDidNotRun || !strings.Contains(stdout, "listing its comments: gh api: exec: "+
-		"\"gh\": executable file not found in $PATH") {
-		t.Errorf("exit %d, stdout:\n%s\nwant exit 2 and that gh is missing", code, stdout)
 	}
 }

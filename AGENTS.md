@@ -38,7 +38,7 @@ bin/prek run --all-files           # must pass with no file changed
 ```
 
 Install the hooks with `bin/prek install` only in the main clone. Do not run it from a git
-worktree: a worktree shares its hooks directory with the main clone. In a worktree, check each
+worktree: a worktree runs the hooks that the main clone installed. In a worktree, check each
 commit message with the commit-msg hook before you commit:
 
 ```sh

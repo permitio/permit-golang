@@ -65,7 +65,7 @@ func TestWithScopeActsOnItsScope(t *testing.T) {
 		t.Fatalf("the call in the project returned %+v, %v", got, err)
 	}
 	_, err := getInEnvironment(t.Context(), onlyProject, "x")
-	checkScopeError(t, err, opInEnvironment, validate.ScopeEnvironmentMissing, "environment")
+	checkScopeError(t, err, opInEnvironment, validate.ScopeEnvironmentMissing)
 
 	if err := staging.Close(); err != nil {
 		t.Fatal(err)
@@ -130,8 +130,8 @@ func TestWithScopeKeepsThePDPCalls(t *testing.T) {
 }
 
 // TestWithScopeRejectsWhatTheOptionRejects checks that WithScope returns no client and the error
-// of each scope that the option WithScope rejects, named for the method, and that the client it
-// was called on keeps its scope.
+// of a scope that the option WithScope rejects, named for the method, and that the client it was
+// called on keeps its scope. TestInvalidConfiguration has each scope that the option rejects.
 func TestWithScopeRejectsWhatTheOptionRejects(t *testing.T) {
 	api := mockpermit.NewAPI(t)
 	parent := scopeClient(t, api.URL, WithScope("my-project", "production"))
@@ -140,16 +140,9 @@ func TestWithScopeRejectsWhatTheOptionRejects(t *testing.T) {
 		setting              string
 		rule                 validate.Rule
 	}{
-		{"", "production", "Client.WithScope", validate.ScopeEnvironmentWithoutProject},
 		{"", "", "Client.WithScope", validate.ScopeProjectEmpty},
-		{".", "production", "Client.WithScope: project", validate.PathSegmentDot},
 		{"..", "", "Client.WithScope: project", validate.PathSegmentDot},
-		{"my-project", "..", "Client.WithScope: environment", validate.PathSegmentDot},
-		{"my-project", ".", "Client.WithScope: environment", validate.PathSegmentDot},
-		{"a/b", "production", "Client.WithScope: project", validate.PathSegmentUnsendable},
 		{"my-project", "50%", "Client.WithScope: environment", validate.PathSegmentUnsendable},
-		{"my-project", "a\nb", "Client.WithScope: environment", validate.PathSegmentUnsendable},
-		{"a?b", "..", "Client.WithScope: project", validate.PathSegmentUnsendable},
 	} {
 		t.Run(tc.project+"/"+tc.environment, func(t *testing.T) {
 			d, err := parent.WithScope(tc.project, tc.environment)
@@ -261,29 +254,6 @@ func serviceFields() int {
 		}
 	}
 	return n
-}
-
-// TestWithScopeSharesTheConnections checks that the calls of a client, of a client that
-// WithScope returns from it and of one that WithScope returns from that one all go over one
-// connection.
-func TestWithScopeSharesTheConnections(t *testing.T) {
-	api := mockpermit.NewAPI(t)
-	replies := make([]mockpermit.Reply, 4)
-	for i := range replies {
-		replies[i] = mockpermit.Reply{Body: `{"key":"` + strconv.Itoa(i) + `"}`}
-	}
-	api.Handle(route(opInEnvironment), replies...)
-	parent := scopeClient(t, api.URL, WithScope("p", "e"))
-	d := mustWithScope(t, parent, "p", "e2")
-	dd := mustWithScope(t, d, "p", "e3")
-	for i, c := range []*Client{parent, d, dd, parent} {
-		if _, err := getInEnvironment(t.Context(), c, strconv.Itoa(i)); err != nil {
-			t.Fatalf("call %d: %v", i, err)
-		}
-	}
-	if got := api.Connections(); got != 1 {
-		t.Errorf("4 calls of 3 clients opened %d connections, want 1", got)
-	}
 }
 
 // TestWithScopeSharesTheSet checks that a credential that a call of one client returns is

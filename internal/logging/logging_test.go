@@ -441,32 +441,37 @@ func attrsOf(record slog.Record) []slog.Attr {
 	return attrs
 }
 
-// TestValuesKeepTheirKind checks that the handler leaves values without text as they are, and
-// gives a value of another type, such as a struct, to the handler as its text.
-func TestValuesKeepTheirKind(t *testing.T) {
-	key := canary.Key("kinds")
+// TestHandleKeepsTheRecord checks that the handler passes on the time, the level, the message and
+// the PC of a record, leaves values without text as they are, and gives a value of another type,
+// such as a struct, to the next handler as its text.
+func TestHandleKeepsTheRecord(t *testing.T) {
 	rec := newRecorder(io.Discard, slog.LevelDebug)
 	at := time.Date(2026, 10, 14, 12, 0, 0, 0, time.UTC)
-	if err := handlerOf(New(slog.New(rec), redact.NewSet(key))).Handle(t.Context(),
-		newRecord(slog.LevelInfo, "kinds",
-			slog.Int("int", -3), slog.Uint64("uint", 4), slog.Float64("float", 1.5),
-			slog.Bool("bool", true), slog.Duration("duration", time.Second), slog.Time("time", at),
-			slog.Any("nil", nil), slog.Any("struct", struct{ N int }{7}),
-			slog.String("text", "plain"))); err != nil {
+	record := slog.NewRecord(at, slog.LevelWarn+1, "kept", 42)
+	record.AddAttrs(slog.Int("int", -3), slog.Uint64("uint", 4), slog.Float64("float", 1.5),
+		slog.Bool("bool", true), slog.Duration("duration", time.Second), slog.Time("time", at),
+		slog.Any("nil", nil), slog.Any("struct", struct{ N int }{7}), slog.String("text", "plain"))
+	if err := handlerOf(New(slog.New(rec), new(redact.Set))).Handle(t.Context(),
+		record); err != nil {
 		t.Fatal(err)
 	}
 	records := rec.list()
 	if len(records) != 1 {
 		t.Fatalf("the handler got %d records, want 1", len(records))
 	}
+	got := records[0]
+	if !got.Time.Equal(at) || got.Level != slog.LevelWarn+1 || got.Message != "kept" ||
+		got.PC != 42 {
+		t.Errorf("the handler got the record %v %v %q %d, want %v %v %q %d", got.Time,
+			got.Level, got.Message, got.PC, at, slog.LevelWarn+1, "kept", 42)
+	}
 	want := []slog.Attr{
 		slog.Int("int", -3), slog.Uint64("uint", 4), slog.Float64("float", 1.5),
 		slog.Bool("bool", true), slog.Duration("duration", time.Second), slog.Time("time", at),
 		slog.Any("nil", nil), slog.String("struct", "{N:7}"), slog.String("text", "plain"),
 	}
-	got := attrsOf(records[0])
-	if !slices.EqualFunc(got, want, slog.Attr.Equal) {
-		t.Errorf("the handler got the attributes\n%v\nwant\n%v", got, want)
+	if attrs := attrsOf(got); !slices.EqualFunc(attrs, want, slog.Attr.Equal) {
+		t.Errorf("the handler got the attributes\n%v\nwant\n%v", attrs, want)
 	}
 }
 
@@ -485,26 +490,6 @@ func TestHandlerFollowsTheSlogContract(t *testing.T) {
 		}
 		return line
 	})
-}
-
-func TestHandleKeepsTheRecord(t *testing.T) {
-	rec := newRecorder(io.Discard, slog.LevelDebug)
-	at := time.Date(2026, 10, 14, 12, 0, 0, 0, time.UTC)
-	record := slog.NewRecord(at, slog.LevelWarn+1, "kept", 42)
-	if err := handlerOf(New(slog.New(rec), new(redact.Set))).Handle(t.Context(),
-		record); err != nil {
-		t.Fatal(err)
-	}
-	records := rec.list()
-	if len(records) != 1 {
-		t.Fatalf("the handler got %d records, want 1", len(records))
-	}
-	got := records[0]
-	if !got.Time.Equal(at) || got.Level != slog.LevelWarn+1 || got.Message != "kept" ||
-		got.PC != 42 {
-		t.Errorf("the handler got the record %v %v %q %d, want %v %v %q %d", got.Time,
-			got.Level, got.Message, got.PC, at, slog.LevelWarn+1, "kept", 42)
-	}
 }
 
 func TestEnabledFollowsTheHandler(t *testing.T) {
@@ -609,52 +594,28 @@ func TestRequest(t *testing.T) {
 	}
 }
 
-// TestRequestAtInfo checks that a handler at Info gets no request line.
-func TestRequestAtInfo(t *testing.T) {
-	rec := newRecorder(io.Discard, slog.LevelInfo)
-	New(slog.New(rec), new(redact.Set)).Request(t.Context(), Request{
-		Route: "/v2/api-key/scope", Status: 500, Attempt: 1, Err: errors.New("refused"),
-	})
-	if records := rec.list(); len(records) != 0 {
-		t.Errorf("a handler at Info got %d request lines, want none: %v", len(records), records)
-	}
-}
-
-func TestPlainHTTP(t *testing.T) {
-	key := canary.Key("plainhttp")
-	rec := newRecorder(io.Discard, slog.LevelDebug)
-	New(slog.New(rec), redact.NewSet(key)).PlainHTTP("http://api.example.com/" + key)
-	records := rec.list()
-	if len(records) != 1 {
-		t.Fatalf("PlainHTTP wrote %d records, want 1", len(records))
-	}
-	record := records[0]
-	if record.Level != slog.LevelWarn || record.Message != msgPlainHTTP {
-		t.Errorf("PlainHTTP wrote %v %q, want %v %q", record.Level, record.Message,
-			slog.LevelWarn, msgPlainHTTP)
-	}
-	want := []slog.Attr{slog.String("url", "http://api.example.com/"+redact.Marker)}
-	if got := attrsOf(record); !slices.EqualFunc(got, want, slog.Attr.Equal) {
-		t.Errorf("PlainHTTP wrote the attributes %v, want %v", got, want)
-	}
-}
-
-func TestFactsViaCloudPDP(t *testing.T) {
-	key := canary.Key("cloudpdp")
-	rec := newRecorder(io.Discard, slog.LevelDebug)
-	New(slog.New(rec), redact.NewSet(key)).FactsViaCloudPDP("https://cloudpdp.api.permit.io/" +
-		key)
-	records := rec.list()
-	if len(records) != 1 {
-		t.Fatalf("FactsViaCloudPDP wrote %d records, want 1", len(records))
-	}
-	record := records[0]
-	if record.Level != slog.LevelWarn || record.Message != msgFactsViaCloudPDP {
-		t.Errorf("FactsViaCloudPDP wrote %v %q, want %v %q", record.Level, record.Message,
-			slog.LevelWarn, msgFactsViaCloudPDP)
-	}
-	want := []slog.Attr{slog.String("url", "https://cloudpdp.api.permit.io/"+redact.Marker)}
-	if got := attrsOf(record); !slices.EqualFunc(got, want, slog.Attr.Equal) {
-		t.Errorf("FactsViaCloudPDP wrote the attributes %v, want %v", got, want)
+// TestWarnings checks the lines about the configuration: one Warn line with the fixed message and
+// the URL, its credentials replaced.
+func TestWarnings(t *testing.T) {
+	key := canary.Key("warnings")
+	for _, tc := range []struct {
+		log func(l *Logger, url string)
+		msg string
+	}{
+		{(*Logger).PlainHTTP, msgPlainHTTP},
+		{(*Logger).FactsViaCloudPDP, msgFactsViaCloudPDP},
+	} {
+		rec := newRecorder(io.Discard, slog.LevelDebug)
+		tc.log(New(slog.New(rec), redact.NewSet(key)), "http://example.com/"+key)
+		records := rec.list()
+		if len(records) != 1 {
+			t.Errorf("%q: %d records, want 1", tc.msg, len(records))
+			continue
+		}
+		want := []slog.Attr{slog.String("url", "http://example.com/"+redact.Marker)}
+		if got := records[0]; got.Level != slog.LevelWarn || got.Message != tc.msg ||
+			!slices.EqualFunc(attrsOf(got), want, slog.Attr.Equal) {
+			t.Errorf("the line is %v, want %v %q %v", render(got), slog.LevelWarn, tc.msg, want)
+		}
 	}
 }

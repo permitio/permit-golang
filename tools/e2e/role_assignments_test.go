@@ -21,13 +21,16 @@ type assigned struct {
 	onInstance         bool
 }
 
-// sortedAssignments returns the assigned of each of list, which key gives, sorted by role.
+// sortedAssignments returns the assigned of each of list, which key gives, sorted by role, and
+// then by user.
 func sortedAssignments[T any](list []T, key func(T) assigned) []assigned {
 	got := make([]assigned, len(list))
 	for i, a := range list {
 		got[i] = key(a)
 	}
-	slices.SortFunc(got, func(a, b assigned) int { return cmp.Compare(a.role, b.role) })
+	slices.SortFunc(got, func(a, b assigned) int {
+		return cmp.Or(cmp.Compare(a.role, b.role), cmp.Compare(a.user, b.user))
+	})
 	return got
 }
 
@@ -192,19 +195,13 @@ func listAssignments(ctx context.Context, t *testing.T, c *permit.Client,
 	if err != nil {
 		t.Fatalf("ListDetailed with %+v: %v", *opts, err)
 	}
-	var all []models.RoleAssignmentRead
-	for a, err := range c.RoleAssignments.All(ctx, opts) {
-		if err != nil {
-			t.Fatalf("All with %+v: %v", *opts, err)
-		}
-		all = append(all, a)
+	all, err := allOf(c.RoleAssignments.All(ctx, opts))
+	if err != nil {
+		t.Fatalf("All with %+v: %v", *opts, err)
 	}
-	var allDetailed []models.RoleAssignmentDetailedRead
-	for a, err := range c.RoleAssignments.AllDetailed(ctx, opts) {
-		if err != nil {
-			t.Fatalf("AllDetailed with %+v: %v", *opts, err)
-		}
-		allDetailed = append(allDetailed, a)
+	allDetailed, err := allOf(c.RoleAssignments.AllDetailed(ctx, opts))
+	if err != nil {
+		t.Fatalf("AllDetailed with %+v: %v", *opts, err)
 	}
 	for name, got := range map[string][]assigned{
 		"List":         sortedAssignments(page.Data, plainAssigned),

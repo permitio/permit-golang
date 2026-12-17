@@ -1,21 +1,20 @@
-// Shows how every Slack message looks: `node .github/scripts/slack-previews.ts` runs each
-// Slack script over each of its cases, the way a workflow step runs it, and writes what
-// it posts to testdata/slack-previews/<message>--<case>.json as
-// {message, case, channel, when, payload}. `payload` is null when the script posts
-// nothing. It deletes the files of cases that no longer exist, and prints a Slack Block
-// Kit Builder link for each message, to see it rendered.
+// Every Slack message in every case it is posted: each Slack script run over each of its
+// cases, the way a workflow step runs it. slack-format.test.ts renders them in memory and
+// checks each one. To look at them, run `node .github/scripts/slack-previews.ts`, which
+// writes what each case posts to .github/scripts/slack-previews/<message>--<case>.json as
+// {message, case, channel, when, payload}, and prints a Slack Block Kit Builder link for
+// each message, to see it rendered. `payload` is null when the script posts nothing. Git
+// ignores that folder, and cicheck fails when a file in it is committed.
 //
-// slack-format.test.ts checks that each file is what this script writes today, so a
-// change to a message shows as a diff of these files. A new Slack script needs one entry
-// in MESSAGES: its main(), the channel it posts to, and its cases. A `fallback` case
-// shows what the last step of the job that posts, in bash, posts in place of its script's
-// message; run-failed-step.ts runs that step from the workflow.
+// A new Slack script needs one entry in MESSAGES: its main(), the job that posts it, the
+// channel it posts to, and its cases. A `worst-case` case gives it text that tries to ping,
+// link and format, and values longer than it shows. A `fallback` case shows what the last
+// step of the job, in bash, posts in place of its script's message; run-failed-step.ts runs
+// that step from the workflow.
 
-import { mkdtemp, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { main as benchMain, SECRET_NAME as BENCH_SECRET } from "./bench-slack.ts";
 import { main as ciFailureMain, SECRET_NAME as CI_FAILURE_SECRET } from "./ci-failure-slack.ts";
 import { main as mutationMain, SECRET_NAME as MUTATION_SECRET } from "./mutation-slack.ts";
 import {
@@ -24,7 +23,7 @@ import {
   SECRET_NAME as RELEASE_SECRET,
 } from "./release-slack.ts";
 import { main as specDriftMain, SECRET_NAME as SPEC_DRIFT_SECRET } from "./spec-drift-slack.ts";
-import { runFailedStep } from "./run-failed-step.ts";
+import { type PostingJob, runFailedStep } from "./run-failed-step.ts";
 import { main as sweepMain, SECRET_NAME as SWEEP_SECRET } from "./scratch-env-sweep-slack.ts";
 import {
   main as securityMain,
@@ -32,11 +31,11 @@ import {
   type SecuritySummary,
 } from "./security-slack.ts";
 import { type Io, type SlackPayload, validatePayload } from "./slack.ts";
-import { posted, recordingIo, RUNNER_ENV, WEBHOOK } from "./slack-testing.ts";
+import { RUNNER_ENV, runMain, WEBHOOK } from "./slack-testing.ts";
 import { main as watchdogMain, SECRET_NAME as WATCHDOG_SECRET } from "./tag-watchdog-slack.ts";
 
 const TESTDATA = join(import.meta.dirname, "testdata");
-export const PREVIEWS_DIR = join(TESTDATA, "slack-previews");
+const PREVIEWS_DIR = join(import.meta.dirname, "slack-previews");
 const BLOCK_KIT_BUILDER = "https://app.slack.com/block-kit-builder#";
 
 /**
@@ -57,8 +56,8 @@ export interface PreviewCase {
   readonly files?: Readonly<Record<string, string>>;
   /** What Slack answers the post; it takes it when this is not set. */
   readonly slackAnswer?: SlackAnswer;
-  /** What posts it, when that is not the message's script. */
-  readonly main?: (io: Io) => Promise<number>;
+  /** The last step of the message's job posts it, in bash, not the message's script. */
+  readonly lastStep?: true;
 }
 
 export interface SlackAnswer {
@@ -68,6 +67,7 @@ export interface SlackAnswer {
 
 export interface PreviewMessage {
   readonly message: string;
+  readonly job: PostingJob;
   readonly channel: Channel;
   /** The secret that holds the channel's webhook. */
   readonly secretName: string;
@@ -96,7 +96,9 @@ export interface Preview {
 const SPECIAL =
   "<!channel> @here & *bold* _it_ ~s~ `code` |pipe| <https://evil.example|click> " +
   "\u202Ertl\u200B\nnext line \u{1F680}";
-const LONG_BRANCH = `feature/${"a-very-long-branch-name-".repeat(9)}${SPECIAL}`;
+// SPECIAL on one line, for a report that is read line by line.
+const SPECIAL_LINE = SPECIAL.replaceAll("\n", " ");
+const LONG_BRANCH = `${SPECIAL}/${"a-very-long-branch-name-".repeat(9)}`;
 // A path no case writes: a report that the job did not leave.
 const NO_FILE = join(TESTDATA, "no-such-report.txt");
 
@@ -135,24 +137,10 @@ const MODELS_DRIFT =
 // The Monday of a weekly run, from which the day to fix drift by is counted.
 const SPEC_DRIFT_NOW = new Date("2026-12-14T06:41:00Z");
 
-/** What benchreport prints: a row for each benchmark and unit, then its verdict. */
-function benchOutput(verdict: string): string {
-  return (
-    "benchmark                            unit       previous  current  change\n" +
-    "BenchmarkCheck-4                     ns/op      41250     41870    +1.5%\n" +
-    "BenchmarkCheck-4                     allocs/op  92        92       +0.0%\n" +
-    "BenchmarkBulkCheck/checks=100-4      ns/op      1184000   1201500  +1.5%\n" +
-    "BenchmarkBulkCheck/checks=100-4      allocs/op  2861      2861     +0.0%\n" +
-    `benchreport: ${verdict}\n`
-  );
-}
-
-const MUTATION_PASSED =
-  MUTATION_ROOT +
-  MUTATION_TOOLS +
+const MUTATION_SMALL =
   mutationModule("tools/upgrade", "PASS", mutantsDetected(96, 101, "95.05")) +
-  mutationModule("skills/permit-golang-v2-migration", "PASS", mutantsDetected(77, 80, "96.25")) +
-  "mutationgate: PASS\n";
+  mutationModule("skills/permit-golang-v2-migration", "PASS", mutantsDetected(77, 80, "96.25"));
+const MUTATION_PASSED = MUTATION_ROOT + MUTATION_TOOLS + MUTATION_SMALL;
 
 // The summaries security-scan.sh writes, which security-slack.test.ts reads too.
 const SECURITY_TESTDATA = join(TESTDATA, "security-slack");
@@ -232,7 +220,7 @@ const WORST_CASE = cleanWith((summary) => ({
   accepted: [{ id: SPECIAL, module: SPECIAL, reason: SPECIAL.repeat(20), last: "2027-01-31" }],
 }));
 
-// newer-releases.sh's reports: newer releases of two pins, and .nvmrc not checked; and for the
+// newer-releases.sh's reports: newer releases of two pins, and Node not checked; and for the
 // limits, more pins than the field names, with special characters.
 const NEWER_RELEASES = JSON.stringify({
   newer: [
@@ -249,7 +237,7 @@ const NEWER_RELEASES = JSON.stringify({
       released: "2026-12-02",
     },
   ],
-  unchecked: [".nvmrc"],
+  unchecked: ["node in .github/scripts/package.json"],
 });
 const NEWER_RELEASES_WORST = JSON.stringify({
   newer: Array.from({ length: 12 }, (_, index) => ({
@@ -261,16 +249,24 @@ const NEWER_RELEASES_WORST = JSON.stringify({
   unchecked: Array.from({ length: 12 }, (_, index) => `${SPECIAL} ${index}`.repeat(3)),
 });
 
+// More locations of secrets than the message lists, each in a file whose name is special.
+const LOCATIONS_WORST = Array.from({ length: 30 }, (_, index) => {
+  const kind = index % 2 === 0 ? "verified secret PermitIO" : "new history finding permit-api-key";
+  const name = `${index}/${SPECIAL_LINE}`.repeat(5);
+  return `${kind}: ${name}:12, commit 0123456789ab\n`;
+}).join("");
+
 // The step's environment for a scan in which every part ran and found nothing.
 const SCAN_ENV: CaseEnv = {
   GITHUB_EVENT_NAME: "schedule",
   SLACK_NOTICE: "scan",
   SUMMARY_DOWNLOAD: "success",
   SCAN_RESULT: "success",
-  TRUFFLEHOG: "skip",
   HISTORY_EXIT: "0",
   HISTORY_FINDINGS: "0",
   HISTORY_NEW: "0",
+  VERIFIED_EXIT: "0",
+  VERIFIED: "0",
   LOCATIONS_POST: "skipped",
   DEPENDABOT_OPEN: "0",
   DEPENDABOT_OLDEST_DAYS: "",
@@ -310,6 +306,7 @@ function releaseStopped(variable: string, result: string): CaseEnv {
 export const MESSAGES: readonly PreviewMessage[] = [
   {
     message: "ci-failure",
+    job: { file: "ci.yml", job: "notify-gate-failure" },
     channel: "rnd",
     secretName: CI_FAILURE_SECRET,
     main: ciFailureMain,
@@ -353,16 +350,21 @@ export const MESSAGES: readonly PreviewMessage[] = [
         when:
           "The CI alert did not succeed, here because Node could not be set up, so the job's " +
           "last step posts this with bash, jq and curl.",
-        main: runFailedStep({ file: "ci.yml", job: "notify-gate-failure" }),
+        lastStep: true,
       },
     ],
   },
   {
     message: "mutation",
+    job: { file: "scheduled.yml", job: "mutation-weekly-notify" },
     channel: "rnd",
     secretName: MUTATION_SECRET,
     main: mutationMain,
-    env: { GITHUB_EVENT_NAME: "schedule", MUTATION_RESULT: "success" },
+    env: {
+      GITHUB_EVENT_NAME: "schedule",
+      MUTATION_RESULT: "success",
+      MUTATION_MODULES: ". tools tools/upgrade skills/permit-golang-v2-migration",
+    },
     cases: [
       {
         case: "passed",
@@ -370,24 +372,35 @@ export const MESSAGES: readonly PreviewMessage[] = [
         files: { MUTATION_REPORT: MUTATION_PASSED },
       },
       {
-        case: "did-not-run",
-        when: "mutationgate could not measure a module, so the mutation (weekly) job failed.",
+        case: "did-not-complete",
+        when: "The tests of a module reached their time limit, so its job failed.",
         env: { MUTATION_RESULT: "failure" },
         files: {
           MUTATION_REPORT:
             MUTATION_ROOT +
-            mutationModule("tools", "DID NOT RUN", "gremlins left 3 mutants unrun") +
-            "mutationgate: DID NOT RUN\n",
+            mutationModule(
+              "tools",
+              "DID NOT RUN",
+              "The run did not complete: it reached its time limit of 2h10m0s (-time-limit) with " +
+                "12 of the 20 packages of this module tested.",
+            ) +
+            MUTATION_SMALL,
         },
       },
       {
+        case: "module-without-report",
+        when: "The job of a module was cancelled before mutationgate reported its result.",
+        env: { MUTATION_RESULT: "cancelled" },
+        files: { MUTATION_REPORT: MUTATION_ROOT + MUTATION_SMALL },
+      },
+      {
         case: "no-report",
-        when: "The mutation (weekly) job failed before mutationgate ran, so it left no report.",
+        when: "The mutation (weekly) jobs failed before mutationgate ran, so there is no report.",
         env: { MUTATION_RESULT: "failure", MUTATION_REPORT: NO_FILE },
       },
       {
         case: "cancelled",
-        when: "The run was cancelled after mutationgate passed.",
+        when: "The run was cancelled after mutationgate passed in every module.",
         env: { MUTATION_RESULT: "cancelled" },
         files: { MUTATION_REPORT: MUTATION_PASSED },
       },
@@ -399,8 +412,10 @@ export const MESSAGES: readonly PreviewMessage[] = [
         env: { MUTATION_RESULT: "failure", GITHUB_REF_NAME: LONG_BRANCH },
         files: {
           MUTATION_REPORT:
+            // A module's heading ends its directory at the first backtick.
+            mutationModule(SPECIAL_LINE.replaceAll("`", ""), "DID NOT RUN", SPECIAL) +
             mutationModule(`a/${"long-directory/".repeat(8)}`, "DID NOT RUN", SPECIAL) +
-            mutationModule("tools", "DID NOT RUN", `${SPECIAL.replaceAll("\n", " ")} `.repeat(20)) +
+            mutationModule("tools", "DID NOT RUN", `${SPECIAL_LINE} `.repeat(20)) +
             "mutationgate: DID NOT RUN\n",
         },
       },
@@ -410,12 +425,13 @@ export const MESSAGES: readonly PreviewMessage[] = [
           "The weekly mutation post did not succeed, here because Node could not be set up, so " +
           "the job's last step posts this with bash, jq and curl.",
         env: { MUTATION_RESULT: "failure" },
-        main: runFailedStep({ file: "ci.yml", job: "mutation-weekly-notify" }),
+        lastStep: true,
       },
     ],
   },
   {
     message: "spec-drift",
+    job: { file: "scheduled.yml", job: "spec-drift-notify" },
     channel: "rnd",
     secretName: SPEC_DRIFT_SECRET,
     main: (io) => specDriftMain(io, SPEC_DRIFT_NOW),
@@ -507,10 +523,10 @@ export const MESSAGES: readonly PreviewMessage[] = [
           GITHUB_REF_NAME: LONG_BRANCH,
         },
         files: {
-          SPECS_REPORT: `FAIL: ${`${SPECIAL.replaceAll("\n", " ")} `.repeat(20)}\n`,
+          SPECS_REPORT: `FAIL: ${`${SPECIAL_LINE} `.repeat(20)}\n`,
           MODELS_REPORT:
             "--- FAIL: TestX (0.00s)\n    x_test.go:1: DRIFT: a finding\n" +
-            `    x_test.go:1: DID NOT RUN: ${SPECIAL.replaceAll("\n", " ")}\n`,
+            `    x_test.go:1: DID NOT RUN: ${SPECIAL_LINE}\n`,
         },
       },
       {
@@ -519,108 +535,13 @@ export const MESSAGES: readonly PreviewMessage[] = [
           "The spec drift post did not succeed, here because Node could not be set up, so the " +
           "job's last step posts this with bash, jq and curl.",
         env: { SPEC_DRIFT_RESULT: "failure" },
-        main: runFailedStep({ file: "ci.yml", job: "spec-drift-notify" }),
-      },
-    ],
-  },
-  {
-    message: "bench",
-    channel: "rnd",
-    secretName: BENCH_SECRET,
-    main: benchMain,
-    env: { GITHUB_EVENT_NAME: "push", BENCH_RESULT: "success", REPORT_OUTCOME: "success" },
-    cases: [
-      {
-        case: "passed",
-        when: "No benchmark regressed, so nothing is posted.",
-        files: {
-          BENCH_REPORT: benchOutput(
-            "PASS: no median more than 20% higher in ns/op or allocs/op in the 4 benchmarks " +
-              "compared",
-          ),
-        },
-      },
-      {
-        case: "no-previous-result",
-        when:
-          "There is no previous result to compare with, such as on a new Go version, so " +
-          "nothing is posted.",
-        files: {
-          BENCH_REPORT: benchOutput(
-            "NO PREVIOUS RESULT: the previous result has none of the current benchmarks; there " +
-              "is nothing to compare the 4 benchmarks with",
-          ),
-        },
-      },
-      {
-        case: "passed-then-failed",
-        when: "No benchmark regressed, but the upload of the result failed after it.",
-        env: { BENCH_RESULT: "failure" },
-        files: {
-          BENCH_REPORT: benchOutput(
-            "PASS: no median more than 20% higher in ns/op or allocs/op in the 4 benchmarks " +
-              "compared",
-          ),
-        },
-      },
-      {
-        case: "regression",
-        when: "Two medians are more than 20% above the previous result on master.",
-        files: {
-          BENCH_REPORT: benchOutput(
-            "REGRESSION: BenchmarkCheck-4 ns/op +27.4% (41250 -> 52553); " +
-              "BenchmarkBulkCheck/checks=100-4 allocs/op +23.1% (2861 -> 3522)",
-          ),
-        },
-      },
-      {
-        case: "did-not-run",
-        when: "benchreport could not read the benchmarks' output, so the bench job failed.",
-        env: { BENCH_RESULT: "failure", REPORT_OUTCOME: "failure" },
-        files: {
-          BENCH_REPORT: benchOutput(
-            "DID NOT RUN: bench.txt:9: BenchmarkCheck-4 reports no " + "allocs/op",
-          ),
-        },
-      },
-      {
-        case: "no-report",
-        when: "The benchmarks failed, so benchreport did not run and the job left no report.",
-        env: { BENCH_RESULT: "failure", REPORT_OUTCOME: "skipped", BENCH_REPORT: NO_FILE },
-      },
-      {
-        case: "cancelled",
-        when: "The run was cancelled before benchreport ran, so the job left no report.",
-        env: { BENCH_RESULT: "cancelled", REPORT_OUTCOME: "", BENCH_REPORT: NO_FILE },
-      },
-      {
-        case: "worst-case",
-        when:
-          "A test of the limits, not a real run: a long branch name, and many regressions, " +
-          "some with special characters at length.",
-        env: { GITHUB_REF_NAME: LONG_BRANCH },
-        files: {
-          BENCH_REPORT: benchOutput(
-            `REGRESSION: ${Array.from({ length: 30 }, (_, index) =>
-              index % 2 === 0
-                ? `BenchmarkCase${index}/${"sub-benchmark-".repeat(6)}-4 ns/op +25.0% (40 -> 50)`
-                : `${SPECIAL.replaceAll("\n", " ")} `.repeat(4),
-            ).join("; ")}`,
-          ),
-        },
-      },
-      {
-        case: "fallback",
-        when:
-          "The benchmark alert did not succeed, here because Node could not be set up, so the " +
-          "job's last step posts this with bash, jq and curl.",
-        env: { BENCH_RESULT: "failure" },
-        main: runFailedStep({ file: "ci.yml", job: "bench-notify" }),
+        lastStep: true,
       },
     ],
   },
   {
     message: "security",
+    job: { file: "scheduled.yml", job: "security-notify" },
     channel: "security",
     secretName: SECURITY_SECRET,
     main: securityMain,
@@ -649,13 +570,11 @@ export const MESSAGES: readonly PreviewMessage[] = [
       {
         case: "alert",
         when:
-          "A manual run found a govulncheck finding to fix, a HIGH Trivy finding, a verified " +
-          "secret and a tag that the release rules did not publish.",
+          "The scan found a govulncheck finding to fix, a HIGH Trivy finding, a verified secret " +
+          "and a tag that the release rules did not publish.",
         files: { SECURITY_SUMMARY: FINDINGS },
         env: {
-          GITHUB_EVENT_NAME: "workflow_dispatch",
           SCAN_RESULT: "failure",
-          TRUFFLEHOG: "run",
           VERIFIED_EXIT: "1",
           VERIFIED: "1",
           LOCATIONS_POST: "success",
@@ -673,15 +592,15 @@ export const MESSAGES: readonly PreviewMessage[] = [
         case: "newer-releases",
         when:
           "Two pins have a newer release that is at least 7 days old, and nodejs.org could not " +
-          "be read, so .nvmrc was not checked.",
+          "be read, so the pin of Node was not checked.",
         files: { SECURITY_SUMMARY: CLEAN, NEWER_RELEASES },
       },
       {
         case: "parts-failed",
         when:
-          "Parts did not complete: a tree's scan, the history scan, the Dependabot queue, " +
-          "the post of where the secrets are, the tag watchdog, which was cancelled, and the " +
-          "check for newer releases.",
+          "Parts did not complete: a tree's scan, the history scan, TruffleHog, the " +
+          "Dependabot queue, the post of where the secrets are, the tag watchdog, which was " +
+          "cancelled, and the check for newer releases.",
         files: { SECURITY_SUMMARY: PARTS_FAILED },
         env: {
           NEWER_RELEASES: NO_FILE,
@@ -689,6 +608,8 @@ export const MESSAGES: readonly PreviewMessage[] = [
           HISTORY_EXIT: "2",
           HISTORY_FINDINGS: "",
           HISTORY_NEW: "",
+          VERIFIED_EXIT: "2",
+          VERIFIED: "",
           LOCATIONS_POST: "failure",
           DEPENDABOT_OPEN: "",
           TAG_WATCHDOG_RESULT: "cancelled",
@@ -705,6 +626,8 @@ export const MESSAGES: readonly PreviewMessage[] = [
           HISTORY_EXIT: "",
           HISTORY_FINDINGS: "",
           HISTORY_NEW: "",
+          VERIFIED_EXIT: "",
+          VERIFIED: "",
           LOCATIONS_POST: "",
           DEPENDABOT_OPEN: "",
           TAG_WATCHDOG_RESULT: "cancelled",
@@ -738,12 +661,13 @@ export const MESSAGES: readonly PreviewMessage[] = [
         when:
           "The security message did not succeed, here because Node could not be set up, so " +
           "the job's last step posts this with bash, jq and curl.",
-        main: runFailedStep({ file: "ci.yml", job: "security-notify" }),
+        lastStep: true,
       },
     ],
   },
   {
     message: "security-where-secrets",
+    job: { file: "scheduled.yml", job: "security-scan" },
     channel: "security",
     secretName: SECURITY_SECRET,
     main: securityMain,
@@ -765,10 +689,19 @@ export const MESSAGES: readonly PreviewMessage[] = [
         when: "The security-scan job failed with no secret to locate, so nothing is posted.",
         files: { LOCATIONS_FILE: "" },
       },
+      {
+        case: "worst-case",
+        when:
+          "A test of the limits, not a real run: more secrets than the message lists, in files " +
+          "with long names and special characters, on a long branch.",
+        env: { GITHUB_REF_NAME: LONG_BRANCH },
+        files: { LOCATIONS_FILE: LOCATIONS_WORST },
+      },
     ],
   },
   {
     message: "security-gitleaks-history",
+    job: { file: "gitleaks-history.yml", job: "notify" },
     channel: "security",
     secretName: SECURITY_SECRET,
     main: securityMain,
@@ -794,17 +727,23 @@ export const MESSAGES: readonly PreviewMessage[] = [
         env: { HISTORY_RESULT: "success" },
       },
       {
+        case: "worst-case",
+        when: "A test of the limits, not a real run: a long branch name with special characters.",
+        env: { HISTORY_RESULT: "failure", GITHUB_REF_NAME: LONG_BRANCH },
+      },
+      {
         case: "fallback",
         when:
           "The history scan alert did not succeed, here because Node could not be set up, so " +
           "the job's last step posts this with bash, jq and curl.",
         env: { HISTORY_RESULT: "failure" },
-        main: runFailedStep({ file: "gitleaks-history.yml", job: "notify" }),
+        lastStep: true,
       },
     ],
   },
   {
     message: "release",
+    job: { file: "release.yml", job: "notify" },
     channel: "rnd",
     secretName: RELEASE_SECRET,
     main: releaseMain,
@@ -893,12 +832,13 @@ export const MESSAGES: readonly PreviewMessage[] = [
         when:
           "The release post did not succeed, here because Node could not be set up, so the " +
           "job's last step posts this with bash, jq and curl.",
-        main: runFailedStep({ file: "release.yml", job: "notify" }),
+        lastStep: true,
       },
     ],
   },
   {
     message: "tag-watchdog",
+    job: { file: "tag-watchdog.yml", job: "notify" },
     channel: "security",
     secretName: WATCHDOG_SECRET,
     main: watchdogMain,
@@ -954,12 +894,13 @@ export const MESSAGES: readonly PreviewMessage[] = [
         when:
           "The tag watchdog alert did not succeed, here because Node could not be set up, so " +
           "the job's last step posts this with bash, jq and curl.",
-        main: runFailedStep({ file: "tag-watchdog.yml", job: "notify" }),
+        lastStep: true,
       },
     ],
   },
   {
     message: "scratch-env-sweep",
+    job: { file: "scratch-env-sweep.yml", job: "notify" },
     channel: "rnd",
     secretName: SWEEP_SECRET,
     main: sweepMain,
@@ -1050,7 +991,7 @@ export const MESSAGES: readonly PreviewMessage[] = [
           "The sweep post did not succeed, here because Node could not be set up, so the job's " +
           "last step posts this with bash, jq and curl.",
         env: { SWEEP_RESULT: "failure" },
-        main: runFailedStep({ file: "scratch-env-sweep.yml", job: "notify" }),
+        lastStep: true,
       },
     ],
   },
@@ -1073,49 +1014,38 @@ function defined(env: CaseEnv): Record<string, string> {
  * What the message's script posts for the case: run as a step, with its webhook set. The
  * step must pass, or fail when the case has Slack refuse the post.
  */
-async function runCase(message: PreviewMessage, entry: PreviewCase): Promise<Preview> {
-  const dir = await mkdtemp(join(tmpdir(), "slack-previews-"));
-  try {
-    const files: Record<string, string> = {};
-    for (const [name, content] of Object.entries(entry.files ?? {})) {
-      const path = join(dir, name);
-      await writeFile(path, content);
-      files[name] = path;
-    }
-    const env = defined({
-      ...RUNNER_ENV,
-      [message.secretName]: WEBHOOK,
-      ...message.env,
-      ...entry.env,
-      ...files,
-    });
-    const answer = entry.slackAnswer;
-    const { io, recorded } = recordingIo(
-      env,
+export async function runCase(message: PreviewMessage, entry: PreviewCase): Promise<Preview> {
+  const env = defined({
+    ...RUNNER_ENV,
+    [message.secretName]: WEBHOOK,
+    ...message.env,
+    ...entry.env,
+  });
+  const answer = entry.slackAnswer;
+  const main = entry.lastStep === true ? runFailedStep(message.job) : message.main;
+  const run = await runMain(main, env, {
+    files: entry.files,
+    answers:
       answer === undefined ? undefined : [new Response(answer.body, { status: answer.status })],
+  });
+  const expected = answer === undefined || (answer.status >= 200 && answer.status < 300) ? 0 : 1;
+  // A post Slack answers with a 5xx is tried again, with the same payload.
+  const payloads = new Set(run.payloads.map((payload) => JSON.stringify(payload)));
+  if (run.status !== expected || payloads.size > 1) {
+    throw new Error(
+      `${message.message}--${entry.case}: exit ${run.status}, not ${expected}, and ` +
+        `${payloads.size} different posts. ${run.lines.join(" | ")}`,
     );
-    const status = await (entry.main ?? message.main)(io);
-    const expected = answer === undefined || (answer.status >= 200 && answer.status < 300) ? 0 : 1;
-    // A post Slack answers with a 5xx is tried again, with the same payload.
-    const payloads = new Set(posted(recorded).map((payload) => JSON.stringify(payload)));
-    if (status !== expected || payloads.size > 1) {
-      throw new Error(
-        `${message.message}--${entry.case}: exit ${status}, not ${expected}, and ` +
-          `${payloads.size} different posts. ${recorded.lines.join(" | ")}`,
-      );
-    }
-    const [payload] = posted(recorded);
-    return {
-      message: message.message,
-      case: entry.case,
-      channel: message.channel,
-      when: entry.when,
-      payload: payload === undefined ? null : validatePayload(payload),
-      ...(answer === undefined ? {} : { slackAnswer: answer, log: recorded.lines }),
-    };
-  } finally {
-    await rm(dir, { recursive: true, force: true });
   }
+  const [payload] = run.payloads;
+  return {
+    message: message.message,
+    case: entry.case,
+    channel: message.channel,
+    when: entry.when,
+    payload: payload === undefined ? null : validatePayload(payload),
+    ...(answer === undefined ? {} : { slackAnswer: answer, log: run.lines }),
+  };
 }
 
 /** Every case of every message, in the order MESSAGES lists them. */
@@ -1129,12 +1059,9 @@ export async function buildPreviews(): Promise<Preview[]> {
   return previews;
 }
 
-export function previewFile(preview: Preview): string {
-  return `${preview.message}--${preview.case}.json`;
-}
-
-export function previewJson(preview: Preview): string {
-  return `${JSON.stringify(preview, null, 2)}\n`;
+/** The name of the preview, and of its file without `.json`. */
+export function previewName(preview: Preview): string {
+  return `${preview.message}--${preview.case}`;
 }
 
 /** The Block Kit Builder page that renders the payload's blocks. */
@@ -1144,19 +1071,17 @@ export function blockKitBuilderUrl(payload: SlackPayload): string {
 
 async function writePreviews(): Promise<void> {
   const previews = await buildPreviews();
-  const files = new Set(previews.map(previewFile));
-  for (const file of await readdir(PREVIEWS_DIR)) {
-    if (file.endsWith(".json") && !files.has(file)) {
-      await unlink(join(PREVIEWS_DIR, file));
-      console.log(`Deleted ${file}: no case writes it.`);
-    }
-  }
+  await rm(PREVIEWS_DIR, { recursive: true, force: true });
+  await mkdir(PREVIEWS_DIR);
   for (const preview of previews) {
-    await writeFile(join(PREVIEWS_DIR, previewFile(preview)), previewJson(preview));
+    const name = previewName(preview);
+    const json = `${JSON.stringify(preview, null, 2)}\n`;
+    await writeFile(join(PREVIEWS_DIR, `${name}.json`), json);
     const shown =
       preview.payload === null ? "nothing is posted" : blockKitBuilderUrl(preview.payload);
-    console.log(`${previewFile(preview)}: ${shown}`);
+    console.log(`${name}: ${shown}`);
   }
+  console.log(`Wrote ${previews.length} previews to ${PREVIEWS_DIR}.`);
 }
 
 if (import.meta.main) {

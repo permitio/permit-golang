@@ -117,7 +117,7 @@ type ElementsConfigCreate struct {
 
 	// Settings are the options of the component, such as its primary color: a map from each
 	// option's name to its value, a string, an integer, a boolean or nil, which sends null. The
-	// API answers a number with a fraction, such as 1.5, with 422.
+	// API stores a number with a fraction, such as 1.5, as a string, "1.5".
 	Settings map[string]any `json:"settings"`
 
 	// EmailNotifications says whether the component sends email notifications to its users with

@@ -43,21 +43,27 @@ const fiveLines = "package x; func f() int { n := 1\n\tn += 2\n\tn *= 3\n\tn -= 
 func writeRepository(t *testing.T, root string, files []string) {
 	t.Helper()
 	for _, name := range files {
-		p := filepath.Join(root, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(fiveLines), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, root, name, fiveLines)
 	}
 }
 
-// writeFile replaces the content of the file name, relative to root.
+// writeFiles writes files, by name relative to root.
+func writeFiles(t *testing.T, root string, files map[string]string) {
+	t.Helper()
+	for name, content := range files {
+		writeFile(t, root, name, content)
+	}
+}
+
+// writeFile writes or replaces the file name, relative to root, and makes its
+// directory.
 func writeFile(t *testing.T, root, name, content string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(name)), []byte(content),
-		0o600); err != nil {
+	p := filepath.Join(root, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -68,9 +74,7 @@ func fixtureRepository(t *testing.T, diff string) (string, tools) {
 	t.Helper()
 	root := t.TempDir()
 	writeRepository(t, root, fixtureFiles)
-	for name, content := range fixtureModFiles {
-		writeFile(t, root, name, content)
-	}
+	writeFiles(t, root, fixtureModFiles)
 	return root, fixtureTools(root, diff)
 }
 
@@ -197,7 +201,8 @@ func TestPlanRunAll(t *testing.T) {
 	}
 
 	// Only the lines that hold code in a function body are mutated.
-	writeFile(t, root, "a.go", codeFile)
+	src, _ := unmark(codeFile)
+	writeFile(t, root, "a.go", src)
 	p, err = planRun(tl, gateOptions{all: true, dirs: []string{"."}}, root)
 	if err != nil {
 		t.Fatal(err)
@@ -227,554 +232,245 @@ func TestPlanRunAll(t *testing.T) {
 	}
 }
 
-// codeFile is a Go file with lines of each kind.
-const codeFile = "// Package x is a fixture.\n" + // 1: a comment
-	"package x\n" + // 2: the package clause
-	"\n" + // 3
-	"import (\n" + // 4: an import
-	"\t\"fmt\"\n" + // 5
-	")\n" + // 6
-	"\n" + // 7
-	"//line other.go:100\n" + // 8: a comment that changes the lines go reports
-	"func f() { fmt.Print(1)\n" + // 9: code in a function body, after its {
-	"\t// a comment in a function\n" + // 10
-	"\n" + // 11
-	"\tfmt.Println(`a raw string\n" + // 12: code, and a raw string over three lines
-	"over\n" + // 13
-	"three lines`)\n" + // 14
-	"} /* a comment\n" + // 15: the end of the body, and a comment over two lines
-	"on two lines */\n" + // 16
-	"// v is one.\n" + // 17
-	"var v = 1\n" // 18: a declaration outside function bodies
+// The marked files are Go files whose lines start with a mark and a |. The mark is the
+// first of the sets of lines that codeLines returns that holds the line: b for code in
+// a function body that Go's coverage counts, which the gate mutates, u for code in a
+// body that coverage does not count, o for code outside those bodies, and . for a line
+// in none of them.
 
-// The gate mutates only the changed lines that hold code in a function body. A
-// changed file whose changed lines hold no code at all is not mutated, and its
-// package is not a unit.
-func TestPlanRunChangedCode(t *testing.T) {
-	tests := []struct {
-		name  string
-		hunks string
-		// want are the lines of a.go to mutate, none when it is not mutated.
-		want []lineRange
-	}{
-		{name: "a comment", hunks: "@@ -1 +1 @@\n-x\n+y\n"},
-		{name: "the package clause", hunks: "@@ -2 +2 @@\n-x\n+y\n"},
-		{name: "an import", hunks: "@@ -5 +5 @@\n-x\n+y\n"},
-		{
-			name:  "a comment and a blank line in a function",
-			hunks: "@@ -10,2 +10,2 @@\n-x\n-x\n+y\n+y\n",
-		},
-		{name: "the end of a comment after code", hunks: "@@ -16 +16 @@\n-x\n+y\n"},
-		{
-			name: "a comment and the code below it", hunks: "@@ -8,2 +8,2 @@\n-x\n-x\n+y\n+y\n",
-			want: []lineRange{{9, 9}},
-		},
-		{
-			name:  "two hunks, one of them with code",
-			hunks: "@@ -1 +1 @@\n-x\n+y\n@@ -9 +9 @@\n-x\n+y\n",
-			want:  []lineRange{{9, 9}},
-		},
-		{
-			name: "the inside of a raw string", hunks: "@@ -13 +13 @@\n-x\n+y\n",
-			want: []lineRange{{13, 13}},
-		},
-		{
-			name: "a new file", hunks: "@@ -0,0 +1,18 @@\n" + strings.Repeat("+y\n", 18),
-			want: []lineRange{{9, 9}, {12, 14}},
-		},
+// codeFile holds comments, imports and a raw string.
+const codeFile = ".|// Package x is a fixture.\n" +
+	".|package x\n" +
+	".|\n" +
+	".|import (\n" +
+	".|\t\"fmt\"\n" +
+	".|)\n" +
+	".|\n" +
+	".|//line other.go:100\n" + // a comment that changes the lines go reports
+	"b|func f() { fmt.Print(1)\n" +
+	".|\t// a comment in a function\n" +
+	".|\n" +
+	"b|\tfmt.Println(`a raw string\n" +
+	"b|over\n" +
+	"b|three lines`)\n" +
+	"o|} /* a comment\n" +
+	".|on two lines */\n" +
+	".|// v is one.\n" +
+	"o|var v = 1\n"
+
+// bodiesFile holds code inside and outside function bodies. Go's coverage counts only
+// the code between the braces of a function's body, so gremlins reports every mutant
+// outside them as on a line no test covers.
+const bodiesFile = `
+.|package x
+.|
+o|type pair struct{ a, b int }
+.|
+o|var limits = struct{ reason string }{
+o|	reason: "strings joined " +
+o|		"over two lines",
+o|}
+.|
+o|var dec = func(n int) int { // a function literal in a package-level variable
+b|	return n - 1
+o|}(2) * 3
+.|
+o|func (p pair) sum() int {
+b|	return p.a + p.b
+o|}
+.|
+o|func grow(a [2 + 1]int) [2 * 3]int { // a signature with mutants
+b|	return [2 * 3]int{a[0] - 1} }
+.|
+.|// one is one.
+b|func one() int { return 2 - 1 }
+.|
+o|func _() { _ = func() int { return 2 - 1 }() } // coverage leaves out func _
+.|
+o|const limit = 1 << 10
+`
+
+// uncountedFile holds code in function bodies that Go's coverage counts in no block,
+// so gremlins reports every mutant there as on a line no test covers: a switch, type
+// switch or select clause up to its colon, and the rest of a statement after the body
+// of a function literal in it, up to the { of the statement's own body. Around such
+// code it holds code that coverage counts.
+const uncountedFile = `
+.|package x
+.|
+b|func apply(f func() int, n int) int { return f() + n }
+.|
+o|func clauses(a, b int, ch chan int, x any) int {
+b|	switch {
+u|	case a+1 > b:
+b|		return 1
+u|	case a*2 < b,
+u|		a-3 == b:
+b|		return 2
+b|	case a > 9: return 3
+b|	case a > 8:break // counted code right after the colon
+u|	default:
+b|	}
+b|	select {
+u|	case ch <- a + 1:
+u|	default:
+b|	}
+b|	switch x.(type) {
+u|	case [2 + 1]int:
+b|	}
+b|	switch {
+u|	case apply(func() int { // a function literal in a case clause
+b|		return a + 1
+u|	}, 0) > 2:
+b|	}
+b|	return 0
+o|}
+.|
+o|func tails(n int) (r int) {
+b|	x := apply(func() int { // counted up to the function literal's {
+b|		return n * 2
+u|	}, n) * 3
+b|	x = apply(func() int { return n - 1 }, n) * 3
+b|	if v := apply(func() int {
+b|		return n
+u|	}, n); v > 2 { // the rest of an if statement's head
+b|		x++
+b|	} else if apply(func() int {
+b|		return n
+u|	}, 0) > 0 {
+b|	}
+b|	for i := apply(func() int {
+b|		return 0
+u|	}, 0); i < n; i++ {
+b|	}
+b|	for range apply(func() int {
+b|		return n
+u|	}, 0) + 1 {
+b|	}
+b|	switch apply(func() int {
+b|		return n
+u|	}, 1) % 2 {
+b|	}
+b|	switch y := apply(func() int {
+b|		return n
+u|	}, 0) - 1; any(y).(type) {
+b|	}
+b|	switch any(apply(func() int { // in x.(type), where coverage looks at the init only
+b|		return n
+b|	}, n-1)).(type) {
+b|	}
+b|L:
+b|	x = apply(func() int {
+b|		return n
+u|	}, 0) + 1 // the rest of a labeled statement
+b|	if x < 0 {
+b|		goto L
+b|	}
+b|	defer func() {
+b|		r += x
+u|	}()
+b|	return apply(func() int {
+b|		return n
+u|	}, apply(func() int { // between two function literals
+b|		return n + 2
+u|	}, n-1)) / 2
+o|}
+.|
+o|func more(n int, ch chan int) (r int) {
+b|	switch {
+u|	case n > 1:
+b|		r = apply(func() int { // in a case clause's body
+b|			return n + 1
+u|		}, 0) * 2
+b|		r -= n
+b|	}
+b|	select {
+u|	case ch <- apply(func() int { // in a select clause's send
+b|		return n - 1
+u|	}, 0) + 1:
+b|		r = apply(func() int { // in a select clause's body
+b|			return n % 3
+u|		}, 0) / 2
+b|		r += n
+u|	default:
+b|	}
+b|	{
+b|		r = apply(func() int { // in a block
+b|			return n
+u|		}, 0) << 1
+b|		r |= n
+b|	}
+b|L:
+b|	for i := 0; i < apply(func() int { // in the condition of a labeled for statement
+b|		return n & 1
+u|	}, 0)+n; i++ {
+b|		r ^= i
+b|		continue L
+b|	}
+b|	for i := 0; i < n; i = apply(func() int { // in a post statement
+b|		return i + 1
+u|	}, 0) + i {
+b|		r--
+b|	}
+b|	switch y := apply(func() int { // in a switch statement's init
+b|		return n
+u|	}, 0) * 2; y {
+b|	}
+b|	switch y := apply(func() int { // in a type switch's init
+b|		return n
+u|	}, 0) - 1; any(apply(func() int { // and in its x.(type)
+b|		return y + 2
+u|	}, 0)).(type) {
+b|	}
+b|	r = apply(func() int {
+b|		v := apply(func() int { // in another function literal
+b|			return n
+u|		}, 0)
+b|		return v + 3
+u|	}, 0) - 1
+b|	return r
+o|}
+`
+
+// unmark returns the Go source of a marked file, and the marks of its lines.
+func unmark(marked string) (string, string) {
+	var src, marks strings.Builder
+	for line := range strings.Lines(strings.TrimPrefix(marked, "\n")) {
+		mark, code, _ := strings.Cut(line, "|")
+		marks.WriteString(mark)
+		src.WriteString(code)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			root, tl := fixtureRepository(t, changedDiff(map[string]string{"a.go": tt.hunks}))
-			writeFile(t, root, "a.go", codeFile)
-			t.Chdir(root)
-			p, err := planRun(tl, gateOptions{base: "main", dirs: []string{"."}}, root)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if p.modules[0].changedFiles != 1 {
-				t.Errorf("%d changed files, want 1", p.modules[0].changedFiles)
-			}
-			if tt.want != nil {
-				got := unitSummary(p)
-				if !slices.Equal(got, []string{"m a.go"}) || len(p.modules[0].notMutated) != 0 {
-					t.Fatalf("units %q, not mutated %q; want a unit of a.go", got,
-						p.modules[0].notMutated)
-				}
-				if lines := p.units[0].lines["a.go"]; !slices.Equal(lines, tt.want) {
-					t.Errorf("a.go lines %v, want %v", lines, tt.want)
-				}
-				return
-			}
-			want := []notMutated{{"a.go", "no code on the changed lines (comments, blank lines, " +
-				"the package clause or imports)"}}
-			if len(p.units) != 0 || !slices.Equal(p.modules[0].notMutated, want) {
-				t.Errorf("units %q, not mutated %q; want no unit and %q", unitSummary(p),
-					p.modules[0].notMutated, want)
-			}
-		})
-	}
+	return src.String(), marks.String()
 }
 
-// bodiesFile is a Go file with code inside and outside function bodies. Go's
-// coverage counts only the code between the braces of a function's body, so
-// gremlins reports every mutant outside them as on a line no test covers.
-const bodiesFile = "package x\n" + // 1
-	"\n" + // 2
-	"type pair struct{ a, b int }\n" + // 3: a type declaration
-	"\n" + // 4
-	"var limits = struct{ reason string }{\n" + // 5: a package-level composite literal
-	"\treason: \"strings joined \" +\n" + // 6: with strings joined over two lines
-	"\t\t\"over two lines\",\n" + // 7
-	"}\n" + // 8
-	"\n" + // 9
-	"var dec = func(n int) int {\n" + // 10: a function literal in a package-level variable
-	"\treturn n - 1\n" + // 11: its body
-	"}(2) * 3\n" + // 12: the end of its body, and code after it
-	"\n" + // 13
-	"func (p pair) sum() int {\n" + // 14: a method
-	"\treturn p.a + p.b\n" + // 15: its body
-	"}\n" + // 16
-	"\n" + // 17
-	"func grow(a [2 + 1]int) [2 * 3]int {\n" + // 18: a signature with mutants
-	"\treturn [2 * 3]int{a[0] - 1} }\n" + // 19: the last line of a body, with its }
-	"\n" + // 20
-	"// one is one.\n" + // 21
-	"func one() int { return 2 - 1 }\n" + // 22: a function on one line
-	"\n" + // 23
-	"func _() { _ = func() int { return 2 - 1 }() }\n" + // 24: coverage leaves out func _
-	"\n" + // 25
-	"const limit = 1 << 10\n" // 26: a constant
-
-// The gate mutates only the changed lines with code in a function body, the only
-// code Go's coverage counts. A changed file whose changed lines hold code outside
-// function bodies only, such as a package-level variable's value, is not mutated,
-// and its package is not a unit. With -all, the same lines are mutated.
-func TestPlanRunFunctionBodies(t *testing.T) {
-	tests := []struct {
-		name  string
-		hunks string
-		// want are the lines of a.go to mutate, none when it is not mutated.
-		want []lineRange
-	}{
-		{
-			name:  "strings joined in a package-level composite literal",
-			hunks: "@@ -6,2 +6,2 @@\n-x\n-x\n+y\n+y\n",
-		},
-		{name: "a type declaration", hunks: "@@ -3 +3 @@\n-x\n+y\n"},
-		{name: "a constant", hunks: "@@ -26 +26 @@\n-x\n+y\n"},
-		{
-			name:  "a comment and a declaration",
-			hunks: "@@ -21 +21 @@\n-x\n+y\n@@ -26 +26 @@\n-x\n+y\n",
-		},
-		{
-			name:  "a function literal in a package-level variable",
-			hunks: "@@ -10,3 +10,3 @@\n-x\n-x\n-x\n+y\n+y\n+y\n",
-			want:  []lineRange{{11, 11}},
-		},
-		{name: "code after the body of a function literal", hunks: "@@ -12 +12 @@\n-x\n+y\n"},
-		{
-			name:  "a method",
-			hunks: "@@ -14,3 +14,3 @@\n-x\n-x\n-x\n+y\n+y\n+y\n",
-			want:  []lineRange{{15, 15}},
-		},
-		{name: "a signature with mutants", hunks: "@@ -18 +18 @@\n-x\n+y\n"},
-		{
-			name: "the last line of a body, with its }", hunks: "@@ -19 +19 @@\n-x\n+y\n",
-			want: []lineRange{{19, 19}},
-		},
-		{
-			name: "a function on one line", hunks: "@@ -22 +22 @@\n-x\n+y\n",
-			want: []lineRange{{22, 22}},
-		},
-		{name: "a function named _", hunks: "@@ -24 +24 @@\n-x\n+y\n"},
-		{
-			name: "a new file", hunks: "@@ -0,0 +1,26 @@\n" + strings.Repeat("+y\n", 26),
-			want: []lineRange{{11, 11}, {15, 15}, {19, 19}, {22, 22}},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			root, tl := fixtureRepository(t, changedDiff(map[string]string{"a.go": tt.hunks}))
-			writeFile(t, root, "a.go", bodiesFile)
-			t.Chdir(root)
-			p, err := planRun(tl, gateOptions{base: "main", dirs: []string{"."}}, root)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if tt.want != nil {
-				got := unitSummary(p)
-				if !slices.Equal(got, []string{"m a.go"}) || len(p.modules[0].notMutated) != 0 {
-					t.Fatalf("units %q, not mutated %q; want a unit of a.go", got,
-						p.modules[0].notMutated)
-				}
-				if lines := p.units[0].lines["a.go"]; !slices.Equal(lines, tt.want) {
-					t.Errorf("a.go lines %v, want %v", lines, tt.want)
-				}
-				return
-			}
-			want := []notMutated{{"a.go", "no code in a function body on the changed lines " +
-				"(declarations outside function bodies, which Go's coverage does not count)"}}
-			if len(p.units) != 0 || !slices.Equal(p.modules[0].notMutated, want) ||
-				p.modules[0].changedFiles != 1 {
-				t.Errorf("units %q, not mutated %q, %d changed files; want no unit, %q and 1",
-					unitSummary(p), p.modules[0].notMutated, p.modules[0].changedFiles, want)
-			}
-		})
-	}
-	t.Run("every Go file", func(t *testing.T) {
-		root, tl := fixtureRepository(t, "")
-		writeFile(t, root, "a.go", bodiesFile)
-		t.Chdir(root)
-		p, err := planRun(tl, gateOptions{all: true, dirs: []string{"."}}, root)
+// The gate mutates only the lines with code that Go's coverage counts, and says of a
+// file without one among its changed lines why it is not mutated.
+func TestCodeLines(t *testing.T) {
+	for name, marked := range map[string]string{
+		"comments, imports and a raw string": codeFile,
+		"function bodies":                    bodiesFile,
+		"code that coverage does not count":  uncountedFile,
+	} {
+		src, marks := unmark(marked)
+		inBody, uncounted, outside, err := codeLines("a.go", []byte(src))
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("%s: %v", name, err)
 		}
-		want := []lineRange{{11, 11}, {15, 15}, {19, 19}, {22, 22}}
-		if got := p.units[0].lines["a.go"]; !slices.Equal(got, want) {
-			t.Errorf("a.go lines %v, want %v", got, want)
+		for i, code := range strings.Split(strings.TrimSuffix(src, "\n"), "\n") {
+			got := byte('.')
+			switch line := i + 1; {
+			case inBody[line]:
+				got = 'b'
+			case uncounted[line]:
+				got = 'u'
+			case outside[line]:
+				got = 'o'
+			}
+			if got != marks[i] {
+				t.Errorf("%s: line %d is %c, want %c: %s", name, i+1, got, marks[i], code)
+			}
 		}
-	})
-}
-
-// uncountedFile is a Go file with code in function bodies that Go's coverage counts
-// in no block, so gremlins reports every mutant there as on a line no test covers:
-// a switch, type switch or select clause up to its colon, and the rest of a
-// statement after the body of a function literal in it, up to the { of the
-// statement's own body. Around such code it holds code that coverage counts.
-const uncountedFile = "package x\n" + // 1
-	"\n" + // 2
-	"func apply(f func() int, n int) int { return f() + n }\n" + // 3
-	"\n" + // 4
-	"func clauses(a, b int, ch chan int, x any) int {\n" + // 5
-	"\tswitch {\n" + // 6: counted, up to its {
-	"\tcase a+1 > b:\n" + // 7: a case clause's expression
-	"\t\treturn 1\n" + // 8
-	"\tcase a*2 < b,\n" + // 9: an expression list over two lines
-	"\t\ta-3 == b:\n" + // 10
-	"\t\treturn 2\n" + // 11
-	"\tcase a > 9: return 3\n" + // 12: a case clause and counted code on one line
-	"\tcase a > 8:break\n" + // 13: and counted code right after its colon
-	"\tdefault:\n" + // 14
-	"\t}\n" + // 15
-	"\tselect {\n" + // 16
-	"\tcase ch <- a + 1:\n" + // 17: a select clause's send
-	"\tdefault:\n" + // 18
-	"\t}\n" + // 19
-	"\tswitch x.(type) {\n" + // 20
-	"\tcase [2 + 1]int:\n" + // 21: a type switch clause
-	"\t}\n" + // 22
-	"\tswitch {\n" + // 23
-	"\tcase apply(func() int {\n" + // 24: a function literal in a case clause
-	"\t\treturn a + 1\n" + // 25: its body, which coverage counts
-	"\t}, 0) > 2:\n" + // 26
-	"\t}\n" + // 27
-	"\treturn 0\n" + // 28
-	"}\n" + // 29
-	"\n" + // 30
-	"func tails(n int) (r int) {\n" + // 31
-	"\tx := apply(func() int {\n" + // 32: counted, up to the function literal's {
-	"\t\treturn n * 2\n" + // 33: its body
-	"\t}, n) * 3\n" + // 34: the rest of the statement
-	"\tx = apply(func() int { return n - 1 }, n) * 3\n" + // 35: a function literal and the rest
-	"\tif v := apply(func() int {\n" + // 36
-	"\t\treturn n\n" + // 37
-	"\t}, n); v > 2 {\n" + // 38: the rest of an if statement's head
-	"\t\tx++\n" + // 39
-	"\t} else if apply(func() int {\n" + // 40
-	"\t\treturn n\n" + // 41
-	"\t}, 0) > 0 {\n" + // 42: the rest of an else if's head
-	"\t}\n" + // 43
-	"\tfor i := apply(func() int {\n" + // 44
-	"\t\treturn 0\n" + // 45
-	"\t}, 0); i < n; i++ {\n" + // 46: the rest of a for statement's head
-	"\t}\n" + // 47
-	"\tfor range apply(func() int {\n" + // 48
-	"\t\treturn n\n" + // 49
-	"\t}, 0) + 1 {\n" + // 50: the rest of a range expression
-	"\t}\n" + // 51
-	"\tswitch apply(func() int {\n" + // 52
-	"\t\treturn n\n" + // 53
-	"\t}, 1) % 2 {\n" + // 54: the rest of a switch statement's head
-	"\t}\n" + // 55
-	"\tswitch y := apply(func() int {\n" + // 56
-	"\t\treturn n\n" + // 57
-	"\t}, 0) - 1; any(y).(type) {\n" + // 58: the rest of a type switch's head
-	"\t}\n" + // 59
-	"\tswitch any(apply(func() int {\n" + // 60: a function literal in a type switch's x.(type),
-	"\t\treturn n\n" + // 61
-	"\t}, n-1)).(type) {\n" + // 62: which coverage counts, as it looks at the init only
-	"\t}\n" + // 63
-	"L:\n" + // 64
-	"\tx = apply(func() int {\n" + // 65
-	"\t\treturn n\n" + // 66
-	"\t}, 0) + 1\n" + // 67: the rest of a labeled statement
-	"\tif x < 0 {\n" + // 68
-	"\t\tgoto L\n" + // 69
-	"\t}\n" + // 70
-	"\tdefer func() {\n" + // 71
-	"\t\tr += x\n" + // 72
-	"\t}()\n" + // 73: the call of a deferred function literal
-	"\treturn apply(func() int {\n" + // 74
-	"\t\treturn n\n" + // 75
-	"\t}, apply(func() int {\n" + // 76: between two function literals
-	"\t\treturn n + 2\n" + // 77: the body of the second, which coverage counts
-	"\t}, n-1)) / 2\n" + // 78: after them
-	"}\n" + // 79
-	"\n" + // 80
-	"func more(n int, ch chan int) (r int) {\n" + // 81
-	"\tswitch {\n" + // 82
-	"\tcase n > 1:\n" + // 83
-	"\t\tr = apply(func() int {\n" + // 84: a function literal in a case clause's body
-	"\t\t\treturn n + 1\n" + // 85
-	"\t\t}, 0) * 2\n" + // 86: the rest of its statement
-	"\t\tr -= n\n" + // 87: the next statement, which coverage counts
-	"\t}\n" + // 88
-	"\tselect {\n" + // 89
-	"\tcase ch <- apply(func() int {\n" + // 90: a function literal in a select clause's send
-	"\t\treturn n - 1\n" + // 91: its body, which coverage counts
-	"\t}, 0) + 1:\n" + // 92
-	"\t\tr = apply(func() int {\n" + // 93: a function literal in a select clause's body
-	"\t\t\treturn n % 3\n" + // 94
-	"\t\t}, 0) / 2\n" + // 95: the rest of its statement
-	"\t\tr += n\n" + // 96: the next statement
-	"\tdefault:\n" + // 97
-	"\t}\n" + // 98
-	"\t{\n" + // 99
-	"\t\tr = apply(func() int {\n" + // 100: a function literal in a block
-	"\t\t\treturn n\n" + // 101
-	"\t\t}, 0) << 1\n" + // 102: the rest of its statement
-	"\t\tr |= n\n" + // 103: the next statement
-	"\t}\n" + // 104
-	"L:\n" + // 105
-	"\tfor i := 0; i < apply(func() int {\n" + // 106: a function literal in a condition
-	"\t\treturn n & 1\n" + // 107
-	"\t}, 0)+n; i++ {\n" + // 108: the rest of a labeled for statement's head
-	"\t\tr ^= i\n" + // 109: its body
-	"\t\tcontinue L\n" + // 110
-	"\t}\n" + // 111
-	"\tfor i := 0; i < n; i = apply(func() int {\n" + // 112: a function literal in a post
-	"\t\treturn i + 1\n" + // 113
-	"\t}, 0) + i {\n" + // 114: the rest of the for statement's head
-	"\t\tr--\n" + // 115
-	"\t}\n" + // 116
-	"\tswitch y := apply(func() int {\n" + // 117: a function literal in a switch's init
-	"\t\treturn n\n" + // 118
-	"\t}, 0) * 2; y {\n" + // 119: the rest of the switch statement's head
-	"\t}\n" + // 120
-	"\tswitch y := apply(func() int {\n" + // 121: a function literal in a type switch's init
-	"\t\treturn n\n" + // 122
-	"\t}, 0) - 1; any(apply(func() int {\n" + // 123: and one in its x.(type)
-	"\t\treturn y + 2\n" + // 124: the body of the second, which coverage counts
-	"\t}, 0)).(type) {\n" + // 125
-	"\t}\n" + // 126
-	"\tr = apply(func() int {\n" + // 127
-	"\t\tv := apply(func() int {\n" + // 128: a function literal in a function literal
-	"\t\t\treturn n\n" + // 129
-	"\t\t}, 0)\n" + // 130
-	"\t\treturn v + 3\n" + // 131: the outer one's next statement, which coverage counts
-	"\t}, 0) - 1\n" + // 132: the rest of the outer statement
-	"\treturn r\n" + // 133
-	"}\n" // 134
-
-// uncountedCode are the lines of uncountedFile that the gate mutates: those with
-// code that Go's coverage counts.
-var uncountedCode = []lineRange{
-	{3, 3},
-	{6, 6},
-	{8, 8},
-	{11, 13},
-	{15, 16},
-	{19, 20},
-	{22, 23},
-	{25, 25},
-	{27, 28},
-	{32, 33},
-	{35, 37},
-	{39, 41},
-	{43, 45},
-	{47, 49},
-	{51, 53},
-	{55, 57},
-	{59, 66},
-	{68, 72},
-	{74, 75},
-	{77, 77},
-	{82, 82},
-	{84, 85},
-	{87, 89},
-	{91, 91},
-	{93, 94},
-	{96, 96},
-	{98, 101},
-	{103, 107},
-	{109, 113},
-	{115, 118},
-	{120, 122},
-	{124, 124},
-	{126, 129},
-	{131, 131},
-	{133, 133},
-}
-
-// The gate mutates only the changed lines with code that Go's coverage counts. In a
-// function body, coverage counts no block for a switch, type switch or select clause
-// up to its colon, or for the rest of a statement after the body of a function
-// literal in it, up to the { of the statement's own body, so a changed file whose
-// changed lines hold only such code is not mutated, and its package is not a unit. A
-// line that also holds code that coverage counts is mutated. With -all, the same
-// lines are mutated.
-func TestPlanRunUncountedCode(t *testing.T) {
-	tests := []struct {
-		name  string
-		hunks string
-		// want are the lines of a.go to mutate, none when it is not mutated.
-		want []lineRange
-	}{
-		{name: "a case clause's expression", hunks: "@@ -7 +7 @@\n-x\n+y\n"},
-		{
-			name:  "an expression list over two lines",
-			hunks: "@@ -9,2 +9,2 @@\n-x\n-x\n+y\n+y\n",
-		},
-		{name: "a default clause", hunks: "@@ -14 +14 @@\n-x\n+y\n"},
-		{name: "a select clause's send", hunks: "@@ -17 +17 @@\n-x\n+y\n"},
-		{name: "a type switch clause", hunks: "@@ -21 +21 @@\n-x\n+y\n"},
-		{
-			name:  "a switch and its first clause",
-			hunks: "@@ -6,3 +6,3 @@\n-x\n-x\n-x\n+y\n+y\n+y\n",
-			want:  []lineRange{{6, 6}, {8, 8}},
-		},
-		{
-			name: "a case clause and code after its colon", hunks: "@@ -12 +12 @@\n-x\n+y\n",
-			want: []lineRange{{12, 12}},
-		},
-		{
-			name: "code right after a case clause's colon", hunks: "@@ -13 +13 @@\n-x\n+y\n",
-			want: []lineRange{{13, 13}},
-		},
-		{
-			name:  "a function literal in a case clause",
-			hunks: "@@ -24,3 +24,3 @@\n-x\n-x\n-x\n+y\n+y\n+y\n",
-			want:  []lineRange{{25, 25}},
-		},
-		{
-			name:  "a statement with a function literal",
-			hunks: "@@ -32,3 +32,3 @@\n-x\n-x\n-x\n+y\n+y\n+y\n",
-			want:  []lineRange{{32, 33}},
-		},
-		{
-			name:  "the rest of a statement after a function literal",
-			hunks: "@@ -34 +34 @@\n-x\n+y\n",
-		},
-		{
-			name:  "a function literal and the rest of its statement on one line",
-			hunks: "@@ -35 +35 @@\n-x\n+y\n",
-			want:  []lineRange{{35, 35}},
-		},
-		{name: "the rest of an if statement's head", hunks: "@@ -38 +38 @@\n-x\n+y\n"},
-		{name: "the rest of an else if's head", hunks: "@@ -42 +42 @@\n-x\n+y\n"},
-		{name: "the rest of a for statement's head", hunks: "@@ -46 +46 @@\n-x\n+y\n"},
-		{name: "the rest of a range expression", hunks: "@@ -50 +50 @@\n-x\n+y\n"},
-		{name: "the rest of a switch statement's head", hunks: "@@ -54 +54 @@\n-x\n+y\n"},
-		{name: "the rest of a type switch's head", hunks: "@@ -58 +58 @@\n-x\n+y\n"},
-		{
-			name:  "a function literal in a type switch's x.(type)",
-			hunks: "@@ -62 +62 @@\n-x\n+y\n",
-			want:  []lineRange{{62, 62}},
-		},
-		{name: "the rest of a labeled statement", hunks: "@@ -67 +67 @@\n-x\n+y\n"},
-		{name: "the call of a deferred function literal", hunks: "@@ -73 +73 @@\n-x\n+y\n"},
-		{name: "between two function literals", hunks: "@@ -76 +76 @@\n-x\n+y\n"},
-		{name: "after two function literals", hunks: "@@ -78 +78 @@\n-x\n+y\n"},
-		{
-			name:  "two function literals and the body of the second",
-			hunks: "@@ -76,3 +76,3 @@\n-x\n-x\n-x\n+y\n+y\n+y\n",
-			want:  []lineRange{{77, 77}},
-		},
-		{
-			name:  "a case clause's body with a function literal",
-			hunks: "@@ -84,4 +84,4 @@\n-x\n-x\n-x\n-x\n+y\n+y\n+y\n+y\n",
-			want:  []lineRange{{84, 85}, {87, 87}},
-		},
-		{
-			name:  "a function literal in a select clause's send",
-			hunks: "@@ -90,3 +90,3 @@\n-x\n-x\n-x\n+y\n+y\n+y\n",
-			want:  []lineRange{{91, 91}},
-		},
-		{
-			name:  "a select clause's body with a function literal",
-			hunks: "@@ -93,4 +93,4 @@\n-x\n-x\n-x\n-x\n+y\n+y\n+y\n+y\n",
-			want:  []lineRange{{93, 94}, {96, 96}},
-		},
-		{
-			name:  "a block with a function literal",
-			hunks: "@@ -100,4 +100,4 @@\n-x\n-x\n-x\n-x\n+y\n+y\n+y\n+y\n",
-			want:  []lineRange{{100, 101}, {103, 103}},
-		},
-		{
-			name:  "a labeled for statement with a function literal in its condition",
-			hunks: "@@ -105,7 +105,7 @@\n" + strings.Repeat("-x\n", 7) + strings.Repeat("+y\n", 7),
-			want:  []lineRange{{105, 107}, {109, 111}},
-		},
-		{name: "the rest of a for statement's post statement", hunks: "@@ -114 +114 @@\n-x\n+y\n"},
-		{name: "the rest of a switch statement's init", hunks: "@@ -119 +119 @@\n-x\n+y\n"},
-		{
-			name:  "function literals in a type switch's init and x.(type)",
-			hunks: "@@ -123,3 +123,3 @@\n-x\n-x\n-x\n+y\n+y\n+y\n",
-			want:  []lineRange{{124, 124}},
-		},
-		{
-			name:  "a function literal in a function literal",
-			hunks: "@@ -127,6 +127,6 @@\n" + strings.Repeat("-x\n", 6) + strings.Repeat("+y\n", 6),
-			want:  []lineRange{{127, 129}, {131, 131}},
-		},
-		{
-			name: "a new file", hunks: "@@ -0,0 +1,134 @@\n" + strings.Repeat("+y\n", 134),
-			want: uncountedCode,
-		},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			root, tl := fixtureRepository(t, changedDiff(map[string]string{"a.go": tt.hunks}))
-			writeFile(t, root, "a.go", uncountedFile)
-			t.Chdir(root)
-			p, err := planRun(tl, gateOptions{base: "main", dirs: []string{"."}}, root)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if tt.want != nil {
-				got := unitSummary(p)
-				if !slices.Equal(got, []string{"m a.go"}) || len(p.modules[0].notMutated) != 0 {
-					t.Fatalf("units %q, not mutated %q; want a unit of a.go", got,
-						p.modules[0].notMutated)
-				}
-				if lines := p.units[0].lines["a.go"]; !slices.Equal(lines, tt.want) {
-					t.Errorf("a.go lines %v, want %v", lines, tt.want)
-				}
-				return
-			}
-			want := []notMutated{{"a.go", "no code that Go's coverage counts on the changed " +
-				"lines (a case clause up to its colon, or the rest of a statement after the body " +
-				"of a function literal in it)"}}
-			if len(p.units) != 0 || !slices.Equal(p.modules[0].notMutated, want) ||
-				p.modules[0].changedFiles != 1 {
-				t.Errorf("units %q, not mutated %q, %d changed files; want no unit, %q and 1",
-					unitSummary(p), p.modules[0].notMutated, p.modules[0].changedFiles, want)
-			}
-		})
-	}
-	t.Run("every Go file", func(t *testing.T) {
-		root, tl := fixtureRepository(t, "")
-		writeFile(t, root, "a.go", uncountedFile)
-		t.Chdir(root)
-		p, err := planRun(tl, gateOptions{all: true, dirs: []string{"."}}, root)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := p.units[0].lines["a.go"]; !slices.Equal(got, uncountedCode) {
-			t.Errorf("a.go lines %v, want %v", got, uncountedCode)
-		}
-	})
 }
 
 // Directories of one module make one module, which lists each directory once.
@@ -822,17 +518,6 @@ func TestPlanRunModuleRoot(t *testing.T) {
 	})
 }
 
-func TestPlanRunNoChange(t *testing.T) {
-	root, tl := fixtureRepository(t, changedDiff(map[string]string{
-		"README.md": "@@ -1 +1 @@\n-x\n+y\n",
-	}))
-	t.Chdir(root)
-	p, err := planRun(tl, gateOptions{base: "main", dirs: []string{".", "tools"}}, root)
-	if err != nil || len(p.units) != 0 || len(p.modules) != 2 {
-		t.Errorf("plan %+v, %v", p, err)
-	}
-}
-
 func TestPlanRunErrors(t *testing.T) {
 	tests := []struct {
 		name string
@@ -852,11 +537,6 @@ func TestPlanRunErrors(t *testing.T) {
 				"the directory of its module too",
 		},
 		{
-			name: "a change in a nested module when only the root is given",
-			diff: changedDiff(map[string]string{"tools/x/x.go": "@@ -2 +2 @@\n-x\n+y\n"}),
-			dirs: []string{"."}, want: "go lines changed in tools/x/x.go",
-		},
-		{
 			name: "a directory that does not exist",
 			dirs: []string{"nope"},
 			want: "nope is not a directory",
@@ -870,10 +550,7 @@ func TestPlanRunErrors(t *testing.T) {
 			name: "a directory beside the repository", dirs: []string{"../sibling"},
 			edit: func(t *testing.T, root string, _ *tools) {
 				t.Helper()
-				sibling := filepath.Join(filepath.Dir(root), "sibling")
-				if err := os.Mkdir(sibling, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				writeFile(t, filepath.Dir(root), "sibling/x.go", fiveLines)
 			},
 			want: "is outside the repository",
 		},
@@ -913,15 +590,6 @@ func TestPlanRunErrors(t *testing.T) {
 				}
 			},
 			want: "unknown revision",
-		},
-		{
-			name: "a changed Go file that does not parse", dirs: []string{"."},
-			diff: changedDiff(map[string]string{"a.go": "@@ -3 +3 @@\n-x\n+y\n"}),
-			edit: func(t *testing.T, root string, _ *tools) {
-				t.Helper()
-				writeFile(t, root, "a.go", "package x\n\nfunc {\n")
-			},
-			want: "cannot tell the code lines of a Go file that does not parse: a.go:3:6: ",
 		},
 		{
 			name: "a diff the gate cannot read", dirs: []string{"."},

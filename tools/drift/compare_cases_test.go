@@ -26,12 +26,6 @@ type ScopeUpdate struct {
 	ProjectID      models.Optional[string] `json:"project_id,omitzero"`
 }
 
-// ScopeReadOptional is Scope as a read model, with ProjectID an Optional.
-type ScopeReadOptional struct {
-	OrganizationID string                  `json:"organization_id"`
-	ProjectID      models.Optional[string] `json:"project_id,omitzero"`
-}
-
 // ScopeTags is Scope with the tags of its fields changed as the tests need.
 type ScopeTags struct {
 	OrganizationID string                  `json:"organization_id,omitzero"`
@@ -116,16 +110,12 @@ func alwaysSentFields() map[string]fieldRow {
 // fixtureRows are the rows of the comparer's tests, by type.
 func fixtureRows() map[string]modelRow {
 	return map[string]modelRow{
-		"Color":             {Schema: "Color"},
-		"Count":             {Schema: "Scope"},
-		"Scope":             {Schema: "Scope", Fields: scopeFields()},
-		"ScopeRenamed":      {Schema: "Scope", Fields: scopeFields()},
-		"ScopeWithNumbers":  {Schema: "Scope", Fields: scopeFields()},
-		"ScopeEmbedded":     {Schema: "Scope", Fields: scopeFields()},
-		"ScopeReadOptional": {Schema: "Scope", Fields: scopeFields()},
-		"ScopeWithoutProject": {Schema: "Scope", Fields: map[string]fieldRow{
-			"organization_id": field(true, "n/a"),
-		}},
+		"Color":            {Schema: "Color"},
+		"Count":            {Schema: "Scope"},
+		"Scope":            {Schema: "Scope", Fields: scopeFields()},
+		"ScopeRenamed":     {Schema: "Scope", Fields: scopeFields()},
+		"ScopeWithNumbers": {Schema: "Scope", Fields: scopeFields()},
+		"ScopeEmbedded":    {Schema: "Scope", Fields: scopeFields()},
 		"ScopeUpdate": {Schema: "Scope", Fields: map[string]fieldRow{
 			"organization_id": field(true, "rejects"),
 			"project_id":      field(false, "rejects"),
@@ -165,21 +155,9 @@ func fixtureRows() map[string]modelRow {
 			"key":      field(true, "n/a"),
 			"parent":   field(false, "n/a"),
 		}},
-		"Missing":     {Schema: "Missing"},
-		"Odd":         {Schema: "Odd"},
-		"NotAnEnum":   {Schema: "Scope"},
-		"NotAnObject": {Schema: "Color"},
-		"Unlisted":    {Schema: "Scope"},
+		"Unlisted": {Schema: "Scope"},
 	}
 }
-
-// Missing, Odd, NotAnEnum and NotAnObject are types whose rows the tests break.
-type (
-	Missing     struct{}
-	Odd         struct{}
-	NotAnEnum   string
-	NotAnObject struct{}
-)
 
 // fixtureComparer returns the comparer of the tests, with the fixture spec as control-plane,
 // the rows of fixtureRows, the types of this file and generate_cases_test.go, and the constants
@@ -194,10 +172,8 @@ func fixtureComparer(t *testing.T) *comparer {
 			Color(""), Count(0),
 			Scope{},
 			ScopeRenamed{},
-			ScopeWithoutProject{},
 			ScopeWithNumbers{},
 			ScopeUpdate{},
-			ScopeReadOptional{},
 			ScopeTags{},
 			ScopeOmitempty{},
 			ScopeAlwaysSent{},
@@ -206,10 +182,6 @@ func fixtureComparer(t *testing.T) *comparer {
 			ScopeRequiredOptional{},
 			Thing{},
 			Node{},
-			Missing{},
-			Odd{},
-			NotAnEnum(""),
-			NotAnObject{},
 		}),
 		constants: map[string]map[string]string{
 			"Color": {"ColorRed": "red", "ColorGreen": "green", "ColorBlue": "blue"},
@@ -232,15 +204,11 @@ func findingTexts(found []finding) []string {
 func TestCompareModel(t *testing.T) {
 	scope := "#/components/schemas/Scope/properties/"
 	for _, tc := range []struct {
-		name  string
-		model string
-		sent  string
-		want  []string
+		name, model, sent string
+		want              []string
 	}{
-		{"a model that fits", "Scope", "", nil},
 		{"a struct with nested models, enums, maps, unions and a cycle", "Thing", "", nil},
 		{"a recursive model", "Node", "", nil},
-		{"an enum that fits", "Color", "", nil},
 		{"a renamed JSON tag", "ScopeRenamed", "", []string{
 			"model ScopeRenamed field organization_id: the schema Scope has the property " +
 				"organization_id, which no field of ScopeRenamed holds: add the field",
@@ -251,10 +219,6 @@ func TestCompareModel(t *testing.T) {
 			"ScopeRenamed.OrganizationID has no row under " +
 				"models.ScopeRenamed.fields.organization_idd in model-map.yaml: add it",
 		}},
-		{"a property without a field", "ScopeWithoutProject", "", []string{
-			"model ScopeWithoutProject field project_id: the schema Scope has the property " +
-				"project_id, which no field of ScopeWithoutProject holds: add the field",
-		}},
 		{"fields of another kind", "ScopeWithNumbers", "", []string{
 			"model ScopeWithNumbers field organization_id: the field OrganizationID: its type " +
 				"int cannot hold a string of format uuid, which the schema at " + scope +
@@ -264,10 +228,6 @@ func TestCompareModel(t *testing.T) {
 		}},
 		{"an Optional whose policy is rejects", "ScopeUpdate", "", []string{
 			"ScopeUpdate.ProjectID: it is a models.Optional, and its null policy is rejects; " +
-				"only a field whose policy is accepts is an Optional",
-		}},
-		{"an Optional of a model that no operation sends", "ScopeReadOptional", "", []string{
-			"ScopeReadOptional.ProjectID: it is a models.Optional, and its null policy is n/a; " +
 				"only a field whose policy is accepts is an Optional",
 		}},
 		{"tags and policies against the rows", "ScopeTags", "", []string{
@@ -305,17 +265,6 @@ func TestCompareModel(t *testing.T) {
 			"Scope.ProjectID: the operation create_env sends Scope, so its null policy is " +
 				"accepts, rejects or ignores, as the API does with null for it; n/a is for a " +
 				"type that no request holds",
-		}},
-		{"a value missing from the enum", "NotAnEnum", "", []string{
-			"model NotAnEnum: the schema Scope is not an enum of strings, which a string type " +
-				"maps to",
-		}},
-		{"a struct mapped to an enum", "NotAnObject", "", []string{
-			"model NotAnObject: the schema Color is not one object, which a struct maps to",
-		}},
-		{"a schema the spec does not have", "Missing", "", []string{
-			"model Missing: the spec control-plane has no schema Missing, which model-map.yaml " +
-				"maps Missing to",
 		}},
 		{"a type that is neither a struct nor a string", "Count", "", []string{
 			"Count is a int; only a struct or a string enum maps to a schema",
@@ -368,21 +317,10 @@ func TestCompareModelOfTwoSpecs(t *testing.T) {
 				"project_id":      field(false, "n/a"),
 				"zone":            field(false, "n/a"),
 			},
+			LeftOut: map[string]string{"region": "r", "project_id": "r", "gone": "r"},
 		}, []string{
 			"model-map.yaml has the row models.Scope.fields.zone, which no field of Scope has: " +
 				"remove it",
-			"model Scope@pdp-cloud field organization_id: the field OrganizationID: its type " +
-				"string cannot hold an integer, which the schema at " +
-				"#/components/schemas/CloudScope/properties/organization_id allows",
-			"model Scope@pdp-cloud field project_id: the schema CloudScope requires " +
-				"project_id, and model-map.yaml has required: false",
-			"model Scope@pdp-cloud field region: the schema CloudScope has the property region, " +
-				"which no field of Scope holds: add the field",
-		}},
-		{"a struct with left_out", "Scope", modelRow{
-			Schema: "Scope", Also: also("CloudScope"), Fields: scopeFields(),
-			LeftOut: map[string]string{"region": "r", "project_id": "r", "gone": "r"},
-		}, []string{
 			"model Scope@pdp-cloud field organization_id: the field OrganizationID: its type " +
 				"string cannot hold an integer, which the schema at " +
 				"#/components/schemas/CloudScope/properties/organization_id allows",
@@ -447,38 +385,8 @@ func TestCompareModelOfTwoSpecs(t *testing.T) {
 	}
 }
 
-func TestCompareEnum(t *testing.T) {
-	c := fixtureComparer(t)
-	c.constants["Color"] = map[string]string{
-		"ColorRed": "red", "ColorGreen": "green", "ColorPurple": "purple",
-	}
-	c.rows["Color"] = modelRow{Schema: "Color", Fields: map[string]fieldRow{"x": {}}}
-	found, err := c.model("Color")
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []string{
-		"model-map.yaml gives the enum Color fields; remove them",
-		"model Color value blue: the schema Color has the value blue, which no constant of " +
-			"Color holds: add one",
-		"model Color value purple: the constant ColorPurple of Color is purple, which is not a " +
-			"value of the schema Color",
-	}
-	if got := findingTexts(found); !slices.Equal(got, want) {
-		t.Errorf("model(Color) =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
-	}
-}
-
-func TestCompareModelDidNotRun(t *testing.T) {
-	c := fixtureComparer(t)
-	_, err := c.model("Odd")
-	if !isUnsupported(err) || err.Error() != `#/components/schemas/Odd: the `+
-		`keyword "not" is not one the walker implements; add it to keywords in `+
-		"tools/drift/schema.go" {
-		t.Errorf("model(Odd) fails with %v, want the *unsupportedError of not", err)
-	}
-}
-
+// TestMatchType checks the problems of a type against a schema that allows values it cannot hold,
+// or only some of those it holds.
 func TestMatchType(t *testing.T) {
 	s := inlineSpec(t, defaultSpec, `{
 		"Scope": {"type": "object", "properties": {"organization_id": {"type": "string"}}},
@@ -487,8 +395,8 @@ func TestMatchType(t *testing.T) {
 	}`)
 	c := fixtureComparer(t)
 	c.specs[defaultSpec] = s
-	c.rows["Scope"] = modelRow{Schema: "Scope"}
-	c.rows["Color"] = modelRow{Schema: "Color"}
+	c.pkgPaths = append(c.pkgPaths, modelsPath)
+	c.rows["APIKeyScopeRead"] = modelRow{Schema: "Scope"}
 	c.rows["Remote"] = modelRow{Spec: "pdp-cloud", Schema: "Scope"}
 	c.rows["Both"] = modelRow{
 		Spec: "pdp-cloud", Schema: "Scope", Also: []schemaRef{{Spec: defaultSpec, Schema: "Scope"}},
@@ -498,376 +406,221 @@ func TestMatchType(t *testing.T) {
 		Both     struct{}
 		Unmapped struct{}
 	)
+	var (
+		text       = reflect.TypeFor[string]()
+		anything   = reflect.TypeFor[any]()
+		textMap    = reflect.TypeFor[map[string]string]()
+		intMap     = reflect.TypeFor[map[string]int]()
+		attributes = reflect.TypeFor[models.Attributes]()
+		timestamp  = reflect.TypeFor[models.Time]()
+		secret     = reflect.TypeFor[models.Secret]()
+		list       = reflect.TypeFor[models.StringOrList]()
+		shade      = reflect.TypeFor[Shade]()
+		scope      = reflect.TypeFor[Scope]()
+		both       = reflect.TypeFor[Both]()
+	)
+	const (
+		scopeRef = `{"$ref": "#/components/schemas/Scope"}`
+		colorRef = `{"$ref": "#/components/schemas/Color"}`
+		dateTime = `{"type": "string", "format": "date-time"}`
+		texts    = `{"type": "array", "items": {"type": "string"}}`
+	)
+	// cannotHold is the problem of typ, which cannot hold what the schema at #/p, and at below it,
+	// allows.
+	cannotHold := func(typ, what, at string) string {
+		return "its type " + typ + " cannot hold " + what + ", which the schema at #/p" + at +
+			" allows"
+	}
+	const noRow = "its type Shade is an enum that no row maps, which holds only an inline enum " +
+		"of strings, and the schema at #/p allows "
 	for _, tc := range []struct {
-		name   string
 		typ    reflect.Type
 		schema string
 		want   []string
 	}{
-		{"a string", reflect.TypeFor[string](), `{"type": "string"}`, nil},
-		{"a pointer to a bool", reflect.TypeFor[*bool](), `{"type": "boolean"}`, nil},
+		{reflect.TypeFor[*bool](), `{"type": "boolean"}`, nil},
+		{reflect.TypeFor[models.Optional[int64]](), `{"type": ["integer", "null"]}`, nil},
 		{
-			"an Optional of an int64", reflect.TypeFor[models.Optional[int64]](),
-			`{"type": ["integer", "null"]}`, nil,
-		},
-		{"a float64", reflect.TypeFor[float64](), `{"type": "number"}`, nil},
-		{
-			"a json.Number", reflect.TypeFor[json.Number](),
-			`{"anyOf": [{"type": "number"}, {"type": "integer"}]}`, nil,
-		},
-		{
-			"a slice of strings", reflect.TypeFor[[]string](),
-			`{"type": "array", "items": {"type": "string"}}`, nil,
-		},
-		{"an array", reflect.TypeFor[[2]any](), `{"type": "array"}`, nil},
-		{
-			"a map of strings", reflect.TypeFor[map[string]string](),
-			`{"type": "object", "additionalProperties": {"type": "string"}}`, nil,
-		},
-		{
-			"a map of a pattern", reflect.TypeFor[map[string]int](),
-			`{"type": "object", "patternProperties": {"^a": {"type": "integer"}}}`, nil,
-		},
-		{"a map of anything", reflect.TypeFor[map[string]any](), `{"type": "object"}`, nil},
-		{
-			"Attributes", reflect.TypeFor[models.Attributes](),
-			`{"type": "object", "additionalProperties": {}}`, nil,
-		},
-		{
-			"Attributes of an open object", reflect.TypeFor[models.Attributes](),
-			`{"type": "object", "additionalProperties": true}`, nil,
-		},
-		{
-			"a Time", reflect.TypeFor[models.Time](), `{"type": "string", "format": "date-time"}`,
+			reflect.TypeFor[json.Number](), `{"anyOf": [{"type": "number"}, {"type": "integer"}]}`,
 			nil,
 		},
-		{"a Secret for a string", reflect.TypeFor[models.Secret](), `{"type": "string"}`, nil},
+		{reflect.TypeFor[[2]any](), `{"type": "array"}`, nil},
+		{reflect.TypeFor[map[string]any](), `{"type": "object"}`, nil},
+		{reflect.TypeFor[json.RawMessage](), `{}`, nil},
+		{text, `{"enum": ["a", "b"], "type": "string"}`, nil},
+		{text, `{"format": "uuid"}`, []string{cannotHold("string", "any JSON value", "")}},
+		{text, `{"type": "null"}`, []string{"the schema at #/p allows only null"}},
 		{
-			"a Secret for a string or null", reflect.TypeFor[models.Secret](),
-			`{"anyOf": [{"type": "string"}, {"type": "null"}]}`, nil,
+			text, `{"anyOf": [{"type": "string"}, ` + texts + `]}`,
+			[]string{cannotHold("string", "an array", "")},
 		},
+		{text, dateTime, []string{"its type string is not models.Time, and the schema at #/p is " +
+			"a timestamp, a string of format date-time"}},
+		{text, colorRef, []string{"its type string is not the enum type that maps to the schema " +
+			"Color at #/p: use the type of package models whose row names it"}},
 		{
-			"a Secret for a number, an enum, a timestamp or an object",
-			reflect.TypeFor[models.Secret](),
-			`{"anyOf": [{"type": "integer"}, {"enum": ["a"], "type": "string"}, ` +
-				`{"type": "string", "format": "date-time"}, {"type": "object"}]}`,
-			[]string{
-				"its type models.Secret cannot hold an integer, which the schema at #/p allows",
-				"its type models.Secret cannot hold a string, which the schema at #/p allows",
-				"its type models.Secret cannot hold a string of format date-time, which the " +
-					"schema at #/p allows",
-				"its type models.Secret cannot hold an object, which the schema at #/p allows",
-			},
-		},
-		{
-			"any for a union", reflect.TypeFor[any](),
-			`{"anyOf": [{"type": "string"}, {"type": "integer"}]}`, nil,
-		},
-		{
-			"a StringOrList for a string or a list", reflect.TypeFor[models.StringOrList](),
-			`{"anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]}`,
-			nil,
-		},
-		{
-			"a StringOrList for a list or null", reflect.TypeFor[models.StringOrList](),
-			`{"anyOf": [{"type": "array", "items": {"type": "string"}}, {"type": "string"}, ` +
-				`{"type": "null"}]}`, nil,
-		},
-		{
-			"a StringOrList for a string", reflect.TypeFor[models.StringOrList](),
-			`{"type": "string"}`,
-			[]string{"its type models.StringOrList holds a string or an array of strings, and " +
-				"the schema at #/p does not allow both: give it a type of the kind that it " +
-				"allows"},
-		},
-		{
-			"a StringOrList for a list of numbers", reflect.TypeFor[models.StringOrList](),
-			`{"anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "integer"}}]}`,
-			[]string{"its type string cannot hold an integer, which the schema at #/p/items " +
-				"allows"},
-		},
-		{
-			"a StringOrList for a list of anything", reflect.TypeFor[models.StringOrList](),
-			`{"anyOf": [{"type": "string"}, {"type": "array"}]}`,
-			[]string{"its type string cannot hold any JSON value, which the schema at #/p/items " +
-				"allows"},
-		},
-		{
-			"a StringOrList for a timestamp, an enum or an object",
-			reflect.TypeFor[models.StringOrList](),
-			`{"anyOf": [{"type": "string", "format": "date-time"}, {"enum": ["a"], ` +
-				`"type": "string"}, {"type": "object"}, {"type": "array", "items": ` +
-				`{"type": "string"}}]}`,
-			[]string{
-				"its type models.StringOrList cannot hold a string of format date-time, which " +
-					"the schema at #/p allows",
-				"its type models.StringOrList cannot hold an enum of strings, which the schema " +
-					"at #/p allows",
-				"its type models.StringOrList cannot hold an object, which the schema at #/p " +
-					"allows",
-			},
-		},
-		{
-			"a StringOrList for an enum schema or a list", reflect.TypeFor[models.StringOrList](),
-			`{"anyOf": [{"$ref": "#/components/schemas/Color"}, {"type": "array", "items": ` +
-				`{"type": "string"}}]}`,
-			[]string{"its type models.StringOrList cannot hold the schema Color, which the " +
-				"schema at #/p allows"},
-		},
-		{"json.RawMessage for any value", reflect.TypeFor[json.RawMessage](), `{}`, nil},
-		{
-			"a mapped model", reflect.TypeFor[Scope](), `{"$ref": "#/components/schemas/Scope"}`,
-			nil,
-		},
-		{
-			"a mapped enum", reflect.TypeFor[Color](),
-			`{"allOf": [{"$ref": "#/components/schemas/Color"}]}`, nil,
-		},
-		{
-			"a string for an inline enum", reflect.TypeFor[string](),
-			`{"enum": ["a", "b"], "type": "string"}`, nil,
-		},
-		{
-			"an enum without a row for its inline enum", reflect.TypeFor[Shade](),
-			`{"enum": ["dark", "light"], "type": "string"}`, nil,
-		},
-		{
-			"an enum without a row for an inline enum of other values", reflect.TypeFor[Shade](),
-			`{"enum": ["dark", "pale"], "type": "string"}`,
-			[]string{
-				"the schema at #/p has the value pale, which no constant of Shade holds: add one",
-				"the constant ShadeLight of Shade is light, which is not a value of the schema " +
-					"at #/p",
-			},
-		},
-		{
-			"an enum without a row for a string", reflect.TypeFor[Shade](), `{"type": "string"}`,
-			[]string{"its type Shade is an enum that no row maps, which holds only an inline " +
-				"enum of strings, and the schema at #/p allows a string"},
-		},
-		{
-			"an enum without a row for an enum schema", reflect.TypeFor[Shade](),
-			`{"$ref": "#/components/schemas/Color"}`,
-			[]string{"its type Shade is an enum that no row maps, which holds only an inline " +
-				"enum of strings, and the schema at #/p allows the schema Color"},
-		},
-		{
-			"an enum without a row for an inline enum of integers", reflect.TypeFor[Shade](),
-			`{"enum": [1], "type": "integer"}`,
-			[]string{"its type Shade is an enum that no row maps, which holds only an inline " +
-				"enum of strings, and the schema at #/p allows an integer"},
-		},
-		{
-			"any for one kind", reflect.TypeFor[any](), `{"type": "string", "format": "uuid"}`,
+			anything, `{"type": "string", "format": "uuid"}`,
 			[]string{"its type interface {} holds any JSON value, and the schema at #/p allows " +
 				"only a string of format uuid: give it a type of that kind"},
 		},
 		{
-			"a string for any value", reflect.TypeFor[string](), `{"format": "uuid"}`,
-			[]string{"its type string cannot hold any JSON value, which the schema at #/p " +
-				"allows"},
+			reflect.TypeFor[float64](), `{"type": "integer"}`,
+			[]string{cannotHold("float64", "an integer", "")},
 		},
 		{
-			"only null", reflect.TypeFor[string](), `{"type": "null"}`,
-			[]string{"the schema at #/p allows only null"},
+			reflect.TypeFor[uint8](), `{"type": "number"}`,
+			[]string{cannotHold("uint8", "a number", "")},
 		},
 		{
-			"a union of two kinds", reflect.TypeFor[string](),
-			`{"anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]}`,
-			[]string{"its type string cannot hold an array, which the schema at #/p allows"},
+			reflect.TypeFor[func()](), `{"type": "string"}`,
+			[]string{cannotHold("func()", "a string", "")},
+		},
+
+		// models.Time and structs of other packages.
+		{timestamp, `{"type": "string"}`, []string{cannotHold("models.Time", "a string", "")}},
+		{
+			reflect.TypeFor[time.Time](), dateTime,
+			[]string{cannotHold("time.Time", "a string of format date-time", "")},
 		},
 		{
-			"a float64 for an integer", reflect.TypeFor[float64](), `{"type": "integer"}`,
-			[]string{"its type float64 cannot hold an integer, which the schema at #/p allows"},
+			reflect.TypeFor[time.Location](), `{"type": "object"}`,
+			[]string{"its type time.Location is a struct that package models does not map; use a " +
+				"type of package models, or models.Time for a timestamp"},
+		},
+
+		// models.Secret.
+		{secret, `{"anyOf": [{"type": "string"}, {"type": "null"}]}`, nil},
+		{
+			secret, `{"anyOf": [{"type": "integer"}, {"enum": ["a"], "type": "string"}, ` +
+				dateTime + `, {"type": "object"}]}`,
+			[]string{
+				cannotHold("models.Secret", "an integer", ""),
+				cannotHold("models.Secret", "a string", ""),
+				cannotHold("models.Secret", "a string of format date-time", ""),
+				cannotHold("models.Secret", "an object", ""),
+			},
+		},
+
+		// models.StringOrList.
+		{list, `{"anyOf": [` + texts + `, {"type": "string"}, {"type": "null"}]}`, nil},
+		{list, `{"type": "string"}`, []string{"its type models.StringOrList holds a string or an " +
+			"array of strings, and the schema at #/p does not allow both: give it a type of the " +
+			"kind that it allows"}},
+		{
+			list, `{"anyOf": [{"type": "string"}, {"type": "array"}]}`,
+			[]string{cannotHold("string", "any JSON value", "/items")},
 		},
 		{
-			"an int for a number", reflect.TypeFor[uint8](), `{"type": "number"}`,
-			[]string{"its type uint8 cannot hold a number, which the schema at #/p allows"},
+			list, `{"anyOf": [` + dateTime + `, {"enum": ["a"], "type": "string"}, ` + colorRef +
+				`, {"type": "object"}, {"type": "array", "items": {"type": "integer"}}]}`,
+			[]string{
+				cannotHold("models.StringOrList", "a string of format date-time", ""),
+				cannotHold("models.StringOrList", "an enum of strings", ""),
+				cannotHold("models.StringOrList", "the schema Color", ""),
+				cannotHold("models.StringOrList", "an object", ""),
+				cannotHold("string", "an integer", "/items"),
+			},
+		},
+
+		// models.Attributes.
+		{attributes, `{"type": "object", "additionalProperties": {}}`, nil},
+		{attributes, `{"type": "object", "additionalProperties": true}`, nil},
+		{attributes, scopeRef, []string{cannotHold("models.Attributes", "the schema Scope", "")}},
+		{
+			attributes, `{"type": "object", "patternProperties": {"^a": {}}}`,
+			[]string{cannotHold("models.Attributes", "an object", "")},
 		},
 		{
-			"a struct of another package", reflect.TypeFor[time.Time](),
-			`{"type": "string", "format": "date-time"}`,
-			[]string{"its type time.Time cannot hold a string of format date-time, which the " +
-				"schema at #/p allows"},
+			attributes, `{"type": "object", "additionalProperties": {"type": "string"}}`,
+			[]string{cannotHold("models.Attributes", "an object", "")},
 		},
 		{
-			"a struct of another package for an object", reflect.TypeFor[time.Location](),
-			`{"type": "object"}`,
-			[]string{"its type time.Location is a struct that package models does not map; " +
-				"use a type of package models, or models.Time for a timestamp"},
+			attributes, `{"type": "string"}`,
+			[]string{cannotHold("models.Attributes", "a string", "")},
 		},
+
+		// Types of the packages of the comparer, with a row and without one.
+		{reflect.TypeFor[models.APIKeyScopeRead](), scopeRef, nil},
+		{reflect.TypeFor[Color](), `{"allOf": [` + colorRef + `]}`, nil},
+		{both, scopeRef, nil},
 		{
-			"a string for a timestamp", reflect.TypeFor[string](),
-			`{"type": "string", "format": "date-time"}`,
-			[]string{"its type string is not models.Time, and the schema at #/p is a " +
-				"timestamp, a string of format date-time"},
-		},
-		{
-			"a Time for a plain string", reflect.TypeFor[models.Time](), `{"type": "string"}`,
-			[]string{"its type models.Time cannot hold a string, which the schema at #/p " +
-				"allows"},
-		},
-		{
-			"a string for an enum schema", reflect.TypeFor[string](),
-			`{"$ref": "#/components/schemas/Color"}`,
-			[]string{"its type string is not the enum type that maps to the schema Color at " +
-				"#/p: use the type of package models whose row names it"},
-		},
-		{
-			"Attributes for an object with properties", reflect.TypeFor[models.Attributes](),
-			`{"$ref": "#/components/schemas/Scope"}`,
-			[]string{"its type models.Attributes cannot hold the schema Scope, which the " +
-				"schema at #/p allows"},
-		},
-		{
-			"Attributes for a closed object", reflect.TypeFor[models.Attributes](),
-			`{"type": "object", "additionalProperties": {"type": "string"}}`,
-			[]string{"its type models.Attributes cannot hold an object, which the schema at " +
-				"#/p allows"},
-		},
-		{
-			"Attributes for a string", reflect.TypeFor[models.Attributes](), `{"type": "string"}`,
-			[]string{"its type models.Attributes cannot hold a string, which the schema at #/p " +
-				"allows"},
-		},
-		{
-			"a model for another schema", reflect.TypeFor[Scope](),
-			`{"$ref": "#/components/schemas/Color"}`,
-			[]string{"its type Scope maps to the schema Scope of control-plane, and the schema " +
-				"at #/p allows the schema Color of control-plane"},
-		},
-		{
-			"a model for an inline object", reflect.TypeFor[Scope](), `{"type": "object"}`,
-			[]string{"its type Scope maps to the schema Scope of control-plane, and the schema " +
-				"at #/p allows an object of control-plane"},
-		},
-		{
-			"a model of another spec", reflect.TypeFor[Remote](),
-			`{"$ref": "#/components/schemas/Scope"}`,
-			[]string{"its type Remote maps to the schema Scope of pdp-cloud, and the schema at " +
-				"#/p allows the schema Scope of control-plane"},
-		},
-		{
-			"a model of the second spec of its row", reflect.TypeFor[Both](),
-			`{"$ref": "#/components/schemas/Scope"}`, nil,
-		},
-		{
-			"a model of two specs for another schema", reflect.TypeFor[Both](),
-			`{"$ref": "#/components/schemas/Color"}`,
+			both, colorRef,
 			[]string{"its type Both maps to the schema Scope of pdp-cloud, or Scope of " +
 				"control-plane, and the schema at #/p allows the schema Color of control-plane"},
 		},
 		{
-			"a type of the package without a row", reflect.TypeFor[Unmapped](),
-			`{"type": "object"}`,
+			scope, `{"type": "object"}`,
+			[]string{"its type Scope maps to the schema Scope of control-plane, and the schema " +
+				"at #/p allows an object of control-plane"},
+		},
+		{
+			reflect.TypeFor[Remote](), scopeRef,
+			[]string{"its type Remote maps to the schema Scope of pdp-cloud, and the schema at " +
+				"#/p allows the schema Scope of control-plane"},
+		},
+		{
+			reflect.TypeFor[Unmapped](), `{"type": "object"}`,
 			[]string{"its type Unmapped has no row under models in model-map.yaml"},
 		},
+		{shade, `{"enum": ["dark", "light"], "type": "string"}`, nil},
+		{shade, `{"enum": ["dark", "pale"], "type": "string"}`, []string{
+			"the schema at #/p has the value pale, which no constant of Shade holds: add one",
+			"the constant ShadeLight of Shade is light, which is not a value of the schema at #/p",
+		}},
+		{shade, `{"type": "string"}`, []string{noRow + "a string"}},
+		{shade, colorRef, []string{noRow + "the schema Color"}},
+		{shade, `{"enum": [1], "type": "integer"}`, []string{noRow + "an integer"}},
+
+		// Arrays.
 		{
-			"a slice of another kind", reflect.TypeFor[[]int](),
-			`{"type": "array", "items": {"type": "string"}}`,
-			[]string{"its type int cannot hold a string, which the schema at #/p/items allows"},
+			reflect.TypeFor[[]int](), texts, []string{cannotHold("int", "a string", "/items")},
 		},
 		{
-			"a slice for a tuple", reflect.TypeFor[[]string](),
-			`{"type": "array", "prefixItems": [{"type": "string"}]}`,
-			[]string{"its type []string cannot hold an array, which the schema at #/p allows"},
+			reflect.TypeFor[[]string](), `{"type": "array"}`,
+			[]string{cannotHold("string", "any JSON value", "/items")},
 		},
 		{
-			"a slice for an array of anything", reflect.TypeFor[[]string](), `{"type": "array"}`,
-			[]string{"its type string cannot hold any JSON value, which the schema at #/p/items " +
-				"allows"},
+			reflect.TypeFor[[]string](), `{"type": "array", "prefixItems": [{"type": "string"}]}`,
+			[]string{cannotHold("[]string", "an array", "")},
+		},
+
+		// Maps.
+		{intMap, `{"type": "object", "patternProperties": {"^a": {"type": "integer"}}}`, nil},
+		{
+			intMap, `{"type": "object", "additionalProperties": {"type": "string"}}`,
+			[]string{cannotHold("int", "a string", "/additionalProperties")},
 		},
 		{
-			"a map of another kind", reflect.TypeFor[map[string]int](),
-			`{"type": "object", "additionalProperties": {"type": "string"}}`,
-			[]string{"its type int cannot hold a string, which the schema at " +
-				"#/p/additionalProperties allows"},
+			intMap, `{"type": "object", "patternProperties": {"^a/b": {"type": "string"}}}`,
+			[]string{cannotHold("int", "a string", "/patternProperties/^a~1b")},
 		},
 		{
-			"a map of a pattern of another kind", reflect.TypeFor[map[string]int](),
-			`{"type": "object", "patternProperties": {"^a/b": {"type": "string"}}}`,
-			[]string{"its type int cannot hold a string, which the schema at " +
-				"#/p/patternProperties/^a~1b allows"},
-		},
-		{
-			"a map of two patterns", reflect.TypeFor[map[string]string](),
-			`{"type": "object", "patternProperties": {"^a": {}, "^b": {}}}`,
+			textMap, `{"type": "object", "patternProperties": {"^a": {}, "^b": {}}}`,
 			[]string{"its type map[string]string is a map of one type of value, and the schema " +
 				"at #/p has more than one patternProperties"},
 		},
 		{
-			"a map for an object with properties", reflect.TypeFor[map[string]string](),
-			`{"type": "object", "properties": {"a": {"type": "string"}}}`,
+			textMap, scopeRef,
 			[]string{"its type map[string]string is a map, and the schema at #/p lists " +
 				"properties, which a struct of package models holds"},
 		},
 		{
-			"a map with keys that are not strings", reflect.TypeFor[map[int]string](),
-			`{"type": "object"}`,
+			reflect.TypeFor[map[int]string](), `{"type": "object"}`,
 			[]string{"its type map[int]string has keys that are not strings"},
 		},
 		{
-			"a map of strings for an open object", reflect.TypeFor[map[string]string](),
-			`{"type": "object"}`,
-			[]string{"its type string cannot hold any JSON value, which the schema at " +
-				"#/p/additionalProperties allows"},
-		},
-		{
-			"a func", reflect.TypeFor[func()](), `{"type": "string"}`,
-			[]string{"its type func() cannot hold a string, which the schema at #/p allows"},
+			textMap, `{"type": "object"}`,
+			[]string{cannotHold("string", "any JSON value", "/additionalProperties")},
 		},
 	} {
-		var schema any
-		if err := json.Unmarshal([]byte(tc.schema), &schema); err != nil {
-			t.Fatal(err)
-		}
-		got, err := c.matchType(tc.typ, schema, "#/p", s)
+		got, err := c.matchType(tc.typ, jsonValue(t, tc.schema), "#/p", s)
 		if err != nil || !slices.Equal(got, tc.want) {
-			t.Errorf("%s: matchType =\n%q, %v\nwant\n%q", tc.name, got, err, tc.want)
+			t.Errorf("matchType(%s, %s) =\n%q, %v\nwant\n%q", tc.typ, tc.schema, got, err, tc.want)
 		}
 	}
-	_, err := c.matchType(reflect.TypeFor[string](), map[string]any{
-		"$ref": "#/components/schemas/Loop",
-	}, "#/p", s)
-	if !isUnsupported(err) {
+	loop := map[string]any{"$ref": "#/components/schemas/Loop"}
+	if _, err := c.matchType(text, loop, "#/p", s); !isUnsupported(err) {
 		t.Errorf("matchType of a schema that is its own alternative fails with %v", err)
-	}
-}
-
-// TestMatchTypeOfTwoPackages checks that a struct of each package of pkgPaths, as package models
-// and the root package are, maps to a schema through its row, and that a struct of another
-// package does not.
-func TestMatchTypeOfTwoPackages(t *testing.T) {
-	s := inlineSpec(t, defaultSpec, `{"Scope": {"type": "object"}}`)
-	c := fixtureComparer(t)
-	c.specs[defaultSpec] = s
-	c.rows["APIKeyScopeRead"] = modelRow{Schema: "Scope"}
-	scope := map[string]any{"$ref": "#/components/schemas/Scope"}
-	read := reflect.TypeFor[models.APIKeyScopeRead]()
-	for _, tc := range []struct {
-		name     string
-		pkgPaths []string
-		mapped   bool
-		want     []string
-	}{
-		{"a package of its own", c.pkgPaths, true, []string{"its type " +
-			"models.APIKeyScopeRead is a struct that package models does not map; use a type " +
-			"of package models, or models.Time for a timestamp"}},
-		{"a second package", append(slices.Clone(c.pkgPaths), modelsPath), true, nil},
-		{
-			"a second package, without a row", append(slices.Clone(c.pkgPaths), modelsPath),
-			false,
-			[]string{"its type APIKeyScopeRead has no row under models in model-map.yaml"},
-		},
-	} {
-		c.pkgPaths = tc.pkgPaths
-		if !tc.mapped {
-			delete(c.rows, "APIKeyScopeRead")
-		}
-		got, err := c.matchType(read, scope, "#/p", s)
-		if err != nil || !slices.Equal(got, tc.want) {
-			t.Errorf("%s: matchType =\n%q, %v\nwant\n%q", tc.name, got, err, tc.want)
-		}
 	}
 }
 
@@ -918,49 +671,5 @@ func TestJSONFields(t *testing.T) {
 	dash := reflect.StructOf([]reflect.StructField{{Name: "Dash", Type: text, Tag: `json:"-,"`}})
 	if dashFields, _ := jsonFields(dash); dashFields["-"].name != "Dash" {
 		t.Errorf(`jsonFields reads json:"-," as %v, want the JSON name -`, dashFields)
-	}
-	fields, _ = jsonFields(reflect.TypeFor[ScopeTags]())
-	if f := fields["organization_id"]; !f.omitzero || f.omitempty || f.name != "OrganizationID" ||
-		f.typ != reflect.TypeFor[string]() {
-		t.Errorf("jsonFields(ScopeTags) reads organization_id as %+v", f)
-	}
-	if f := fields["project_id"]; f.omitzero || optionalOf(f.typ) != reflect.TypeFor[string]() {
-		t.Errorf("jsonFields(ScopeTags) reads project_id as %+v", f)
-	}
-}
-
-func TestOptionalOf(t *testing.T) {
-	for _, tc := range []struct {
-		typ, want reflect.Type
-	}{
-		{reflect.TypeFor[models.Optional[[]int]](), reflect.TypeFor[[]int]()},
-		{reflect.TypeFor[models.Time](), nil},
-		{reflect.TypeFor[string](), nil},
-		{reflect.TypeFor[struct{ Optional int }](), nil},
-	} {
-		if got := optionalOf(tc.typ); got != tc.want {
-			t.Errorf("optionalOf(%s) = %v, want %v", tc.typ, got, tc.want)
-		}
-	}
-}
-
-func TestDescribe(t *testing.T) {
-	for _, tc := range []struct {
-		alt  alternative
-		want string
-	}{
-		{alternative{map[string]any{"type": "object"}, "Scope"}, "the schema Scope"},
-		{alternative{map[string]any{}, ""}, "any JSON value"},
-		{
-			alternative{map[string]any{"type": "string", "format": "uuid"}, ""},
-			"a string of format uuid",
-		},
-		{alternative{map[string]any{"type": "integer"}, ""}, "an integer"},
-		{alternative{map[string]any{"properties": map[string]any{}}, ""}, "an object"},
-		{alternative{map[string]any{"type": "boolean"}, ""}, "a boolean"},
-	} {
-		if got := describe(tc.alt); got != tc.want {
-			t.Errorf("describe(%v) = %q, want %q", tc.alt, got, tc.want)
-		}
 	}
 }

@@ -56,16 +56,13 @@ func main() {
 	client.SyncUser(context.Background(), *models.NewUserCreate("alice"))
 }
 `,
-		"unmapped/a/main.go": `package main
+		"unmapped/main.go": `package main
 
-import "github.com/permitio/permit-golang/pkg/permit"
+import "github.com/permitio/permit-golang/pkg/models"
 
-func main() {
-	client := permit.New(nil)
-	client.Check(nil, "read", nil)
-}
+var _, _ = models.PtrString("a"), models.PtrBool(true)
+var _ = models.PtrString("b")
 `,
-		"unmapped/b.go": "package b\n",
 		"models/main.go": `package main
 
 import "github.com/permitio/permit-golang/pkg/models"
@@ -80,13 +77,12 @@ func main() {
 `,
 		"none/main.go": "package main\n\nimport \"github.com/permitio/permit-golang/v2\"\n\n" +
 			"var _ = permit.New\n",
-		"empty/README": "no Go files\n",
 	})
 	guide, err := filepath.Abs("testdata/guide.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	module := []string{"M-module-1"}
+	module := []string{"M-module-1", "M-module-3"}
 	for name, test := range map[string]struct {
 		dir        string
 		code       int
@@ -114,21 +110,18 @@ func main() {
 			},
 			lastStderr: "PASS: 5 uses of v1, each with an entry of the guide or a v2 type",
 		},
-		"a use without an entry": {
+		"uses without an entry, one of them twice": {
 			dir:  "unmapped",
 			code: exitUnmapped,
 			hits: []hit{
-				{"a/main.go", 3, 8, kindImport, permitPkg, true, module, ""},
-				{
-					"a/main.go", 6, 19, kindIdentifier, "permit.New", true,
-					[]string{"M-client-1"},
-					"",
-				},
-				{"a/main.go", 7, 9, kindIdentifier, "permit.Client.Check", false, []string{}, ""},
+				{"main.go", 3, 8, kindImport, models, true, module, ""},
+				{"main.go", 5, 19, kindIdentifier, "models.PtrString", false, []string{}, ""},
+				{"main.go", 5, 42, kindIdentifier, "models.PtrBool", false, []string{}, ""},
+				{"main.go", 6, 16, kindIdentifier, "models.PtrString", false, []string{}, ""},
 			},
-			unmapped: 1,
-			lastStderr: "FAIL: 1 use of v1 without an entry in the guide, of 3: " +
-				"permit.Client.Check",
+			unmapped: 3,
+			lastStderr: "FAIL: 3 uses of v1 without an entry in the guide, of 4: " +
+				"models.PtrBool, models.PtrString",
 		},
 		"the uses of models resolve through their types": {
 			dir:  "models",
@@ -168,12 +161,6 @@ func main() {
 		},
 		"no use of v1": {
 			dir:        "none",
-			code:       exitPassed,
-			hits:       []hit{},
-			lastStderr: "PASS: no use of v1",
-		},
-		"no Go file": {
-			dir:        "empty",
 			code:       exitPassed,
 			hits:       []hit{},
 			lastStderr: "PASS: no use of v1",
@@ -218,7 +205,8 @@ func TestRunOutput(t *testing.T) {
 		"      \"v1\": \"github.com/permitio/permit-golang/pkg/permit\",\n" +
 		"      \"mapped\": true,\n" +
 		"      \"ids\": [\n" +
-		"        \"M-module-1\"\n" +
+		"        \"M-module-1\",\n" +
+		"        \"M-module-3\"\n" +
 		"      ]\n" +
 		"    },\n" +
 		"    {\n" +
@@ -235,32 +223,6 @@ func TestRunOutput(t *testing.T) {
 		"}\n"
 	if stdout != want {
 		t.Errorf("stdout:\n%s\nwant:\n%s", stdout, want)
-	}
-}
-
-func TestRunUnmappedCount(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{"main.go": `package main
-
-import "github.com/permitio/permit-golang/pkg/models"
-
-var _ = models.PtrString("a")
-var _ = models.PtrBool(true)
-var _ = models.PtrString("b")
-`})
-	code, stdout, stderr := runScanner("-guide", "testdata/guide.md", dir)
-	if code != exitUnmapped {
-		t.Errorf("exit code %d, want %d", code, exitUnmapped)
-	}
-	if !strings.Contains(stdout, "\"unmapped\": 3\n") {
-		t.Errorf("stdout does not count 3 uses without an entry:\n%s", stdout)
-	}
-	// The FAIL line names each identifier once.
-	want := "FAIL: 3 uses of v1 without an entry in the guide, of 4: models.PtrBool, " +
-		"models.PtrString"
-	if last := lastLine(stderr); last != want {
-		t.Errorf("the last line of stderr is %q, want %q", last, want)
 	}
 }
 

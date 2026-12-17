@@ -1,0 +1,21 @@
+  security-scan:
+    if: github.event.schedule == '0 1 * * 1' || inputs.mode == 'weekly'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      locations: ${{ steps.locations.outcome }}
+    steps:
+      - name: Scan
+        run: .github/scripts/wrap.sh
+      - name: Post where the secrets are to Slack
+        id: locations
+        if: ${{ failure() }}
+        env:
+          PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL: ${{ secrets.PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL }}
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          echo "::$token::"
+          trap - EXIT
+          node .github/scripts/security-slack.ts

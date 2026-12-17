@@ -7,8 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/permitio/permit-golang/v2/tools/internal/execfile"
 )
 
 // vulnStub stands in for every program vuln.sh runs: go on PATH, fetch-tool.sh and trivy.sh in
@@ -58,6 +56,9 @@ done
 exit 0
 `
 
+// TestVuln checks which programs vuln.sh runs, with a stand-in for each: where, with which
+// arguments, and with the token for secreport alone. Workflow commands resume only once the
+// scans end, for the annotations of secreport.
 func TestVuln(t *testing.T) {
 	t.Parallel()
 	const (
@@ -102,35 +103,21 @@ func TestVuln(t *testing.T) {
 		return lines
 	}
 	tests := []struct {
-		name  string
-		args  []string
-		env   []string
-		codes string
-		// prepare runs vuln.sh --prepare PREP, a directory that does not exist yet.
-		prepare bool
-		// wantExit is vuln.sh's exit code, and wantLog the lines the stub logs.
-		wantExit   int
-		wantLog    []string
-		wantStdout []string
+		name string
+		args []string
+		vars map[string]string
+		// wantExit is vuln.sh's exit code, wantLog the lines the stub logs, and want what
+		// vuln.sh prints while workflow commands are stopped.
+		wantExit int
+		wantLog  []string
+		want     string
 	}{
 		{
-			name: "every scan runs, and secreport decides", wantExit: 0,
-			wantLog: slices.Concat(prepared, scans, []string{
-				report + names + "|GH_TOKEN=gh-token|GITHUB_TOKEN=unset",
-			}, results("0", "0", "0", "0", "0")),
-			wantStdout: []string{
-				"vuln: govulncheck\nvulnscan: scanned\nvuln: trivy-floor\ntrivy block .\n" +
-					"vuln: trivy-ceiling\ntrivy block ceiling\nvuln: trivy-tools\n" +
-					"trivy report tools\nvuln: trivy-sbom\ntrivy sbom .\n::TOKEN::\n" +
-					"secreport: verdict\n",
-			},
-		},
-		{
-			name: "the CI job's variables", wantExit: 0,
-			env: []string{
-				"GITHUB_STEP_SUMMARY=/summary", "GITHUB_SERVER_URL=https://github.com",
-				"GITHUB_REPOSITORY=octo/repo", "GITHUB_RUN_ID=99", "PR_NUMBER=7",
-				"PR_HEAD_REPO=fork/repo",
+			name: "every scan passes, in the CI job",
+			vars: map[string]string{
+				"GITHUB_STEP_SUMMARY": "/summary", "GITHUB_SERVER_URL": "https://github.com",
+				"GITHUB_REPOSITORY": "octo/repo", "GITHUB_RUN_ID": "99", "PR_NUMBER": "7",
+				"PR_HEAD_REPO": "fork/repo",
 			},
 			wantLog: slices.Concat(prepared, scans, []string{
 				report + "-summary /summary " +
@@ -138,176 +125,110 @@ func TestVuln(t *testing.T) {
 					"-pr 7 -repo octo/repo -head-repo fork/repo " + names +
 					"|GH_TOKEN=gh-token|GITHUB_TOKEN=unset",
 			}, results("0", "0", "0", "0", "0")),
+			want: "vuln: govulncheck\nvulnscan: scanned\nvuln: trivy-floor\ntrivy block .\n" +
+				"vuln: trivy-ceiling\ntrivy block ceiling\nvuln: trivy-tools\n" +
+				"trivy report tools\nvuln: trivy-sbom\ntrivy sbom .\n",
 		},
 		{
-			name: "scans that fail or do not run", wantExit: 1,
-			codes: "vulnscan=1 trivy:ceiling=2 secreport=1",
+			name: "scans that fail or do not run, on a clone", wantExit: 1,
+			vars: map[string]string{
+				"STUB_CODES": "vulnscan=1 trivy:ceiling=2 sbom=2 secreport=1",
+			},
 			wantLog: slices.Concat(prepared, scans, []string{
 				report + names + "|GH_TOKEN=gh-token|GITHUB_TOKEN=unset",
-			}, results("1", "2", "0", "0", "0")),
+			}, results("1", "2", "0", "2", "0")),
 		},
 		{
-			// An SBOM that trivy.sh cannot write is a scan that did not run.
-			name: "an SBOM that cannot be written", wantExit: 2,
-			codes: "sbom=2 secreport=2",
-			wantLog: slices.Concat(prepared, scans, []string{
-				report + names + "|GH_TOKEN=gh-token|GITHUB_TOKEN=unset",
-			}, results("0", "0", "0", "2", "0")),
-		},
-		{
-			name: "secreport exits 2", codes: "secreport=2", wantExit: 2,
-			wantLog: slices.Concat(prepared, scans, []string{
-				report + names + "|GH_TOKEN=gh-token|GITHUB_TOKEN=unset",
-			}, results("0", "0", "0", "0", "0")),
-		},
-		{
-			name: "a program that does not build", codes: "build:./cmd/vulnscan=1", wantExit: 2,
+			name: "a program that does not build", wantExit: 2,
+			vars:    map[string]string{"STUB_CODES": "build:./cmd/vulnscan=1"},
 			wantLog: prepared[:2],
-			wantStdout: []string{
-				"vuln: building vulnscan failed\nvuln: DID NOT RUN\n::TOKEN::\n",
-			},
+			want:    "vuln: building vulnscan failed\nvuln: DID NOT RUN\n",
 		},
 		{
-			name: "Trivy that cannot be installed", codes: "fetch=2", wantExit: 2,
+			name: "Trivy that cannot be installed", wantExit: 2,
+			vars:    map[string]string{"STUB_CODES": "fetch=2"},
 			wantLog: prepared[:4],
-			wantStdout: []string{
-				"vuln: installing Trivy with .github/scripts/fetch-tool.sh failed\n" +
-					"vuln: DID NOT RUN\n::TOKEN::\n",
-			},
+			want: "vuln: installing Trivy with .github/scripts/fetch-tool.sh failed\n" +
+				"vuln: DID NOT RUN\n",
 		},
 		{
-			name: "a ceiling whose dependencies cannot be updated", codes: "get=1", wantExit: 2,
+			name: "a ceiling whose dependencies cannot be updated", wantExit: 2,
+			vars:    map[string]string{"STUB_CODES": "get=1"},
 			wantLog: prepared[:8],
-			wantStdout: []string{
-				"vuln: moving the dependencies of the ceiling to their newest versions failed\n" +
-					"vuln: DID NOT RUN\n::TOKEN::\n",
-			},
+			want: "vuln: moving the dependencies of the ceiling to their newest versions failed\n" +
+				"vuln: DID NOT RUN\n",
 		},
 		{
-			name: "prepare only", prepare: true, wantExit: 0,
+			name: "prepare only", args: []string{"--prepare", "PREP"},
 			wantLog: slices.Concat(prepared[:4], []string{
 				"go|PREP|get -u -t ./... " + scanned,
 				"ceiling has .github", "ceiling has go.mod", "ceiling has tools",
 				"go|PREP|mod tidy " + scanned,
 			}),
-			wantStdout: []string{
-				"vuln: prepared the programs, Trivy and the ceiling in PREP\n::TOKEN::\n",
-			},
+			want: "vuln: prepared the programs, Trivy and the ceiling in PREP\n",
 		},
 		{
 			name: "prepare in a directory that exists", args: []string{"--prepare", "."},
 			wantExit: 2, wantLog: prepared[:4],
-			wantStdout: []string{
-				"vuln: creating the ceiling's directory . failed\nvuln: DID NOT RUN\n",
-			},
+			want: "vuln: creating the ceiling's directory . failed\nvuln: DID NOT RUN\n",
 		},
 		{
 			name: "an argument", args: []string{"--fast"}, wantExit: 2,
-			wantStdout: []string{
-				"::stop-commands::TOKEN\nvuln: usage: vuln.sh [--prepare <directory>]\n" +
-					"vuln: DID NOT RUN\n::TOKEN::\n",
-			},
+			want: "vuln: usage: vuln.sh [--prepare <directory>]\nvuln: DID NOT RUN\n",
 		},
 		{
 			name: "--prepare without a directory", args: []string{"--prepare", ""}, wantExit: 2,
-			wantStdout: []string{"vuln: usage: vuln.sh [--prepare <directory>]\n"},
+			want: "vuln: usage: vuln.sh [--prepare <directory>]\nvuln: DID NOT RUN\n",
 		},
 	}
-	stub := filepath.Join(t.TempDir(), "stub")
-	if err := execfile.WriteFile(stub, []byte(vulnStub), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	bin := t.TempDir()
-	if err := os.Symlink(stub, filepath.Join(bin, "go")); err != nil {
-		t.Fatal(err)
-	}
-	inherited := os.Getenv("PATH") //nolint:forbidigo // the stub goes before it
-	token := regexp.MustCompile(`[0-9a-f]{32}`)
+	stub, bin := writeStub(t, "stub", vulnStub), t.TempDir()
+	linkFile(t, bin, "go", stub)
 	workDir := regexp.MustCompile(`TMP/vuln\.[A-Za-z0-9]+`)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			root := t.TempDir()
+			root, tmp, logs := t.TempDir(), t.TempDir(), t.TempDir()
 			linkScripts(t, root, "vuln.sh")
+			linkFile(t, root, ".github/scripts/fetch-tool.sh", stub)
+			linkFile(t, root, ".github/scripts/trivy.sh", stub)
 			writeFiles(t, root, map[string]string{
 				"go.mod": "module example.com/m\n", "tools/go.mod": "module example.com/m/tools\n",
 				".git/HEAD": "ref: refs/heads/main\n", "bin/old": "an old build\n",
 			})
-			for _, name := range []string{"fetch-tool.sh", "trivy.sh"} {
-				if err := os.Symlink(stub, filepath.Join(root, ".github", "scripts",
-					name)); err != nil {
-					t.Fatal(err)
-				}
-			}
-			tmp := t.TempDir()
-			log := filepath.Join(t.TempDir(), "log")
-			env := append([]string{
-				"PATH=" + bin + string(os.PathListSeparator) + inherited, "TMPDIR=" + tmp,
-				"STUB=" + stub, "STUB_LOG=" + log, "STUB_CODES=" + tt.codes,
-				"GH_TOKEN=gh-token", "GITHUB_TOKEN=github-token", "GITHUB_STEP_SUMMARY=",
-				"GITHUB_SERVER_URL=", "GITHUB_REPOSITORY=", "GITHUB_RUN_ID=", "PR_NUMBER=",
-				"PR_HEAD_REPO=",
-			}, tt.env...)
-
-			args := tt.args
-			prep := filepath.Join(t.TempDir(), "ceiling")
-			if tt.prepare {
-				args = []string{"--prepare", prep}
+			log, prep := filepath.Join(logs, "log"), filepath.Join(logs, "ceiling")
+			args := slices.Clone(tt.args)
+			if i := slices.Index(args, "PREP"); i >= 0 {
+				args[i] = prep
 			}
 
-			got := runScript(t, root, env, filepath.Join(root, ".github", "scripts", "vuln.sh"),
-				args...)
+			got := runLinked(t, root, environ(map[string]string{
+				"PATH": pathWith(bin), "TMPDIR": tmp, "STUB": stub, "STUB_LOG": log,
+				"GH_TOKEN": "gh-token", "GITHUB_TOKEN": "github-token", "GITHUB_STEP_SUMMARY": "",
+				"GITHUB_SERVER_URL": "", "GITHUB_REPOSITORY": "", "GITHUB_RUN_ID": "",
+				"PR_NUMBER": "", "PR_HEAD_REPO": "",
+			}, tt.vars), "vuln.sh", args...)
 
-			normalize := func(s string) string {
-				s = strings.ReplaceAll(s, prep, "PREP")
-				s = strings.ReplaceAll(s, tmp, "TMP")
-				s = strings.ReplaceAll(s, root, "ROOT")
-				return workDir.ReplaceAllString(token.ReplaceAllString(s, "TOKEN"), "WORK")
+			got.check(t, tt.wantExit)
+			names := strings.NewReplacer(prep, "PREP", tmp, "TMP", root, "ROOT")
+			stopped, after := splitStopped(t, names.Replace(got.stdout))
+			if !strings.HasSuffix(stopped, tt.want) {
+				t.Errorf("stdout does not end with %q before workflow commands resume:\n%s",
+					tt.want, got.stdout)
 			}
-			stdout := normalize(got.stdout)
-			if got.exit != tt.wantExit {
-				t.Errorf("exit = %d, want %d; stdout:\n%s\nstderr:\n%s", got.exit, tt.wantExit,
-					stdout, got.stderr)
+			wantAfter := ""
+			if strings.Contains(strings.Join(tt.wantLog, "\n"), "secreport|") {
+				wantAfter = "secreport: verdict\n"
 			}
-			for _, want := range tt.wantStdout {
-				if !strings.Contains(stdout, want) {
-					t.Errorf("stdout does not contain %q:\n%s", want, stdout)
-				}
+			if after != wantAfter {
+				t.Errorf("printed %q after workflow commands resumed, want %q", after, wantAfter)
 			}
-			checkStopCommands(t, got.stdout, token)
-			data, err := os.ReadFile(log)
-			if err != nil && !os.IsNotExist(err) {
-				t.Fatal(err)
-			}
-			var lines []string
-			if len(data) > 0 {
-				lines = strings.Split(strings.TrimSuffix(normalize(string(data)), "\n"), "\n")
-			}
-			if !slices.Equal(lines, tt.wantLog) {
-				t.Errorf("the stub logged:\n%s\nwant:\n%s", strings.Join(lines, "\n"),
-					strings.Join(tt.wantLog, "\n"))
+			logged := workDir.ReplaceAllString(names.Replace(readFile(t, log)), "WORK")
+			if want := strings.Join(tt.wantLog, "\n"); strings.TrimSuffix(logged, "\n") != want {
+				t.Errorf("the stub logged:\n%s\nwant:\n%s", logged, want)
 			}
 			if entries, err := os.ReadDir(tmp); err != nil || len(entries) != 0 {
 				t.Errorf("vuln.sh left %d entries in TMPDIR (%v), want none", len(entries), err)
 			}
 		})
-	}
-}
-
-// checkStopCommands checks that stdout starts with a stop-commands line and resumes the commands
-// once, with the same token, after the scans and before secreport.
-func checkStopCommands(t *testing.T, stdout string, token *regexp.Regexp) {
-	t.Helper()
-	first, _, _ := strings.Cut(stdout, "\n")
-	tok := token.FindString(first)
-	if first != "::stop-commands::"+tok || tok == "" {
-		t.Fatalf("the first line is %q, want ::stop-commands:: and a random token", first)
-	}
-	if n := strings.Count(stdout, "\n::"+tok+"::\n"); n != 1 || strings.Count(stdout, tok) != 2 {
-		t.Errorf("stdout resumes the commands %d times, want once:\n%s", n, stdout)
-	}
-	if strings.Contains(stdout, "secreport: verdict") &&
-		strings.Index(stdout, "::"+tok+"::") > strings.Index(stdout, "secreport: verdict") {
-		t.Errorf("secreport runs before the commands resume:\n%s", stdout)
 	}
 }

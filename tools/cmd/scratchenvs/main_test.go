@@ -357,6 +357,7 @@ func TestDidNotRun(t *testing.T) {
 }
 
 func TestExcerpt(t *testing.T) {
+	c := &client{out: &printer{redact: strings.NewReplacer()}}
 	long := strings.Repeat("x", excerptLimit-1) + "é" + "tail"
 	for _, tc := range []struct{ body, want string }{
 		{"", ""},
@@ -364,7 +365,7 @@ func TestExcerpt(t *testing.T) {
 		{strings.Repeat("y", excerptLimit), strings.Repeat("y", excerptLimit)},
 		{long, strings.Repeat("x", excerptLimit-1) + "..."},
 	} {
-		if got := (reply{body: []byte(tc.body)}).excerpt(); got != tc.want {
+		if got := c.excerpt(reply{body: []byte(tc.body)}); got != tc.want {
 			t.Errorf("excerpt(%q) = %q, want %q", tc.body, got, tc.want)
 		}
 	}

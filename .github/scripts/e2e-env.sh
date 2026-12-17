@@ -15,19 +15,19 @@
 # refuses a key whose scope is not a project, such as an environment-level or an
 # organization-level key.
 #
-# Without PERMIT_E2E_PROJECT_KEY it fails on every trigger, so that no job passes without
-# the tests: the lane of a pull request from a branch of this repository gets the key, and a
-# fork's or Dependabot's pull request never reaches this script. With the key, it creates the
-# environment with POST /v2/projects/<project>/envs and reads its API key with
-# GET /v2/api-key/<project ID>/<environment ID>. It masks the API key with ::add-mask:: before
-# anything else, and only then appends PERMIT_E2E_ENV_API_KEY, PERMIT_E2E_ENV_ID and
-# PERMIT_E2E_PROJECT_ID to GITHUB_ENV, for the later steps of the job. Before the create, it
-# appends the environment's key, PERMIT_E2E_ENV_KEY, to GITHUB_ENV, for scratchenvs to delete the
-# environment by it. A 401 or 403 to either request says which key level the lane needs.
+# Without PERMIT_E2E_PROJECT_KEY it fails on every trigger, so that no job passes without the
+# tests: a pull request from a branch of this repository gets the key, and a fork's or
+# Dependabot's pull request never reaches this script. With the key, it creates the environment
+# with POST /v2/projects/<project>/envs and reads its API key with GET /v2/api-key/<project
+# ID>/<environment ID>. It masks the API key with ::add-mask:: before anything else, and only then
+# appends PERMIT_E2E_ENV_API_KEY, PERMIT_E2E_ENV_ID and PERMIT_E2E_PROJECT_ID to GITHUB_ENV, for
+# the later steps of the job. Before the create, it appends the environment's key,
+# PERMIT_E2E_ENV_KEY, to GITHUB_ENV, for scratchenvs to delete the environment by it. A 401 or 403
+# to either request says which key level the jobs need.
 #
-# Replies are printed with workflow commands stopped; only the script's own annotations and the
-# ::add-mask:: line are printed with them on. The API key goes to curl in a header file, not on
-# its command line, and is never printed.
+# Replies are printed with their API keys hidden and workflow commands stopped; only the script's
+# own annotations and the ::add-mask:: line are printed with them on. The API key goes to curl in a
+# header file, not on its command line, and is never printed.
 #
 # Exit codes: 0 when the environment was created; 2 when the script did not run: the arguments or
 # a setting are wrong, jq or curl is missing, the key is missing or is not project-level, a request
@@ -108,14 +108,20 @@ request() {
   status=$(curl "${args[@]}" "$api$2") || status=000
 }
 
-# show prints the reply's body, cut to 1000 bytes, with workflow commands stopped.
+# show prints the reply's body, cut to 1000 bytes, with workflow commands stopped. It hides the API
+# keys before the cut, since the runner masks a key only as a whole: each text with the prefix of
+# a Permit API key, such as the environment's key, and the project's key in any form. jq reads the
+# project's key from the environment, since ps shows the arguments of a command.
 show() {
+  LC_ALL=C sed -E 's/permit_key_[A-Za-z0-9_-]+/[key]/g' "$work/reply" |
+    jq -Rsj 'split(env.PERMIT_E2E_PROJECT_KEY) | join("[key]")' >"$work/shown" ||
+    fail "hiding the API keys in the reply of $1 failed, so the reply is not shown"
   echo "e2e-env: the reply of $1 was:"
-  head -c 1000 "$work/reply"
+  head -c 1000 "$work/shown"
   echo
 }
 
-# cannot fails with the key level the lane needs, after a 401 or 403 to the request $1.
+# cannot fails with the key level the jobs need, after a 401 or 403 to the request $1.
 cannot() {
   show "$1"
   fail "$1 answered $status: PERMIT_E2E_PROJECT_KEY cannot $2. The end-to-end jobs need a" \

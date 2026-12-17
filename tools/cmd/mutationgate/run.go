@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -30,8 +32,10 @@ type runner struct {
 // unitResult is what gremlins' runs found in one unit.
 type unitResult struct {
 	// ran reports whether the unit was measured: false when its module stopped at
-	// another unit's failure first.
+	// another unit's failure first, or the run at its time limit.
 	ran bool
+	// tested reports whether gremlins tested the unit's mutants, all of them.
+	tested bool
 	// mutations have file names relative to the repository root.
 	mutations  []mutation
 	mismatched []mutation
@@ -53,10 +57,15 @@ type runResults struct {
 	head    string
 }
 
+// errTimeLimit is the failure of a unit that ctx, done at -time-limit, stopped or kept
+// from starting.
+var errTimeLimit = errors.New("the run reached its time limit")
+
 // runUnits runs gremlins on every unit. With -max-mutants it first finds the
 // mutants of each unit without testing them, chooses a sample, and then tests only
-// the sampled lines. A unit that does not run stops the rest of its module.
-func (r *runner) runUnits(p plan, head string) runResults {
+// the sampled lines. A unit that does not run stops the rest of its module, and when
+// ctx is done no other unit runs.
+func (r *runner) runUnits(ctx context.Context, p plan, head string) runResults {
 	res := runResults{units: make([]unitResult, len(p.units)), head: head}
 	scopes := make([]map[string][]lineRange, len(p.units))
 	for i, u := range p.units {
@@ -70,7 +79,7 @@ func (r *runner) runUnits(p plan, head string) runResults {
 			if failed[u.module] {
 				continue
 			}
-			res.units[i] = r.run(p, u, u.lines, true)
+			res.units[i] = r.run(ctx, p, u, u.lines, true)
 			if res.units[i].failure != nil {
 				failed[u.module] = true
 				continue
@@ -88,19 +97,22 @@ func (r *runner) runUnits(p plan, head string) runResults {
 		}
 	}
 	for i, u := range p.units {
-		if failed[u.module] || final[i] {
+		if failed[u.module] {
+			continue
+		}
+		if final[i] {
+			res.units[i].tested = true
 			continue
 		}
 		dry := res.units[i]
-		res.units[i] = r.run(p, u, scopes[i], false)
+		res.units[i] = r.run(ctx, p, u, scopes[i], false)
 		res.units[i].candidates, res.units[i].sampledOut = dry.candidates, dry.sampledOut
 		res.units[i].runs += dry.runs
 		res.units[i].elapsed += dry.elapsed
 		res.units[i].events = append(dry.events, res.units[i].events...)
 		res.units[i].mismatched = append(dry.mismatched, res.units[i].mismatched...)
-		if res.units[i].failure != nil {
-			failed[u.module] = true
-		}
+		res.units[i].tested = res.units[i].failure == nil
+		failed[u.module] = !res.units[i].tested
 	}
 	return res
 }
@@ -158,7 +170,12 @@ func (r *runner) applySample(u unit, dry *unitResult, chosen map[fileLine]bool) 
 
 // run runs gremlins once on a unit with lines in scope, and checks that gremlins
 // skipped exactly the mutants outside them.
-func (r *runner) run(p plan, u unit, lines map[string][]lineRange, dryRun bool) unitResult {
+func (r *runner) run(ctx context.Context, p plan, u unit, lines map[string][]lineRange,
+	dryRun bool,
+) unitResult {
+	if ctx.Err() != nil {
+		return unitResult{failure: errTimeLimit}
+	}
 	r.runs++
 	res := unitResult{ran: true, runs: 1}
 	dir := filepath.Join(r.dir, strconv.Itoa(r.runs))
@@ -183,11 +200,13 @@ func (r *runner) run(p plan, u unit, lines map[string][]lineRange, dryRun bool) 
 	_, _ = fmt.Fprintf(r.stdout, "mutationgate: in %s: %s %s\n", moduleDir, r.opts.gremlins,
 		strings.Join(args, " "))
 	start := time.Now()
-	code, err := r.tools.gremlins(r.opts.gremlins, moduleDir, args, env)
+	code, err := r.tools.gremlins(ctx, r.opts.gremlins, moduleDir, args, env)
 	res.elapsed = time.Since(start)
 	events, eventsErr := readEvents(w.events)
 	res.events = events
 	switch {
+	case ctx.Err() != nil:
+		res.failure = errTimeLimit
 	case err != nil:
 		res.failure = fmt.Errorf("gremlins on %s: %w", u.pkg.importPath, err)
 	case code != 0:
@@ -213,7 +232,10 @@ func (r *runner) run(p plan, u unit, lines map[string][]lineRange, dryRun bool) 
 		detected = detected || m.status == statusKilled || m.status == statusTimedOut
 	}
 	if detected {
-		res.failure = r.checkCopy(mod, u.pkg, modFile, env)
+		res.failure = r.checkCopy(ctx, mod, u.pkg, modFile, env)
+		if res.failure != nil && ctx.Err() != nil {
+			res.failure = errTimeLimit
+		}
 	}
 	return res
 }

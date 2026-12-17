@@ -14,14 +14,15 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/permitio/permit-golang/v2/tools/e2e/framework"
 	"github.com/permitio/permit-golang/v2/tools/e2e/framework/seed"
 )
 
-// world is what a PDP scenario seeds in the scratch environment, which every scenario of a run
-// shares: so the keys of one scenario's objects are its own.
+// world is what a scenario seeds in the scratch environment, which every scenario of a run
+// shares: so the keys of one scenario's objects are its own, but for those of reports.
 type world struct {
 	resources     []seed.Resource
 	roles         []seed.Role
@@ -32,12 +33,82 @@ type world struct {
 	assignments   []seed.RoleAssignment
 }
 
-// seed creates the objects of w in the scratch environment with the seed builder, each kind after
-// those it refers to, in the ledger of the suite. It fails t at its setup, before the scenario
-// asserts anything, when an object cannot be created.
+// The tenants and the users of reports.
+const (
+	tenantA, tenantB, tenantC = "reports-a", "reports-b", "reports-c"
+
+	reportMember   = "report-member"
+	reportOwner    = "report-owner-of-doc-1"
+	reportEditor   = "report-editor"
+	reportVisitor  = "report-visitor"
+	reportNewcomer = "report-newcomer"
+)
+
+// reports is the world that the scenarios of the decisions of a PDP share, so that the PDP gets
+// one policy for them all, and a live run waits for it once. Nobody may delete a report. Its
+// users are
+//
+//   - reportMember, who reads in tenantA and reads and writes in tenantB;
+//   - reportOwner, who reads and writes the instance report:doc-1 of tenantA alone, and so not
+//     report:doc-2 of the same tenant;
+//   - reportEditor, who reads and writes in tenantA and in tenantB, and also owns report:doc-1;
+//   - reportVisitor, who reads in the tenant default, which each environment has;
+//   - reportNewcomer, who has no role: factsWaitForSync gives it one and takes it away.
+//
+// Nobody has a role in tenantC, and tenantB has no instance.
+var reports = world{
+	resources: []seed.Resource{{Key: "report", Actions: []string{"read", "write", "delete"}}},
+	roles: []seed.Role{
+		{Key: "report-reader", Permissions: []string{"report:read"}},
+		{Key: "report-writer", Permissions: []string{"report:read", "report:write"}},
+	},
+	resourceRoles: []seed.ResourceRole{
+		{Resource: "report", Key: "report-owner", Permissions: []string{"read", "write"}},
+	},
+	tenants: []string{tenantA, tenantB, tenantC},
+	users:   []string{reportMember, reportOwner, reportEditor, reportVisitor, reportNewcomer},
+	instances: []seed.Instance{
+		{Resource: "report", Key: "doc-1", Tenant: tenantA},
+		{Resource: "report", Key: "doc-2", Tenant: tenantA},
+	},
+	assignments: []seed.RoleAssignment{
+		{User: reportMember, Role: "report-reader", Tenant: tenantA},
+		{User: reportMember, Role: "report-writer", Tenant: tenantB},
+		{
+			User: reportOwner, Role: "report-owner", Tenant: tenantA,
+			ResourceInstance: "report:doc-1",
+		},
+		{User: reportEditor, Role: "report-writer", Tenant: tenantA},
+		{User: reportEditor, Role: "report-writer", Tenant: tenantB},
+		{
+			User: reportEditor, Role: "report-owner", Tenant: tenantA,
+			ResourceInstance: "report:doc-1",
+		},
+		{User: reportVisitor, Role: "report-reader", Tenant: "default"},
+	},
+}
+
+// seedReports creates the objects of reports for the first scenario of a run that needs them. When
+// that fails, it fails each scenario that needs them at its setup.
+func (s *suite) seedReports(t *testing.T) {
+	t.Helper()
+	if err := s.reports(); err != nil {
+		t.Fatalf("setup: seeding the reports that the decisions share: %v", err)
+	}
+}
+
+// seed creates the objects of w in the scratch environment, as create does. It fails t at its
+// setup, before the scenario asserts anything, when an object cannot be created.
 func (s *suite) seed(t *testing.T, w world) {
 	t.Helper()
-	ctx := t.Context()
+	if err := s.create(t.Context(), w); err != nil {
+		t.Fatalf("setup: seeding the scenario: %v", err)
+	}
+}
+
+// create creates the objects of w in the scratch environment with the seed builder, each kind
+// after those it refers to, in the ledger of the suite.
+func (s *suite) create(ctx context.Context, w world) error {
 	b := seed.New(s.api, s.ledger, s.env)
 	var calls []func() error
 	for _, r := range w.resources {
@@ -63,9 +134,10 @@ func (s *suite) seed(t *testing.T, w world) {
 	}
 	for _, call := range calls {
 		if err := call(); err != nil {
-			t.Fatalf("setup: seeding the scenario: %v", err)
+			return err
 		}
 	}
+	return nil
 }
 
 // await calls get until it returns want, as awaitValue does, with the sync timeout and interval
@@ -115,78 +187,90 @@ func awaitValue[T any](ctx context.Context, cfg config, want T,
 
 // TestAwaitValue checks the wait for a value: it ends at the first call that returns the value
 // without an error, and else fails with the last answer, or says that no call answered, and with
-// the error of the last call, which ran before the wait's context ended.
+// the error of the last call, which ran before the wait's context ended. The waits pass at once in
+// the bubble of synctest.
 func TestAwaitValue(t *testing.T) {
-	cfg := config{syncTimeout: 300 * time.Millisecond, syncInterval: 10 * time.Millisecond}
-	failure := errors.New("the PDP is not ready")
-	for _, tc := range []struct {
-		name string
+	synctest.Test(t, func(t *testing.T) {
+		cfg := config{syncTimeout: 300 * time.Millisecond, syncInterval: 10 * time.Millisecond}
+		failure := errors.New("the PDP is not ready")
+		for _, tc := range []struct {
+			name string
 
-		// answers are what the calls return, in turn; the last one again after them.
-		answers []int
-		errs    []error
+			// answers are what the calls return, in turn; the last one again after them.
+			answers []int
+			errs    []error
 
-		calls int
+			calls int
 
-		// want are the texts of the error, none for no error.
-		want []string
-	}{
-		{name: "at once", answers: []int{2}, errs: []error{nil}, calls: 1},
-		{
-			name: "on the third call", answers: []int{0, 1, 2}, errs: []error{nil, nil, nil},
-			calls: 3,
-		},
-		{name: "after an error", answers: []int{0, 2}, errs: []error{failure, nil}, calls: 2},
-		{
-			name: "never", answers: []int{1}, errs: []error{nil},
-			want: []string{"got 1, want 2: framework: not done after 300ms ("},
-		},
-		{
-			name: "the value with an error", answers: []int{2}, errs: []error{failure},
-			want: []string{
-				"no call answered: framework: not done after 300ms (",
-				"; the last call returned the PDP is not ready",
+			// want are the texts of the error, none for no error.
+			want []string
+		}{
+			{
+				name: "on the third call", answers: []int{0, 1, 2}, errs: []error{nil, nil, nil},
+				calls: 3,
 			},
-		},
-		{
-			name: "an answer, then errors", answers: []int{1, 0}, errs: []error{nil, failure},
-			want: []string{
-				"got 1, want 2: framework: not done after 300ms (",
-				"; the last call returned the PDP is not ready",
+			{name: "after an error", answers: []int{0, 2}, errs: []error{failure, nil}, calls: 2},
+			{
+				name: "never", answers: []int{1}, errs: []error{nil},
+				want: []string{"got 1, want 2: framework: not done after 300ms ("},
 			},
-		},
-	} {
-		calls := 0
-		err := awaitValue(t.Context(), cfg, 2, func(context.Context) (int, error) {
-			i := min(calls, len(tc.answers)-1)
-			calls++
-			return tc.answers[i], tc.errs[i]
-		})
-		if tc.want == nil && (err != nil || calls != tc.calls) {
-			t.Errorf("%s: awaitValue returned %v after %d calls, want nil after %d", tc.name, err,
-				calls, tc.calls)
-		}
-		for _, want := range tc.want {
-			if err == nil || !strings.Contains(err.Error(), want) {
-				t.Errorf("%s: awaitValue returned %v, want an error with %q", tc.name, err, want)
+			{
+				name: "the value with an error", answers: []int{2}, errs: []error{failure},
+				want: []string{
+					"no call answered: framework: not done after 300ms (",
+					"; the last call returned the PDP is not ready",
+				},
+			},
+			{
+				name: "an answer, then errors", answers: []int{1, 0}, errs: []error{nil, failure},
+				want: []string{
+					"got 1, want 2: framework: not done after 300ms (",
+					"; the last call returned the PDP is not ready",
+				},
+			},
+		} {
+			calls := 0
+			err := awaitValue(t.Context(), cfg, 2, func(context.Context) (int, error) {
+				i := min(calls, len(tc.answers)-1)
+				calls++
+				return tc.answers[i], tc.errs[i]
+			})
+			if tc.want == nil && (err != nil || calls != tc.calls) {
+				t.Errorf(
+					"%s: awaitValue returned %v after %d calls, want nil after %d",
+					tc.name,
+					err,
+					calls,
+					tc.calls,
+				)
+			}
+			for _, want := range tc.want {
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Errorf(
+						"%s: awaitValue returned %v, want an error with %q",
+						tc.name,
+						err,
+						want,
+					)
+				}
+			}
+			if tc.want != nil && errors.Is(err, failure) != slices.Contains(tc.errs, failure) {
+				t.Errorf("%s: awaitValue returned %v, which wraps the error of the last call: %t",
+					tc.name, err, errors.Is(err, failure))
 			}
 		}
-		if tc.want != nil && errors.Is(err, failure) != slices.Contains(tc.errs, failure) {
-			t.Errorf("%s: awaitValue returned %v, which wraps the error of the last call: %t",
-				tc.name, err, errors.Is(err, failure))
+		cfg = config{syncTimeout: 50 * time.Millisecond, syncInterval: time.Hour}
+		err := awaitValue(t.Context(), cfg, 2, func(ctx context.Context) (int, error) {
+			if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
+				return 0, context.DeadlineExceeded
+			}
+			return 0, failure
+		})
+		if !errors.Is(err, failure) || errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("awaitValue of a call that fails once its context ends returned %v, want the "+
+				"error of the last call, %v, and not the context's", err, failure)
 		}
-	}
-	cfg = config{syncTimeout: 50 * time.Millisecond, syncInterval: time.Hour}
-	err := awaitValue(t.Context(), cfg, 2, func(ctx context.Context) (int, error) {
-		if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
-			return 0, context.DeadlineExceeded
-		}
-		return 0, failure
 	})
-	if !errors.Is(err, failure) || errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("awaitValue of a call that fails once its context ends returned %v, want the "+
-			"error of the last call, %v, and not the context's", err, failure)
-	}
 }
 
 // sent is a request that a client of a scenario sent: its path, its query, its body and the
@@ -249,15 +333,4 @@ func (l *requestLog) to(path string) []sent {
 		}
 	}
 	return list
-}
-
-// sortedKeys returns the keys of tenants, sorted, as the PDP lists tenants in an order of its
-// own.
-func sortedKeys[T any](tenants []T, key func(T) string) []string {
-	keys := make([]string, len(tenants))
-	for i, tenant := range tenants {
-		keys[i] = key(tenant)
-	}
-	slices.Sort(keys)
-	return keys
 }

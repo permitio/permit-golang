@@ -62,9 +62,10 @@ type reply struct {
 	hasRetryAfter bool
 }
 
-// excerpt returns the start of the reply's body on one line, for the log.
-func (r reply) excerpt() string {
-	text := strings.Join(strings.Fields(string(r.body)), " ")
+// excerpt returns the start of the reply's body on one line, for the log. It hides the key before
+// it cuts the text, because the log does not find a key that the cut divides.
+func (c *client) excerpt(r reply) string {
+	text := c.out.redact.Replace(strings.Join(strings.Fields(string(r.body)), " "))
 	if len(text) > excerptLimit {
 		text = text[:excerptLimit]
 		for !utf8.ValidString(text) {
@@ -77,7 +78,7 @@ func (r reply) excerpt() string {
 
 // logReply logs the reply to method path, with the start of its body.
 func (c *client) logReply(method, path string, r reply) {
-	if text := r.excerpt(); text != "" {
+	if text := c.excerpt(r); text != "" {
 		c.out.logf("%s %s answered %d: %s", method, path, r.status, text)
 		return
 	}

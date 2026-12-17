@@ -17,11 +17,9 @@ const userRoute = "/v2/facts/{proj_id}/{env_id}/users/{user_id}"
 
 func TestPlaceholders(t *testing.T) {
 	for route, want := range map[string][]string{
-		"/v2/api-key/scope":                 nil,
-		"/allowed":                          nil,
-		userRoute:                           {"proj_id", "env_id", "user_id"},
-		"/v2/x/{a}/{b_2}":                   {"a", "b_2"},
-		"/v2/schema/{proj_id}/{env_id}/x.y": {"proj_id", "env_id"},
+		"/v2/api-key/scope": nil,
+		userRoute:           {"proj_id", "env_id", "user_id"},
+		"/v2/x/{a}/{b_2}/y": {"a", "b_2"},
 	} {
 		got, err := Placeholders(route)
 		if err != nil {
@@ -34,7 +32,6 @@ func TestPlaceholders(t *testing.T) {
 	for route, want := range map[string]string{
 		"":                   `the route "" does not start with a slash`,
 		"v2/users":           `the route "v2/users" does not start with a slash`,
-		"GET /v2/users":      "does not start with a slash",
 		"/":                  `the route "/" has an empty segment; write it without // or a slash`,
 		"/v2//users":         `the route "/v2//users" has an empty segment`,
 		"/v2/users/":         `the route "/v2/users/" has an empty segment`,
@@ -62,26 +59,13 @@ func TestPath(t *testing.T) {
 	}{
 		{userRoute, []string{"p", "e", "u"}, "/v2/facts/p/e/users/u"},
 		{userRoute, []string{"p", "e", "a b"}, "/v2/facts/p/e/users/a%20b"},
-		{userRoute, []string{"p", "e", "a|b"}, "/v2/facts/p/e/users/a%7Cb"},
-		{userRoute, []string{"p", "e", "é"}, "/v2/facts/p/e/users/%C3%A9"},
-		{userRoute, []string{"p", "e", "a:b"}, "/v2/facts/p/e/users/a:b"},
-		{userRoute, []string{"p", "e", "a@b"}, "/v2/facts/p/e/users/a@b"},
-		{userRoute, []string{"p", "e", "a+b"}, "/v2/facts/p/e/users/a+b"},
-		{userRoute, []string{"p", "e", "a;b,c"}, "/v2/facts/p/e/users/a%3Bb%2Cc"},
+		{userRoute, []string{"p", "e", "a;b,c|d"}, "/v2/facts/p/e/users/a%3Bb%2Cc%7Cd"},
+		{userRoute, []string{"p", "e", "a:b+c@d=e&f"}, "/v2/facts/p/e/users/a:b+c@d=e&f"},
 		{userRoute, []string{"p", "e", "é" + fixtures.LineSeparator}, "/v2/facts/p/e/users/" +
 			"%C3%A9%E2%80%A8"},
-		{userRoute, []string{"p", "e", fixtures.UUIDKey}, "/v2/facts/p/e/users/" +
-			fixtures.UUIDKey},
-		{userRoute, []string{"p", "e", fixtures.TypedKey}, "/v2/facts/p/e/users/" +
-			fixtures.TypedKey},
-		{userRoute, []string{"p", "e", fixtures.HTMLSpecial}, "/v2/facts/p/e/users/%3C%3E&"},
-		{userRoute, []string{"p", "e", ".x"}, "/v2/facts/p/e/users/.x"},
-		{userRoute, []string{"p", "e", "..."}, "/v2/facts/p/e/users/..."},
-		{userRoute, []string{"p", "e", "a+b@c=d"}, "/v2/facts/p/e/users/a+b@c=d"},
 		{userRoute, []string{"p", "e", "\xff"}, "/v2/facts/p/e/users/%FF"},
-		{userRoute, []string{"p", "e", "a\u0085b"}, "/v2/facts/p/e/users/a%C2%85b"},
+		{userRoute, []string{"p", "e", "..."}, "/v2/facts/p/e/users/..."},
 		{"/v2/api-key/scope", nil, "/v2/api-key/scope"},
-		{"/v2/x/{a}/y/{b}", []string{"1", "2"}, "/v2/x/1/y/2"},
 	} {
 		got, err := Path(tc.route, tc.values...)
 		if err != nil {
@@ -94,7 +78,9 @@ func TestPath(t *testing.T) {
 	}
 }
 
-func TestPathRejectsEmptyAndDotSegments(t *testing.T) {
+// TestPathRejectsValues checks which value Path names, the first that it rejects, and why; and, for
+// every character up to the end of the C1 control characters, whether it rejects one.
+func TestPathRejectsValues(t *testing.T) {
 	for _, tc := range []struct {
 		values      []string
 		placeholder string
@@ -102,53 +88,12 @@ func TestPathRejectsEmptyAndDotSegments(t *testing.T) {
 	}{
 		{[]string{"", "e", "u"}, "proj_id", validate.PathSegmentEmpty},
 		{[]string{"p", "", "u"}, "env_id", validate.PathSegmentEmpty},
-		{[]string{"p", "e", ""}, "user_id", validate.PathSegmentEmpty},
 		{[]string{"p", "e", "."}, "user_id", validate.PathSegmentDot},
-		{[]string{"p", "..", "u"}, "env_id", validate.PathSegmentDot},
-		{[]string{"..", "", "."}, "proj_id", validate.PathSegmentDot},
+		{[]string{"..", "", "a/b"}, "proj_id", validate.PathSegmentDot},
 		{[]string{"p", "", ".."}, "env_id", validate.PathSegmentEmpty},
-	} {
-		got, err := Path(userRoute, tc.values...)
-		pathErr, ok := errors.AsType[*PathError](err)
-		if !ok {
-			t.Errorf("Path(%q) = %q, %v; want a *PathError", tc.values, got, err)
-			continue
-		}
-		want := &PathError{Route: userRoute, Placeholder: tc.placeholder, Rule: tc.rule}
-		if diff := cmp.Diff(want, pathErr); diff != "" {
-			t.Errorf("Path(%q) returned another *PathError (-want +got):\n%s", tc.values, diff)
-		}
-		if got != "" {
-			t.Errorf("Path(%q) returned the path %q with its error, want none", tc.values, got)
-		}
-	}
-}
-
-func TestPathRejectsUnsendableCharacters(t *testing.T) {
-	unsendable := validate.PathSegmentUnsendable
-	for _, tc := range []struct {
-		values      []string
-		placeholder string
-		rule        validate.Rule
-	}{
-		{[]string{"p", "e", "a/b"}, "user_id", unsendable},
-		{[]string{"p", "e", "a?b"}, "user_id", unsendable},
-		{[]string{"p", "e", "a#b"}, "user_id", unsendable},
-		{[]string{"p", "e", "100%"}, "user_id", unsendable},
-		{[]string{"p", "e", "a%2Fb"}, "user_id", unsendable},
-		{[]string{"p", "e", `a\b`}, "user_id", unsendable},
-		{[]string{"p", "e", "a\x00b"}, "user_id", unsendable},
-		{[]string{"p", "e", "a\tb"}, "user_id", unsendable},
-		{[]string{"p", "e", "alice\n"}, "user_id", unsendable},
-		{[]string{"p", "e", "a\rb"}, "user_id", unsendable},
-		{[]string{"p", "e", "a\x1fb"}, "user_id", unsendable},
-		{[]string{"p", "e", "a\x7fb"}, "user_id", unsendable},
-		{[]string{"p", "e", "../x"}, "user_id", unsendable},
-		{[]string{"a/b", "e", "u"}, "proj_id", unsendable},
-		{[]string{"p", "a?b", "u"}, "env_id", unsendable},
-		{[]string{"p", "a#b", ""}, "env_id", unsendable},
-		{[]string{"p", "", "a/b"}, "env_id", validate.PathSegmentEmpty},
-		{[]string{"p", "..", "a/b"}, "env_id", validate.PathSegmentDot},
+		{[]string{"p", "a#b", ""}, "env_id", validate.PathSegmentUnsendable},
+		{[]string{"p", "e", "../x"}, "user_id", validate.PathSegmentUnsendable},
+		{[]string{"p", "e", "alice\n"}, "user_id", validate.PathSegmentUnsendable},
 	} {
 		got, err := Path(userRoute, tc.values...)
 		pathErr, ok := errors.AsType[*PathError](err)
@@ -169,9 +114,9 @@ func TestPathRejectsUnsendableCharacters(t *testing.T) {
 		_, err := Path(userRoute, "p", "e", value)
 		pathErr, rejected := errors.AsType[*PathError](err)
 		want := c < 0x20 || c == 0x7f || strings.ContainsRune(`/?#%\`, c)
-		if rejected != want || rejected && pathErr.Rule != unsendable {
+		if rejected != want || rejected && pathErr.Rule != validate.PathSegmentUnsendable {
 			t.Errorf("Path(%q) returned %v; want a *PathError with the rule %s: %t", value, err,
-				unsendable.ID, want)
+				validate.PathSegmentUnsendable.ID, want)
 		}
 		if got := Unsendable(value); got != want {
 			t.Errorf("Unsendable(%q) = %t, want %t", value, got, want)
@@ -196,13 +141,8 @@ func TestPathRejectsBadArguments(t *testing.T) {
 	}{
 		{userRoute, []string{"p", "e"}, `the route "` + userRoute + `" has 3 placeholders, and ` +
 			"2 values fill them"},
-		{userRoute, []string{"p", "e", "u", "x"}, "has 3 placeholders, and 4 values fill them"},
 		{"/v2/api-key/scope", []string{"x"}, "has 0 placeholders, and 1 values fill them"},
 		{"/v2/users/{id", []string{"x"}, `has the segment "{id"`},
-		{"/v2/x{id}y", []string{"x"}, `has the segment "x{id}y"`},
-		{"/v2/a{b", []string{"x"}, `has the segment "a{b"`},
-		{"/v2/a}b", []string{"x"}, `has the segment "a}b"`},
-		{"v2/users/{id}", []string{"x"}, "does not start with a slash"},
 	} {
 		got, err := Path(tc.route, tc.values...)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {

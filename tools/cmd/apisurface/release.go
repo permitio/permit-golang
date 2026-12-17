@@ -6,9 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 
 	"golang.org/x/mod/module"
@@ -108,19 +106,6 @@ func parseGorelease(out []byte) (incompatible, summary []string) {
 		}
 	}
 	return incompatible, summary
-}
-
-// countPending returns the number of lines of tools/migration/pending.txt under root that are
-// not blank or comments.
-func countPending(root string) (int, error) {
-	f, err := os.Open(filepath.Join(root, pendingFile))
-	if err != nil {
-		return 0, err
-	}
-	defer f.Close()
-	n := 0
-	err = eachLine(f, func(int, string) { n++ })
-	return n, err
 }
 
 // containsLine reports whether a line of lines contains s.

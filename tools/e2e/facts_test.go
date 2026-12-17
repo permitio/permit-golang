@@ -31,24 +31,15 @@ var factsWriteMethods = []string{
 // seconds, the first Check after it allows what the new role grants, without polling, and once
 // Unassign returns, through the same copy, the first Check after it denies it. The seed goes to
 // the Permit API, which does not wait, so the scenario first polls, for a bounded time, a decision
-// that only its seed allows: that of a second user, whose role the seed assigns.
+// that only its seed allows: that of a second user, who has the role in the same tenant.
 func factsWaitForSync(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
-		const resource, role, tenant = "facts-sheet", "facts-sheet-reader", "facts-1"
-		const user, witness = "facts-user", "facts-witness"
-		s.seed(t, world{
-			resources: []seed.Resource{{Key: resource, Actions: []string{"read"}}},
-			roles:     []seed.Role{{Key: role, Permissions: []string{resource + ":read"}}},
-			tenants:   []string{tenant},
-			users:     []string{user, witness},
-			assignments: []seed.RoleAssignment{
-				{User: witness, Role: role, Tenant: tenant},
-			},
-		})
+		const user, role, tenant = reportNewcomer, "report-reader", tenantA
+		s.seedReports(t)
 		c := s.client(t, s.env.APIKey(), permit.WithFactsViaPDP())
-		sheet := permit.Resource{Type: resource, Tenant: tenant}
-		await(t, s, "Check of "+witness, true, func(ctx context.Context) (bool, error) {
-			return c.Check(ctx, permit.User{Key: witness}, "read", sheet)
+		report := permit.Resource{Type: "report", Tenant: tenant}
+		await(t, s, "Check of "+reportMember, true, func(ctx context.Context) (bool, error) {
+			return c.Check(ctx, permit.User{Key: reportMember}, "read", report)
 		})
 		ctx := s.ctx(t)
 		waiting := c.RoleAssignments.WaitForSync(factsWait)
@@ -61,7 +52,7 @@ func factsWaitForSync(s *suite) func(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("Assign through the PDP container with a wait of %s: %v", factsWait, err)
 		}
-		if allowed, err := c.Check(ctx, permit.User{Key: user}, "read", sheet); err != nil ||
+		if allowed, err := c.Check(ctx, permit.User{Key: user}, "read", report); err != nil ||
 			!allowed {
 			t.Errorf("the first Check after Assign returned %t, %v; want an allow, without "+
 				"polling, as Assign waited for sync", allowed, err)
@@ -71,7 +62,7 @@ func factsWaitForSync(s *suite) func(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("Unassign through the PDP container with a wait of %s: %v", factsWait, err)
 		}
-		if allowed, err := c.Check(ctx, permit.User{Key: user}, "read", sheet); err != nil ||
+		if allowed, err := c.Check(ctx, permit.User{Key: user}, "read", report); err != nil ||
 			allowed {
 			t.Errorf("the first Check after Unassign returned %t, %v; want a denial, without "+
 				"polling, as Unassign waited for sync", allowed, err)
@@ -118,13 +109,13 @@ func factsThroughTheContainer(s *suite) func(t *testing.T) {
 		}
 		c := s.client(t, s.env.APIKey(), permit.WithFactsViaPDP())
 		ctx := s.ctx(t)
-		s.registerFact("tenants", tenant)
+		s.register("facts", "tenants", tenant)
 		created, err := c.Tenants.Create(ctx, models.TenantCreate{Key: tenant, Name: tenant})
 		if err != nil || created.Key != tenant {
 			t.Fatalf("Create of the tenant %s through the PDP container returned %+v, %v", tenant,
 				created, err)
 		}
-		s.registerUser(user, func() string { return "" })
+		s.register("facts", "users", user)
 		made, err := c.Users.Create(ctx, models.UserCreate{Key: user, Email: user + "@example.com"})
 		if err != nil || made.Key != user {
 			t.Fatalf("Create of the user %s through the PDP container returned %+v, %v", user,
@@ -138,7 +129,7 @@ func factsThroughTheContainer(s *suite) func(t *testing.T) {
 				"last name Lovelace", user, updated, err)
 		}
 		assignAndUnassign(ctx, t, c, user, models.UserRoleCreate{Role: role, Tenant: tenant})
-		s.registerUser(synced, func() string { return "" })
+		s.register("facts", "users", synced)
 		result, err := c.Users.Sync(ctx, models.UserCreate{Key: synced})
 		if err != nil || result.User.Key != synced {
 			t.Errorf("Sync of the new user %s through the PDP container returned %+v, %v", synced,
@@ -160,7 +151,7 @@ func factsInstancesAndTuple(ctx context.Context, t *testing.T, s *suite, c *perm
 	t.Helper()
 	for _, name := range []string{tuple.Subject, tuple.Object} {
 		resource, key, _ := strings.Cut(name, ":")
-		s.registerFact("resource_instances", name)
+		s.register("facts", "resource_instances", name)
 		got, err := c.ResourceInstances.Create(ctx, models.ResourceInstanceCreate{
 			Key: key, Resource: resource, Tenant: tuple.Tenant,
 		})
@@ -198,52 +189,44 @@ type factsContainer struct {
 }
 
 // factsContainers returns the PDP containers that factsListOfTwoKeys lists through: in a live
-// run, the leg's, which sends on only the last value on the legs that legLastValue names, and
-// every value on the others; in a dry run, a fake of each.
+// run, the leg's, which sends on every value, as each leg runs 0.9.17 or later; in a dry run, a
+// fake of such a container and one of an older release, which sends on only the last value.
 func (s *suite) factsContainers() []factsContainer {
-	every := factsContainer{name: "every_value", url: s.pdpURL}
-	last := factsContainer{name: "last_value", url: s.lastValuePDP, lastValue: true}
-	switch {
-	case s.cfg.mode == testhook.DryRun:
-		return []factsContainer{every, last}
-	case s.cfg.lastValue:
-		return []factsContainer{last}
+	containers := []factsContainer{{name: "every_value", url: s.pdpURL}}
+	if s.cfg.mode == testhook.DryRun {
+		containers = append(containers,
+			factsContainer{name: "last_value", url: s.lastValuePDP, lastValue: true})
 	}
-	return []factsContainer{every}
+	return containers
 }
 
 // factsListOfTwoKeys checks a list of the role assignments with two keys of one filter, Users,
 // through the PDP container with WithFactsViaPDP, which sends the query parameter user once for
-// each key. Its seed has three users, each with a role of its own in a tenant, all of its own;
-// the list of the first two holds the role assignments of both from the Permit API, with a client
-// without WithFactsViaPDP. Each request of the lists through the container carries both keys. A
-// container that sends on every value, as the container does from 0.9.17 on, lists the role
-// assignments of both too, with List, All, ListDetailed and AllDetailed. One that sends on only
-// the last value, as an older release does, such as the 0.9.16 of the leg pinned, lists those of
-// the second user alone, and each call returns no error: the subtest of such a container asserts
-// that result, a known difference of those releases, and logs it. When that subtest fails in a
-// live run, it logs that the leg's container is taken to be such a release, and what to change
-// when the pin has moved past it.
+// each key. Its seed has three users of its own, each with the role report-reader in a tenant of
+// its own; the list of the first two holds the role assignments of both from the Permit API, with a
+// client without WithFactsViaPDP. Each request of the lists through the container carries both
+// keys. A container that sends on every value, as the container does from 0.9.17 on, lists the role
+// assignments of both too, with List, All, ListDetailed and AllDetailed. One that sends on only the
+// last value, as an older release does, lists those of the second user alone, and each call returns
+// no error: the subtest of such a container, which only a dry run has, asserts that result, a known
+// difference of those releases, and logs it.
 func factsListOfTwoKeys(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
+		const role = "report-reader"
 		tenant := s.cfg.prefix.Key("facts-keys-tenant")
 		var users []string
-		var roles []seed.Role
 		var assignments []seed.RoleAssignment
 		var both []assigned
 		for _, name := range []string{"a", "b", "c"} {
 			user := s.cfg.prefix.Key("facts-keys-user-" + name)
-			role := s.cfg.prefix.Key("facts-keys-role-" + name)
 			users = append(users, user)
-			roles = append(roles, seed.Role{Key: role})
 			assignments = append(assignments, seed.RoleAssignment{
 				User: user, Role: role, Tenant: tenant,
 			})
 			both = append(both, assigned{user: user, role: role, tenant: tenant})
 		}
-		s.seed(t, world{
-			roles: roles, tenants: []string{tenant}, users: users, assignments: assignments,
-		})
+		s.seedReports(t)
+		s.seed(t, world{tenants: []string{tenant}, users: users, assignments: assignments})
 		opts := &permit.RoleAssignmentsListOptions{Users: users[:2]}
 		both = both[:2]
 		listAssignments(s.ctx(t), t, s.client(t, s.env.APIKey()), opts, both)
@@ -262,12 +245,6 @@ func factsListOfTwoKeys(s *suite) func(t *testing.T) {
 					want = both[1:]
 				}
 				listAssignments(s.ctx(t), t, c, opts, want)
-				if container.lastValue && s.cfg.mode != testhook.DryRun && t.Failed() {
-					t.Log("the PDP container of this leg is taken to send on only the last value " +
-						"of a repeated query parameter, as a release older than 0.9.17 does: if " +
-						"PDP_IMAGE_PINNED_TAG of ci.yml is 0.9.17 or later, make legLastValue " +
-						"return false for the leg")
-				}
 				for _, path := range []string{
 					"/facts/role_assignments", "/facts/role_assignments/detailed",
 				} {

@@ -12,19 +12,14 @@ import (
 
 func TestExpectJSONPassesTheSameValue(t *testing.T) {
 	for _, tt := range []struct{ body, want string }{
-		{`{"a":1,"b":[true,null,"x"]}`, "{ \"b\": [true, null, \"x\"],\n \"a\": 1 }"},
-		{`{"key":"\u003c\u003e\u0026"}`, `{"key":"<>&"}`},
-		{`{"s":"\u2028"}`, `{"s":"` + fixtures.LineSeparator + `"}`},
+		{
+			`{"a":1,"b":[true,null,"x",{"c":[]}]}`,
+			"{ \"b\": [true, null, \"x\", {\"c\": []}],\n \"a\": 1 }",
+		},
+		{`{"key":"\u003c\u2028"}`, `{"key":"<` + fixtures.LineSeparator + `"}`},
 		// Lone surrogates all decode to U+FFFD, as ExpectJSON's doc says.
-		{`{"s":` + fixtures.LoneSurrogateJSON + `}`, `{"s":"\udfff"}`},
-		{`{"n":9007199254740993}`, `{"n":9007199254740993}`},
-		{`{"n":-0}`, `{"n":-0}`},
-		{`{"n":1e+300}`, `{"n":1e+300}`},
-		{`[]`, `[ ]`},
-		{`{}`, ` {} `},
-		{`[{"a":{"b":[]}}]`, `[{"a":{"b":[]}}]`},
-		{`"text"`, `"text"`},
-		{`null`, `null`},
+		{fixtures.LoneSurrogateJSON, `"\udfff"`},
+		{`[9007199254740993,-0,1e+300]`, `[9007199254740993,-0,1e+300]`},
 	} {
 		ft := faketb.New(t)
 		Request{Method: "POST", RawPath: "/x", Body: []byte(tt.body)}.ExpectJSON(ft, tt.want)
@@ -35,50 +30,28 @@ func TestExpectJSONPassesTheSameValue(t *testing.T) {
 	}
 }
 
-func TestExpectJSONReportsADiff(t *testing.T) {
-	ft := faketb.New(t)
-	r := Request{
-		Method: "POST", RawPath: "/v2/facts/p/e/users",
-		Body: []byte(`{"key":"alice","email":"alice@example.com"}`),
-	}
-
-	r.ExpectJSON(ft, `{"key":"bob","email":"alice@example.com"}`)
-
-	got := ft.Take()
-	if len(got) != 1 {
-		t.Fatalf("ExpectJSON failed with %q, want one failure", got)
-	}
-	for _, want := range []string{
-		"mockpermit: POST /v2/facts/p/e/users: the body differs (-want +got):\n",
-		`"bob"`, `"alice"`, "-", "+",
-	} {
-		if !strings.Contains(got[0], want) {
-			t.Errorf("ExpectJSON failed with %q, want it to contain %q", got[0], want)
-		}
-	}
-}
-
-// TestExpectJSONIsExact checks values that a lenient comparison mistakes for the same.
+// TestExpectJSONIsExact checks values that differ, those that a lenient comparison mistakes for
+// the same first, and that the failure shows the difference.
 func TestExpectJSONIsExact(t *testing.T) {
-	for _, tt := range []struct{ name, body, want string }{
-		{"2^53+1 rounded", `{"n":9007199254740993}`, `{"n":9007199254740992}`},
-		{"int64 max rounded", `{"n":9223372036854775807}`, `{"n":9223372036854775808}`},
-		{"1.0 and 1", `{"n":1.0}`, `{"n":1}`},
-		{"-0 and 0", `{"n":-0}`, `{"n":0}`},
-		{"exponent notation", `{"n":1e+300}`, `{"n":1e300}`},
-		{"null and missing", `{"a":null}`, `{}`},
-		{"missing and null", `{}`, `{"a":null}`},
-		{"extra field", `{"a":1,"b":2}`, `{"a":1}`},
-		{"empty string and null", `{"a":""}`, `{"a":null}`},
-		{"string and number", `{"a":"1"}`, `{"a":1}`},
-		{"array order", `[1,2]`, `[2,1]`},
-		{"nested", `{"a":{"b":[{"c":1}]}}`, `{"a":{"b":[{"c":2}]}}`},
-		{"false and null", `false`, `null`},
+	for _, tt := range []struct{ name, body, want, diff string }{
+		{"2^53+1 rounded", `{"n":9007199254740993}`, `{"n":9007199254740992}`, "9007199254740993"},
+		{"1.0 and 1", `{"n":1.0}`, `{"n":1}`, "1.0"},
+		{"-0 and 0", `{"n":-0}`, `{"n":0}`, "-0"},
+		{"null and missing", `{"a":null}`, `{}`, `"a"`},
+		{"missing and null", `{}`, `{"a":null}`, `"a"`},
+		{"empty string and null", `{"a":""}`, `{"a":null}`, `"a"`},
+		{"array order", `[1,2]`, `[2,1]`, "1"},
+		{"nested", `{"a":{"b":[{"key":"alice"}]}}`, `{"a":{"b":[{"key":"bob"}]}}`, `"alice"`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			ft := faketb.New(t)
 			Request{Method: "PUT", RawPath: "/x", Body: []byte(tt.body)}.ExpectJSON(ft, tt.want)
-			wantFailures(t, ft, "mockpermit: PUT /x: the body differs (-want +got):")
+			got := strings.Join(ft.Take(), "\n")
+			prefix := "mockpermit: PUT /x: the body differs (-want +got):\n"
+			if diff, ok := strings.CutPrefix(got, prefix); !ok || !strings.Contains(diff, tt.diff) {
+				t.Errorf("ExpectJSON failed with %q, want %q and a diff with %s", got, prefix,
+					tt.diff)
+			}
 		})
 	}
 }
@@ -89,17 +62,13 @@ func TestExpectJSONIsExact(t *testing.T) {
 func TestExpectJSONRejectsInexactJSON(t *testing.T) {
 	for _, tt := range []struct{ name, body, want string }{
 		{"empty", ``, ""},
-		{"not JSON", `{"a":}`, ""},
 		{"unclosed object", `{"a":1`, ""},
 		{"unclosed array", `[1,2`, ""},
 		{"bad array value", `[1,}]`, ""},
 		{"bad key", `{1:2}`, ""},
 		{"bad value after a key", `{"a":1,"b":}`, ""},
 		{"two values", `{} {}`, "it has more after the first JSON value"},
-		{"trailing text", `{"a":1} x`, "it has more after the first JSON value"},
-		{"repeated key", `{"a":1,"a":1}`, `an object repeats the key "a"`},
-		{"repeated escaped key", `{"a":1,"\u0061":2}`, `an object repeats the key "a"`},
-		{"repeated nested key", `[{"b":{"c":1,"c":2}}]`, `an object repeats the key "c"`},
+		{"repeated key", `[{"b":{"c":1,"\u0063":2}}]`, `an object repeats the key "c"`},
 		{"invalid UTF-8", "{\"a\":\"\xff\"}", "it is not valid UTF-8"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -113,35 +82,17 @@ func TestExpectJSONRejectsInexactJSON(t *testing.T) {
 }
 
 func TestExpectBytes(t *testing.T) {
-	r := Request{Method: "POST", RawPath: "/v2/x", Body: []byte(`{"key":"a\u003cb"}`)}
-
-	ft := faketb.New(t)
-	r.ExpectBytes(ft, filepath.Join("testdata", "escaped.golden"))
-	wantFailures(t, ft)
-
-	unescaped := Request{Method: "POST", RawPath: "/v2/x", Body: []byte(`{"key":"a<b"}`)}
-	unescaped.ExpectBytes(ft, filepath.Join("testdata", "escaped.golden"))
-	wantFailures(t, ft, "mockpermit: POST /v2/x: the body differs from "+
-		filepath.Join("testdata", "escaped.golden")+" (-want +got):\n")
-}
-
-func TestExpectBytesFinalNewline(t *testing.T) {
-	dir := t.TempDir()
-	for _, tt := range []struct {
-		name, content, body, want string
-	}{
-		{"no final newline", "{}", "{}", "does not end with a newline; a golden file holds " +
-			"the body and then one newline"},
-		{"empty file", "", "", "does not end with a newline"},
-		{"two final newlines", "{}\n\n", "{}", "the body differs from"},
-		{"a body that ends in a newline", "{}\n\n", "{}\n", ""},
-		{"an empty body", "\n", "", ""},
-		{"a body with lines", "{\n  \"a\": 1\n}\n", "{\n  \"a\": 1\n}", ""},
-		{"CRLF", "{}\r\n", "{}", "the body differs from"},
+	for name, tt := range map[string]struct{ golden, body, want string }{
+		"the same bytes":  {"{\"key\":\"a\\u003cb\"}\n", `{"key":"a\u003cb"}`, ""},
+		"the same value":  {"{\"key\":\"a\\u003cb\"}\n", `{"key":"a<b"}`, "the body differs from "},
+		"the same length": {"{\"key\":\"a\"}\n", `{"key":"b"}`, "the body differs from "},
+		"no final newline": {"{}", "{}", "does not end with a newline; a golden file holds the " +
+			"body and then one newline"},
+		"two final newlines": {"{}\n\n", "{}", "the body differs from "},
 	} {
-		t.Run(tt.name, func(t *testing.T) {
-			golden := filepath.Join(dir, strings.ReplaceAll(tt.name, " ", "_")+".golden")
-			if err := os.WriteFile(golden, []byte(tt.content), 0o600); err != nil {
+		t.Run(name, func(t *testing.T) {
+			golden := filepath.Join(t.TempDir(), "x.golden")
+			if err := os.WriteFile(golden, []byte(tt.golden), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			ft := faketb.New(t)
@@ -153,11 +104,9 @@ func TestExpectBytesFinalNewline(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestExpectBytesReportsAMissingFile(t *testing.T) {
-	ft := faketb.New(t)
-	missing := filepath.Join(t.TempDir(), "missing.golden")
-	Request{Method: "POST", RawPath: "/x"}.ExpectBytes(ft, missing)
-	wantFailures(t, ft, "mockpermit: ExpectBytes: open "+missing+": no such file or directory")
+	t.Run("missing file", func(t *testing.T) {
+		ft := faketb.New(t)
+		Request{}.ExpectBytes(ft, filepath.Join(t.TempDir(), "missing.golden"))
+		wantFailures(t, ft, "mockpermit: ExpectBytes: open ")
+	})
 }

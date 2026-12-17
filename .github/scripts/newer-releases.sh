@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # newer-releases.sh finds, for each pinned version, a newer release that is at least 7 days old,
-# for the security message: the security-notify job of ci.yml runs it, and
+# for the security message: the security-notify job of scheduled.yml runs it, and
 # .github/scripts/security-slack.ts posts its report. It needs the network, gh, curl and jq, and
 # reads:
 #
@@ -19,7 +19,8 @@
 #     refuses the token because the IP allow list of the project's organization does not permit
 #     the runner's address, the public releases are read once more with curl, without the
 #     token, and the log says so. An entry whose url is not a GitHub release is not checked.
-#   - .nvmrc: the releases of its Node major, from nodejs.org/dist/index.json.
+#   - engines.node of .github/scripts/package.json: the releases of its Node major, from
+#     nodejs.org/dist/index.json.
 #
 # The report is JSON: {"newer": [{"pin", "current", "version", "released"}], "unchecked":
 # [<pin>]}, where released is a day, YYYY-MM-DD, and each version is in its pin's form. The log
@@ -201,24 +202,24 @@ check_binaries() {
 }
 
 check_node() {
-  local current major
-  current=$(tr -d ' \t\r\n' <.nvmrc 2>/dev/null) || current=''
-  if [[ ! $current =~ ^v?([0-9]+)\.[0-9]+\.[0-9]+$ ]]; then
-    unchecked ".nvmrc" "it does not hold a Node version as major.minor.patch"
+  local current major pin='node in .github/scripts/package.json'
+  current=$(jq -r '.engines.node' .github/scripts/package.json 2>/dev/null) || current=''
+  if [[ ! $current =~ ^([0-9]+)\.[0-9]+\.[0-9]+$ ]]; then
+    unchecked "$pin" "engines.node is not a Node version as major.minor.patch"
     return 0
   fi
   major=${BASH_REMATCH[1]}
   if ! fetch 'https://nodejs.org/dist/index.json' "$work/node.json"; then
-    unchecked ".nvmrc" "nodejs.org/dist/index.json could not be read"
+    unchecked "$pin" "nodejs.org/dist/index.json could not be read"
     return 0
   fi
   if ! jq --arg major "v$major." "$defs"'[.[] | select(.version | startswith($major))
     | {version: (.version | ltrimstr("v")), released: .date, ready: (.date | ready)}]' \
     "$work/node.json" >"$work/candidates.json" 2>/dev/null; then
-    unchecked ".nvmrc" "nodejs.org returned something other than a list of releases"
+    unchecked "$pin" "nodejs.org returned something other than a list of releases"
     return 0
   fi
-  adopt ".nvmrc" "$current" "$work/candidates.json"
+  adopt "$pin" "$current" "$work/candidates.json"
 }
 
 check_go

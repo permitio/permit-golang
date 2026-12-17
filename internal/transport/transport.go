@@ -51,8 +51,9 @@ const Language = "go"
 const MaxDrain = 1 << 20
 
 // MaxErrorBody is the most bytes of the body of a reply whose status is not in 200-299 that Send
-// reads: more than the error bodies of the API and the PDP hold. An error keeps a part of it.
-const MaxErrorBody = 64 << 10
+// returns: 1 MiB, so that the long validation error of a bulk call is whole. An error keeps a part
+// of it.
+const MaxErrorBody = 1 << 20
 
 // Sender sends the requests of one client. Build one with [New]. It is safe for concurrent use.
 type Sender struct {
@@ -126,6 +127,10 @@ type Reply struct {
 	// 200-299, and nil for any other reply.
 	Body []byte
 
+	// BodyCut says that the reply's body goes on after Body, as it has more than MaxErrorBody
+	// bytes: a JSON body that was cut does not parse.
+	BodyCut bool
+
 	// Duration is how long the attempt took, from its start until the body was closed or the
 	// request failed.
 	Duration time.Duration
@@ -195,7 +200,11 @@ func (s *Sender) send(ctx context.Context, r Request) (Reply, error) {
 	// The checks are if statements, not the cases of a switch, so that coverage, and with it
 	// the mutation tests, reach each condition.
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		reply.Body, err = io.ReadAll(io.LimitReader(resp.Body, MaxErrorBody))
+		// One byte more than MaxErrorBody tells a body that was cut from one of that size.
+		reply.Body, err = io.ReadAll(io.LimitReader(resp.Body, MaxErrorBody+1))
+		if len(reply.Body) > MaxErrorBody {
+			reply.Body, reply.BodyCut = reply.Body[:MaxErrorBody], true
+		}
 	} else if r.ReadBody {
 		reply.Body, err = io.ReadAll(resp.Body)
 	}

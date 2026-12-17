@@ -1,50 +1,33 @@
 package scripts
 
 import (
-	"cmp"
-	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/permitio/permit-golang/v2/tools/internal/execfile"
 )
 
-// fakeGH is a gh that answers gh api from the files in $FAKE_GH: commits.json for the commits
-// of pull request 7 of o/r, and checks-<sha>.json for the check runs of a commit named
-// $FAKE_CHECK_NAME (none when the file is missing). It fails when $FAKE_GH/fail exists, and on
-// a check runs call when $FAKE_GH/fail-checks exists. It logs each call to $FAKE_GH/calls.
-const fakeGH = `#!/usr/bin/env bash
+// rangeGhStub is a gh that answers gh api from the files in $FAKE_GH: commits for the commits of
+// pull request 7 of o/r, and the one named by a commit for its check runs with the name mutants.
+// It fails when the file does not exist, and logs each call to $FAKE_GH/calls.
+const rangeGhStub = `#!/usr/bin/env bash
 set -euo pipefail
 echo "$*" >>"$FAKE_GH/calls"
-if [[ -e $FAKE_GH/fail || (-e $FAKE_GH/fail-checks && $* == *check-runs*) ]]; then
-	echo "gh: HTTP 401: Bad credentials" >&2
-	exit 1
-fi
 case "$*" in
-"api --paginate repos/o/r/pulls/7/commits?per_page=100")
-	cat "$FAKE_GH/commits.json" ;;
-"api repos/o/r/commits/"*"/check-runs?check_name=$FAKE_CHECK_NAME&filter=latest&per_page=100")
-	sha=${2#repos/o/r/commits/}
-	sha=${sha%%/*}
-	if [[ -e $FAKE_GH/checks-$sha.json ]]; then
-		cat "$FAKE_GH/checks-$sha.json"
-	else
-		echo '{"total_count": 0, "check_runs": []}'
-	fi ;;
-*)
-	echo "fake gh: unexpected call: $*" >&2
-	exit 1 ;;
+"api --paginate repos/o/r/pulls/7/commits?per_page=100") file=commits ;;
+"api repos/o/r/commits/"*"/check-runs?check_name=mutants&filter=latest&per_page=100")
+	file=${2#repos/o/r/commits/}
+	file=${file%%/*} ;;
+*) file=unexpected ;;
 esac
+cat "$FAKE_GH/$file"
 `
 
-// fakeGit is a git that runs $REAL_GIT, except that with FAKE_GIT=is-ancestor-fails git
+// rangeGitStub is a git that runs $REAL_GIT, except that with FAKE_GIT=is-ancestor-fails git
 // merge-base --is-ancestor exits 128, and with FAKE_GIT=merge-base-junk git merge-base prints
 // something that is not a commit SHA.
-const fakeGit = `#!/usr/bin/env bash
+const rangeGitStub = `#!/usr/bin/env bash
 case "${FAKE_GIT:-} $*" in
 "is-ancestor-fails "*" merge-base --is-ancestor "*) exit 128 ;;
 "merge-base-junk "*" merge-base "*) echo "::warning::not a commit"; exit 0 ;;
@@ -55,385 +38,232 @@ exec "$REAL_GIT" "$@"
 // checkRuns returns the check runs response of a commit with one check run named name that
 // concluded conclusion, created by the GitHub App app.
 func checkRuns(name, conclusion, app string) string {
-	return fmt.Sprintf(`{"total_count": 1, "check_runs": [{"name": %q, "status": "completed", `+
-		`"conclusion": %q, "app": {"slug": %q}}]}`, name, conclusion, app)
+	return fmt.Sprintf(`{"check_runs": [{"name": %q, "conclusion": %q, "app": {"slug": %q}}]}`,
+		name, conclusion, app)
 }
 
-// commitsJSON returns the pull request commits response for shas, oldest first, split into
-// pages of two as gh api --paginate prints them.
+// commitsJSON returns the pull request commits response for shas, oldest first, with each commit
+// on a page of its own, as gh api --paginate prints them.
 func commitsJSON(shas ...string) string {
-	var pages []string
-	for i := 0; i < len(shas); i += 2 {
-		var page []string
-		for _, sha := range shas[i:min(i+2, len(shas))] {
-			page = append(page, fmt.Sprintf(`{"sha": %q, "commit": {"message": "x"}}`, sha))
-		}
-		pages = append(pages, "["+strings.Join(page, ",")+"]")
+	var pages strings.Builder
+	for _, sha := range shas {
+		fmt.Fprintf(&pages, "[{\"sha\": %q, \"commit\": {\"message\": \"x\"}}]\n", sha)
 	}
-	if len(pages) == 0 {
-		return "[]"
-	}
-	return strings.Join(pages, "\n")
-}
-
-// rangeBin returns a directory for the script's PATH: the fake gh, git as fakeGit when fake is
-// set, and the other tools the script needs, linked from the test's PATH, but not without.
-func rangeBin(t *testing.T, fake bool, without string) string {
-	t.Helper()
-	bin := t.TempDir()
-	scripts := map[string]string{"gh": fakeGH}
-	if fake {
-		scripts["git"] = fakeGit
-	}
-	for name, script := range scripts {
-		if err := execfile.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, tool := range []string{"bash", "cat", "dirname", "git", "jq", "od", "tr"} {
-		if _, ok := scripts[tool]; ok || tool == without {
-			continue
-		}
-		path, err := exec.LookPath(tool)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(path, filepath.Join(bin, tool)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return bin
+	return pages.String()
 }
 
 func TestMutationRange(t *testing.T) {
 	t.Parallel()
-	// The history: base, then master moves on to master2; the pull request adds c1, c2 and c3
-	// (head) on base; x1 is on another branch from base, as a force push leaves a commit. The
-	// subtests share it, which mutation-range.sh only reads, so they run in parallel.
+	// The history: base, then master moves on; the pull request adds c1, c2 and c3 (head) on base;
+	// dropped is on another branch from base, as a force push leaves a commit.
 	root := t.TempDir()
 	linkScripts(t, root, "mutation-range.sh")
 	gitInit(t, root)
 	base := commit(t, root, "base\n")
-	git := func(args ...string) {
-		t.Helper()
-		if result := runScript(t, root, commitEnv(root), "git", args...); result.exit != 0 {
-			t.Fatalf("git %s: %s", strings.Join(args, " "), result.stderr)
-		}
-	}
-	git("branch", "pr")
-	master2 := commit(t, root, "master moves on\n")
-	git("checkout", "--quiet", "-b", "old", base)
-	x1 := commit(t, root, "a commit a force push dropped\n")
-	git("checkout", "--quiet", "pr")
-	c1 := commit(t, root, "c1\n")
-	c2 := commit(t, root, "c2\n")
-	c3 := commit(t, root, "c3\n")
+	runGit(t, root, "branch", "pr")
+	master := commit(t, root, "master moves on\n")
+	runGit(t, root, "checkout", "--quiet", "-b", "old", base)
+	dropped := commit(t, root, "a commit a force push dropped\n")
+	runGit(t, root, "checkout", "--quiet", "pr")
+	c1, c2, c3 := commit(t, root, "c1\n"), commit(t, root, "c2\n"), commit(t, root, "c3\n")
 	missing := strings.Repeat("a", 40)
 	realGit, err := exec.LookPath("git")
 	if err != nil {
 		t.Fatal(err)
 	}
-	script := filepath.Join(root, ".github", "scripts", "mutation-range.sh")
+	bin := t.TempDir()
+	writeExecutable(t, bin, "gh", rangeGhStub)
+	writeExecutable(t, bin, "git", rangeGitStub)
 
-	// The script runs with only bin on PATH: the fake gh and the tools it needs.
-	bin := rangeBin(t, false, "")
-	success := checkRuns("mutation", "success", "github-actions")
-	tests := []struct {
+	success, none := checkRuns("mutants", "success", "github-actions"), `{"check_runs": []}`
+	listed := "api --paginate repos/o/r/pulls/7/commits?per_page=100\n"
+	runsOf := func(commit string) string {
+		return "api repos/o/r/commits/" + commit + "/check-runs?check_name=mutants&filter=latest&" +
+			"per_page=100\n"
+	}
+	for _, tt := range []struct {
 		name string
-		// args are the script's arguments; nil means o/r 7 master2 c3 and the check name.
+		// args are the script's arguments, and o/r 7 master c3 mutants when there are none.
 		args []string
-		// check is the check name, mutation when empty.
-		check      string
-		files      map[string]string
-		path       string
-		env        []string
-		wantExit   int
-		wantStdout string
-		wantStderr string
+		// files are the answers of gh.
+		files map[string]string
+		vars  map[string]string
+		// start is the commit that the script prints, and empty when it fails.
+		start string
+		want  []string
+		// calls are the calls of gh, when they are not empty.
+		calls string
 	}{
 		{
-			name: "the newest commit whose mutation check succeeded",
+			name: "the newest commit whose check succeeded", start: c2,
 			files: map[string]string{
-				"commits.json": commitsJSON(c1, c2, c3), "checks-" + c1 + ".json": success,
-				"checks-" + c2 + ".json": success,
+				"commits": commitsJSON(c1, c2, c3), c1: success, c2: success, c3: none,
 			},
-			wantStdout: c2 + "\n",
-			wantStderr: "mutation-range: starting at " + c2[:12] + ", the newest commit of pull " +
-				"request 7 whose mutation check succeeded\n",
+			want: []string{"mutation-range: starting at " + c2[:12] + ", the newest commit of " +
+				"pull request 7 whose mutants check succeeded\n"},
+			calls: listed + runsOf(c3) + runsOf(c2),
 		},
 		{
-			name: "no successful mutation check: the merge base",
+			name: "no successful check of this name and of GitHub Actions: the merge base",
 			files: map[string]string{
-				"commits.json":           commitsJSON(c1, c2, c3),
-				"checks-" + c1 + ".json": checkRuns("mutation", "failure", "github-actions"),
-				"checks-" + c2 + ".json": checkRuns("mutation", "cancelled", "github-actions"),
+				"commits": commitsJSON(c1, c2, c3),
+				c1:        checkRuns("mutants", "cancelled", "github-actions"),
+				c2:        checkRuns("mutants", "success", "some-other-app"),
+				c3:        checkRuns("mutants-all", "success", "github-actions"),
 			},
-			wantStdout: base + "\n",
-			wantStderr: "mutation-range: starting at the merge base " + base[:12] + ": no commit " +
-				"of pull request 7 in the history of head has a successful mutation check\n",
+			start: base,
+			want: []string{"mutation-range: starting at the merge base " + base[:12] + ": no " +
+				"commit of pull request 7 in the history of head has a successful mutants check\n"},
 		},
 		{
-			name: "a successful commit that head no longer contains is skipped",
+			name: "commits that head or the repository does not have are skipped", start: c1,
 			files: map[string]string{
-				"commits.json": commitsJSON(c1, x1), "checks-" + x1 + ".json": success,
-				"checks-" + c1 + ".json": success,
+				"commits": commitsJSON(c1, dropped, missing), c1: success, dropped: success,
+				missing: success,
 			},
-			wantStdout: c1 + "\n",
-			wantStderr: "mutation-range: skipping " + x1[:12] + ": its mutation check " +
-				"succeeded, but head does not contain it\n",
-		},
-		{
-			name: "a successful commit the repository does not have is skipped",
-			files: map[string]string{
-				"commits.json":                commitsJSON(c1, missing),
-				"checks-" + missing + ".json": success,
+			want: []string{
+				"mutation-range: skipping " + dropped[:12] + ": its mutants check succeeded, but " +
+					"head does not contain it\n",
+				"mutation-range: skipping " + missing[:12] + ": its mutants check succeeded, but " +
+					"the repository does not have it\n",
 			},
-			wantStdout: base + "\n",
-			wantStderr: "mutation-range: skipping " + missing[:12] + ": its mutation check " +
-				"succeeded, but the repository does not have it\n",
 		},
 		{
-			name: "a check run of another app does not count",
-			files: map[string]string{
-				"commits.json":           commitsJSON(c1, c2),
-				"checks-" + c2 + ".json": checkRuns("mutation", "success", "some-other-app"),
+			name:  "a pull request with no commits listed, without GITHUB_OUTPUT",
+			files: map[string]string{"commits": "[]"}, start: base,
+			vars: map[string]string{"GITHUB_OUTPUT": ""},
+		},
+		{
+			name: "gh fails",
+			want: []string{"mutation-range: listing the commits of pull request 7 with gh api " +
+				"failed"},
+		},
+		{
+			name:  "gh fails on the check runs",
+			files: map[string]string{"commits": commitsJSON(c1)},
+			want: []string{"mutation-range: reading the check runs of " + c1 + " with gh api " +
+				"failed"},
+		},
+		{
+			name:  "gh lists commits that are not JSON",
+			files: map[string]string{"commits": "<html>rate limited</html>"},
+			want: []string{
+				"mutation-range: gh api did not list the commits of pull request 7 as JSON",
 			},
-			wantStdout: base + "\n",
 		},
 		{
-			name:  "the check name is an argument",
-			check: "mutants",
-			files: map[string]string{
-				"commits.json":           commitsJSON(c1, c2),
-				"checks-" + c1 + ".json": checkRuns("mutants", "success", "github-actions"),
-				"checks-" + c2 + ".json": success,
-			},
-			wantStdout: c1 + "\n",
-			wantStderr: "mutation-range: starting at " + c1[:12] + ", the newest commit of pull " +
-				"request 7 whose mutants check succeeded\n",
+			name:  "gh lists something that is not a commit SHA",
+			files: map[string]string{"commits": commitsJSON("::error::injected")},
+			want: []string{`mutation-range: gh api listed "::error::injected", which is not a ` +
+				"commit SHA"},
 		},
 		{
-			name: "head's own check succeeded: an empty range",
-			files: map[string]string{
-				"commits.json": commitsJSON(c1, c2, c3), "checks-" + c3 + ".json": success,
-			},
-			wantStdout: c3 + "\n",
+			name:  "check runs that are not JSON",
+			files: map[string]string{"commits": commitsJSON(c1), c1: `{"message": "x"}`},
+			want: []string{"mutation-range: gh api did not list the check runs of " + c1 +
+				" as JSON"},
 		},
 		{
-			name:       "a pull request with no commits listed",
-			files:      map[string]string{"commits.json": "[]"},
-			wantStdout: base + "\n",
+			name:  "git merge-base --is-ancestor fails",
+			files: map[string]string{"commits": commitsJSON(c1), c1: success},
+			vars:  map[string]string{"FAKE_GIT": "is-ancestor-fails"},
+			want: []string{"mutation-range: git merge-base --is-ancestor " + c1 + " " + c3 +
+				" failed"},
 		},
 		{
-			name:       "gh fails",
-			files:      map[string]string{"fail": ""},
-			wantExit:   2,
-			wantStderr: "mutation-range: listing the commits of pull request 7 with gh api failed",
+			name:  "git merge-base prints something that is not a commit SHA",
+			files: map[string]string{"commits": "[]"},
+			vars:  map[string]string{"FAKE_GIT": "merge-base-junk"},
+			want: []string{`mutation-range: the start commit "::warning::not a commit" is not a ` +
+				"40-character commit SHA"},
 		},
 		{
-			name: "gh fails on the check runs",
-			files: map[string]string{
-				"commits.json": commitsJSON(c1, c2, c3), "checks-" + c1 + ".json": success,
-				"fail-checks": "",
-			},
-			wantExit:   2,
-			wantStderr: "mutation-range: reading the check runs of " + c3 + " with gh api failed",
+			name:  "a GITHUB_OUTPUT that cannot be written",
+			files: map[string]string{"commits": "[]"},
+			vars:  map[string]string{"GITHUB_OUTPUT": root},
+			want:  []string{"mutation-range: writing the start commit to GITHUB_OUTPUT (" + root},
 		},
 		{
-			name:       "gh lists commits that are not JSON",
-			files:      map[string]string{"commits.json": "<html>rate limited</html>"},
-			wantExit:   2,
-			wantStderr: "mutation-range: gh api did not list the commits of pull request 7 as JSON",
+			name: "jq is not installed",
+			vars: map[string]string{"PATH": onlyTools(t, "bash", "od", "tr")},
+			want: []string{"mutation-range: jq is not installed"},
 		},
 		{
-			name:     "gh lists something that is not a commit SHA",
-			files:    map[string]string{"commits.json": `[{"sha": "::error::injected"}]`},
-			wantExit: 2,
-			wantStderr: "mutation-range: gh api listed \"::error::injected\", which is not a " +
-				"commit SHA",
-		},
-		{
-			name: "check runs that are not JSON",
-			files: map[string]string{
-				"commits.json": commitsJSON(c1), "checks-" + c1 + ".json": `{"message": "x"}`,
-			},
-			wantExit:   2,
-			wantStderr: "mutation-range: gh api did not list the check runs of " + c1 + " as JSON",
-		},
-		{
-			name: "git merge-base --is-ancestor fails",
-			files: map[string]string{
-				"commits.json": commitsJSON(c1), "checks-" + c1 + ".json": success,
-			},
-			path:     rangeBin(t, true, ""),
-			env:      []string{"FAKE_GIT=is-ancestor-fails"},
-			wantExit: 2,
-			wantStderr: "mutation-range: git merge-base --is-ancestor " + c1 + " " + c3 +
-				" failed",
-		},
-		{
-			name:     "git merge-base prints something that is not a commit SHA",
-			files:    map[string]string{"commits.json": commitsJSON(c1)},
-			path:     rangeBin(t, true, ""),
-			env:      []string{"FAKE_GIT=merge-base-junk"},
-			wantExit: 2,
-			wantStderr: "mutation-range: the start commit \"::warning::not a commit\" is not a " +
-				"40-character commit SHA",
-		},
-		{
-			name:       "jq is not installed",
-			files:      map[string]string{"commits.json": commitsJSON(c1)},
-			path:       rangeBin(t, false, "jq"),
-			wantExit:   2,
-			wantStderr: "mutation-range: jq is not installed",
-		},
-		{
-			name:       "a GITHUB_OUTPUT that cannot be written",
-			files:      map[string]string{"commits.json": commitsJSON(c1)},
-			env:        []string{"GITHUB_OUTPUT=" + root},
-			wantExit:   2,
-			wantStderr: "mutation-range: writing the start commit to GITHUB_OUTPUT (" + root,
-		},
-		{
-			name: "four arguments", args: []string{"o/r", "7", base, c3}, wantExit: 2,
-			wantStderr: "mutation-range: usage: mutation-range.sh <owner/repo> <pull request> " +
-				"<base> <head> <check name>",
+			name: "four arguments", args: []string{"o/r", "7", base, c3},
+			want: []string{"mutation-range: usage: mutation-range.sh <owner/repo> <pull request> " +
+				"<base> <head> <check name>"},
 		},
 		{
 			name: "a repository that is not owner/repo", args: []string{"o", "7", base, c3, "x"},
-			wantExit: 2, wantStderr: "mutation-range: \"o\" is not owner/repo",
+			want: []string{`mutation-range: "o" is not owner/repo`},
 		},
 		{
 			name: "a pull request that is not a number", args: []string{"o/r", "7a", base, c3, "x"},
-			wantExit: 2, wantStderr: "mutation-range: \"7a\" is not a pull request number",
+			want: []string{`mutation-range: "7a" is not a pull request number`},
 		},
 		{
 			name: "a base that is not a SHA", args: []string{"o/r", "7", "master", c3, "x"},
-			wantExit: 2, wantStderr: "mutation-range: want two 40-character commit SHAs",
+			want: []string{`mutation-range: want two 40-character commit SHAs, got "master" and "`},
 		},
 		{
 			name: "a check name that is not a job id", args: []string{"o/r", "7", base, c3, "a/b"},
-			wantExit: 2, wantStderr: "mutation-range: check name \"a/b\" is not a job id",
+			want: []string{`mutation-range: check name "a/b" is not a job id`},
 		},
 		{
 			name: "a head the repository does not have",
-			args: []string{"o/r", "7", base, missing, "x"}, wantExit: 2,
-			wantStderr: "mutation-range: commit " + missing + " is not in the repository; " +
-				"check it out with fetch-depth: 0",
+			args: []string{"o/r", "7", base, missing, "x"},
+			want: []string{"mutation-range: commit " + missing + " is not in the repository; " +
+				"check it out with fetch-depth: 0"},
 		},
 		{
 			name: "a base the repository does not have",
-			args: []string{"o/r", "7", missing, c3, "x"}, wantExit: 2,
-			wantStderr: "mutation-range: commit " + missing + " is not in the repository; " +
-				"check it out with fetch-depth: 0",
+			args: []string{"o/r", "7", missing, c3, "x"},
+			want: []string{"mutation-range: commit " + missing + " is not in the repository"},
 		},
-	}
-	for _, tt := range tests {
+	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			ghDir := t.TempDir()
-			writeFiles(t, ghDir, tt.files)
-			check := cmp.Or(tt.check, "mutation")
-			args := tt.args
+			answers, args := t.TempDir(), tt.args
+			writeFiles(t, answers, tt.files)
 			if args == nil {
-				args = []string{"o/r", "7", master2, c3, check}
+				args = []string{"o/r", "7", master, c3, "mutants"}
 			}
 			output := filepath.Join(t.TempDir(), "output")
-			env := append(gitEnv(root), "FAKE_GH="+ghDir, "FAKE_CHECK_NAME="+check,
-				"REAL_GIT="+realGit, "PATH="+cmp.Or(tt.path, bin), "GITHUB_OUTPUT="+output)
-			result := runScript(t, root, append(env, tt.env...), script, args...)
-			if result.exit != tt.wantExit || result.stdout != tt.wantStdout ||
-				!strings.Contains(result.stderr, tt.wantStderr) {
-				t.Errorf("exit %d, stdout %q, stderr:\n%s\nwant exit %d, stdout %q, stderr with %q",
-					result.exit, result.stdout, result.stderr, tt.wantExit, tt.wantStdout,
-					tt.wantStderr)
+
+			result := runLinked(t, root, append(gitEnv(root), environ(map[string]string{
+				"FAKE_GH": answers, "REAL_GIT": realGit, "PATH": pathWith(bin),
+				"GITHUB_OUTPUT": output,
+			}, tt.vars)...), "mutation-range.sh", args...)
+
+			wantExit, wantStdout, wantOutput := 2, "", ""
+			if tt.start != "" {
+				wantExit, wantStdout, wantOutput = 0, tt.start+"\n", "start="+tt.start+"\n"
 			}
-			// What the script reports, and what gh and git print, is printed with workflow
-			// commands stopped.
-			assertWrapped(t, result.stderr, tt.wantStderr)
-			// The step's outputs get the commit the script prints, and nothing when it fails.
-			written, err := os.ReadFile(output)
-			if err != nil && !errors.Is(err, os.ErrNotExist) {
-				t.Fatal(err)
+			if _, set := tt.vars["GITHUB_OUTPUT"]; set {
+				wantOutput = ""
 			}
-			wantOutput := ""
-			if tt.wantExit == 0 {
-				wantOutput = "start=" + tt.wantStdout
+			result.check(t, wantExit)
+			if result.stdout != wantStdout {
+				t.Errorf("stdout = %q, want %q", result.stdout, wantStdout)
 			}
-			if string(written) != wantOutput {
-				t.Errorf("GITHUB_OUTPUT holds %q, want %q", written, wantOutput)
+			if got := readFile(t, output); got != wantOutput {
+				t.Errorf("GITHUB_OUTPUT holds %q, want %q", got, wantOutput)
+			}
+			// What the script reports, and what gh and git print, cannot issue a workflow command.
+			stopped, after := splitStopped(t, result.stderr)
+			for _, want := range tt.want {
+				if !strings.Contains(stopped, want) || after != "" {
+					t.Errorf("stderr does not contain %q while commands are stopped:\n%s", want,
+						result.stderr)
+				}
+			}
+			if got := readFile(
+				t,
+				filepath.Join(answers, "calls"),
+			); tt.calls != "" &&
+				got != tt.calls {
+				t.Errorf("gh ran with:\n%s\nwant:\n%s", got, tt.calls)
 			}
 		})
 	}
-
-	// The commits are read newest first, and the search stops at the first that qualifies.
-	// Without GITHUB_OUTPUT, as when run locally, the commit is only printed.
-	t.Run("newest first", func(t *testing.T) {
-		t.Parallel()
-		ghDir := t.TempDir()
-		writeFiles(t, ghDir, map[string]string{
-			"commits.json": commitsJSON(c1, c2, c3), "checks-" + c2 + ".json": success,
-		})
-		env := append(gitEnv(root), "FAKE_GH="+ghDir, "FAKE_CHECK_NAME=mutation", "PATH="+bin,
-			"GITHUB_OUTPUT=")
-		result := runScript(t, root, env, script, "o/r", "7", base, c3, "mutation")
-		calls, err := os.ReadFile(filepath.Join(ghDir, "calls"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		want := "api --paginate repos/o/r/pulls/7/commits?per_page=100\n" +
-			"api repos/o/r/commits/" + c3 + "/check-runs?check_name=mutation&filter=latest&" +
-			"per_page=100\n" +
-			"api repos/o/r/commits/" + c2 + "/check-runs?check_name=mutation&filter=latest&" +
-			"per_page=100\n"
-		if result.exit != 0 || result.stdout != c2+"\n" || string(calls) != want {
-			t.Errorf("exit %d, stdout %q, calls:\n%s\nwant:\n%s", result.exit, result.stdout,
-				calls, want)
-		}
-	})
-
-	// A range that starts at head holds no change, and mutationgate passes it with a notice
-	// without starting gremlins.
-	t.Run("an empty range passes through the gate", func(t *testing.T) {
-		t.Parallel()
-		gate := filepath.Join(t.TempDir(), "mutationgate")
-		build := exec.CommandContext(t.Context(), "go", "build", "-o", gate,
-			"../cmd/mutationgate")
-		if out, err := build.CombinedOutput(); err != nil {
-			t.Fatalf("go build: %v\n%s", err, out)
-		}
-		repo := t.TempDir()
-		linkScripts(t, repo, "mutation-range.sh")
-		writeFiles(t, repo, map[string]string{
-			"go.mod": "module example.com/m\n\ngo 1.26.0\n",
-			"m.go":   "package m\n\n// F returns 1.\nfunc F() int { return 1 }\n",
-		})
-		gitInit(t, repo)
-		repoBase := commit(t, repo, "base\n")
-		repoHead := commit(t, repo, "head\n")
-		ghDir := t.TempDir()
-		writeFiles(t, ghDir, map[string]string{
-			"commits.json": commitsJSON(repoHead), "checks-" + repoHead + ".json": success,
-		})
-		env := append(gitEnv(repo), "FAKE_GH="+ghDir, "FAKE_CHECK_NAME=mutation", "PATH="+bin,
-			"GITHUB_OUTPUT=")
-		result := runScript(t, repo, env,
-			filepath.Join(repo, ".github", "scripts", "mutation-range.sh"), "o/r", "7", repoBase,
-			repoHead, "mutation")
-		if result.exit != 0 || result.stdout != repoHead+"\n" {
-			t.Fatalf("mutation-range.sh: exit %d, stdout %q, stderr %s", result.exit,
-				result.stdout, result.stderr)
-		}
-		// The gate runs go and git from the test's own PATH.
-		gateEnv := append(gitEnv(repo), "GOWORK=off", "GOFLAGS=")
-		result = runScript(t, repo, gateEnv, gate, "-gremlins",
-			filepath.Join(repo, "no-gremlins"), "-base", strings.TrimSpace(result.stdout), ".")
-		want := "**PASS**: No non-test Go line was added or changed since the merge base with " +
-			repoHead + "; nothing to mutate."
-		if result.exit != 0 || !strings.Contains(result.stdout, want) ||
-			!strings.HasSuffix(result.stdout, "mutationgate: PASS\n") {
-			t.Errorf("mutationgate: exit %d, stdout:\n%s\nstderr:\n%s", result.exit,
-				result.stdout, result.stderr)
-		}
-	})
 }

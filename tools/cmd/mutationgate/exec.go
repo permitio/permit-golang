@@ -321,7 +321,7 @@ type testProcess struct {
 // stop kills the test process with its group, waits for it, and reports why.
 func (t *testProcess) stop(kind, detail string) int {
 	t.kill()
-	<-t.done
+	<-t.done //nolint:errcheck // Wait reports the kill; detail says why exec killed the process.
 	reportEvent(t.opts, t.stderr, kind, detail)
 	return exitFailed
 }

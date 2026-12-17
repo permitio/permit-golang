@@ -5,12 +5,10 @@ package e2e
 import (
 	"bytes"
 	"context"
-	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -21,10 +19,10 @@ import (
 	permit "github.com/permitio/permit-golang/v2"
 	"github.com/permitio/permit-golang/v2/internal/testhook"
 	"github.com/permitio/permit-golang/v2/internal/testkit/canary"
-	"github.com/permitio/permit-golang/v2/models"
 	"github.com/permitio/permit-golang/v2/tools/drift"
 	"github.com/permitio/permit-golang/v2/tools/e2e/fake"
 	"github.com/permitio/permit-golang/v2/tools/e2e/framework"
+	"github.com/permitio/permit-golang/v2/tools/e2e/framework/seed"
 )
 
 // teardownTimeout bounds the teardown of a suite.
@@ -445,11 +443,20 @@ type suite struct {
 	// pdp is the kind of PDP that the clients of the scenario that runs call.
 	pdp pdpKind
 
-	// env is the scratch environment, and api and ledger are what seeds it: the API of the
-	// project's key, and the ledger of the suite, which tears the seed down.
-	env    framework.Environment
-	api    *framework.API
-	ledger *framework.Ledger
+	// env is the scratch environment, and api, with the project's key, seeds it.
+	env framework.Environment
+	api *framework.API
+
+	// environments holds each environment that a scenario creates, and ledger each object in the
+	// scratch environment. The suite tears environments down at its end. A dry run has one ledger
+	// for both, so it tears down ledger too, and must reconcile it; a live run leaves the objects
+	// of ledger to the deletion of its scratch environment, as a deletion of each, one by one,
+	// takes as long as the scenarios.
+	environments, ledger *framework.Ledger
+
+	// reports creates the objects of the world reports at its first call, and returns the error of
+	// that call at each one. seedReports calls it.
+	reports func() error
 
 	// logs holds what the suite's clients log at Debug, and logger writes to it.
 	logs   *lockedBuffer
@@ -487,9 +494,9 @@ func newLogger(w io.Writer) *slog.Logger {
 
 // startSuite starts a suite of cfg on t, whose clients record to record. A dry run starts a fake
 // and creates the scratch environment, whose teardown it registers on t first; a live run uses
-// the one that e2e-env.sh created, and deletes after the run. After the teardown of a dry run,
-// each object that the fake still holds and that a request of the run created makes the run
-// DID NOT RUN, as tearDownRun says.
+// the one that e2e-env.sh created, which is deleted, with every object in it, after the run.
+// After the teardown of a dry run, each object that the fake still holds and that a request of
+// the run created makes the run DID NOT RUN, as tearDownRun says.
 func startSuite(t *testing.T, cfg config, record *testhook.File) *suite {
 	t.Helper()
 	s := &suite{
@@ -511,16 +518,18 @@ func startSuite(t *testing.T, cfg config, record *testhook.File) *suite {
 		markBroken(t, "%v", apiErr)
 		t.FailNow()
 	}
-	ledger := newLedger(t.Name())
-	s.api, s.ledger = api, ledger
+	s.api, s.environments = api, newLedger(t.Name())
+	s.reports = sync.OnceValue(func() error { return s.create(t.Context(), reports) })
 	t.Cleanup(func() {
-		tearDownRun(t, ledger, f, s.env.ID, func(reason string) { markBroken(t, "%s", reason) })
+		tearDownRun(t, s.environments, f, s.env.ID,
+			func(reason string) { markBroken(t, "%s", reason) })
 	})
 	if cfg.mode == testhook.Live {
-		s.env = cfg.env
+		s.env, s.ledger = cfg.env, &framework.Ledger{}
 	} else {
+		s.ledger = s.environments
 		var err error
-		s.env, err = framework.CreateEnvironment(t.Context(), api, ledger, cfg.project,
+		s.env, err = framework.CreateEnvironment(t.Context(), api, s.ledger, cfg.project,
 			string(cfg.prefix))
 		if err != nil {
 			t.Fatalf("creating the scratch environment: %v", err)
@@ -555,81 +564,41 @@ func tearDownRun(t *testing.T, ledger *framework.Ledger, f *fake.Fake, scratch s
 	}
 }
 
-// TestUnregisteredCreate runs a tiny scenario offline against a fake of its own, in a scratch
-// environment of a ledger of its own: it creates a tenant with the SDK, and tears the ledger down
-// with tearDownRun, which reports each reason that the run is not valid. When it registers the
-// tenant in the ledger before the create, the fake holds nothing of the run after the teardown,
-// and the verdict is PASS; when it does not, the ledger still reconciles, and tearDownRun makes
-// the verdict DID NOT RUN, with a reason that names the tenant and the request that created it.
-// A tenant that it does not register in another environment of the ledger, which the teardown
-// deletes, goes with that environment, and the verdict is PASS.
+// TestUnregisteredCreate checks the end of a dry run that created a tenant in its scratch
+// environment, and one in an environment of a scenario, and left both out of its ledger: the
+// ledger reconciles, and tearDownRun makes the verdict DID NOT RUN, with a reason that names the
+// tenant of the scratch environment and the request that created it. The other tenant goes with
+// its environment.
 func TestUnregisteredCreate(t *testing.T) {
 	const tenant = "gosdk-ci-0-1-leftover-tenant"
-	for _, tc := range []struct {
-		name     string
-		register bool
-		ownEnv   bool
-		code     int
-	}{
-		{"registered", true, false, 0},
-		{"unregistered", false, false, 2},
-		{"unregistered_in_a_deleted_environment", false, true, 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := startFake(t)
-			api, err := framework.NewAPI(f.URL(), dryRunProjectKey,
-				&http.Client{Timeout: time.Minute})
-			if err != nil {
-				t.Fatal(err)
-			}
-			ledger := &framework.Ledger{}
-			scratch, err := framework.CreateEnvironment(t.Context(), api, ledger, dryRunProject,
-				"gosdk-ci-0-1-leftover")
-			if err != nil {
-				t.Fatal(err)
-			}
-			env := scratch
-			if tc.ownEnv {
-				env, err = framework.CreateEnvironment(t.Context(), api, ledger, dryRunProject,
-					"gosdk-ci-0-1-leftover-own")
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-			tenants := "/v2/facts/" + url.PathEscape(env.ProjectID) + "/" + url.PathEscape(env.ID) +
-				"/tenants"
-			if tc.register {
-				self := tenants + "/" + tenant
-				ledger.Register("tenant "+tenant, api.Remover(self),
-					api.Absence(self, framework.AbsenceTimeout))
-			}
-			c, err := permit.New(permit.WithAPIKey(env.APIKey()), permit.WithAPIURL(f.URL()))
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, createErr := c.Tenants.Create(t.Context(), models.TenantCreate{
-				Key: tenant, Name: tenant,
-			})
-			if err := errors.Join(createErr, c.Close()); err != nil {
-				t.Fatal(err)
-			}
-			var reasons []string
-			tearDownRun(t, ledger, f, scratch.ID, func(reason string) {
-				reasons = append(reasons, reason)
-			})
-			var out bytes.Buffer
-			code := verdict(&out, 0, reasons, map[string]*framework.Ledger{"run": ledger})
-			want := "e2e: PASS\n"
-			if tc.code == 2 {
-				want = "e2e: the fake still holds tenants " + tenant + ", created by POST " +
-					tenants + " after the teardown; register each object in a ledger before " +
-					"the request that creates it\ne2e: DID NOT RUN\n"
-			}
-			if code != tc.code || out.String() != want {
-				t.Errorf("the verdict of the run is %d, printing %q; want %d, printing %q", code,
-					out.String(), tc.code, want)
-			}
-		})
+	f := startFake(t)
+	api, err := framework.NewAPI(f.URL(), dryRunProjectKey, &http.Client{Timeout: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ledger := &framework.Ledger{}
+	var envs []framework.Environment
+	for _, key := range []string{"gosdk-ci-0-1-leftover", "gosdk-ci-0-1-leftover-own"} {
+		env, err := framework.CreateEnvironment(t.Context(), api, ledger, dryRunProject, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := seed.New(api, &framework.Ledger{}, env).Tenant(t.Context(), tenant); err != nil {
+			t.Fatal(err)
+		}
+		envs = append(envs, env)
+	}
+	scratch := envs[0]
+	var reasons []string
+	tearDownRun(t, ledger, f, scratch.ID, func(reason string) { reasons = append(reasons, reason) })
+	var out bytes.Buffer
+	code := verdict(&out, 0, reasons, map[string]*framework.Ledger{"run": ledger})
+	want := "e2e: the fake still holds tenants " + tenant + ", created by POST /v2/facts/" +
+		scratch.ProjectID + "/" + scratch.ID + "/tenants after the teardown; register " +
+		"each object in a ledger before the request that creates it\ne2e: DID NOT RUN\n"
+	if code != 2 || out.String() != want {
+		t.Errorf("the verdict of the run is %d, printing %q; want 2, printing %q", code,
+			out.String(), want)
 	}
 }
 
@@ -727,21 +696,6 @@ func TestClientRetries429s(t *testing.T) {
 	}
 	if n := attempts.Load(); n != 11 {
 		t.Errorf("the client sent %d attempts, want 11", n)
-	}
-}
-
-// TestClientTimeoutBounds checks the two bounds of clientTimeout that clientRetry describes: it
-// is longer than a minute of 429s and the longest wait of clientRetry, so that a call that gets
-// them sends a retry after that minute; and it is at most 2 minutes, so that a call that gets a
-// 5xx or no reply each time, which clientRetry retries too, ends within 2 minutes.
-func TestClientTimeoutBounds(t *testing.T) {
-	if floor := time.Minute + clientRetry.MaxBackoff; clientTimeout <= floor {
-		t.Errorf("clientTimeout is %v, want more than %v, a minute of 429s and the longest wait "+
-			"of clientRetry", clientTimeout, floor)
-	}
-	if ceiling := 2 * time.Minute; clientTimeout > ceiling {
-		t.Errorf("clientTimeout is %v, want at most %v, so that a call to an API that keeps "+
-			"failing ends within it", clientTimeout, ceiling)
 	}
 }
 

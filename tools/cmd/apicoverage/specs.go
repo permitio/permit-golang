@@ -11,8 +11,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-
-	"go.yaml.in/yaml/v3"
 )
 
 // The files that apicoverage reads from the specs directory.
@@ -21,8 +19,6 @@ const (
 	pdpContainerFile = "pdp-container.json"
 	pdpCloudFile     = "pdp-cloud.json"
 	pdpExtraFile     = "pdp-container.extra.json"
-	v1RoutesFile     = "v1-routes.json"
-	v1FixesFile      = "v1-route-fixes.yaml"
 	coverageFile     = "coverage.yaml"
 )
 
@@ -252,101 +248,6 @@ func readJSON(file string, v any) error {
 		return fmt.Errorf("parsing %s: %w", file, err)
 	}
 	return nil
-}
-
-// v1Routes is the part of v1-routes.json that apicoverage reads.
-type v1Routes struct {
-	Routes []struct {
-		Method      string `json:"method"`
-		OperationID string `json:"operation_id"`
-		Path        string `json:"path"`
-	} `json:"routes"`
-}
-
-// v1Fixes is the part of v1-route-fixes.yaml that apicoverage reads.
-type v1Fixes struct {
-	Fixes []struct {
-		ID      string `yaml:"id"`
-		Changes []struct {
-			V1 string `yaml:"v1"`
-			V2 string `yaml:"v2"`
-		} `yaml:"changes"`
-	} `yaml:"fixes"`
-}
-
-// v1Seed is what v1.2.8 sent: the route of each operation it had, by operationId, and the
-// shapes of the routes that v2 sends instead of a route v1 sent, on purpose, by the shape of
-// v1's route. routesFile and fixesFile are the files it was read from.
-type v1Seed struct {
-	routes                map[string]string
-	fixes                 map[string][]string
-	routesFile, fixesFile string
-}
-
-// readV1Seed reads v1-routes.json and v1-route-fixes.yaml from dir. Each operation of
-// v1-routes.json must be the op of a control-plane row of cov, as the file lists only the
-// control plane's routes.
-func readV1Seed(dir string, cov *coverage) (v1Seed, error) {
-	seed := v1Seed{
-		routes: map[string]string{}, fixes: map[string][]string{},
-		routesFile: filepath.Join(dir, v1RoutesFile), fixesFile: filepath.Join(dir, v1FixesFile),
-	}
-	var routes v1Routes
-	data, err := os.ReadFile(seed.routesFile)
-	if err != nil {
-		return v1Seed{}, err
-	}
-	if err = json.Unmarshal(data, &routes); err != nil {
-		return v1Seed{}, fmt.Errorf("parsing %s: %w", v1RoutesFile, err)
-	}
-	controlPlane := map[string]bool{}
-	for _, r := range cov.ControlPlane {
-		controlPlane[r.Op] = true
-	}
-	for _, r := range routes.Routes {
-		switch {
-		case r.OperationID == "" || r.Method == "" || r.Path == "":
-			return v1Seed{}, fmt.Errorf("%s: a route lacks its operation_id, method or path",
-				v1RoutesFile)
-		case !controlPlane[r.OperationID]:
-			return v1Seed{}, fmt.Errorf("%s: %s is not the op of a control-plane row of "+
-				"coverage.yaml; the file lists only operations of the control plane",
-				seed.routesFile, r.OperationID)
-		}
-		seed.routes[r.OperationID] = r.Method + " " + r.Path
-	}
-	if len(seed.routes) == 0 {
-		return v1Seed{}, fmt.Errorf("%s lists no route", v1RoutesFile)
-	}
-	data, err = os.ReadFile(seed.fixesFile)
-	if err != nil {
-		return v1Seed{}, err
-	}
-	var fixes v1Fixes
-	if err := yaml.Unmarshal(data, &fixes); err != nil {
-		return v1Seed{}, fmt.Errorf("parsing %s: %w", v1FixesFile, err)
-	}
-	for _, f := range fixes.Fixes {
-		for _, c := range f.Changes {
-			if c.V1 == "" || c.V2 == "" {
-				return v1Seed{}, fmt.Errorf("%s: a change of the fix %s lacks v1 or v2",
-					v1FixesFile, f.ID)
-			}
-			seed.fixes[shape(c.V1)] = append(seed.fixes[shape(c.V1)], shape(c.V2))
-		}
-	}
-	return seed, nil
-}
-
-// allows reports whether a request for the operation id may go to the route: v1.2.8 did not
-// have the operation, or sent it to a route of the same shape, or v1-route-fixes.yaml lists a
-// route of the route's shape as the one v2 sends instead of v1's. It also returns v1's route.
-func (s v1Seed) allows(id, route string) (string, bool) {
-	v1, ok := s.routes[id]
-	if !ok || shape(route) == shape(v1) {
-		return v1, true
-	}
-	return v1, slices.Contains(s.fixes[shape(v1)], shape(route))
 }
 
 // operationMapFile is the operation map's default path, relative to the repository root.

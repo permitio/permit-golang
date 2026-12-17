@@ -1,7 +1,0 @@
-{
-  "message": "scratch-env-sweep",
-  "case": "none-scheduled",
-  "channel": "rnd",
-  "when": "The daily sweep found no leftover, which the job's if: never runs the script for, so nothing is posted if it does.",
-  "payload": null
-}

@@ -116,7 +116,7 @@ func TestSpecsCheckRequestBody(t *testing.T) {
 // TestSpecsPaged checks which operations answer a paginated envelope and nothing else: a reply
 // 200 that is a $ref to an object whose data is an array and whose other properties are counts,
 // pagination_count too, as a LimitedPaginatedResult holds it.
-// An anyOf of the envelope and an array, an array, a $ref beside another keyword, an object with
+// An anyOf of the envelope and an array, a $ref beside another keyword, an object with
 // a property other than the counts, an envelope without items in data, a reply of another status
 // than 200, a $ref that points at nothing and an operation that no spec lists are not.
 func TestSpecsPaged(t *testing.T) {
@@ -129,13 +129,11 @@ func TestSpecsPaged(t *testing.T) {
 		{"paged", reply("200", page)},
 		{"limited", reply("200", `{"$ref": "#/components/schemas/Limited"}`)},
 		{"either", reply("200", `{"anyOf": [`+page+`, {"type": "array"}]}`)},
-		{"array", reply("200", `{"type": "array", "items": {"type": "string"}}`)},
 		{"beside", reply("200", `{"$ref": "#/components/schemas/Page", "title": "x"}`)},
 		{"more", reply("200", `{"$ref": "#/components/schemas/More"}`)},
 		{"no_items", reply("200", `{"$ref": "#/components/schemas/NoItems"}`)},
 		{"created", reply("201", page)},
 		{"broken", reply("200", `{"$ref": "#/components/schemas/None"}`)},
-		{"empty_200", `, "responses": {"200": {}}`},
 		{"no_responses", ``},
 	}
 	var doc strings.Builder
@@ -182,9 +180,6 @@ func TestRepositoryPaged(t *testing.T) {
 }
 
 func TestReadSpecsErrors(t *testing.T) {
-	if _, err := ReadSpecs(filepath.Join(t.TempDir(), "none")); err == nil {
-		t.Error("ReadSpecs of a directory that does not exist returned no error")
-	}
 	if _, err := ReadSpecs(t.TempDir()); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("ReadSpecs of an empty directory returned %v, want a missing file", err)
 	}

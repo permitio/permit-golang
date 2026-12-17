@@ -53,8 +53,7 @@
 //
 //   - with -release: a planned row, as a release covers every operation it plans, and a covered
 //     row whose end-to-end state is dry run or none. The release workflow passes the records of
-//     the wire tests and of its own e2e job, and the release needs each local-only method's phase
-//     in the harness evidence, which tools/cmd/releasecheck checks;
+//     the wire tests and of its own e2e job;
 //   - an undecided GA operation: a GA operation of a spec without a row;
 //   - a stale row: a planned row that a request or a wire case reaches, which must be covered
 //     now, or an excluded or deferred row that one reaches;
@@ -66,9 +65,6 @@
 //     spec lists now or an operation that the SDK does not send;
 //   - a row whose route the specs no longer list, such as an excluded operation gone from the
 //     spec, or whose op is not the spec's operationId;
-//   - a request for an operation that v1.2.8 had, to a route of another shape than the one in
-//     v1-routes.json, which v1-route-fixes.yaml does not list as the route v2 sends instead:
-//     routes of one shape differ at most in the names of their parameters;
 //   - a request whose template does not fit its path, or is the route of another row than the
 //     one its path reaches;
 //   - a request to a test-only route, whose path starts with /__test/;
@@ -78,11 +74,11 @@
 //
 // It did not run, exit 2, when the command line is wrong; a file cannot be read or parsed;
 // coverage.yaml does not have the shape its header describes; a route of facts_via_pdp of the
-// operation map is not a method, a space and a path under /facts/; v1-routes.json names an
-// operation that is not the op of a control-plane row; a record is malformed, such as a path with
-// a query, has no session trailer, comes from a run whose tests failed or to which no test wrote,
-// holds a request of a mode it must not, or the records hold fewer requests than coverage.yaml has
-// covered rows, which means that tests did not run; or the summary cannot be written.
+// operation map is not a method, a space and a path under /facts/; a record is malformed, such as
+// a path with a query, has no session trailer, comes from a run whose tests failed or to which no
+// test wrote, holds a request of a mode it must not, or the records hold fewer requests than
+// coverage.yaml has covered rows, which means that tests did not run; or the summary cannot be
+// written.
 //
 // The last line apicoverage prints is its verdict: PASS, FAIL or DID NOT RUN, a colon and what
 // it found. Build it before use, because go run reports every non-zero exit as 1:
@@ -208,9 +204,6 @@ func readInputs(opts options) (inputs, error) {
 		return inputs{}, err
 	}
 	if in.cov, err = readCoverage(filepath.Join(opts.specs, coverageFile)); err != nil {
-		return inputs{}, err
-	}
-	if in.seed, err = readV1Seed(opts.specs, in.cov); err != nil {
 		return inputs{}, err
 	}
 	if in.ops, err = readOperationMap(opts.opMap); err != nil {

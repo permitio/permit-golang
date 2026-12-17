@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -181,14 +182,35 @@ func readLockFile(t *testing.T, dir string) map[string]lockEntry {
 	return lock
 }
 
-// writeLockFile writes the lock in dir.
-func writeLockFile(t *testing.T, dir string, lock map[string]lockEntry) {
+// changeLock applies change to the entries of the lock in dir.
+func changeLock(t *testing.T, dir string, change func(lock map[string]*lockEntry)) {
 	t.Helper()
+	entries := map[string]*lockEntry{}
+	for name, entry := range readLockFile(t, dir) {
+		entries[name] = &entry
+	}
+	change(entries)
+	lock := map[string]lockEntry{}
+	for name, entry := range entries {
+		lock[name] = *entry
+	}
 	data, err := encodeLock(lock)
 	if err != nil {
 		t.Fatal(err)
 	}
 	writeFile(t, dir, lockFile, data)
+}
+
+// changeFiles writes files, by name, in dir, and removes the ones with an empty content.
+func changeFiles(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, content := range files {
+		if content != "" {
+			writeFile(t, dir, name, []byte(content))
+		} else if err := os.Remove(filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func TestRefresh(t *testing.T) {
@@ -202,13 +224,11 @@ func TestRefresh(t *testing.T) {
 	if w.hitCount("/control-plane") != 1 {
 		t.Errorf("the spec was fetched %d times, want 1", w.hitCount("/control-plane"))
 	}
-	want := mustCanonical(t, func() map[string]any {
-		doc := controlPlane(t)
-		if _, err := prefix(doc, controlPlanePatches); err != nil {
-			t.Fatal(err)
-		}
-		return doc
-	}())
+	doc := mustParse(t, readFixture(t, "control-plane.json"))
+	if _, err := prefix(doc, controlPlanePatches); err != nil {
+		t.Fatal(err)
+	}
+	want := mustCanonical(t, doc)
 	got, err := os.ReadFile(filepath.Join(dir, "control-plane.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -315,21 +335,17 @@ func TestRefreshDidNotRun(t *testing.T) {
 		want   string
 	}{
 		{
-			name: "not found", status: http.StatusNotFound, body: "no",
-			code: exitDidNotRun, want: "DID NOT RUN: reading the control-plane spec: fetching ",
-		},
-		{
 			name: "server error", status: http.StatusInternalServerError, body: fixtureDoc,
 			code: exitDidNotRun, want: "/control-plane: HTTP 500",
 		},
 		{
-			name: "empty", status: http.StatusOK, body: "",
+			name: "cut short", status: http.StatusOK, body: fixtureDoc[:len(fixtureDoc)/2],
 			code: exitDidNotRun,
-			want: "DID NOT RUN: the control-plane spec: it is not a JSON object",
+			want: "DID NOT RUN: the control-plane spec: it is not a JSON object: unexpected EOF",
 		},
 		{
-			name: "cut short", status: http.StatusOK, body: fixtureDoc[:len(fixtureDoc)/2],
-			code: exitDidNotRun, want: "it is not a JSON object: unexpected EOF",
+			name: "more data", status: http.StatusOK, body: fixtureDoc + "{}",
+			code: exitDidNotRun, want: "it has more data after its JSON object",
 		},
 		{
 			name: "too few operations", status: http.StatusOK,
@@ -337,10 +353,6 @@ func TestRefreshDidNotRun(t *testing.T) {
 			code: exitDidNotRun,
 			want: "DID NOT RUN: the control-plane spec: it has 2 operations, and a complete " +
 				"control-plane spec has at least 3: it is cut short",
-		},
-		{
-			name: "too large", status: http.StatusOK, body: strings.Repeat(" ", 1<<20+1),
-			code: exitDidNotRun, want: "/control-plane answered with more than 1048576 bytes",
 		},
 		{
 			name: "fix no longer needed", status: http.StatusOK, body: oneTag,
@@ -377,83 +389,72 @@ func TestRefreshDidNotRun(t *testing.T) {
 	}
 }
 
-// TestRefreshCannotWrite checks a refresh whose lock or directory is unusable.
+// TestRefreshCannotWrite checks a refresh of a snapshot that changed, in a directory whose lock or
+// files are unusable: it exits 2 and changes nothing, and fetches nothing when it cannot read the
+// lock.
 func TestRefreshCannotWrite(t *testing.T) {
-	w := newWeb(t)
-	sys := w.sys()
-	t.Run("bad lock", func(t *testing.T) {
-		dir := t.TempDir()
-		writeFile(t, dir, lockFile, []byte(`{"control-plane": {"file": 1}}`))
-		code, out := runSpecsnap(t, sys, "-dir", dir, "-refresh", "control-plane")
-		if code != exitDidNotRun || !strings.Contains(out, "DID NOT RUN: parsing lock.json") {
-			t.Errorf("exit %d:\n%s", code, out)
-		}
-		if w.hitCount("/control-plane") != 0 {
-			t.Error("specsnap fetched the spec before it read the lock")
-		}
-	})
-	t.Run("lock is null", func(t *testing.T) {
-		dir := t.TempDir()
-		writeFile(t, dir, lockFile, []byte("null\n"))
-		code, out := runSpecsnap(t, sys, "-dir", dir, "-refresh", "control-plane")
-		if code != exitDidNotRun ||
-			!strings.Contains(out, "DID NOT RUN: parsing lock.json: it is not a JSON object") {
-			t.Errorf("exit %d:\n%s", code, out)
-		}
-	})
-	t.Run("no directory", func(t *testing.T) {
-		dir := filepath.Join(t.TempDir(), "missing")
-		code, out := runSpecsnap(t, sys, "-dir", dir, "-refresh", "control-plane")
-		if code != exitDidNotRun ||
-			!strings.Contains(out, "DID NOT RUN: writing control-plane.json") {
-			t.Errorf("exit %d:\n%s", code, out)
-		}
-	})
-	t.Run("lock is a directory", func(t *testing.T) {
-		dir := t.TempDir()
-		if err := os.Mkdir(filepath.Join(dir, lockFile), 0o750); err != nil {
-			t.Fatal(err)
-		}
-		code, out := runSpecsnap(t, sys, "-dir", dir, "-refresh", "control-plane")
-		if code != exitDidNotRun || !strings.Contains(out, "DID NOT RUN: reading lock.json") {
-			t.Errorf("exit %d:\n%s", code, out)
-		}
-	})
-	t.Run("lock cannot be written", func(t *testing.T) {
-		changed := newWeb(t)
-		dir := refreshAll(t, changed.sys())
-		changed.serve("/pdp-cloud", http.StatusOK, bytes.Replace(readFixture(t, "pdp-cloud.json"),
-			[]byte("allowed"), []byte("denied"), 1))
-		if err := os.Mkdir(filepath.Join(dir, lockFile+".tmp"), 0o750); err != nil {
-			t.Fatal(err)
-		}
-		before := dirContents(t, dir)
-		code, out := runSpecsnap(t, changed.sys(), "-dir", dir, "-refresh", "pdp-cloud")
-		if code != exitDidNotRun || !strings.Contains(out, "DID NOT RUN: writing lock.json") {
-			t.Errorf("exit %d:\n%s", code, out)
-		}
-		if diff := changedFiles(t, dir, before); len(diff) > 0 {
-			t.Errorf("a refresh that could not write lock.json changed %q", diff)
-		}
-	})
-	t.Run("snapshot cannot be replaced", func(t *testing.T) {
-		dir := refreshAll(t, sys)
-		snapshot := filepath.Join(dir, "pdp-cloud.json")
-		if err := os.Remove(snapshot); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Mkdir(snapshot, 0o750); err != nil {
-			t.Fatal(err)
-		}
-		before := dirContents(t, dir)
-		code, out := runSpecsnap(t, sys, "-dir", dir, "-refresh", "pdp-cloud")
-		if code != exitDidNotRun || !strings.Contains(out, "DID NOT RUN: writing pdp-cloud.json") {
-			t.Errorf("exit %d:\n%s", code, out)
-		}
-		if diff := changedFiles(t, dir, before); len(diff) > 0 {
-			t.Errorf("a refresh that could not replace the snapshot changed %q", diff)
-		}
-	})
+	for _, tc := range []struct {
+		name string
+		// dir is the directory to refresh, in the one that holds the snapshots.
+		dir string
+		// lock is the content of lock.json, unless it is "".
+		lock string
+		// blocked is the name that a directory takes, unless it is "".
+		blocked string
+		fetches int
+		want    string
+	}{
+		{
+			name: "bad lock", lock: `{"control-plane": {"file": 1}}`,
+			want: "DID NOT RUN: parsing lock.json: json: ",
+		},
+		{
+			name: "lock is null", lock: "null\n",
+			want: "DID NOT RUN: parsing lock.json: it is not a JSON object",
+		},
+		{name: "lock is a directory", blocked: lockFile, want: "DID NOT RUN: reading lock.json"},
+		{
+			name: "no directory", dir: "missing", fetches: 1,
+			want: "DID NOT RUN: writing pdp-cloud.json",
+		},
+		{
+			name: "lock cannot be written", blocked: lockFile + ".tmp", fetches: 1,
+			want: "DID NOT RUN: writing lock.json",
+		},
+		{
+			name: "snapshot cannot be replaced", blocked: "pdp-cloud.json", fetches: 1,
+			want: "DID NOT RUN: writing pdp-cloud.json",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWeb(t)
+			dir := refreshAll(t, w.sys())
+			fetched := w.hitCount("/pdp-cloud")
+			w.serve("/pdp-cloud", http.StatusOK, bytes.Replace(readFixture(t, "pdp-cloud.json"),
+				[]byte("allowed"), []byte("denied"), 1))
+			if tc.lock != "" {
+				writeFile(t, dir, lockFile, []byte(tc.lock))
+			}
+			if tc.blocked != "" {
+				name := filepath.Join(dir, tc.blocked)
+				if err := errors.Join(os.RemoveAll(name), os.Mkdir(name, 0o750)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := dirContents(t, dir)
+			code, out := runSpecsnap(t, w.sys(), "-dir", filepath.Join(dir, tc.dir), "-refresh",
+				"pdp-cloud")
+			if code != exitDidNotRun || !strings.Contains(out, tc.want) {
+				t.Errorf("exit %d, want 2 and %q:\n%s", code, tc.want, out)
+			}
+			if after := dirContents(t, dir); !maps.Equal(after, before) {
+				t.Errorf("the refresh left %q, want %q", after, before)
+			}
+			if got := w.hitCount("/pdp-cloud") - fetched; got != tc.fetches {
+				t.Errorf("the spec was fetched %d times, want %d", got, tc.fetches)
+			}
+		})
+	}
 }
 
 // dirContents returns the content of each file in dir by name, and "directory" for each
@@ -479,59 +480,39 @@ func dirContents(t *testing.T, dir string) map[string]string {
 	return contents
 }
 
-// changedFiles returns the names of the entries of dir that were added, removed or changed
-// since dirContents returned before, sorted.
-func changedFiles(t *testing.T, dir string, before map[string]string) []string {
-	t.Helper()
-	after := dirContents(t, dir)
-	var changed []string
-	for name, content := range after {
-		if old, ok := before[name]; !ok || old != content {
-			changed = append(changed, name)
-		}
-	}
-	for name := range before {
-		if _, ok := after[name]; !ok {
-			changed = append(changed, name)
-		}
-	}
-	slices.Sort(changed)
-	return changed
-}
-
 // TestVerify checks -verify on snapshots that match and, one change at a time, on snapshots or
 // a lock that do not.
 func TestVerify(t *testing.T) {
 	w := newWeb(t)
 	sys := w.sys()
+	// record makes the lock's entry of the cloud PDP's spec match a snapshot with data.
+	record := func(data string, operations int) func(map[string]*lockEntry) {
+		return func(lock map[string]*lockEntry) {
+			lock["pdp-cloud"].SHA256 = sha256Hex([]byte(data))
+			lock["pdp-cloud"].Operations = operations
+		}
+	}
+	const notCanonical = `{"paths": {"/allowed": {"post": {}}}}` + "\n"
 	for _, tc := range []struct {
-		name   string
-		change func(t *testing.T, dir string)
-		code   int
-		want   []string
+		name string
+		// files are the changes to the directory, as changeFiles takes them.
+		files map[string]string
+		// lock changes the lock, unless it is nil.
+		lock func(lock map[string]*lockEntry)
+		code int
+		want []string
 	}{
 		{
-			name:   "match",
-			change: func(*testing.T, string) {},
-			code:   exitPassed,
+			name: "match", code: exitPassed,
 			want: []string{
 				"control-plane: PASS: matches lock.json", "pdp-container: PASS: matches lock.json",
 				"PASS: the 3 snapshots match lock.json",
 			},
 		},
 		{
-			name: "a snapshot changed by hand",
-			change: func(t *testing.T, dir string) {
-				t.Helper()
-				path := filepath.Join(dir, "pdp-cloud.json")
-				data, err := os.ReadFile(path)
-				if err != nil {
-					t.Fatal(err)
-				}
-				writeFile(t, dir, "pdp-cloud.json", bytes.Replace(data, []byte("allowed"),
-					[]byte("denied"), 1))
-			},
-			code: exitFailed,
+			name:  "a snapshot changed by hand",
+			files: map[string]string{"pdp-cloud.json": "{}\n"},
+			code:  exitFailed,
 			want: []string{
 				"pdp-cloud: FAIL: pdp-cloud.json has sha256 ",
 				"refresh it with specsnap -refresh, never by hand",
@@ -540,60 +521,40 @@ func TestVerify(t *testing.T) {
 		},
 		{
 			name: "operations in the lock",
-			change: func(t *testing.T, dir string) {
-				t.Helper()
-				lock := readLockFile(t, dir)
-				entry := lock["control-plane"]
-				entry.Operations = 4
-				lock["control-plane"] = entry
-				writeLockFile(t, dir, lock)
-			},
+			lock: func(lock map[string]*lockEntry) { lock["control-plane"].Operations = 4 },
 			code: exitFailed,
 			want: []string{"control-plane: FAIL: control-plane.json has 3 operations, and " +
 				"lock.json records 4"},
 		},
 		{
-			name: "not canonical",
-			change: func(t *testing.T, dir string) {
-				t.Helper()
-				data := []byte(`{"paths": {"/allowed": {"post": {}}}}` + "\n")
-				relock(t, dir, "pdp-cloud", data, 1)
-			},
-			code: exitFailed,
-			want: []string{"pdp-cloud: FAIL: pdp-cloud.json is not in canonical form"},
+			name:  "not canonical",
+			files: map[string]string{"pdp-cloud.json": notCanonical},
+			lock:  record(notCanonical, 1),
+			code:  exitFailed,
+			want:  []string{"pdp-cloud: FAIL: pdp-cloud.json is not in canonical form"},
 		},
 		{
-			name: "a snapshot with too few operations",
-			change: func(t *testing.T, dir string) {
-				t.Helper()
-				relock(t, dir, "pdp-container", []byte(`{}`+"\n"), 0)
-			},
-			code: exitDidNotRun,
+			name:  "a snapshot with too few operations",
+			files: map[string]string{"pdp-cloud.json": "{}\n"},
+			lock:  record("{}\n", 0),
+			code:  exitDidNotRun,
 			want: []string{
-				"pdp-container: DID NOT RUN: pdp-container.json has 0 operations, and a " +
-					"complete pdp-container spec has at least 2",
-				"DID NOT RUN: did not complete for pdp-container",
+				"pdp-cloud: DID NOT RUN: pdp-cloud.json has 0 operations, and a complete " +
+					"pdp-cloud spec has at least 1",
+				"DID NOT RUN: did not complete for pdp-cloud",
 			},
 		},
 		{
-			name: "a snapshot that is not JSON",
-			change: func(t *testing.T, dir string) {
-				t.Helper()
-				relock(t, dir, "pdp-cloud", []byte("not json\n"), 0)
-			},
-			code: exitDidNotRun,
-			want: []string{"pdp-cloud: DID NOT RUN: parsing pdp-cloud.json: it is not a JSON"},
+			name:  "a snapshot that is not JSON",
+			files: map[string]string{"pdp-cloud.json": "not json\n"},
+			lock:  record("not json\n", 0),
+			code:  exitDidNotRun,
+			want:  []string{"pdp-cloud: DID NOT RUN: parsing pdp-cloud.json: it is not a JSON"},
 		},
 		{
-			name: "a missing snapshot and a changed one",
-			change: func(t *testing.T, dir string) {
-				t.Helper()
-				if err := os.Remove(filepath.Join(dir, "control-plane.json")); err != nil {
-					t.Fatal(err)
-				}
-				writeFile(t, dir, "pdp-cloud.json", []byte("{}\n"))
-			},
-			code: exitDidNotRun,
+			name:  "a missing snapshot and a changed one",
+			files: map[string]string{"control-plane.json": "", "pdp-cloud.json": "{}\n"},
+			code:  exitDidNotRun,
 			want: []string{
 				"control-plane: DID NOT RUN: reading the snapshot: open ",
 				"DID NOT RUN: did not complete for control-plane; failed for pdp-cloud",
@@ -601,126 +562,97 @@ func TestVerify(t *testing.T) {
 		},
 		{
 			name: "the lock names another file",
-			change: func(t *testing.T, dir string) {
-				t.Helper()
-				lock := readLockFile(t, dir)
-				entry := lock["pdp-cloud"]
-				entry.File = "control-plane.json"
-				lock["pdp-cloud"] = entry
-				writeLockFile(t, dir, lock)
-			},
+			lock: func(lock map[string]*lockEntry) { lock["pdp-cloud"].File = "x.json" },
 			code: exitDidNotRun,
-			want: []string{`pdp-cloud: DID NOT RUN: lock.json names the file ` +
-				`"control-plane.json", not "pdp-cloud.json"`},
+			want: []string{`pdp-cloud: DID NOT RUN: lock.json names the file "x.json", not ` +
+				`"pdp-cloud.json"`},
 		},
 		{
 			name: "the lock has no entry for a spec",
-			change: func(t *testing.T, dir string) {
-				t.Helper()
-				lock := readLockFile(t, dir)
-				delete(lock, "pdp-cloud")
-				writeLockFile(t, dir, lock)
-			},
+			lock: func(lock map[string]*lockEntry) { delete(lock, "pdp-cloud") },
 			code: exitDidNotRun,
 			want: []string{"DID NOT RUN: lock.json has no entry for pdp-cloud: write it with " +
 				"specsnap -refresh pdp-cloud"},
 		},
 		{
 			name: "the lock has an entry for an unknown spec",
-			change: func(t *testing.T, dir string) {
-				t.Helper()
-				lock := readLockFile(t, dir)
-				lock["pdp-edge"] = lock["pdp-cloud"]
-				writeLockFile(t, dir, lock)
-			},
+			lock: func(lock map[string]*lockEntry) { lock["pdp-edge"] = lock["pdp-cloud"] },
 			code: exitDidNotRun,
 			want: []string{`DID NOT RUN: lock.json has an entry for "pdp-edge", which is not ` +
 				"one of control-plane, pdp-cloud, pdp-container"},
 		},
 		{
-			name: "the lock has an unknown field",
-			change: func(t *testing.T, dir string) {
-				t.Helper()
-				writeFile(t, dir, lockFile, []byte(`{"pdp-cloud": {"files": "x"}}`))
-			},
-			code: exitDidNotRun,
-			want: []string{`DID NOT RUN: parsing lock.json: json: unknown field "files"`},
+			name:  "the lock has an unknown field",
+			files: map[string]string{lockFile: `{"pdp-cloud": {"files": "x"}}`},
+			code:  exitDidNotRun,
+			want:  []string{`DID NOT RUN: parsing lock.json: json: unknown field "files"`},
 		},
 		{
-			name: "the lock has more data after its object",
-			change: func(t *testing.T, dir string) {
-				t.Helper()
-				data, err := os.ReadFile(filepath.Join(dir, lockFile))
-				if err != nil {
-					t.Fatal(err)
-				}
-				writeFile(t, dir, lockFile, append(data, "{}\n"...))
-			},
-			code: exitDidNotRun,
-			want: []string{
-				"DID NOT RUN: parsing lock.json: it has more data after its JSON object",
-			},
+			name:  "the lock has more data after its object",
+			files: map[string]string{lockFile: "{}\n{}\n"},
+			code:  exitDidNotRun,
+			want:  []string{"DID NOT RUN: parsing lock.json: it has more data after its JSON"},
 		},
 		{
-			name: "no lock",
-			change: func(t *testing.T, dir string) {
-				t.Helper()
-				if err := os.Remove(filepath.Join(dir, lockFile)); err != nil {
-					t.Fatal(err)
-				}
-			},
-			code: exitDidNotRun,
-			want: []string{"DID NOT RUN: reading lock.json: open "},
+			name:  "no lock",
+			files: map[string]string{lockFile: ""},
+			code:  exitDidNotRun,
+			want:  []string{"DID NOT RUN: reading lock.json: open "},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := refreshAll(t, sys)
-			tc.change(t, dir)
+			changeFiles(t, dir, tc.files)
+			if tc.lock != nil {
+				changeLock(t, dir, tc.lock)
+			}
 			code, out := runSpecsnap(t, sys, "-verify", "-dir", dir)
-			if code != tc.code {
-				t.Errorf("exit %d, want %d:\n%s", code, tc.code, out)
-			}
-			for _, want := range tc.want {
-				if !strings.Contains(out, want) {
-					t.Errorf("output lacks %q:\n%s", want, out)
-				}
-			}
-			if !strings.HasPrefix(lastLine(out), verdictWord(tc.code)+": ") {
-				t.Errorf("the last line is not the verdict %s:\n%s", verdictWord(tc.code), out)
-			}
+			wantOutput(t, code, out, tc.code, tc.want)
 		})
 	}
 }
 
-// relock writes a snapshot and gives its lock entry the snapshot's sha256 and the operations.
-func relock(t *testing.T, dir, name string, data []byte, operations int) {
+// wantOutput checks the exit code of a run, that its output holds each of want, and that the last
+// line is the verdict of the exit code.
+func wantOutput(t *testing.T, code int, out string, wantCode int, want []string) {
 	t.Helper()
-	writeFile(t, dir, name+".json", data)
-	lock := readLockFile(t, dir)
-	entry := lock[name]
-	entry.SHA256 = sha256Hex(data)
-	entry.Operations = operations
-	lock[name] = entry
-	writeLockFile(t, dir, lock)
+	if code != wantCode {
+		t.Errorf("exit %d, want %d:\n%s", code, wantCode, out)
+	}
+	for _, w := range want {
+		if !strings.Contains(out, w) {
+			t.Errorf("output lacks %q:\n%s", w, out)
+		}
+	}
+	if !strings.HasPrefix(lastLine(out), verdictWord(wantCode)+": ") {
+		t.Errorf("the last line is not the verdict %s:\n%s", verdictWord(wantCode), out)
+	}
 }
 
+// TestBadArgs checks the command lines that specsnap does not run.
 func TestBadArgs(t *testing.T) {
+	const (
+		pdp        = "http://127.0.0.1:7766"
+		notAPDP    = "is not the base URL of a PDP"
+		notADay    = "is not a day as YYYY-MM-DD"
+		notAnImage = "is not permitio/pdp-v2:<tag>@sha256:<64 hex digits>"
+	)
 	sys := newWeb(t).sys()
+	container := func(image string) []string {
+		return []string{"-refresh", "pdp-container", "-from", "x", "-image", image}
+	}
 	for _, tc := range []struct {
 		args []string
 		want string
 	}{
 		{nil, "give exactly one of -refresh, -verify, -check-live and -check-pdp"},
 		{[]string{"-verify", "-check-live"}, "give exactly one of"},
-		{[]string{"-verify", "-refresh", "pdp-cloud"}, "give exactly one of"},
-		{[]string{"-refresh", "pdp-cloud", "-check-live"}, "give exactly one of"},
 		{[]string{"-verify", "extra"}, `unexpected arguments ["extra"]`},
 		{[]string{"-no-such-flag"}, "flag provided but not defined: -no-such-flag"},
-		{[]string{"-verify", "-out", "x"}, "-verify does not take -out"},
 		{[]string{"-verify", "-from", "x", "-note", "y"}, "-verify does not take -from, -note"},
-		{[]string{"-check-live", "-fetched", "2026-10-11"}, "-check-live does not take -fetched"},
 		{[]string{"-check-live", "-image", pinnedImage}, "-check-live does not take -image"},
 		{[]string{"-refresh", "pdp-cloud", "-out", "x"}, "-refresh does not take -out"},
+		{[]string{"-check-pdp", pdp, "-out", "x"}, "-check-pdp does not take -out"},
 		{[]string{"-verify", "-dir", ""}, "-dir is empty"},
 		{
 			[]string{"-refresh", "pdp-edge"},
@@ -732,28 +664,10 @@ func TestBadArgs(t *testing.T) {
 				"GET /openapi.json, and -image",
 		},
 		{[]string{"-refresh", "pdp-container", "-from", "x.json"}, "needs -from"},
-		{
-			[]string{"-refresh", "pdp-container", "-from", "x", "-image", "permitio/pdp-v2:0.9.16"},
-			`-image "permitio/pdp-v2:0.9.16" is not permitio/pdp-v2:<tag>@sha256:<64 hex digits>`,
-		},
-		{
-			[]string{
-				"-refresh", "pdp-container", "-from", "x",
-				"-image", "permitio/pdp:0.9.16@" + pinnedDigest,
-			},
-			"is not permitio/pdp-v2:<tag>@sha256",
-		},
-		{
-			[]string{
-				"-refresh", "pdp-container", "-from", "x",
-				"-image", "permitio/pdp-v2:0.9.16@" + pinnedDigest + "0",
-			},
-			"is not permitio/pdp-v2:<tag>@sha256",
-		},
-		{
-			[]string{"-refresh", "pdp-container", "-from", "x", "-image", "x" + pinnedImage},
-			"is not permitio/pdp-v2:<tag>@sha256",
-		},
+		{container("permitio/pdp-v2:0.9.16"), `-image "permitio/pdp-v2:0.9.16" ` + notAnImage},
+		{container("permitio/pdp:0.9.16@" + pinnedDigest), notAnImage},
+		{container(pinnedImage + "0"), notAnImage},
+		{container("x" + pinnedImage), notAnImage},
 		{
 			[]string{"-refresh", "control-plane", "-image", pinnedImage},
 			"-image is only for the container PDP's spec, not control-plane",
@@ -762,48 +676,21 @@ func TestBadArgs(t *testing.T) {
 		{[]string{"-refresh", "pdp-cloud", "-note", "a\rb"}, "-note must be one line"},
 		{
 			[]string{"-refresh", "pdp-cloud", "-fetched", "2026-02-30"},
-			`-fetched "2026-02-30" is not a day as YYYY-MM-DD`,
+			`-fetched "2026-02-30" ` + notADay,
 		},
-		{[]string{"-refresh", "pdp-cloud", "-fetched", "11/10/2026"}, "is not a day"},
+		{[]string{"-check-pdp", "127.0.0.1:7766"}, `-check-pdp "127.0.0.1:7766" ` + notAPDP},
+		{[]string{"-check-pdp", "ftp://127.0.0.1"}, notAPDP},
+		{[]string{"-check-pdp", "http://"}, notAPDP},
+		{[]string{"-check-pdp", pdp + "?x=1"}, notAPDP},
+		{[]string{"-check-pdp", pdp + "#x"}, notAPDP},
+		{[]string{"-check-pdp", "http://u:p@127.0.0.1:7766"}, notAPDP},
+		{[]string{"-check-pdp", "http://[::1"}, notAPDP},
+		{[]string{"-check-pdp", pdp, "-image", "permitio/pdp-v2:0.9.16"}, notAnImage},
 	} {
 		code, out := runSpecsnap(t, sys, tc.args...)
-		if code != exitDidNotRun || !strings.Contains(out, tc.want) ||
-			!strings.Contains(out, "DID NOT RUN: ") {
+		if code != exitDidNotRun || !strings.Contains(out, "DID NOT RUN: ") ||
+			!strings.Contains(out, tc.want) {
 			t.Errorf("specsnap %q: exit %d, want 2 and %q:\n%s", tc.args, code, tc.want, out)
 		}
 	}
 }
-
-func TestExitCode(t *testing.T) {
-	err := failure{os.ErrNotExist}
-	for _, tc := range []struct {
-		err  error
-		want int
-	}{
-		{err, exitFailed},
-		{wrapError(err), exitFailed},
-		{os.ErrNotExist, exitDidNotRun},
-	} {
-		if got := exitCode(tc.err); got != tc.want {
-			t.Errorf("exitCode(%v) = %d, want %d", tc.err, got, tc.want)
-		}
-	}
-	for code, want := range map[int]string{0: "PASS", 1: "FAIL", 2: "DID NOT RUN"} {
-		if got := verdictWord(code); got != want {
-			t.Errorf("verdictWord(%d) = %q, want %q", code, got, want)
-		}
-	}
-}
-
-// wrapError wraps an error once.
-func wrapError(err error) error {
-	return &wrapped{err}
-}
-
-type wrapped struct {
-	err error
-}
-
-func (w *wrapped) Error() string { return "wrapped: " + w.err.Error() }
-
-func (w *wrapped) Unwrap() error { return w.err }

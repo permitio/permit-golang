@@ -162,19 +162,13 @@ func listTuples(ctx context.Context, t *testing.T, c *permit.Client,
 	if err != nil {
 		t.Fatalf("ListDetailed of the subject %s: %v", opts.Subject, err)
 	}
-	var all []models.RelationshipTupleRead
-	for tuple, err := range c.RelationshipTuples.All(ctx, opts) {
-		if err != nil {
-			t.Fatalf("All of the subject %s: %v", opts.Subject, err)
-		}
-		all = append(all, tuple)
+	all, err := allOf(c.RelationshipTuples.All(ctx, opts))
+	if err != nil {
+		t.Fatalf("All of the subject %s: %v", opts.Subject, err)
 	}
-	var allDetailed []models.RelationshipTupleDetailedRead
-	for tuple, err := range c.RelationshipTuples.AllDetailed(ctx, opts) {
-		if err != nil {
-			t.Fatalf("AllDetailed of the subject %s: %v", opts.Subject, err)
-		}
-		allDetailed = append(allDetailed, tuple)
+	allDetailed, err := allOf(c.RelationshipTuples.AllDetailed(ctx, opts))
+	if err != nil {
+		t.Fatalf("AllDetailed of the subject %s: %v", opts.Subject, err)
 	}
 	for name, got := range map[string][]relatedTuple{
 		"List":         sortedTuples(page.Data, plainTuple),

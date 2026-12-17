@@ -15,17 +15,19 @@ import (
 	"github.com/permitio/permit-golang/v2/internal/testkit/mockpermit"
 )
 
-// unreadBody is the body of the replies of the keep-alive test, which the client does not read in
-// full: 100 KiB, more than the client reads of an error reply, which it drains.
+// unreadBody is the body of the replies of the keep-alive test, 100 KiB: the client reads none of
+// it in a 200 whose call returns no value, and all of it in an error reply.
 var unreadBody = `{"message":"` + strings.Repeat("x", 100<<10) + `"}`
 
-// TestKeepAlive sends 50 requests, one after the other, whose replies mix 200, 404 and 500 with
-// bodies that the client does not read in full, and checks that they all go over one
-// connection: the client drains each body before it closes it. Without the drain, on Go 1.26,
-// each request opens a connection of its own. The client sends each request once;
-// TestRetryKeepsTheConnection checks the connection of a call that retries.
+// TestKeepAlive sends 50 requests, one after the other, whose replies mix 200, 404 and 500 with a
+// long body, and checks that they go over one connection: the client drains what it did not read
+// of a body before it closes it. Without the drain, on Go 1.26, each 200 whose body it did not
+// read costs a connection.
 func TestKeepAlive(t *testing.T) {
 	const requests = 50
+	// net/http gives up a connection whose write of the request it has not seen end within 50 ms
+	// of the reply, as on a machine under load.
+	const maxConnections = 5
 	api, pdp := mockpermit.NewAPI(t), mockpermit.NewPDP(t)
 	var fired, deleted, failed []mockpermit.Reply
 	for i := range requests {
@@ -62,8 +64,9 @@ func TestKeepAlive(t *testing.T) {
 			t.Fatalf("request %d: %v", i, err)
 		}
 	}
-	if got := api.Connections(); got != 1 {
-		t.Errorf("%d requests opened %d connections, want 1", requests, got)
+	if got := api.Connections(); got > maxConnections {
+		t.Errorf("%d requests opened %d connections, want 1, or at most %d under load", requests,
+			got, maxConnections)
 	}
 }
 

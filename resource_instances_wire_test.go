@@ -3,7 +3,6 @@ package permit_test
 import (
 	"context"
 	"encoding/json"
-	"iter"
 	"net/http"
 
 	"github.com/permitio/permit-golang/v2"
@@ -115,22 +114,6 @@ func updatedInstance() *models.ResourceInstanceRead {
 	return &instance
 }
 
-// firstInstances returns the first n instances that seq yields, and ends the loop there, so that
-// it asks for no page past them; or the first error that seq yields.
-func firstInstances[T any](seq iter.Seq2[T, error], n int) ([]T, error) {
-	var got []T
-	for instance, err := range seq {
-		if err != nil {
-			return nil, err
-		}
-		got = append(got, instance)
-		if len(got) == n {
-			break
-		}
-	}
-	return got, nil
-}
-
 // resourceInstanceCases returns the wire cases of the resource instances of an environment, each of
 // which the runner runs against the API, with its scope, and against the PDP container under
 // /facts/resource_instances, with WithFactsViaPDP. The instances are named as <resource>:<key>,
@@ -171,6 +154,10 @@ func resourceInstanceCases() []wireCase {
 		Tenant:      "tenant-a", Resource: "document", Search: []string{"a&b c", "", "doc"},
 	}
 	filtersQuery := "page=2&per_page=1&resource=document&search=a%26b+c&search=doc&tenant=tenant-a"
+	secondPage := &permit.ResourceInstancesListOptions{
+		ListOptions: permit.ListOptions{Page: 2}, Tenant: "tenant-a",
+	}
+	const secondPageQuery = "page=2&per_page=100&tenant=tenant-a"
 	both := []wireMode{apiMode, factsViaPDPMode}
 	return []wireCase{
 		{
@@ -212,10 +199,10 @@ func resourceInstanceCases() []wireCase {
 			Route:  "GET " + instances,
 			Modes:  both,
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return firstInstances(c.ResourceInstances.All(ctx, nil), 2)
+				return firstOf(c.ResourceInstances.All(ctx, secondPage), 2)
 			},
 			Request: wireRequest{
-				RawPath: "/v2/facts/p/e/resource_instances", RawQuery: "page=1&per_page=100",
+				RawPath: "/v2/facts/p/e/resource_instances", RawQuery: secondPageQuery,
 			},
 			Reply:      mockpermit.Reply{Body: replyFixture("list_resource_instances.200.json")},
 			WantResult: listedInstances(),
@@ -249,11 +236,11 @@ func resourceInstanceCases() []wireCase {
 			Route:  "GET " + detailed,
 			Modes:  both,
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return firstInstances(c.ResourceInstances.AllDetailed(ctx, nil), 2)
+				return firstOf(c.ResourceInstances.AllDetailed(ctx, secondPage), 2)
 			},
 			Request: wireRequest{
 				RawPath:  "/v2/facts/p/e/resource_instances/detailed",
-				RawQuery: "page=1&per_page=100",
+				RawQuery: secondPageQuery,
 			},
 			Reply: mockpermit.Reply{
 				Body: replyFixture("list_resource_instances_detailed.200.json"),

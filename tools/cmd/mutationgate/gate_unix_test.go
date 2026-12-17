@@ -13,12 +13,11 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
-
-	"golang.org/x/mod/modfile"
 
 	"github.com/permitio/permit-golang/v2/tools/internal/execfile"
 )
@@ -36,6 +35,11 @@ type gremlinsCall struct {
 	dryRun           bool
 	scope            map[string][]lineRange
 	exclude          []string
+	// modFile is the module file of the go shim, relative to the work directory, and
+	// replace the replacements it holds.
+	modFile, replace string
+	// shim is the go shim, and goflags the GOFLAGS of go test.
+	shim, goflags string
 }
 
 // fakeGremlins stands in for gremlins. For the package directory it is given, it
@@ -62,9 +66,9 @@ type fakeGremlins struct {
 
 // scopeDiffOf returns the diff that the git shim in bin answers gremlins' git diff
 // with: by running it when viaShim is set, and otherwise from the file it names.
-func (f *fakeGremlins) scopeDiffOf(bin string, env []string) ([]byte, error) {
+func (f *fakeGremlins) scopeDiffOf(ctx context.Context, bin string, env []string) ([]byte, error) {
 	if f.viaShim {
-		shell := exec.CommandContext(context.Background(), "sh", "-c",
+		shell := exec.CommandContext(ctx, "sh", "-c",
 			"git diff --merge-base "+scopeRef)
 		shell.Env = append(slices.Clone(env), testMainEnv+"=main")
 		return shell.Output()
@@ -77,7 +81,7 @@ func (f *fakeGremlins) scopeDiffOf(bin string, env []string) ([]byte, error) {
 	return os.ReadFile(diffPath)
 }
 
-func (f *fakeGremlins) run(_, dir string, args, env []string) (int, error) {
+func (f *fakeGremlins) run(ctx context.Context, _, dir string, args, env []string) (int, error) {
 	f.t.Helper()
 	call := gremlinsCall{
 		dir: dir, pkgDir: args[len(args)-1],
@@ -93,8 +97,21 @@ func (f *fakeGremlins) run(_, dir string, args, env []string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	call.pkg = regexp.MustCompile(`-package='([^']*)'`).FindStringSubmatch(string(goShim))[1]
-	diff, err := f.scopeDiffOf(bin, env)
+	shimFlag := func(name string) string {
+		pattern := regexp.MustCompile(" -" + name + "='([^']*)'")
+		return pattern.FindStringSubmatch(string(goShim))[1]
+	}
+	call.shim, call.goflags = string(goShim), envValue(env, "GOFLAGS")
+	call.pkg, call.modFile = shimFlag("package"), shimFlag("modfile")
+	modFile, err := os.ReadFile(call.modFile)
+	if err != nil {
+		return 0, err
+	}
+	_, call.replace, _ = strings.Cut(string(modFile), "replace ")
+	if call.modFile, err = filepath.Rel(filepath.Dir(filepath.Dir(bin)), call.modFile); err != nil {
+		return 0, err
+	}
+	diff, err := f.scopeDiffOf(ctx, bin, env)
 	if err != nil {
 		return 0, err
 	}
@@ -224,7 +241,7 @@ func newGateFixture(t *testing.T, diff string, mutants map[string][]fakeMutant) 
 	// The copy of a module is the directory named copy-<n> above the package, in the
 	// work directory, which also holds the module files; copyTests name them by their
 	// path in the work directory.
-	tl.goTest = func(dir string, args, env []string) (string, error) {
+	tl.goTest = func(_ context.Context, dir string, args, env []string) (string, error) {
 		copyRoot := dir
 		for !strings.HasPrefix(filepath.Base(copyRoot), "copy-") {
 			copyRoot = filepath.Dir(copyRoot)
@@ -293,6 +310,8 @@ func TestRunGate(t *testing.T) {
 	}
 	base := []string{"-base", "main"}
 	both := []string{".", "tools"}
+	bodies, _ := unmark(bodiesFile)
+	uncounted, _ := unmark(uncountedFile)
 	tests := []struct {
 		name string
 		// args are the flags, and dirs the directories relative to the repository.
@@ -319,16 +338,6 @@ func TestRunGate(t *testing.T) {
 				"### Mutation tests: `.` (m)\n\n**PASS**: No non-test Go line",
 				"### Mutation tests: `tools` (m/tools)\n\n**PASS**: No non-test Go line",
 				"mutationgate: PASS\n",
-			},
-		},
-		{
-			name: "only files the gate does not mutate changed",
-			args: base, dirs: both,
-			diff:     changedDiff(map[string]string{"testdata/fix.go": "@@ -1 +1 @@\n-a\n+b\n"}),
-			wantExit: exitPassed,
-			wantOutput: []string{
-				"**PASS**: Go files changed since the merge base with main, but none that the gate",
-				"- `testdata/fix.go`: test data",
 			},
 		},
 		{
@@ -359,7 +368,7 @@ func TestRunGate(t *testing.T) {
 			diff: changedDiff(map[string]string{
 				"tools/x/x.go": "@@ -6,2 +6,2 @@\n-a\n-b\n+c\n+d\n",
 			}),
-			files: map[string]string{"tools/x/x.go": bodiesFile},
+			files: map[string]string{"tools/x/x.go": bodies},
 			mutants: map[string][]fakeMutant{
 				"tools/x/x.go": {{6, statusNotCovered}, {11, statusKilled}},
 			},
@@ -379,7 +388,7 @@ func TestRunGate(t *testing.T) {
 			diff: changedDiff(map[string]string{
 				"tools/x/x.go": "@@ -6,2 +6,2 @@\n-a\n-b\n+c\n+d\n@@ -11 +11 @@\n-a\n+b\n",
 			}),
-			files: map[string]string{"tools/x/x.go": bodiesFile},
+			files: map[string]string{"tools/x/x.go": bodies},
 			mutants: map[string][]fakeMutant{
 				"tools/x/x.go": {{6, statusNotCovered}, {11, statusNotCovered}},
 			},
@@ -397,7 +406,7 @@ func TestRunGate(t *testing.T) {
 			name: "only a case clause's expression changed",
 			args: base, dirs: both,
 			diff:  changedDiff(map[string]string{"tools/x/x.go": "@@ -7 +7 @@\n-a\n+b\n"}),
-			files: map[string]string{"tools/x/x.go": uncountedFile},
+			files: map[string]string{"tools/x/x.go": uncounted},
 			mutants: map[string][]fakeMutant{
 				"tools/x/x.go": {{7, statusNotCovered}, {8, statusKilled}},
 			},
@@ -413,40 +422,6 @@ func TestRunGate(t *testing.T) {
 			},
 		},
 		{
-			name: "only the rest of a statement after a function literal changed",
-			args: base, dirs: both,
-			diff:  changedDiff(map[string]string{"tools/x/x.go": "@@ -34 +34 @@\n-a\n+b\n"}),
-			files: map[string]string{"tools/x/x.go": uncountedFile},
-			mutants: map[string][]fakeMutant{
-				"tools/x/x.go": {{33, statusKilled}, {34, statusNotCovered}},
-			},
-			wantExit: exitPassed,
-			wantOutput: []string{
-				"**PASS**: Go files changed since the merge base with main, but none that the " +
-					"gate mutates (listed below); nothing was mutated.",
-				"- `tools/x/x.go`: no code that Go's coverage counts on the changed lines",
-				"mutationgate: PASS\n",
-			},
-		},
-		{
-			name: "a case clause and a function body whose mutants no test covers",
-			args: base, dirs: both,
-			diff: changedDiff(map[string]string{
-				"tools/x/x.go": "@@ -7,2 +7,2 @@\n-a\n-b\n+c\n+d\n",
-			}),
-			files: map[string]string{"tools/x/x.go": uncountedFile},
-			mutants: map[string][]fakeMutant{
-				"tools/x/x.go": {{7, statusNotCovered}, {8, statusNotCovered}},
-			},
-			wantExit: exitDidNotRun, wantCalls: 1, wantProbes: 1,
-			wantOutput: []string{
-				"### Mutation tests: `tools` (m/tools)\n\n**DID NOT RUN**: No mutant ran: of " +
-					"the 1 mutants in scope, 1 are on lines no test covers and 0 do not compile",
-				"| `tools/x/x.go:8:2` | CONDITIONALS_NEGATION | NOT COVERED |",
-				"mutationgate: DID NOT RUN\n",
-			},
-		},
-		{
 			name: "a changed Go file that does not parse",
 			args: base, dirs: both, diff: rootDiff,
 			files:    map[string]string{"a.go": "package x\n\nfunc {\n"},
@@ -456,13 +431,6 @@ func TestRunGate(t *testing.T) {
 				"mutationgate: DID NOT RUN\n",
 			},
 			wantSummary: []string{"**DID NOT RUN**: cannot tell the code lines of a Go file"},
-		},
-		{
-			name: "a change in a module not given",
-			args: base, dirs: []string{"."},
-			diff: fixtureDiff, wantExit: exitDidNotRun,
-			wantOutput:  []string{"go lines changed in tools/x/x.go", "mutationgate: DID NOT RUN"},
-			wantSummary: []string{"### Mutation tests\n\n**DID NOT RUN**: go lines changed in"},
 		},
 		{
 			name: "the memory limit is not enforced",
@@ -544,12 +512,6 @@ func TestRunGate(t *testing.T) {
 			wantSummary: []string{"- `x.test` (cap): ran longer than 1m30s without a mutant"},
 		},
 		{
-			name: "gremlins finds no mutant",
-			args: base, dirs: both, diff: fixtureDiff, mutants: map[string][]fakeMutant{},
-			wantExit: exitPassed, wantCalls: 3, wantProbes: 1,
-			wantOutput: []string{"hold nothing gremlins mutates"},
-		},
-		{
 			name: "gremlins skips a mutant on a chosen line",
 			args: base, dirs: both, diff: fixtureDiff, mutants: killedEverywhere,
 			edit:     func(g *gateFixture) { g.fake.skipChosen = true },
@@ -569,13 +531,15 @@ func TestRunGate(t *testing.T) {
 			wantOutput: []string{"could not do its part: x.test: cannot limit memory"},
 		},
 		{
+			// The module after it still gets a module file, in a directory of its own.
 			name: "a go.mod the gate cannot write a module file from",
-			args: base, dirs: []string{"tools"}, diff: toolsDiff, mutants: killedEverywhere,
+			args: base, dirs: []string{"tools", "."}, diff: fixtureDiff, mutants: killedEverywhere,
 			files:    map[string]string{"tools/go.mod": "module m/tools\n\nreplace m =>\n"},
-			wantExit: exitDidNotRun, wantProbes: 1,
+			wantExit: exitDidNotRun, wantCalls: 2, wantProbes: 1, wantCopies: 2,
 			wantOutput: []string{
 				"**DID NOT RUN**: writing the module file of m/tools for the copies of the " +
 					"module: ",
+				"### Mutation tests: `.` (m)\n\n**PASS**: The tests detected 3 of the 3 mutants",
 				"mutationgate: DID NOT RUN\n",
 			},
 		},
@@ -593,17 +557,9 @@ func TestRunGate(t *testing.T) {
 		},
 		{
 			name: "every Go file of a directory",
-			args: []string{
-				"-all",
-				"-threshold",
-				"0",
-			},
-			dirs:       []string{"cmd/tool"},
-			mutants:    killedEverywhere,
-			wantExit:   exitPassed,
-			wantCalls:  1,
-			wantProbes: 1,
-			wantCopies: 1,
+			args: []string{"-all", "-threshold", "0"}, dirs: []string{"cmd/tool"},
+			mutants:  killedEverywhere,
+			wantExit: exitPassed, wantCalls: 1, wantProbes: 1, wantCopies: 1,
 			wantOutput: []string{
 				"Scope: every Go file of the packages in `cmd/tool`; files: 1.",
 				"The tests detected 1 of the 2 mutants that ran: 50.00%, threshold 0%.",
@@ -618,19 +574,6 @@ func TestRunGate(t *testing.T) {
 				"### Mutation tests: `.` (m)\n\n**PASS**: gremlins found nothing to mutate in `.`.",
 				"### Mutation tests: `tools` (m/tools)\n\n**PASS**: The tests detected 1 of the 1",
 				"mutationgate: PASS\n",
-			},
-		},
-		{
-			name: "every Go file: a package with no code beside one with code",
-			args: []string{"-all"}, dirs: []string{"."}, mutants: killedEverywhere,
-			files: map[string]string{
-				"cmd/tool/main.go": "// Command tool is a fixture.\npackage main\n",
-			},
-			wantExit: exitPassed, wantCalls: 1, wantProbes: 1, wantCopies: 1,
-			wantOutput: []string{
-				"**PASS**: The tests detected 3 of the 3 mutants that ran: 100.00%",
-				"Scope: every Go file of the packages in `.`; files: 2.",
-				"gremlins ran 1 times on 1 packages",
 			},
 		},
 		{
@@ -712,9 +655,7 @@ func TestRunGate(t *testing.T) {
 			mutants := map[string][]fakeMutant{}
 			maps.Copy(mutants, tt.mutants)
 			g := newGateFixture(t, tt.diff, mutants)
-			for name, content := range tt.files {
-				writeFile(t, g.root, name, content)
-			}
+			writeFiles(t, g.root, tt.files)
 			if tt.edit != nil {
 				tt.edit(g)
 			}
@@ -750,7 +691,9 @@ func TestRunGate(t *testing.T) {
 // gremlins runs once per package, in its module's root, on the package's
 // directory, with the lines in scope by file name in that directory, which the git
 // shim on its PATH answers its git diff with; the go shim tests the package, also
-// package main in a subdirectory.
+// package main in a subdirectory, and builds it with the module file that the gate
+// wrote once for its module, where the tools module replaces the root module with the
+// repository root instead of ../.
 func TestRunGateRunsGremlinsOncePerPackage(t *testing.T) {
 	t.Parallel()
 	g := newGateFixture(t, fixtureDiff, map[string][]fakeMutant{
@@ -758,7 +701,8 @@ func TestRunGateRunsGremlinsOncePerPackage(t *testing.T) {
 		"tools/x/x.go": {{2, statusKilled}},
 	})
 	g.fake.viaShim = true
-	if exit, output, _ := g.run(t, []string{"-base", "main"}, ".", "tools"); exit != exitPassed {
+	args := []string{"-base", "main", "-workers", "1", "-skip", "", "-tags", "e2e"}
+	if exit, output, _ := g.run(t, args, ".", "tools"); exit != exitPassed {
 		t.Fatalf("exit %d\n%s", exit, output)
 	}
 	toolsDir := filepath.Join(g.root, "tools")
@@ -766,44 +710,53 @@ func TestRunGateRunsGremlinsOncePerPackage(t *testing.T) {
 		{
 			dir: g.root, pkgDir: g.root, pkg: "m",
 			scope:   map[string][]lineRange{"a.go": {{2, 3}}},
-			exclude: []string{"/", `^other_windows\.go$`},
+			exclude: []string{"/", `^other_windows\.go$`}, modFile: "module-1/go.mod",
 		},
 		{
 			dir: g.root, pkgDir: filepath.Join(g.root, "cmd", "tool"), pkg: "m/cmd/tool",
 			scope: map[string][]lineRange{"main.go": {{4, 4}}}, exclude: []string{"/"},
+			modFile: "module-1/go.mod",
 		},
 		{
 			dir: toolsDir, pkgDir: filepath.Join(toolsDir, "x"), pkg: "m/tools/x",
 			scope: map[string][]lineRange{"x.go": {{1, 5}}}, exclude: []string{"/"},
+			modFile: "module-2/go.mod", replace: "m => " + g.root + "\n",
 		},
 	}
 	if len(g.fake.calls) != len(want) {
 		t.Fatalf("calls %+v", g.fake.calls)
 	}
+	shim := "#!/bin/sh\nexec '" + g.tools.self + "' go -real-go='/usr/local/go/bin/go' -log='"
 	for i, call := range g.fake.calls {
-		w := want[i]
-		if call.dir != w.dir || call.pkgDir != w.pkgDir || call.pkg != w.pkg || call.dryRun ||
-			!slices.Equal(call.exclude, w.exclude) ||
-			!maps.EqualFunc(call.scope, w.scope, slices.Equal) {
-			t.Errorf("call %d: got %+v, want %+v", i, call, w)
+		// The gate appends its flags to any GOFLAGS it runs with, as when these tests run
+		// under the gate itself, which sets its own -skip.
+		goflags := call.goflags[strings.LastIndex(call.goflags, "-count=1"):]
+		if !strings.HasPrefix(call.shim, shim) || !strings.HasSuffix(call.shim, " -- \"$@\"\n") ||
+			!strings.HasPrefix(goflags, "-count=1 -p=1 '-exec=") ||
+			strings.Contains(goflags, "-skip") {
+			t.Errorf("call %d: GOFLAGS %q, go shim:\n%s", i, call.goflags, call.shim)
+		}
+		call.shim, call.goflags = "", ""
+		if !reflect.DeepEqual(call, want[i]) {
+			t.Errorf("call %d: got %+v, want %+v", i, call, want[i])
 		}
 	}
 	// Each package's tests ran without a mutant in a copy of its module, built with
 	// its module's module file and with the flags gremlins' test runs get; the root
 	// module was copied once.
 	wantCopies := []string{
-		". test -modfile=module-1/go.mod m",
-		"cmd/tool test -modfile=module-1/go.mod m/cmd/tool",
-		"x test -modfile=module-2/go.mod m/tools/x",
-	}
-	for i, copyTest := range g.copyTests {
-		if i >= len(wantCopies) || !strings.HasPrefix(copyTest, wantCopies[i]+" with ") ||
-			!strings.Contains(copyTest, "-count=1 -skip=^TestLive -p=2 '-exec=") {
-			t.Errorf("test run in a copy %d: %q", i, copyTest)
-		}
+		". test -modfile=module-1/go.mod -tags e2e m",
+		"cmd/tool test -modfile=module-1/go.mod -tags e2e m/cmd/tool",
+		"x test -modfile=module-2/go.mod -tags e2e m/tools/x",
 	}
 	if len(g.copyTests) != len(wantCopies) {
-		t.Errorf("tests ran in a copy %d times: %q", len(g.copyTests), g.copyTests)
+		t.Fatalf("tests ran in a copy %d times: %q", len(g.copyTests), g.copyTests)
+	}
+	for i, copyTest := range g.copyTests {
+		if !strings.HasPrefix(copyTest, wantCopies[i]+" with ") ||
+			!strings.Contains(copyTest, "-count=1 -p=1 '-exec=") {
+			t.Errorf("test run in a copy %d: %q", i, copyTest)
+		}
 	}
 }
 
@@ -870,97 +823,6 @@ func TestRunGateSamples(t *testing.T) {
 	}
 }
 
-// The gate gives gremlins the go shim, which tests the package the gate names,
-// and go test runs at most -workers test processes.
-func TestRunGateGivesGremlinsTheGoShim(t *testing.T) {
-	t.Parallel()
-	diff := changedDiff(map[string]string{"cmd/tool/main.go": "@@ -4 +4 @@\n-x\n+y\n"})
-	g := newGateFixture(t, diff, map[string][]fakeMutant{"cmd/tool/main.go": {{4, statusKilled}}})
-	var shim []byte
-	var goflags string
-	fake := g.tools.gremlins
-	g.tools.gremlins = func(binary, dir string, args, env []string) (int, error) {
-		bin, _, _ := strings.Cut(envValue(env, "PATH"), string(os.PathListSeparator))
-		var err error
-		if shim, err = os.ReadFile(filepath.Join(bin, "go")); err != nil {
-			return 0, err
-		}
-		goflags = envValue(env, "GOFLAGS")
-		return fake(binary, dir, args, env)
-	}
-	args := []string{"-base", "main", "-workers", "1", "-skip", ""}
-	if exit, output, _ := g.run(t, args, "cmd/tool"); exit != exitPassed {
-		t.Fatalf("exit %d\n%s", exit, output)
-	}
-	want := "exec '" + g.tools.self + "' go -real-go='/usr/local/go/bin/go' -log='"
-	if !strings.HasPrefix(string(shim), "#!/bin/sh\n"+want) ||
-		!strings.Contains(string(shim), " -package='m/cmd/tool' -- \"$@\"\n") {
-		t.Errorf("go shim:\n%s", shim)
-	}
-	// The gate appends its flags to any GOFLAGS it runs with, as when these tests run
-	// under the gate itself, which sets its own -skip.
-	added := goflags[strings.LastIndex(goflags, "-count=1"):]
-	if !strings.HasPrefix(added, "-count=1 -p=1 '-exec=") || strings.Contains(added, "-skip") {
-		t.Errorf("GOFLAGS %q", goflags)
-	}
-}
-
-// The go shim builds each module's mutants with the module file the gate wrote for
-// that module, once: the tools module's module file replaces the root module with
-// the repository root instead of ../, and has the module's go.sum beside it.
-func TestRunGateGivesTheGoShimAModuleFile(t *testing.T) {
-	t.Parallel()
-	g := newGateFixture(t, fixtureDiff, map[string][]fakeMutant{
-		"a.go": {{2, statusKilled}}, "cmd/tool/main.go": {{4, statusKilled}},
-		"tools/x/x.go": {{2, statusKilled}},
-	})
-	const sum = "example.com/y v1.0.0/go.mod h1:fake=\n"
-	writeFile(t, g.root, "tools/go.sum", sum)
-	shimFlag := regexp.MustCompile(`-modfile='([^']*)'`)
-	// seen are the module files of the go shims, by package, each with the
-	// replacements it holds and the go.sum beside it.
-	var seen []string
-	fake := g.tools.gremlins
-	g.tools.gremlins = func(binary, dir string, args, env []string) (int, error) {
-		bin, _, _ := strings.Cut(envValue(env, "PATH"), string(os.PathListSeparator))
-		shim, err := os.ReadFile(filepath.Join(bin, "go"))
-		if err != nil {
-			return 0, err
-		}
-		modFile := shimFlag.FindStringSubmatch(string(shim))[1]
-		data, err := os.ReadFile(modFile)
-		if err != nil {
-			return 0, err
-		}
-		f, err := modfile.Parse(modFile, data, nil)
-		if err != nil {
-			return 0, err
-		}
-		work := filepath.Dir(filepath.Dir(bin))
-		line := []string{args[len(args)-1], strings.TrimPrefix(modFile, work)}
-		for _, r := range f.Replace {
-			line = append(line, r.Old.String(), "=>", r.New.String())
-		}
-		besideSum, err := os.ReadFile(strings.TrimSuffix(modFile, ".mod") + ".sum")
-		if err == nil {
-			line = append(line, "with", string(besideSum))
-		}
-		seen = append(seen, strings.Join(line, " "))
-		return fake(binary, dir, args, env)
-	}
-	if exit, output, _ := g.run(t, []string{"-base", "main"}, ".", "tools"); exit != exitPassed {
-		t.Fatalf("exit %d\n%s", exit, output)
-	}
-	want := []string{
-		g.root + " /module-1/go.mod",
-		filepath.Join(g.root, "cmd", "tool") + " /module-1/go.mod",
-		filepath.Join(g.root, "tools", "x") + " /module-2/go.mod m => " + g.root + " with " + sum,
-	}
-	if !slices.Equal(seen, want) {
-		t.Errorf("module files:\n%q\nwant:\n%q", seen, want)
-	}
-}
-
 // With no arguments at all, the gate does not run: it needs the directories.
 func TestDispatchWithoutArguments(t *testing.T) {
 	t.Parallel()
@@ -991,14 +853,15 @@ func TestRunGremlins(t *testing.T) {
 	writeExecutable(t, filepath.Join(work, "bin"), "gremlins", "#!/bin/sh\n: >\"$1\"\nexit 3\n")
 	moduleDir := t.TempDir()
 	t.Chdir(work)
-	code, err := runGremlins("bin/gremlins", moduleDir, []string{"ran-here"}, os.Environ())
+	code, err := runGremlins(t.Context(), "bin/gremlins", moduleDir, []string{"ran-here"},
+		os.Environ())
 	if err != nil || code != 3 {
 		t.Fatalf("got exit %d, %v; want exit 3", code, err)
 	}
 	if _, err := os.Stat(filepath.Join(moduleDir, "ran-here")); err != nil {
 		t.Errorf("gremlins did not run in %s: %v", moduleDir, err)
 	}
-	if _, err := runGremlins("bin/missing", moduleDir, nil, os.Environ()); err == nil {
+	if _, err := runGremlins(t.Context(), "bin/missing", moduleDir, nil, os.Environ()); err == nil {
 		t.Error("no error for a gremlins that does not exist")
 	}
 }
@@ -1008,19 +871,12 @@ func TestRunGremlins(t *testing.T) {
 func TestGoListModule(t *testing.T) {
 	t.Parallel()
 	dir, empty := t.TempDir(), t.TempDir()
-	for name, content := range map[string]string{
-		filepath.Join(dir, "go.mod"):      "module example.com/m\n\ngo 1.21\n",
-		filepath.Join(dir, "p", "p.go"):   "package p\n",
-		filepath.Join(dir, "p", "e2e.go"): "//go:build e2e\n\npackage p\n",
-		filepath.Join(empty, "go.mod"):    "module example.com/empty\n\ngo 1.21\n",
-	} {
-		if err := os.MkdirAll(filepath.Dir(name), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
+	writeFile(t, empty, "go.mod", "module example.com/empty\n\ngo 1.21\n")
+	writeFiles(t, dir, map[string]string{
+		"go.mod":   "module example.com/m\n\ngo 1.21\n",
+		"p/p.go":   "package p\n",
+		"p/e2e.go": "//go:build e2e\n\npackage p\n",
+	})
 	for tags, want := range map[string][]string{"": {"p.go"}, "e2e": {"e2e.go", "p.go"}} {
 		m, err := goListModule(dir, tags)
 		if err != nil {

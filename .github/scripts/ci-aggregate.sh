@@ -1,30 +1,35 @@
 #!/usr/bin/env bash
-# ci-aggregate.sh decides the result of the CI job, the one check the ruleset requires, from the
+# ci-aggregate.sh decides the result of the CI job, the check the ruleset requires, from the
 # results of the jobs it needs. The CI job in .github/workflows/ci.yml runs it with:
 #   NEEDS              toJSON(needs): the id and result of each job CI needs
 #   EXPECTED_JOBS      the number of jobs CI needs
 #   EVENT              github.event_name; in a run that release.yml calls, the caller's event
-#   INPUT_MODE         inputs.mode: empty, or pr, release, e2e, security or weekly
-#   SCHEDULE           github.event.schedule: the cron that started a scheduled run
-#   <MODE>_CRON        the crons of the workflow env, such as WEEKLY_CRON for mode weekly
-#   PULL_REQUEST_JOBS  the jobs that run on pull requests only (space separated)
-#   SCHEDULED_JOBS     the periodic jobs, as job:mode, each selected in its mode only
-#   E2E_JOBS           the end-to-end jobs, selected on a push, in mode e2e and in a release
+#   INPUT_MODE         inputs.mode: release in a run that release.yml calls, empty in any other
+#   HEAD_REPOSITORY    on a pull request, the repository of its branch; empty when it is deleted
+#   REPOSITORY         github.repository
+#   ACTOR              github.actor
+#   FIRST_STAGE_JOBS   the jobs that check formatting, linting and secrets (space separated),
+#                      which every other job waits for
+#   PULL_REQUEST_JOBS  the jobs that run on pull requests only
+#   E2E_JOBS           the live tests, the jobs that need the API key
 #   ADVISORY_JOBS      the jobs that may fail or be cancelled without failing CI
 #
-# The run's mode is INPUT_MODE when it is set. Otherwise it is the mode whose <MODE>_CRON is
-# SCHEDULE on a scheduled run, and the event, pull_request or push, on any other run. The modes
-# pull_request, push, pr and release select the pull request checks: every job in no list, or in
-# ADVISORY_JOBS only. A job in PULL_REQUEST_JOBS is selected in mode pull_request only, a job in
-# SCHEDULED_JOBS in its own mode only, and a job in E2E_JOBS in the modes push, e2e and release
+# The run's mode is release, pull_request, push, or manual for a run that a maintainer started.
+# Every mode selects every job, but a job in PULL_REQUEST_JOBS is selected in mode pull_request
 # only. A job the mode does not select may be skipped. Every other result than success fails CI,
-# except that a job in ADVISORY_JOBS may fail or be cancelled; that is printed as a warning.
+# except that a job in ADVISORY_JOBS may fail or be cancelled; that is printed as a warning. When
+# a job of the first stage does not succeed, GitHub skips the jobs that wait for it, and the error
+# names them apart from it.
+#
+# GitHub gives no secret to a pull request from a fork or to a run that Dependabot started, so the
+# workflow skips E2E_JOBS there. CI then fails in any case, and its error says why and what a
+# maintainer does, so that no pull request passes without the live tests.
 #
 # Exit codes: 0 when every needed job succeeded or was not selected; 1 when a job failed, was
 # cancelled, or was skipped in a run that selects it; 2 when the check did not run: the script
 # was given arguments, jq is not installed, NEEDS is not a JSON object of job results or does not
-# hold EXPECTED_JOBS of them, a list names a job CI does not need, or the mode, event or cron is
-# not one CI knows.
+# hold EXPECTED_JOBS of them, a list names a job CI does not need, REPOSITORY is not set on a pull
+# request, or the mode or event is not one CI knows.
 set -euo pipefail
 
 fail() {
@@ -44,41 +49,42 @@ expected=${EXPECTED_JOBS:-}
 [[ $expected =~ ^[1-9][0-9]*$ ]] || fail "EXPECTED_JOBS \"$expected\" is not a positive number"
 event=${EVENT:-}
 input_mode=${INPUT_MODE:-}
-schedule=${SCHEDULE:-}
+head_repository=${HEAD_REPOSITORY:-}
+repository=${REPOSITORY:-}
+actor=${ACTOR:-}
+first_stage_jobs=${FIRST_STAGE_JOBS:-}
 pull_request_jobs=${PULL_REQUEST_JOBS:-}
-scheduled_jobs=${SCHEDULED_JOBS:-}
 e2e_jobs=${E2E_JOBS:-}
 advisory_jobs=${ADVISORY_JOBS:-}
-gate_modes='pull_request push pr release'
-e2e_modes='push e2e release'
-periodic_modes='e2e security weekly'
-mode_re='^[a-z0-9_-]+$'
 
 if [[ -n $input_mode ]]; then
   # A mode that is not a plain word is not printed, so it cannot issue a workflow command.
-  [[ $input_mode =~ $mode_re ]] || fail "the mode input is not one of pr, release, e2e," \
-    "security and weekly"
-  contains "pr release $periodic_modes" "$input_mode" ||
-    fail "the mode \"$input_mode\" is not one of pr, release, e2e, security and weekly"
+  [[ $input_mode =~ ^[a-z0-9_-]+$ ]] ||
+    fail "the mode input is not release, the one mode that a call passes"
+  [[ $input_mode == release ]] ||
+    fail "the mode \"$input_mode\" is not release, the one mode that a call passes"
   mode=$input_mode
 else
   case $event in
   pull_request | push) mode=$event ;;
-  schedule)
-    mode=''
-    for var in $(compgen -v); do
-      [[ $var =~ ^([A-Z][A-Z0-9]*)_CRON$ ]] || continue
-      cron_mode=$(tr '[:upper:]' '[:lower:]' <<<"${BASH_REMATCH[1]}")
-      [[ ${!var} == "$schedule" ]] || continue
-      [[ -z $mode ]] || fail "two <MODE>_CRON variables are \"$schedule\""
-      contains "$periodic_modes" "$cron_mode" ||
-        fail "$var names the mode $cron_mode, which is not one of $periodic_modes"
-      mode=$cron_mode
-    done
-    [[ -n $mode ]] || fail "the cron \"$schedule\" is not the value of any <MODE>_CRON variable"
-    ;;
-  *) fail "CI does not run on the event \"$event\" without a mode" ;;
+  workflow_dispatch) mode=manual ;;
+  *) fail "CI does not run on the event \"$event\"" ;;
   esac
+fi
+
+# no_key is why the run gets no API key, with what a maintainer does; empty when it gets the key.
+no_key=''
+if [[ $mode == pull_request ]]; then
+  [[ -n $repository ]] ||
+    fail "REPOSITORY is not set, so whether the run gets the API key is not known"
+  if [[ $head_repository != "$repository" ]]; then
+    no_key="a pull request from a fork gets no API key. A maintainer cherry-picks its commits"
+    no_key+=" onto a branch of this repository and opens a pull request from it."
+  elif [[ $actor == 'dependabot[bot]' ]]; then
+    no_key="a run that Dependabot starts gets no API key. A maintainer reviews the update and"
+    no_key+=" pushes a commit to its branch, an empty one will do: the run of that push gets the"
+    no_key+=" key."
+  fi
 fi
 
 if ! results=$(jq -r 'if type == "object" then to_entries[] | "\(.key)\t\(.value.result)"
@@ -105,37 +111,28 @@ check_needed() {
     contains "$jobs" "$job" || fail "$1 names $job, which CI does not need"
   done
 }
+check_needed FIRST_STAGE_JOBS "$first_stage_jobs"
 check_needed PULL_REQUEST_JOBS "$pull_request_jobs"
 check_needed E2E_JOBS "$e2e_jobs"
 check_needed ADVISORY_JOBS "$advisory_jobs"
-for entry in $scheduled_jobs; do
-  if [[ $entry != *:* ]] || ! contains "$periodic_modes" "${entry#*:}"; then
-    fail "SCHEDULED_JOBS entry \"$entry\" is not job:<mode>, with a mode of $periodic_modes"
-  fi
-  check_needed SCHEDULED_JOBS "${entry%%:*}"
-done
 
 # selected <job> succeeds when the run's mode selects the job.
 selected() {
-  local entry
-  for entry in $scheduled_jobs; do
-    if [[ ${entry%%:*} == "$1" ]]; then
-      [[ ${entry#*:} == "$mode" ]]
-      return
-    fi
-  done
-  if contains "$pull_request_jobs" "$1"; then
-    [[ $mode == pull_request ]]
-    return
-  fi
-  if contains "$e2e_jobs" "$1"; then
-    contains "$e2e_modes" "$mode"
-    return
-  fi
-  contains "$gate_modes" "$mode"
+  [[ $mode == pull_request ]] || ! contains "$pull_request_jobs" "$1"
 }
 
+# stopped is true when a job of the first stage did not succeed, so that GitHub skipped the jobs
+# that wait for it.
+stopped=false
+while IFS=$'\t' read -r job result; do
+  if contains "$first_stage_jobs" "$job" && [[ $result != success ]]; then
+    stopped=true
+  fi
+done <<<"$results"
+
 problems=''
+waiting=''
+not_live=false
 notices=''
 warnings=''
 while IFS=$'\t' read -r job result; do
@@ -143,10 +140,14 @@ while IFS=$'\t' read -r job result; do
   case $result in
   success) ;;
   skipped)
-    if selected "$job"; then
-      problems+=", $job skipped, although mode $mode selects it"
-    else
+    if ! selected "$job"; then
       notices+="$job was not selected in mode $mode"$'\n'
+    elif [[ -n $no_key ]] && contains "$e2e_jobs" "$job"; then
+      not_live=true
+    elif $stopped && ! contains "$first_stage_jobs" "$job"; then
+      waiting+=", $job"
+    else
+      problems+=", $job skipped, although mode $mode selects it"
     fi
     ;;
   failure | cancelled)
@@ -172,8 +173,16 @@ done <<<"$notices"
 while IFS= read -r line; do
   [[ -z $line ]] || echo "::warning title=CI::$line"
 done <<<"$warnings"
+if [[ -n $waiting ]]; then
+  problems+="; jobs that did not run, as they wait for the first stage: ${waiting#, }"
+fi
 if [[ -n $problems ]]; then
   echo "::error title=CI::Jobs that did not succeed in mode $mode: ${problems#, }"
+fi
+if $not_live; then
+  echo "::error title=CI::The live tests did not run, as $no_key"
+fi
+if [[ -n $problems ]] || $not_live; then
   exit 1
 fi
 echo "ci-aggregate: every job that mode $mode selects succeeded"

@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -28,29 +27,16 @@ import (
 // removes write, each sent as the bare key of the action, as the API takes it. A role holds the
 // keys of the actions of its resource, and the checks read a permission given as
 // <resource>:<action> as the key of the action too, as the API may return either form. It deletes
-// both roles, waits until a get of each matches ErrNotFound, and deletes child again, which returns
-// nil.
+// child, as deleteTwice says.
 func resourceRoleLifecycle(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
-		schema := "/v2/schema/" + url.PathEscape(s.env.ProjectID) + "/" + url.PathEscape(s.env.ID)
-		register := func(what, path string) {
-			s.ledger.Register(what, s.api.Remover(schema+path),
-				s.api.Absence(schema+path, framework.AbsenceTimeout))
-		}
 		resource := s.cfg.prefix.Key("sdk-resource-roles")
-		register("resource "+resource, "/resources/"+url.PathEscape(resource))
 		c := s.client(t, s.env.APIKey())
 		ctx := s.ctx(t)
-		if _, err := c.Resources.Create(ctx, models.ResourceCreate{
-			Key: resource, Name: resource,
-			Actions: map[string]models.ActionBlockEditable{"read": {}, "write": {}, "share": {}},
-		}); err != nil {
-			t.Fatalf("setup: Create of the resource %s: %v", resource, err)
-		}
+		s.createResource(ctx, t, c, resource, "read", "write", "share")
 		base, child := s.cfg.prefix.Key("sdk-rrole-base"), s.cfg.prefix.Key("sdk-rrole-child")
 		for _, key := range []string{base, child} {
-			register("role "+key+" of "+resource,
-				"/resources/"+url.PathEscape(resource)+"/roles/"+url.PathEscape(key))
+			s.register("schema", "resources", resource, "roles", key)
 		}
 		created, err := c.ResourceRoles.Create(ctx, resource, models.ResourceRoleCreate{
 			Key: base, Name: base, Permissions: []string{"read"},
@@ -87,28 +73,12 @@ func resourceRoleLifecycle(s *suite) func(t *testing.T) {
 		}
 		resourceRoleRelatives(ctx, t, c, resource, base, child)
 		changeResourceRole(ctx, t, c, resource, base, child)
-		for _, key := range []string{child, base} {
-			if err := c.ResourceRoles.Delete(ctx, resource, key); err != nil {
-				t.Fatalf("Delete of the role %s of %s: %v", key, resource, err)
-			}
-		}
-		for _, key := range []string{child, base} {
-			gone := framework.Poll(ctx, framework.AbsenceTimeout, s.cfg.syncInterval,
-				func(ctx context.Context) (bool, error) {
-					_, err := c.ResourceRoles.Get(ctx, resource, key)
-					if errors.Is(err, permit.ErrNotFound) {
-						return true, nil
-					}
-					return false, err
-				})
-			if gone != nil {
-				t.Fatalf("Get of the deleted role %s of %s: %v", key, resource, gone)
-			}
-		}
-		if err := c.ResourceRoles.Delete(ctx, resource, child); err != nil {
-			t.Errorf("Delete of the role %s of %s that is gone returned %v, want nil", child,
-				resource, err)
-		}
+		s.deleteTwice(ctx, t, "the role "+child+" of "+resource,
+			func(ctx context.Context) error { return c.ResourceRoles.Delete(ctx, resource, child) },
+			func(ctx context.Context) error {
+				_, err := c.ResourceRoles.Get(ctx, resource, child)
+				return err
+			})
 	}
 }
 
@@ -128,27 +98,14 @@ func resourceRoleLifecycle(s *suite) func(t *testing.T) {
 func implicitGrantLifecycle(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		const relationKey = "parent"
-		resources := "/v2/schema/" + url.PathEscape(s.env.ProjectID) + "/" +
-			url.PathEscape(s.env.ID) + "/resources/"
-		register := func(what, path string) {
-			s.ledger.Register(what, s.api.Remover(resources+path),
-				s.api.Absence(resources+path, framework.AbsenceTimeout))
-		}
 		c := s.client(t, s.env.APIKey())
 		ctx := s.ctx(t)
 		doc, folder := s.cfg.prefix.Key("sdk-grants-doc"), s.cfg.prefix.Key("sdk-grants-folder")
 		ids := map[string]string{}
 		for _, key := range []string{folder, doc} {
-			register("resource "+key, url.PathEscape(key))
-			resource, err := c.Resources.Create(ctx, models.ResourceCreate{
-				Key: key, Name: key, Actions: map[string]models.ActionBlockEditable{"read": {}},
-			})
-			if err != nil {
-				t.Fatalf("setup: Create of the resource %s: %v", key, err)
-			}
-			ids[key] = resource.ID
+			ids[key] = s.createResource(ctx, t, c, key, "read").ID
 		}
-		register("relation "+relationKey+" of "+doc, url.PathEscape(doc)+"/relations/"+relationKey)
+		s.register("schema", "resources", doc, "relations", relationKey)
 		relation, err := c.ResourceRelations.Create(ctx, doc, models.RelationCreate{
 			Key: relationKey, Name: "Parent", SubjectResource: folder,
 		})
@@ -157,7 +114,7 @@ func implicitGrantLifecycle(s *suite) func(t *testing.T) {
 		}
 		owner, viewer := s.cfg.prefix.Key("sdk-grants-owner"), s.cfg.prefix.Key("sdk-grants-viewer")
 		for _, r := range [][2]string{{folder, owner}, {doc, viewer}} {
-			register("role "+r[1]+" of "+r[0], url.PathEscape(r[0])+"/roles/"+url.PathEscape(r[1]))
+			s.register("schema", "resources", r[0], "roles", r[1])
 			role, roleErr := c.ResourceRoles.Create(ctx, r[0], models.ResourceRoleCreate{
 				Key: r[1], Name: r[1], Permissions: []string{"read"},
 			})
@@ -252,16 +209,10 @@ func listResourceRoles(ctx context.Context, t *testing.T, c *permit.Client,
 		t.Errorf("List of the roles of %s returned %q, want %s and %s", resource, keys, base,
 			child)
 	}
-	var all []models.ResourceRoleRead
-	for role, err := range c.ResourceRoles.All(ctx, resource, &permit.ListOptions{PerPage: 1}) {
-		if err != nil {
-			t.Fatalf("All of the roles of %s: %v", resource, err)
-		}
-		all = append(all, role)
-	}
-	if keys := resourceRoleKeys(all); !slices.Equal(keys, []string{base, child}) {
-		t.Errorf("All of the roles of %s, one on a page, listed %q, want %s and %s", resource,
-			keys, base, child)
+	all, err := allOf(c.ResourceRoles.All(ctx, resource, &permit.ListOptions{PerPage: 1}))
+	if keys := resourceRoleKeys(all); err != nil || !slices.Equal(keys, []string{base, child}) {
+		t.Errorf("All of the roles of %s, one on a page, listed %q, %v; want %s and %s", resource,
+			keys, err, base, child)
 	}
 }
 
@@ -350,10 +301,5 @@ func actionsOf(resource string, permissions []string) []string {
 
 // resourceRoleKeys returns the keys of roles, sorted.
 func resourceRoleKeys(roles []models.ResourceRoleRead) []string {
-	keys := []string{}
-	for _, r := range roles {
-		keys = append(keys, r.Key)
-	}
-	slices.Sort(keys)
-	return keys
+	return sortedKeys(roles, func(r models.ResourceRoleRead) string { return r.Key })
 }

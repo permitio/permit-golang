@@ -5,7 +5,6 @@ package e2e
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -81,10 +80,9 @@ func (s *suite) registerUserInvite(email string) {
 // whose IDs each invite names. It creates both invites, gets the first by its ID, finds it in a
 // page of List of one invite, and both invites with All, one invite to a page; changes the last
 // name of the first with Update; approves the first with an attribute of the user, whose user it
-// registers with the ledger before, and checks the user of the reply; deletes the first invite,
-// waits until a get of it matches ErrNotFound, and deletes it again, which returns nil. Then it
-// checks a third invite without a key and names, as checkInviteWithoutKey says. The ledger
-// deletes the second and the third invite and the user.
+// registers with the ledger before, and checks the user of the reply; and deletes the first
+// invite, as deleteTwice says. Then it checks a third invite without a key and names, as
+// checkInviteWithoutKey says. The ledger deletes the second and the third invite and the user.
 func userInviteLifecycle(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		key := s.cfg.prefix.Key
@@ -139,7 +137,7 @@ func userInviteLifecycle(s *suite) func(t *testing.T) {
 			t.Errorf("Update of the invite %s returned %+v, %v; want it with the last name "+
 				"Hargreaves", first.ID, got, err)
 		}
-		s.registerUser(first.Key, func() string { return "" })
+		s.register("facts", "users", first.Key)
 		user, err := c.UserInvites.Approve(ctx, first.ID, models.ElementsUserInviteApprove{
 			Email: first.Email, Key: first.Key, Attributes: models.Attributes{"team": "sdk"},
 		})
@@ -150,7 +148,12 @@ func userInviteLifecycle(s *suite) func(t *testing.T) {
 			t.Errorf("Approve returned the user %+v, want %s with the attribute team sdk", user,
 				first.Key)
 		}
-		deleteUserInviteTwice(ctx, t, s, c, first.ID)
+		s.deleteTwice(ctx, t, "the invite "+first.ID,
+			func(ctx context.Context) error { return c.UserInvites.Delete(ctx, first.ID) },
+			func(ctx context.Context) error {
+				_, err := c.UserInvites.Get(ctx, first.ID)
+				return err
+			})
 		checkInviteWithoutKey(ctx, t, s, c, fields)
 	}
 }
@@ -227,39 +230,9 @@ func checkListedInvites(ctx context.Context, t *testing.T, c *permit.Client, ids
 		t.Errorf("List of one invite returned %+v, %v; want one of %q, of %d", page, err, ids,
 			len(ids))
 	}
-	var got []string
-	for invite, err := range c.UserInvites.All(ctx, opts) {
-		if err != nil {
-			t.Fatalf("All of the invites: %v", err)
-		}
-		got = append(got, invite.ID)
-	}
-	if !slices.Equal(slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(ids))) {
-		t.Errorf("All of the invites yielded %q, want %q", got, ids)
-	}
-}
-
-// deleteUserInviteTwice deletes the invite id with c, waits until a get of it matches
-// ErrNotFound, and deletes it again, which must return nil, as the invite is gone.
-func deleteUserInviteTwice(ctx context.Context, t *testing.T, s *suite, c *permit.Client,
-	id string,
-) {
-	t.Helper()
-	if err := c.UserInvites.Delete(ctx, id); err != nil {
-		t.Fatalf("Delete of the invite %s: %v", id, err)
-	}
-	gone := framework.Poll(ctx, framework.AbsenceTimeout, s.cfg.syncInterval,
-		func(ctx context.Context) (bool, error) {
-			_, err := c.UserInvites.Get(ctx, id)
-			if errors.Is(err, permit.ErrNotFound) {
-				return true, nil
-			}
-			return false, err
-		})
-	if gone != nil {
-		t.Fatalf("Get of the deleted invite %s: %v", id, gone)
-	}
-	if err := c.UserInvites.Delete(ctx, id); err != nil {
-		t.Errorf("Delete of the invite %s that is gone returned %v, want nil", id, err)
+	all, err := allOf(c.UserInvites.All(ctx, opts))
+	got := sortedKeys(all, func(i models.ElementsUserInviteRead) string { return i.ID })
+	if err != nil || !slices.Equal(got, slices.Sorted(slices.Values(ids))) {
+		t.Errorf("All of the invites yielded %q, %v; want %q", got, err, ids)
 	}
 }

@@ -1,114 +1,64 @@
 // Runs the last step of each job that posts to Slack, "Post that the run failed", from its
-// workflow (run-failed-step.ts), and checks that validatePayload takes what it posts as it is:
-// for a plain run, and for a branch and a detail that try to ping, link, format or run past
-// Slack's limits.
+// workflow (run-failed-step.ts). Its bash is the same in every job, which cicheck checks, so
+// each job's copy runs once, for its words and its webhook, and one copy runs through the
+// branches of the bash.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { fillExpressions, type PostingJob, runFailedStep } from "./run-failed-step.ts";
-import {
-  ended,
-  JOB_RESULTS,
-  parseWebhookUrl,
-  type SlackPayload,
-  TRUNCATED,
-  validatePayload,
-} from "./slack.ts";
-import { posted, recordingIo, RUNNER_ENV, WEBHOOK } from "./slack-testing.ts";
+import { ended, JOB_RESULTS, parseWebhookUrl, TRUNCATED, validatePayload } from "./slack.ts";
+import { blockTexts, RUNNER_ENV, runMain, type StepRun, WEBHOOK } from "./slack-testing.ts";
 
-// Each job that posts to Slack, the secret of its webhook, and how its step ended in words.
+const RND = "PERMITIO_RND_SLACK_WEBHOOK_URL";
+const SECURITY = "PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL";
+const REPOSITORY = RUNNER_ENV.GITHUB_REPOSITORY;
+
+// Each job that posts to Slack: the secret of its webhook, what its run was of, and the job
+// whose result it gives, with the variable that stands for that result.
 const POSTING_JOBS = [
-  {
-    posting: { file: "ci.yml", job: "notify-gate-failure" },
-    secret: "PERMITIO_RND_SLACK_WEBHOOK_URL",
-    resultOf: "The CI job",
-    result: "CI_RESULT",
-  },
-  {
-    posting: { file: "ci.yml", job: "mutation-weekly-notify" },
-    secret: "PERMITIO_RND_SLACK_WEBHOOK_URL",
-    resultOf: "The mutation (weekly) job",
-    result: "MUTATION_RESULT",
-  },
-  {
-    posting: { file: "ci.yml", job: "spec-drift-notify" },
-    secret: "PERMITIO_RND_SLACK_WEBHOOK_URL",
-    resultOf: "The spec-drift job",
-    result: "SPEC_DRIFT_RESULT",
-  },
-  {
-    posting: { file: "ci.yml", job: "bench-notify" },
-    secret: "PERMITIO_RND_SLACK_WEBHOOK_URL",
-    resultOf: "The bench job",
-    result: "BENCH_RESULT",
-  },
-  {
-    posting: { file: "ci.yml", job: "security-notify" },
-    secret: "PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL",
-    resultOf: "The security-scan job",
-    result: "SCAN_RESULT",
-  },
-  {
-    posting: { file: "release.yml", job: "notify" },
-    secret: "PERMITIO_RND_SLACK_WEBHOOK_URL",
-    resultOf: "The publish job",
-    result: "PUBLISH_RESULT",
-  },
-  {
-    posting: { file: "tag-watchdog.yml", job: "notify" },
-    secret: "PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL",
-    resultOf: "The watchdog job",
-    result: "WATCHDOG_RESULT",
-  },
-  {
-    posting: { file: "gitleaks-history.yml", job: "notify" },
-    secret: "PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL",
-    resultOf: "The history job",
-    result: "HISTORY_RESULT",
-  },
-  {
-    posting: { file: "scratch-env-sweep.yml", job: "notify" },
-    secret: "PERMITIO_RND_SLACK_WEBHOOK_URL",
-    resultOf: "The sweep job",
-    result: "SWEEP_RESULT",
-  },
+  ["ci.yml", "notify-gate-failure", RND, REPOSITORY, "The CI job", "CI_RESULT"],
+  [
+    "scheduled.yml",
+    "mutation-weekly-notify",
+    RND,
+    REPOSITORY,
+    "The mutation (weekly) job",
+    "MUTATION_RESULT",
+  ],
+  [
+    "scheduled.yml",
+    "spec-drift-notify",
+    RND,
+    REPOSITORY,
+    "The spec-drift job",
+    "SPEC_DRIFT_RESULT",
+  ],
+  [
+    "scheduled.yml",
+    "security-notify",
+    SECURITY,
+    REPOSITORY,
+    "The security-scan job",
+    "SCAN_RESULT",
+  ],
+  ["release.yml", "notify", RND, "v2.1.0", "The publish job", "PUBLISH_RESULT"],
+  ["tag-watchdog.yml", "notify", SECURITY, REPOSITORY, "The watchdog job", "WATCHDOG_RESULT"],
+  ["gitleaks-history.yml", "notify", SECURITY, REPOSITORY, "The history job", "HISTORY_RESULT"],
+  ["scratch-env-sweep.yml", "notify", RND, REPOSITORY, "The sweep job", "SWEEP_RESULT"],
 ] as const;
 
-const BASE_ENV = {
-  ...RUNNER_ENV,
-  GITHUB_EVENT_NAME: "push",
-  CI_RESULT: "failure",
-  SCAN_RESULT: "failure",
-};
+const CI_JOB: PostingJob = { file: "ci.yml", job: "notify-gate-failure" };
 
-const RUN_LINK = "<https://github.com/permitio/permit-golang/actions/runs/42|View the run>";
-
-// Text that tries to ping, link and format itself, with control and format characters.
-const SPECIAL =
-  "<!channel> @here & *bold* _it_ ~s~ `code` |pipe| <https://evil.example|click> " +
-  "\u202Ertl\u200B \u{1F680}\nnext line\ttab\u0007";
-
-// Branch names that try what SPECIAL does, or run past Slack's 3000 characters once
-// escaped: every `&` becomes five, and an emoji counts as two.
-const HOSTILE = [
-  { name: "special characters", value: SPECIAL },
-  { name: "special characters, long", value: `${SPECIAL} `.repeat(80) },
-  { name: "ampersands", value: "&".repeat(3000) },
-  { name: "emoji", value: "\u{1F680}".repeat(3000) },
-  { name: "angle brackets after text", value: `release-${"<".repeat(3000)}` },
-];
-
-// Secrets that are not a Slack incoming webhook. The bash of the step and slack.ts's
-// parseWebhookUrl refuse each one, as they apply one rule.
+// Secrets that are not a Slack incoming webhook, so the message must not go there.
 const NOT_SLACK_WEBHOOKS = [
   "https://evil.example/services/T000/B000/planted",
+  "https://evil.example/https://hooks.slack.com/services/T000/B000/planted",
   "http://hooks.slack.com/services/T000/B000/planted",
   "https://hooks.slack.com:8443/services/T000/B000/planted",
-  "https://hooks.slack.com:443/services/T000/B000/planted",
   "https://user:pass@hooks.slack.com/services/T000/B000/planted",
   "https://hooks.slack.com.evil.example/services/T000/B000/planted",
   "https://HOOKS.SLACK.COM/services/T000/B000/planted",
-  "https://hooks.slack.com/api/T000",
+  "https://hooks.slack.com/workflows/T000/planted",
   "https://hooks.slack.com/services/",
   "https://hooks.slack.com/services/T000/B000/x evil.example",
   "https://hooks.slack.com/services/T000/B000/planted?evil=1",
@@ -116,214 +66,147 @@ const NOT_SLACK_WEBHOOKS = [
   "https://hooks.slack.com/services/T000/B000/%65vil",
 ];
 
-async function runStep(
-  posting: PostingJob,
-  env: Readonly<Record<string, string>>,
-): Promise<{ status: number; payloads: SlackPayload[]; urls: string[]; lines: string[] }> {
-  const { io, recorded } = recordingIo({ ...BASE_ENV, ...env });
-  const status = await runFailedStep(posting)(io);
-  return {
-    status,
-    payloads: posted(recorded),
-    urls: recorded.calls.map((call) => call.url),
-    lines: recorded.lines,
-  };
-}
+/** Runs the last step of ci.yml's notify-gate-failure with its webhook set, and `env`. */
+const ciStep = (env: Readonly<Record<string, string>> = {}) =>
+  runMain(runFailedStep(CI_JOB), {
+    ...RUNNER_ENV,
+    GITHUB_EVENT_NAME: "push",
+    [RND]: WEBHOOK,
+    ...env,
+  });
 
-function sectionText(payload: SlackPayload): string {
-  const section = payload.blocks[1];
-  assert.ok(section?.type === "section" && "text" in section, "no section text");
-  return section.text.text;
+/** The text that says which run failed, of the one message the step posted, uncut and valid. */
+function detail(run: StepRun): string {
+  assert.equal(run.status, 0, run.lines.join("\n"));
+  const [payload] = run.payloads;
+  assert.ok(payload !== undefined);
+  // validatePayload throws on a ping, a link or an unescaped `&`, `<` or `>`, and cuts a text
+  // over Slack's limit, which would show TRUNCATED.
+  assert.deepEqual(validatePayload(payload), payload);
+  assert.ok(!JSON.stringify(payload).includes(TRUNCATED), "a text is over Slack's limit");
+  return blockTexts(payload)[1] ?? "";
 }
 
 describe("the post that the run failed", () => {
-  for (const { posting, secret } of POSTING_JOBS) {
-    const name = `${posting.file} ${posting.job}`;
-
-    it(`${name}: posts valid Block Kit, as written, to the job's webhook`, async () => {
-      const { status, payloads, urls, lines } = await runStep(posting, { [secret]: WEBHOOK });
-
-      assert.equal(status, 0, lines.join("\n"));
-      assert.deepEqual(lines, ["Posted that the run failed to Slack."]);
-      assert.deepEqual(urls, [WEBHOOK]);
-      const [payload] = payloads;
-      assert.ok(payload !== undefined);
-      assert.deepEqual(validatePayload(payload), payload);
-      assert.equal(payload.blocks[0]?.type, "header");
-      assert.match(payload.text, /^:(rotating_light|x): .+ failed$/);
-      assert.ok(sectionText(payload).includes(BASE_ENV.GITHUB_REF_NAME), sectionText(payload));
-      const detail = payload.blocks[1];
-      assert.ok(detail?.type === "section" && "text" in detail);
-      assert.equal(detail.text.verbatim, true);
-      assert.deepEqual(payload.blocks[2], {
-        type: "context",
-        elements: [{ type: "mrkdwn", verbatim: true, text: RUN_LINK }],
+  for (const [file, job, secret, of, resultOf, result] of POSTING_JOBS) {
+    it(`${file} ${job}: names the run and its result, and links it, to its webhook`, async () => {
+      const run = await runMain(runFailedStep({ file, job }), {
+        ...RUNNER_ENV,
+        [secret]: WEBHOOK,
+        TAG: "v2.1.0",
+        [result]: "failure",
       });
-    });
 
-    for (const { name: what, value } of HOSTILE) {
-      it(`${name}: keeps a branch of ${what} inert and within Slack's limits`, async () => {
-        const env = { [secret]: WEBHOOK, GITHUB_REF_NAME: value };
-        const { status, payloads, lines } = await runStep(posting, env);
-
-        assert.equal(status, 0, lines.join("\n"));
-        const [payload] = payloads;
-        assert.ok(payload !== undefined);
-        // validatePayload throws on a ping, a link or an unescaped `&`, `<` or `>`, and
-        // cuts a text over Slack's limit, which would show TRUNCATED.
-        assert.deepEqual(validatePayload(payload), payload);
-        assert.ok(!JSON.stringify(payload).includes(TRUNCATED));
-        assert.doesNotMatch(sectionText(payload), /[\p{Cc}\u202E]|[^@]\u200B/u);
-      });
-    }
-
-    it(`${name}: fails without its webhook upstream, and posts nothing`, async () => {
-      const { status, payloads, lines } = await runStep(posting, {});
-
-      assert.equal(status, 1);
-      assert.deepEqual(payloads, []);
-      assert.deepEqual(lines, [
-        `::error title=Slack not configured::${secret} is not set, so Slack was not told ` +
-          "that this run failed.",
+      assert.ok(
+        detail(run).endsWith(` of ${of} (master) could not post its result. ${resultOf} failed.`),
+        detail(run),
+      );
+      const [payload] = run.payloads;
+      assert.match(payload?.text ?? "", /^:(rotating_light|x): .+ failed$/);
+      assert.deepEqual(blockTexts(payload!).toSpliced(1, 1), [
+        payload?.text,
+        "<https://github.com/permitio/permit-golang/actions/runs/42|View the run>",
       ]);
+      assert.deepEqual(run.urls, [WEBHOOK]);
+      assert.deepEqual(run.lines, ["Posted that the run failed to Slack."]);
     });
   }
 
-  for (const { posting, secret } of POSTING_JOBS) {
-    const name = `${posting.file} ${posting.job}`;
-
-    for (const [where, env] of [
-      ["on a fork", { GITHUB_REPOSITORY: "someone/permit-golang" }],
-      ["on a pull request", { GITHUB_EVENT_NAME: "pull_request" }],
-    ] as const) {
-      it(`${name}: skips the post with a notice without its webhook ${where}`, async () => {
-        const { status, payloads, lines } = await runStep(posting, env);
-
-        assert.equal(status, 0, lines.join("\n"));
-        assert.deepEqual(payloads, []);
-        assert.match(lines[0] ?? "", /^::notice title=Slack not configured::/);
-      });
+  it("says how the job ended, as ended() in slack.ts does, or that it has no result", async () => {
+    for (const result of JOB_RESULTS) {
+      const text = detail(await ciStep({ CI_RESULT: result }));
+      assert.ok(text.endsWith(` The CI job ${ended(result)}.`), text);
     }
+    assert.match(detail(await ciStep()), / The CI job has no result\.$/);
+  });
 
-    it(`${name}: trims the webhook`, async () => {
-      const { status, urls } = await runStep(posting, { [secret]: `  ${WEBHOOK}\n` });
+  it("keeps a branch that tries to ping, link or format itself inert, on one line", async () => {
+    const branch =
+      "<!channel> @here & *bold* _it_ ~s~ `code` <https://evil.example|click> " +
+      "‮rtl​ \u{1F680}\nnext line\ttab\u0007";
 
-      assert.equal(status, 0);
-      assert.deepEqual(urls, [WEBHOOK]);
-    });
-
-    for (const webhook of NOT_SLACK_WEBHOOKS) {
-      it(`${name}: refuses ${webhook}, which is not a Slack webhook`, async () => {
-        const { status, payloads, lines } = await runStep(posting, { [secret]: webhook });
-
-        assert.equal(status, 1);
-        assert.deepEqual(payloads, []);
-        assert.match(lines[0] ?? "", /^::error title=Slack post failed::/);
-        assert.ok(!lines.join("\n").includes("evil"), lines.join("\n"));
-      });
-    }
-
-    it(`${name}: fails, without printing the webhook, when curl does`, async () => {
-      const { status, lines } = await runStep(posting, { [secret]: WEBHOOK, CURL_EXIT: "22" });
-
-      assert.equal(status, 1);
-      assert.match(lines.join("\n"), /::error title=Slack post failed::Slack did not take/);
-      assert.ok(!lines.join("\n").includes(WEBHOOK), lines.join("\n"));
-    });
-  }
-
-  it("release.yml notify: names the tag, and whether publish passed", async () => {
-    const posting = { file: "release.yml", job: "notify" };
-    const env = {
-      PERMITIO_RND_SLACK_WEBHOOK_URL: WEBHOOK,
-      TAG: "v2.1.0",
-      PUBLISH_RESULT: "success",
-    };
-    const { status, payloads, lines } = await runStep(posting, env);
-
-    assert.equal(status, 0, lines.join("\n"));
-    assert.ok(payloads[0] !== undefined);
     assert.equal(
-      sectionText(payloads[0]),
-      "The release run of v2.1.0 (master) could not post its result. The publish job passed.",
+      detail(await ciStep({ GITHUB_REF_NAME: branch })),
+      "The CI run of permitio/permit-golang (&lt;!channel&gt; @​here &amp; " +
+        "∗bold∗ ＿it＿ ～s～ ’code’ " +
+        "&lt;https://evil.example|click&gt; rtl \u{1F680} next line tab) could not post its " +
+        "result. The CI job has no result.",
     );
   });
 
-  it("release.yml notify: keeps a tag that tries to ping, link or format inert", async () => {
-    const posting = { file: "release.yml", job: "notify" };
-    const env = { PERMITIO_RND_SLACK_WEBHOOK_URL: WEBHOOK, TAG: SPECIAL };
-    const { status, payloads, lines } = await runStep(posting, env);
-
-    assert.equal(status, 0, lines.join("\n"));
-    const [payload] = payloads;
-    assert.ok(payload !== undefined);
-    assert.deepEqual(validatePayload(payload), payload);
-    assert.match(sectionText(payload), /^The release run of &lt;!channel&gt; @​here &amp; /);
-    assert.doesNotMatch(sectionText(payload), /[\p{Cc}\u202E]/u);
-  });
-
-  it("takes the webhook that slack.ts takes, and refuses those it refuses", () => {
-    assert.equal(parseWebhookUrl(WEBHOOK)?.href, WEBHOOK);
-    for (const webhook of NOT_SLACK_WEBHOOKS) {
-      assert.equal(parseWebhookUrl(webhook), null, webhook);
+  it("cuts a long branch within Slack's limits, wherever an entity is at the cut", async () => {
+    for (const branch of [
+      "\u{1F680}".repeat(3000),
+      // Each `&` becomes the five characters of `&amp;`, so one of these cuts at each of them.
+      ...[0, 1, 2, 3, 4].map((before) => "x".repeat(before) + "&".repeat(3000)),
+    ]) {
+      const text = detail(await ciStep({ GITHUB_REF_NAME: branch }));
+      assert.match(text, /(?:\u{1F680}|&amp;)…$/u);
+      assert.ok([...text].length > 1390, `${[...text].length} characters`);
     }
   });
 
-  it("throws when Slack refuses the post, which the stand-in curl cannot show", async () => {
-    const { io } = recordingIo({ ...BASE_ENV, PERMITIO_RND_SLACK_WEBHOOK_URL: WEBHOOK }, [
-      new Response("invalid_blocks", { status: 400 }),
-    ]);
+  for (const [what, env, status, level] of [
+    ["fails upstream", {}, 1, "error"],
+    ["logs a notice on a fork", { GITHUB_REPOSITORY: "someone/permit-golang" }, 0, "notice"],
+    ["logs a notice on a pull request", { GITHUB_EVENT_NAME: "pull_request" }, 0, "notice"],
+  ] as const) {
+    it(`${what} without its webhook, and posts nothing`, async () => {
+      assert.deepEqual(await ciStep({ [RND]: "", ...env }), {
+        status,
+        lines: [
+          `::${level} title=Slack not configured::${RND} is not set, so Slack was not told ` +
+            "that this run failed.",
+        ],
+        payloads: [],
+        urls: [],
+      });
+    });
+  }
 
-    await assert.rejects(runFailedStep(POSTING_JOBS[0].posting)(io), /Slack answered 400/);
+  it("trims the webhook", async () => {
+    assert.deepEqual((await ciStep({ [RND]: `  ${WEBHOOK}\n` })).urls, [WEBHOOK]);
+  });
+
+  for (const webhook of NOT_SLACK_WEBHOOKS) {
+    it(`refuses ${webhook}, as slack.ts does, without printing it`, async () => {
+      assert.deepEqual(await ciStep({ [RND]: webhook }), {
+        status: 1,
+        lines: [
+          `::error title=Slack post failed::${RND} is not an https://hooks.slack.com/services/ ` +
+            "URL.",
+        ],
+        payloads: [],
+        urls: [],
+      });
+      assert.equal(parseWebhookUrl(webhook), null);
+    });
+  }
+
+  it("fails, without printing the webhook, when curl does", async () => {
+    const run = await ciStep({ CURL_EXIT: "22" });
+    const printed = run.lines.join("\n");
+
+    assert.equal(run.status, 1);
+    assert.match(printed, /::error title=Slack post failed::Slack did not take/);
+    assert.ok(!printed.includes(WEBHOOK), printed);
+  });
+});
+
+describe("run-failed-step.ts", () => {
+  it("throws when Slack refuses the post, which the stand-in curl cannot show", async () => {
+    const answers = [new Response("invalid_blocks", { status: 400 })];
+
+    await assert.rejects(
+      runMain(runFailedStep(CI_JOB), { ...RUNNER_ENV, [RND]: WEBHOOK }, { answers }),
+      /Slack answered 400/,
+    );
   });
 
   it("throws for a job with no such step", async () => {
-    const { io } = recordingIo(BASE_ENV);
-
     await assert.rejects(
-      runFailedStep({ file: "ci.yml", job: "ci" })(io),
+      runMain(runFailedStep({ file: "ci.yml", job: "ci" }), RUNNER_ENV),
       /ci\.yml has no step named "Post that the run failed" in job ci/,
-    );
-  });
-});
-
-describe("how the post that the run failed says how a job or step ended", () => {
-  for (const { posting, secret, resultOf, result: variable } of POSTING_JOBS) {
-    const name = `${posting.file} ${posting.job}`;
-
-    for (const result of JOB_RESULTS) {
-      it(`${name}: says ${result} as ${ended(result)}, as the Slack scripts do`, async () => {
-        const { payloads } = await runStep(posting, { [secret]: WEBHOOK, [variable]: result });
-
-        const [payload] = payloads;
-        assert.ok(payload !== undefined);
-        assert.ok(
-          sectionText(payload).endsWith(`could not post its result. ${resultOf} ${ended(result)}.`),
-          sectionText(payload),
-        );
-      });
-    }
-
-    it(`${name}: says there is no result when GitHub gives none`, async () => {
-      const { payloads } = await runStep(posting, { [secret]: WEBHOOK, [variable]: "" });
-
-      assert.ok(payloads[0] !== undefined);
-      assert.ok(sectionText(payloads[0]).endsWith(`${resultOf} has no result.`));
-    });
-  }
-});
-
-describe("fillExpressions", () => {
-  it("fills in each expression it knows from its variable, and an unset one as empty", () => {
-    const env = { GITHUB_REF_NAME: "master", CI_RESULT: "failure" };
-
-    assert.equal(
-      fillExpressions(
-        "${{ github.ref_name }}, ${{needs.ci.result}}, ${{ github.repository }}.",
-        env,
-        "x.yml",
-      ),
-      "master, failure, .",
     );
   });
 

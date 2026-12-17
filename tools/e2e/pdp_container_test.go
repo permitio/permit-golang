@@ -6,15 +6,12 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"testing"
 
 	permit "github.com/permitio/permit-golang/v2"
 	"github.com/permitio/permit-golang/v2/models"
-	"github.com/permitio/permit-golang/v2/tools/e2e/framework"
-	"github.com/permitio/permit-golang/v2/tools/e2e/framework/seed"
 )
 
 // containerOnlyMethods are the public methods of the routes that only the PDP container serves,
@@ -59,44 +56,38 @@ func tenantKey(tenant permit.TenantDetails) string {
 // too.
 func tenantsAndLocalRoleAssignments(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
-		const user, role = "auditor", "sheet-auditor"
-		s.seed(t, world{
-			resources: []seed.Resource{{Key: "sheet", Actions: []string{"read"}}},
-			roles:     []seed.Role{{Key: role, Permissions: []string{"sheet:read"}}},
-			tenants:   []string{"audit-1", "audit-2", "audit-3"},
-			users:     []string{user},
-			assignments: []seed.RoleAssignment{
-				{User: user, Role: role, Tenant: "audit-1"},
-				{User: user, Role: role, Tenant: "audit-2"},
-			},
-		})
+		s.seedReports(t)
 		log := &requestLog{}
 		c := s.client(t, s.env.APIKey(), permit.WithHTTPClient(&http.Client{Transport: log}))
-		who := permit.User{Key: user}
-		tenants := []string{"audit-1", "audit-2"}
+		who := permit.User{Key: reportMember}
+		tenants := []string{tenantA, tenantB}
 
 		await(t, s, "the tenants of AllTenantsCheck", tenants,
 			func(ctx context.Context) ([]string, error) {
-				allowed, err := c.AllTenantsCheck(ctx, who, "read", permit.Resource{Type: "sheet"})
+				allowed, err := c.AllTenantsCheck(ctx, who, "read",
+					permit.Resource{Type: "report"})
 				return sortedKeys(allowed, tenantKey), err
 			})
 
 		ctx := s.ctx(t)
-		inAudit3 := permit.Resource{Type: "sheet", Tenant: "audit-3"}
-		allowed, err := c.AllTenantsCheck(ctx, who, "read", inAudit3)
+		inC := permit.Resource{Type: "report", Tenant: tenantC}
+		allowed, err := c.AllTenantsCheck(ctx, who, "read", inC)
 		if got := sortedKeys(allowed, tenantKey); err != nil || !slices.Equal(got, tenants) {
-			t.Errorf("AllTenantsCheck of a sheet in audit-3, where the user has no role = %v, %v; "+
-				"want %v, as the tenant of the resource changes no result", got, err, tenants)
+			t.Errorf("AllTenantsCheck of a report in %s, where the user has no role = %v, %v; "+
+				"want %v, as the tenant of the resource changes no result", tenantC, got, err,
+				tenants)
 		}
-		want := []localAssignment{{user, role, "audit-1"}, {user, role, "audit-2"}}
+		want := []localAssignment{
+			{reportMember, "report-reader", tenantA}, {reportMember, "report-writer", tenantB},
+		}
 		var page *permit.Page[permit.LocalRoleAssignment]
 		await(t, s, "the role assignments of LocalRoleAssignments", want,
 			func(ctx context.Context) ([]localAssignment, error) {
-				var err error
-				page, err = c.LocalRoleAssignments(ctx,
-					&permit.LocalRoleAssignmentsOptions{User: user})
-				if err != nil {
-					return nil, err
+				var listErr error
+				page, listErr = c.LocalRoleAssignments(ctx,
+					&permit.LocalRoleAssignmentsOptions{User: reportMember})
+				if listErr != nil {
+					return nil, listErr
 				}
 				return localAssignments(page.Data), nil
 			})
@@ -106,20 +97,14 @@ func tenantsAndLocalRoleAssignments(s *suite) func(t *testing.T) {
 			t.Errorf("LocalRoleAssignments without a PerPage returned the PerPage %d and sent %v, "+
 				"want per_page=100", page.PerPage, listed)
 		}
-		var all []permit.LocalRoleAssignment
 		opts := &permit.LocalRoleAssignmentsOptions{
-			ListOptions: permit.ListOptions{PerPage: 1}, User: user,
+			ListOptions: permit.ListOptions{PerPage: 1}, User: reportMember,
 		}
 		before := len(log.to("/local/role_assignments"))
-		for a, err := range c.LocalRoleAssignmentsAll(ctx, opts) {
-			if err != nil {
-				t.Fatalf("LocalRoleAssignmentsAll of the user, one on a page: %v", err)
-			}
-			all = append(all, a)
-		}
-		if got := localAssignments(all); !slices.Equal(got, want) {
-			t.Errorf("LocalRoleAssignmentsAll of the user, one on a page, = %+v; want %+v", got,
-				want)
+		all, err := allOf(c.LocalRoleAssignmentsAll(ctx, opts))
+		if got := localAssignments(all); err != nil || !slices.Equal(got, want) {
+			t.Errorf("LocalRoleAssignmentsAll of the user, one on a page, = %+v, %v; want %+v", got,
+				err, want)
 		}
 		var pages []string
 		for _, r := range log.to("/local/role_assignments")[before:] {
@@ -135,50 +120,37 @@ func tenantsAndLocalRoleAssignments(s *suite) func(t *testing.T) {
 // urlCheck checks Client.CheckURL against the PDP container, with the mapping rule of a proxy
 // config of its own, whose key starts with the run's prefix, and which it registers with the
 // ledger before it creates it: the rule maps GET of a URL of the config to the action read of
-// the resource url-sheet. A user whose role in a tenant grants url-sheet:read may send the
-// request in that tenant, once the PDP has the rule, and a user without a role may not; nor may
-// the first user send another method to the URL, which no rule maps.
+// the resource report. A user whose role in a tenant grants report:read may send the request in
+// that tenant, once the PDP has the rule, and a user without a role in it may not; nor may the
+// first user send another method to the URL, which no rule maps.
 func urlCheck(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
-		const reader, outsider, role, tenant = "url-reader", "url-outsider", "url-sheet-reader",
-			"url-1"
-		s.seed(t, world{
-			resources: []seed.Resource{{Key: "url-sheet", Actions: []string{"read"}}},
-			roles:     []seed.Role{{Key: role, Permissions: []string{"url-sheet:read"}}},
-			tenants:   []string{tenant},
-			users:     []string{reader, outsider},
-			assignments: []seed.RoleAssignment{
-				{User: reader, Role: role, Tenant: tenant},
-			},
-		})
+		s.seedReports(t)
 		key := s.cfg.prefix.Key("sdk-url-proxy")
-		self := "/v2/facts/" + url.PathEscape(s.env.ProjectID) + "/" + url.PathEscape(s.env.ID) +
-			"/proxy_configs/" + url.PathEscape(key)
-		s.ledger.Register("proxy config "+key, s.api.Remover(self),
-			s.api.Absence(self, framework.AbsenceTimeout))
+		s.register("facts", "proxy_configs", key)
 		token := s.cfg.prefix.Key("proxy-url-token")
 		s.secrets = append(s.secrets, token)
 		c := s.client(t, s.env.APIKey())
-		target := "https://app.example.com/" + key + "/sheets"
+		target := "https://app.example.com/" + key + "/reports"
 		if _, err := c.ProxyConfigs.Create(s.ctx(t), models.ProxyConfigCreate{
 			Key: key, Name: key, AuthMechanism: models.AuthMechanismBearer,
 			Secret: models.ProxySecret{Bearer: new(models.NewSecret(token))},
 			MappingRules: []models.MappingRule{{
-				URL: target, HTTPMethod: models.MethodsGet, Resource: "url-sheet",
+				URL: target, HTTPMethod: models.MethodsGet, Resource: "report",
 				Action: "read",
 			}},
 		}); err != nil {
 			t.Fatalf("setup: Create of the proxy config %s: %v", key, err)
 		}
-		await(t, s, "CheckURL of "+reader, true, func(ctx context.Context) (bool, error) {
-			return c.CheckURL(ctx, permit.User{Key: reader}, http.MethodGet, target, tenant)
+		await(t, s, "CheckURL of "+reportMember, true, func(ctx context.Context) (bool, error) {
+			return c.CheckURL(ctx, permit.User{Key: reportMember}, http.MethodGet, target, tenantA)
 		})
 		ctx := s.ctx(t)
 		for _, check := range []struct{ user, method string }{
-			{outsider, http.MethodGet}, {reader, http.MethodDelete},
+			{reportVisitor, http.MethodGet}, {reportMember, http.MethodDelete},
 		} {
 			allowed, err := c.CheckURL(ctx, permit.User{Key: check.user}, check.method, target,
-				tenant)
+				tenantA)
 			if err != nil || allowed {
 				t.Errorf("CheckURL of %s for %s %s = %t, %v; want a denial", check.user,
 					check.method, target, allowed, err)

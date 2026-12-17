@@ -40,9 +40,9 @@
 // key's scope, GET /v2/api-key/scope, which must name a project and no environment.
 // PERMIT_E2E_API_URL is the URL of the Permit API: https, or http to a loopback address. The key
 // is sent only in the Authorization header, scratchenvs follows no redirect, and it never prints
-// the key. Its output runs with workflow commands stopped by a ::stop-commands:: line; only its
-// own annotations, whose text holds fixed words, checked values, statuses and the errors of
-// requests that got no reply, are printed with them on.
+// the key or writes it to a file. Its output runs with workflow commands stopped by a
+// ::stop-commands:: line; only its own annotations, whose text holds fixed words, checked values,
+// statuses and the errors of requests that got no reply, are printed with them on.
 //
 // Exit codes:
 //
@@ -191,26 +191,15 @@ func newFlags(name string, out *printer) *flag.FlagSet {
 	return flags
 }
 
-// appendFile appends text to the file at path, which the runner gives as GITHUB_STEP_SUMMARY or
-// GITHUB_OUTPUT.
-func appendFile(path, text string) error {
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = f.WriteString(text)
-	return errors.Join(err, f.Close())
-}
-
 // printer prints the output of scratchenvs with workflow commands stopped, and resumes them only
-// to print an annotation.
+// to print an annotation. It writes the summary and the outputs too.
 type printer struct {
 	w io.Writer
 	// token returns a new random token for a ::stop-commands:: line.
 	token func() string
 	// stopped is the token that stopped workflow commands, or "" while they run.
 	stopped string
-	// redact hides the project's API key in everything printed.
+	// redact hides the project's API key in everything printed or written to a file.
 	redact *strings.Replacer
 }
 
@@ -241,6 +230,17 @@ func (p *printer) annotate(level, title, message string) {
 		p.redact.Replace(message))
 	fmt.Fprintf(p.w, "::%s title=%s::%s\n", level, title, escaped)
 	p.stop()
+}
+
+// appendFile appends text to the file at path, which the runner gives as GITHUB_STEP_SUMMARY or
+// GITHUB_OUTPUT.
+func (p *printer) appendFile(path, text string) error {
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(p.redact.Replace(text))
+	return errors.Join(err, f.Close())
 }
 
 // didNotRun prints why scratchenvs did not run as an error annotation, and returns exitDidNotRun.

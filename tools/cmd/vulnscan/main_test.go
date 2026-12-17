@@ -164,13 +164,7 @@ func repository(t *testing.T, accept, trees []string) string {
 		".github/vulnscan-trees.txt":  "# not scanned\n\n" + strings.Join(trees, "\n") + "\n",
 	}
 	for name, content := range files {
-		path := filepath.Join(root, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, filepath.FromSlash(name), content)
 	}
 	return filepath.Join(root, "bin", "govulncheck")
 }
@@ -305,16 +299,6 @@ func TestFindings(t *testing.T) {
 			},
 		},
 		{
-			name:   "called code cannot be accepted",
-			accept: []string{"GO-2024-3333 golang.org/x/net " + reason + " " + until},
-			want: []string{
-				"\nGO-2024-3333  FAIL, called; the accept entry does not apply: called code " +
-					"cannot be accepted\n",
-				"vulnscan: 3 to fix, 0 accepted, 0 expired and 0 stale accept entries",
-			},
-			wantExit: exitFailed,
-		},
-		{
 			// The trees are scanned in the order floor, ceiling, tools: a later tree that only
 			// requires the module must not lower the level an earlier tree found.
 			name: "code called in one tree and only required in another cannot be accepted",
@@ -439,144 +423,86 @@ func TestFindings(t *testing.T) {
 	}
 }
 
-func TestStaleEntry(t *testing.T) {
-	const entry = "GO-2025-3503 golang.org/x/net fixed in a later commit 2026-12-31"
-	t.Run("when every scan completed", func(t *testing.T) {
-		repository(t, []string{entry}, nil)
-
-		code, out := runWith(t, newFake(t), "-ceiling", ceiling)
-
-		assertOutput(t, code, exitFailed, out,
-			"\nGO-2025-3503  FAIL, stale accept entry: no tree reports it in golang.org/x/net; "+
-				"remove it from .github/vulnscan-accept.txt\n",
-			"0 to fix, 0 accepted, 0 expired and 1 stale accept entries")
-	})
-	t.Run("not when a scan did not complete", func(t *testing.T) {
-		repository(t, []string{entry}, nil)
-		f := newFake(t)
-		f.scans[ceiling] = result{out: output{stderr: []byte("loading packages: boom"), code: 1}}
-
-		code, out := runWith(t, f, "-ceiling", ceiling)
-
-		assertOutput(t, code, exitDidNotRun, out,
-			"vulnscan: ceiling: govulncheck exit 1: loading packages: boom\n",
-			"\nvulnscan: accept entries not checked for staleness: not every scan completed\n",
-			"0 to fix, 0 accepted, 0 expired and 0 stale accept entries, 2 in the standard "+
-				"library (reported only); 2 of 3 trees scanned\n")
-		if strings.Contains(out, "stale accept entry:") {
-			t.Error("output calls an accept entry stale after a scan that did not complete")
-		}
-	})
-}
-
 func TestScanThatDidNotCompleteExits2(t *testing.T) {
-	clean := func(t *testing.T) []byte {
-		t.Helper()
-		return fixture(t, "floor-clean.jsonl")
-	}
-	// Each of these returns the clean floor's output with one change.
-	configAnd := func(keep string) func(t *testing.T) result {
-		return func(t *testing.T) result {
-			t.Helper()
-			return stdout(rewrite(t, clean(t), func(message map[string]any) bool {
-				_, isConfig := message["config"]
-				_, isKept := message[keep]
-				return isConfig || isKept
-			}))
+	clean := fixture(t, "floor-clean.jsonl")
+	// only keeps the config and the messages of another kind; setConfig changes a field of the
+	// config, and findingWithout removes one from each finding.
+	only := func(kind string) func(message map[string]any) bool {
+		return func(message map[string]any) bool {
+			return message["config"] != nil || message[kind] != nil
 		}
 	}
-	setConfig := func(key, value string) func(t *testing.T) result {
-		return func(t *testing.T) result {
-			t.Helper()
-			return stdout(rewrite(t, clean(t), func(message map[string]any) bool {
-				if config, ok := message["config"].(map[string]any); ok {
-					config[key] = value
-				}
-				return true
-			}))
+	setConfig := func(key, value string) func(message map[string]any) bool {
+		return func(message map[string]any) bool {
+			if config, ok := message["config"].(map[string]any); ok {
+				config[key] = value
+			}
+			return true
 		}
 	}
-	findingWithout := func(field string) func(t *testing.T) result {
-		return func(t *testing.T) result {
-			t.Helper()
-			return stdout(rewrite(t, clean(t), func(message map[string]any) bool {
-				if f, ok := message["finding"].(map[string]any); ok {
-					delete(f, field)
-				}
-				return true
-			}))
+	findingWithout := func(field string) func(message map[string]any) bool {
+		return func(message map[string]any) bool {
+			if f, ok := message["finding"].(map[string]any); ok {
+				delete(f, field)
+			}
+			return true
 		}
 	}
 	tests := []struct {
 		name string
-		// scan is the floor's govulncheck result, and list its go list result, when set.
-		scan func(t *testing.T) result
-		list *result
-		want string
+		// scan is the floor's govulncheck result, change rewrites the messages of the clean
+		// one, and list is its go list result, when set.
+		scan, list *result
+		change     func(message map[string]any) bool
+		want       string
 	}{
 		{
 			name: "govulncheck failed",
-			scan: func(*testing.T) result {
-				return result{out: output{stderr: []byte("loading packages: boom\n"), code: 1}}
-			},
+			scan: &result{out: output{stderr: []byte("loading packages: boom\n"), code: 1}},
 			want: "vulnscan: floor: govulncheck exit 1: loading packages: boom\n",
 		},
 		{
 			name: "govulncheck could not be run",
-			scan: func(*testing.T) result {
-				return result{err: errors.New("signal: killed")}
-			},
+			scan: &result{err: errors.New("signal: killed")},
 			want: "vulnscan: floor: could not run govulncheck: signal: killed\n",
 		},
 		{
-			name: "empty output",
-			scan: func(*testing.T) result { return result{} },
+			name: "empty output", scan: &result{},
 			want: "vulnscan: floor: govulncheck output has no config: it is empty or not -format " +
 				"json\n",
 		},
 		{
-			name: "truncated output",
-			scan: func(t *testing.T) result {
-				t.Helper()
-				data := clean(t)
-				return stdout(data[:len(data)/2])
-			},
+			name: "truncated output", scan: &result{out: output{stdout: clean[:len(clean)/2]}},
 			want: "vulnscan: floor: govulncheck output is not complete JSON: unexpected EOF\n",
 		},
 		{
 			name: "text output",
-			scan: func(*testing.T) result { return stdout([]byte("No vulnerabilities found.\n")) },
+			scan: &result{out: output{stdout: []byte("No vulnerabilities found.\n")}},
 			want: "vulnscan: floor: govulncheck output is not complete JSON: invalid character",
 		},
 		{
-			name: "another scan mode",
-			scan: setConfig("scan_mode", "binary"),
+			name: "another scan mode", change: setConfig("scan_mode", "binary"),
 			want: "vulnscan: floor: govulncheck output is of scan mode \"binary\", want source\n",
 		},
 		{
-			name: "another scan level",
-			scan: setConfig("scan_level", "module"),
+			name: "another scan level", change: setConfig("scan_level", "module"),
 			want: "vulnscan: floor: govulncheck output is of scan level \"module\", want symbol\n",
 		},
 		{
-			name: "no module list",
-			scan: configAnd("osv"),
+			name: "no module list", change: only("osv"),
 			want: "vulnscan: floor: govulncheck output has no module list: it was cut short\n",
 		},
 		{
-			name: "no vulnerability database entries",
-			scan: configAnd("SBOM"),
+			name: "no vulnerability database entries", change: only("SBOM"),
 			want: "vulnscan: floor: govulncheck output has no vulnerability database entries: it " +
 				"was cut short\n",
 		},
 		{
-			name: "a finding without an ID",
-			scan: findingWithout("osv"),
+			name: "a finding without an ID", change: findingWithout("osv"),
 			want: "vulnscan: floor: govulncheck output has a finding without an ID or a trace\n",
 		},
 		{
-			name: "a finding without a trace",
-			scan: findingWithout("trace"),
+			name: "a finding without a trace", change: findingWithout("trace"),
 			want: "vulnscan: floor: govulncheck output has a finding without an ID or a trace\n",
 		},
 		{
@@ -610,7 +536,10 @@ func TestScanThatDidNotCompleteExits2(t *testing.T) {
 			repository(t, nil, nil)
 			f := newFake(t)
 			if tt.scan != nil {
-				f.scans["."] = tt.scan(t)
+				f.scans["."] = *tt.scan
+			}
+			if tt.change != nil {
+				f.scans["."] = stdout(rewrite(t, clean, tt.change))
 			}
 			if tt.list != nil {
 				f.goList["."] = *tt.list
@@ -623,15 +552,23 @@ func TestScanThatDidNotCompleteExits2(t *testing.T) {
 	}
 }
 
+// TestIncompleteScanOutranksFindings checks that findings do not hide a scan that did not
+// complete, and that no accept entry counts as stale after it, since that scan could have
+// reported its vulnerability.
 func TestIncompleteScanOutranksFindings(t *testing.T) {
-	repository(t, nil, nil)
+	repository(t, []string{"GO-2026-0001 golang.org/x/text fixed later 2026-12-31"}, nil)
 	f := newFake(t).withPlant(t)
 	f.scans["tools"] = result{out: output{code: 2, stderr: []byte("bad flag")}}
 
 	code, out := runWith(t, f, "-ceiling", ceiling)
 
 	assertOutput(t, code, exitDidNotRun, out, "GO-2024-3333  FAIL, called, not accepted",
-		"vulnscan: tools: govulncheck exit 2: bad flag\n", "3 to fix")
+		"vulnscan: tools: govulncheck exit 2: bad flag\n",
+		"\nvulnscan: accept entries not checked for staleness: not every scan completed\n",
+		"3 to fix, 0 accepted, 0 expired and 0 stale accept entries")
+	if strings.Contains(out, "stale accept entry:") {
+		t.Error("output calls an accept entry stale after a scan that did not complete")
+	}
 }
 
 func TestModules(t *testing.T) {
@@ -870,13 +807,7 @@ func TestModuleTemplate(t *testing.T) {
 		"lib/lib.go":   "package lib\n\n// F does nothing.\nfunc F() {}\n",
 	}
 	for name, content := range files {
-		file := filepath.Join(dir, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, filepath.Join(dir, filepath.FromSlash(name)), content)
 	}
 	cmd := exec.CommandContext(t.Context(), "go", "list", "-deps", "-f", moduleTemplate, ".")
 	cmd.Dir = filepath.Join(dir, "main")

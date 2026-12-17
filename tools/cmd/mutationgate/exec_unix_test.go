@@ -5,6 +5,8 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -12,9 +14,12 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -22,12 +27,11 @@ import (
 
 // testMainEnv makes the test binary act as mutationgate, so tests can run its
 // subcommands as processes of their own. "unlimited" runs exec with no memory
-// limit, a planted defect the memory limit probe must catch, and "capped" runs it
-// with no memory limit and a 2s cap, which stops the probe before any limit. In
-// "capped" mode the probe allocates one chunk and then waits to be stopped, so the
-// cap does not race a child that starts slowly or one that finishes fast.
-// "leave-group" makes it a test process that leaves its process group
-// (leaveGroupAndWait).
+// limit, a planted defect the memory limit probe must catch, and "orphaned" runs it
+// with no memory limit and stops the test process as an orphan once it has written
+// something. In "orphaned" mode the probe allocates nothing: it reports one chunk and
+// waits to be stopped. "leave-group" makes the test binary a test process that leaves
+// its process group (leaveGroupAndWait).
 const testMainEnv = "MUTATIONGATE_TEST_MAIN"
 
 func TestMain(m *testing.M) {
@@ -36,29 +40,53 @@ func TestMain(m *testing.M) {
 	switch mode {
 	case "main":
 		os.Exit(dispatch(os.Args[1:], os.Stdout, os.Stderr))
-	case "unlimited", "capped":
+	case "unlimited", "orphaned":
 		if len(os.Args) > 1 && os.Args[1] == commandExec {
-			opts, err := parseExecArgs(os.Args[2:], os.Stderr)
-			if err != nil {
-				os.Exit(exitDidNotRun)
-			}
-			if mode == "capped" {
-				opts.cap = 2 * time.Second
-			}
-			noLimit := monitor{interval: pollInterval, orphaned: notOrphaned}
-			os.Exit(superviseTest(opts, noLimit, os.Stdout, os.Stderr))
+			os.Exit(execWithoutLimit(mode == "orphaned", os.Args[2:]))
 		}
-		if mode == "capped" && len(os.Args) > 1 && os.Args[1] == commandAllocate {
-			allocateAndWait(os.Stdout)
+		if mode == "orphaned" {
+			_, _ = fmt.Fprintf(os.Stdout, "allocated %d MiB\n", allocateChunkMiB)
+			time.Sleep(time.Minute)
 		}
 		os.Exit(dispatch(os.Args[1:], os.Stdout, os.Stderr))
 	case "leave-group":
 		os.Exit(leaveGroupAndWait(os.Args[1:]))
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	if gateDir != "" {
+		_ = os.RemoveAll(gateDir)
+	}
+	os.Exit(code)
 }
 
 func notOrphaned() bool { return false }
+
+// firstWrite passes what it is given on to w and then notes that there was a write.
+type firstWrite struct {
+	w     io.Writer
+	wrote atomic.Bool
+}
+
+func (f *firstWrite) Write(p []byte) (int, error) {
+	n, err := f.w.Write(p)
+	f.wrote.Store(true)
+	return n, err
+}
+
+// execWithoutLimit is the exec subcommand with no memory limit. With stop, it stops
+// the test process as an orphan once the process has written something.
+func execWithoutLimit(stop bool, args []string) int {
+	opts, err := parseExecArgs(args, os.Stderr)
+	if err != nil {
+		return exitDidNotRun
+	}
+	stdout := &firstWrite{w: os.Stdout}
+	mon := monitor{interval: pollInterval, orphaned: notOrphaned}
+	if stop {
+		mon.orphaned = stdout.wrote.Load
+	}
+	return superviseTest(opts, mon, stdout, os.Stderr)
+}
 
 // leaveGroupAndWait moves this process from the process group exec started it in to
 // the group whose ID is args[0], writes its PID to the file args[1], whole, as
@@ -86,18 +114,6 @@ func leaveGroupAndWait(args []string) int {
 	return exitPassed
 }
 
-// allocateAndWait allocates one chunk, reports it as the allocate command does and
-// sleeps until exec stops the process.
-func allocateAndWait(stdout io.Writer) {
-	chunk := make([]byte, allocateChunkMiB<<20)
-	for i := 0; i < len(chunk); i += pageBytes {
-		chunk[i] = 1
-	}
-	_, _ = fmt.Fprintf(stdout, "allocated %d MiB\n", allocateChunkMiB)
-	time.Sleep(time.Hour)
-	runtime.KeepAlive(chunk)
-}
-
 // supervise runs command under superviseTest with m and returns its exit code, what
 // it printed and the event log.
 func supervise(
@@ -105,6 +121,10 @@ func supervise(
 ) (int, string, string) {
 	t.Helper()
 	logPath := filepath.Join(t.TempDir(), "events.log")
+	mon.interval = 10 * time.Millisecond
+	if mon.orphaned == nil {
+		mon.orphaned = notOrphaned
+	}
 	var stderr bytes.Buffer
 	opts := execOptions{cap: limit, memoryMiB: 4096, logPath: logPath, command: command}
 	exit := superviseTest(opts, mon, io.Discard, &stderr)
@@ -115,98 +135,78 @@ func supervise(
 	return exit, stderr.String(), string(log)
 }
 
-func TestSuperviseTestPassesTheExitCode(t *testing.T) {
-	mon := monitor{interval: 10 * time.Millisecond, orphaned: notOrphaned}
-	for command, want := range map[string]int{"exit 0": 0, "exit 3": 3} {
-		exit, _, log := supervise(t, time.Minute, mon, "sh", "-c", command)
-		if exit != want || log != "" {
-			t.Errorf("%s: exit %d, log %q", command, exit, log)
-		}
-	}
+// usesMiB returns a memory reader that reports mib for every process.
+func usesMiB(mib int64) func(int) (int64, error) {
+	return func(int) (int64, error) { return mib << 10, nil }
 }
 
-// A process that has exited but is not yet reaped cannot be measured; exec must
-// return its exit code, not report that it could not read its memory use.
-func TestSuperviseTestWaitsForTheExit(t *testing.T) {
-	gone := func(int) (int64, error) { return 0, errors.New("no such process") }
-	mon := monitor{interval: 10 * time.Millisecond, memoryKiB: gone, orphaned: notOrphaned}
-	exit, stderr, log := supervise(t, time.Minute, mon, "sh", "-c", "sleep 0.2; exit 3")
-	if exit != 3 || log != "" {
-		t.Errorf("exit %d, log %q, stderr %q", exit, log, stderr)
-	}
-}
+func unreadable(int) (int64, error) { return 0, errors.New("no such process") }
 
-func TestSuperviseTestStops(t *testing.T) {
+// A test process that ends by itself, or that exec stops while it has no child, gives
+// exec its exit code or a failure, and the event log says which.
+func TestSuperviseTest(t *testing.T) {
 	t.Parallel()
-	const tick = 10 * time.Millisecond
-	overLimit := func(int) (int64, error) { return 5000 << 10, nil }
-	unreadable := func(int) (int64, error) { return 0, errors.New("no such process") }
-	sleep := []string{"sleep", "30"}
+	missing := filepath.Join(t.TempDir(), "missing.test")
+	baseline := func(script string) []string {
+		return []string{"sh", "-c", script, "sh", "-test.coverprofile=/tmp/c.out"}
+	}
 	tests := []struct {
-		name    string
-		cap     time.Duration
-		mon     monitor
-		command []string
-		wantLog string
+		name      string
+		cap       time.Duration // a minute when it is 0
+		memoryKiB func(int) (int64, error)
+		command   []string
+		wantExit  int
+		wantLog   string // a pattern for the whole event log
 	}{
 		{
-			name: "past the cap", cap: 300 * time.Millisecond,
-			mon:     monitor{interval: tick, orphaned: notOrphaned},
-			command: sleep, wantLog: "cap\tsleep\tran longer than the 300ms cap\n",
+			// A process that has exited but is not yet reaped cannot be measured.
+			name: "exits while its memory cannot be read", memoryKiB: unreadable,
+			command: []string{"sh", "-c", "sleep 0.2; exit 3"}, wantExit: 3,
 		},
 		{
-			name: "over the memory limit", cap: time.Minute,
-			mon:     monitor{interval: tick, memoryKiB: overLimit, orphaned: notOrphaned},
-			command: sleep, wantLog: "memory\tsleep\tused 5000 MiB, over the 4096 MiB limit\n",
+			name: "uses exactly the memory limit", memoryKiB: usesMiB(4096),
+			command: []string{"sh", "-c", "sleep 0.2"}, wantExit: exitPassed,
 		},
 		{
-			name: "when the go command exits", cap: time.Minute,
-			mon:     monitor{interval: tick, orphaned: func() bool { return true }},
-			command: sleep,
-			wantLog: "orphan\tsleep\toutlived the go command that started it (gremlins' timeout)\n",
+			name: "runs without a mutant", command: baseline("exit 0"), wantExit: exitPassed,
+			wantLog: `baseline\tsh\t\d+s\n`,
 		},
 		{
-			name: "when its memory cannot be read", cap: time.Minute,
-			mon:     monitor{interval: tick, memoryKiB: unreadable, orphaned: notOrphaned},
-			command: sleep, wantLog: "error\tsleep\tcannot read its memory use: no such process\n",
+			name: "runs past half the cap without a mutant", cap: 600 * time.Millisecond,
+			command: baseline("sleep 30"), wantExit: exitFailed,
+			wantLog: `cap\tsh\tran longer than 300ms without a mutant, half the 600ms cap.*\n`,
 		},
 		{
-			name: "killed by a signal", cap: time.Minute,
-			mon:     monitor{interval: tick, orphaned: notOrphaned},
-			command: []string{"sh", "-c", "kill -KILL $$"},
-			wantLog: "signal\tsh\tkilled by a signal: killed\n",
+			// On Linux the kernel stops a test process at the memory limit: the Go runtime
+			// reports it and exits 2.
+			name: "runs out of memory",
+			command: []string{
+				"sh", "-c", `echo "fatal error: runtime: out of memory" >&2; exit 2`,
+			},
+			wantExit: 2,
+			wantLog:  `memory\tsh\tran out of memory under the 4096 MiB limit and exited 2\n`,
 		},
 		{
-			name: "past the output budget", cap: time.Minute,
-			mon:     monitor{interval: tick, orphaned: notOrphaned},
-			command: []string{"yes"}, wantLog: "output\tyes\twrote more than 64 MiB of output\n",
+			name:    "prints out of memory",
+			command: []string{"sh", "-c", "echo out of memory >&2; exit 1"}, wantExit: 1,
 		},
 		{
-			name: "past half the cap without a mutant", cap: 600 * time.Millisecond,
-			mon:     monitor{interval: tick, orphaned: notOrphaned},
-			command: []string{"sh", "-c", "sleep 30", "sh", "-test.coverprofile=/tmp/c.out"},
-			wantLog: "cap\tsh\tran longer than 300ms without a mutant, half the 600ms cap",
+			name: "is killed by a signal", command: []string{"sh", "-c", "kill -KILL $$"},
+			wantExit: exitFailed, wantLog: `signal\tsh\tkilled by a signal: killed\n`,
 		},
 		{
-			name: "cannot start", cap: time.Minute,
-			mon:     monitor{interval: tick, orphaned: notOrphaned},
-			command: []string{filepath.Join(t.TempDir(), "missing.test")},
-			wantLog: "error\tmissing.test\tcannot start",
+			name: "cannot start", command: []string{missing}, wantExit: exitFailed,
+			wantLog: `error\tmissing\.test\tcannot start: .*\n`,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			start := time.Now()
-			exit, stderr, log := supervise(t, tt.cap, tt.mon, tt.command...)
-			if exit != exitFailed {
-				t.Errorf("exit %d, want %d; stderr %q", exit, exitFailed, stderr)
-			}
-			if !strings.HasPrefix(log, tt.wantLog) {
-				t.Errorf("log %q, want %q", log, tt.wantLog)
-			}
-			if elapsed := time.Since(start); elapsed > 10*time.Second {
-				t.Errorf("took %s", elapsed)
+			exit, stderr, log := supervise(t, cmp.Or(tt.cap, time.Minute),
+				monitor{memoryKiB: tt.memoryKiB}, tt.command...)
+			if exit != tt.wantExit || !regexp.MustCompile("^"+tt.wantLog+"$").MatchString(log) {
+				t.Errorf("exit %d, log %q, stderr %q; want exit %d, log %s", exit, log, stderr,
+					tt.wantExit, tt.wantLog)
 			}
 		})
 	}
@@ -214,9 +214,11 @@ func TestSuperviseTestStops(t *testing.T) {
 
 // childScript is a shell script, run as sh -c childScript sh FILE, that starts a
 // child which sleeps for a minute, writes the child's PID to FILE, and then runs
-// rest. The PID file appears whole, so it holds the PID once it exists.
+// rest. The PID file appears whole, so it holds the PID once it exists. The shell's
+// own messages are dropped: when the group is killed, the child or mv can die first,
+// and the shell may say so before it is killed too.
 func childScript(rest string) string {
-	return `sleep 60 & echo $! > "$1.tmp" && mv "$1.tmp" "$1"; ` + rest
+	return `sleep 60 & exec 2>/dev/null; echo $! > "$1.tmp" && mv "$1.tmp" "$1"; ` + rest
 }
 
 // exists reports whether the file at path exists.
@@ -262,82 +264,86 @@ func requireGone(t *testing.T, pid int) {
 	}
 }
 
-// Stopping a test process kills the processes it started too.
+// Whatever makes exec stop a test process, the process fails, exec prints and logs
+// why, and the processes that the test process started are killed too.
 func TestSuperviseTestStopsTheWholeGroup(t *testing.T) {
 	t.Parallel()
-	const tick = 10 * time.Millisecond
 	tests := []struct {
 		name string
-		cap  time.Duration
-		// mon returns the monitor, which stops the test process only once started
-		// reports that its child runs.
-		mon  func(started func() bool) monitor
-		rest string
+		cap  time.Duration // a minute when it is 0
+		// watch sets what stops the test process, once started reports that its child
+		// runs.
+		watch func(mon *monitor, started func() bool)
+		rest  string // "wait" when it is empty
 		// kind and detail are the event that exec logs and prints.
 		kind, detail string
 	}{
 		{
 			// The cap leaves sh room to start the child on a busy machine.
 			name: "past the cap", cap: 5 * time.Second,
-			mon: func(func() bool) monitor {
-				return monitor{interval: tick, orphaned: notOrphaned}
-			},
-			rest: "wait", kind: eventCap, detail: "ran longer than the 5s cap",
+			kind: eventCap, detail: "ran longer than the 5s cap",
 		},
 		{
-			name: "over the memory limit", cap: time.Minute,
-			mon: func(started func() bool) monitor {
-				memoryKiB := func(int) (int64, error) {
+			name: "over the memory limit",
+			watch: func(mon *monitor, started func() bool) {
+				mon.memoryKiB = func(int) (int64, error) {
 					if started() {
 						return 5000 << 10, nil
 					}
 					return 0, nil
 				}
-				return monitor{interval: tick, memoryKiB: memoryKiB, orphaned: notOrphaned}
 			},
-			rest: "wait", kind: eventMemory, detail: "used 5000 MiB, over the 4096 MiB limit",
+			kind: eventMemory, detail: "used 5000 MiB, over the 4096 MiB limit",
 		},
 		{
-			name: "past the output budget", cap: time.Minute,
-			mon: func(func() bool) monitor {
-				return monitor{interval: tick, orphaned: notOrphaned}
-			},
-			rest: "exec yes", kind: eventOutput, detail: "wrote more than 64 MiB of output",
+			name:  "when its memory cannot be read",
+			watch: func(mon *monitor, _ func() bool) { mon.memoryKiB = unreadable },
+			kind:  eventError, detail: "cannot read its memory use: no such process",
 		},
 		{
-			name: "when the go command exits", cap: time.Minute,
-			mon: func(started func() bool) monitor {
-				return monitor{interval: tick, orphaned: started}
-			},
-			rest: "wait", kind: eventOrphan,
+			name: "past the output budget", rest: "exec yes",
+			kind: eventOutput, detail: "wrote more than 64 MiB of output",
+		},
+		{
+			name:   "when the go command exits",
+			watch:  func(mon *monitor, started func() bool) { mon.orphaned = started },
+			kind:   eventOrphan,
 			detail: "outlived the go command that started it (gremlins' timeout)",
 		},
 		{
-			name: "when exec gets a signal", cap: time.Minute,
-			mon: func(started func() bool) monitor {
+			name: "when exec gets a signal",
+			watch: func(mon *monitor, started func() bool) {
 				signals := make(chan os.Signal, 1)
 				go func() {
 					if waitUntil(10*time.Second, started) {
 						signals <- syscall.SIGTERM
 					}
 				}()
-				return monitor{interval: tick, orphaned: notOrphaned, signals: signals}
+				mon.signals = signals
 			},
-			rest: "wait", kind: eventSignal, detail: "stopped when exec got a signal: terminated",
+			kind: eventSignal, detail: "stopped when exec got a signal: terminated",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			pidFile := filepath.Join(t.TempDir(), "child.pid")
-			mon := tt.mon(func() bool { return exists(pidFile) })
-			exit, stderr, log := supervise(t, tt.cap, mon, "sh", "-c", childScript(tt.rest),
-				"sh", pidFile)
+			var mon monitor
+			if tt.watch != nil {
+				tt.watch(&mon, func() bool { return exists(pidFile) })
+			}
+			start := time.Now()
+			exit, stderr, log := supervise(t, cmp.Or(tt.cap, time.Minute), mon, "sh", "-c",
+				childScript(cmp.Or(tt.rest, "wait")), "sh", pidFile)
 			wantLog := tt.kind + "\tsh\t" + tt.detail + "\n"
 			wantStderr := "mutationgate exec: sh: " + tt.detail + "\n"
 			if exit != exitFailed || log != wantLog || stderr != wantStderr {
 				t.Errorf("exit %d, log %q, stderr %q; want log %q, stderr %q", exit, log, stderr,
 					wantLog, wantStderr)
+			}
+			// The test process and its child would end by themselves after a minute.
+			if elapsed := time.Since(start); elapsed > 30*time.Second {
+				t.Errorf("took %s", elapsed)
 			}
 			requireGone(t, readPID(t, pidFile))
 		})
@@ -352,28 +358,19 @@ func TestSuperviseTestKillsWhatATestProcessLeft(t *testing.T) {
 	t.Parallel()
 	reaped := func(pid int) (int64, error) {
 		if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
-			return 0, errors.New("no such process")
+			return unreadable(pid)
 		}
 		return 1, nil
 	}
-	for name, tt := range map[string]struct {
-		script    string
-		memoryKiB func(int) (int64, error)
-	}{
-		"a child":                       {script: "exec >/dev/null 2>&1; " + childScript("exit 0")},
-		"a child that holds the output": {script: childScript("exit 0")},
-		"a child that holds the output, with memory polled": {
-			script: childScript("exit 0"), memoryKiB: reaped,
-		},
+	for name, script := range map[string]string{
+		"a child":                       "exec >/dev/null 2>&1; " + childScript("exit 0"),
+		"a child that holds the output": childScript("exit 0"),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			mon := monitor{
-				interval: 10 * time.Millisecond, memoryKiB: tt.memoryKiB, orphaned: notOrphaned,
-			}
 			pidFile := filepath.Join(t.TempDir(), "child.pid")
-			exit, stderr, log := supervise(t, time.Minute, mon, "sh", "-c", tt.script, "sh",
-				pidFile)
+			exit, stderr, log := supervise(t, time.Minute, monitor{memoryKiB: reaped}, "sh", "-c",
+				script, "sh", pidFile)
 			if exit != exitPassed || log != "" || stderr != "" {
 				t.Errorf("exit %d, log %q, stderr %q", exit, log, stderr)
 			}
@@ -397,30 +394,45 @@ func TestSuperviseTestStopsATestProcessThatLeftItsGroup(t *testing.T) {
 		_ = other.Wait()
 	})
 	pidFile := filepath.Join(t.TempDir(), "test.pid")
-	mon := monitor{interval: 10 * time.Millisecond, orphaned: notOrphaned}
 	start := time.Now()
-	// The cap leaves the test binary room to start and leave its group first.
-	exit, stderr, log := supervise(t, 5*time.Second, mon, "env", testMainEnv+"=leave-group",
-		testExecutable(t), strconv.Itoa(other.Process.Pid), pidFile)
-	elapsed := time.Since(start)
-	if !exists(pidFile) {
-		t.Fatalf("the test process did not leave its group within the cap; stderr %q", stderr)
+	exit, stderr, log := supervise(t, time.Minute,
+		monitor{orphaned: func() bool { return exists(pidFile) }}, "env",
+		testMainEnv+"=leave-group", testExecutable(t), strconv.Itoa(other.Process.Pid), pidFile)
+	// The test process would end by itself after a minute.
+	if elapsed := time.Since(start); exit != exitFailed ||
+		!strings.HasPrefix(log, "orphan\tenv\t") || elapsed > 30*time.Second {
+		t.Errorf("exit %d after %s, log %q, stderr %q", exit, elapsed, log, stderr)
 	}
-	pid := readPID(t, pidFile)
-	if exit != exitFailed || log != "cap\tenv\tran longer than the 5s cap\n" {
-		t.Errorf("exit %d, log %q, stderr %q", exit, log, stderr)
+	requireGone(t, readPID(t, pidFile))
+}
+
+// execCommand returns the exec subcommand of mutationgate, which runs command and logs
+// to logPath.
+func execCommand(t *testing.T, logPath string, command ...string) *exec.Cmd {
+	t.Helper()
+	args := []string{commandExec, "-cap=1m", "-memory-mib=4096", "-log=" + logPath}
+	return exec.CommandContext(t.Context(), gateBinary(t), append(args, command...)...)
+}
+
+// startAndWait starts cmd and waits until its test process has written the file
+// started.
+func startAndWait(t *testing.T, cmd *exec.Cmd, started string) {
+	t.Helper()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
 	}
-	if elapsed > 10*time.Second {
-		t.Errorf("took %s", elapsed)
+	// A binary just built can take seconds to start on a busy machine.
+	if !waitUntil(time.Minute, func() bool { return exists(started) }) {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		t.Fatalf("the test process did not start; output %q", cmd.Stderr)
 	}
-	requireGone(t, pid)
 }
 
 // The exec subcommand stops the test process with its group when it gets a signal
 // that would end it, which the group, in a process group of its own, does not get.
 func TestExecStopsTheGroupOnASignal(t *testing.T) {
 	t.Parallel()
-	bin := gateBinary(t)
 	for _, sig := range []syscall.Signal{
 		syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT,
 	} {
@@ -434,19 +446,10 @@ func TestExecStopsTheGroupOnASignal(t *testing.T) {
 			dir := t.TempDir()
 			pidFile := filepath.Join(dir, "child.pid")
 			logPath := filepath.Join(dir, "events.log")
-			cmd := exec.CommandContext(t.Context(), bin, commandExec, "-cap=1m",
-				"-memory-mib=4096", "-log="+logPath, "sh", "-c", childScript("wait"), "sh", pidFile)
+			cmd := execCommand(t, logPath, "sh", "-c", childScript("wait"), "sh", pidFile)
 			var stderr bytes.Buffer
 			cmd.Stderr = &stderr
-			if err := cmd.Start(); err != nil {
-				t.Fatal(err)
-			}
-			// A binary just built can take seconds to start on a busy machine.
-			if !waitUntil(time.Minute, func() bool { return exists(pidFile) }) {
-				_ = cmd.Process.Kill()
-				_ = cmd.Wait()
-				t.Fatalf("the child did not start; stderr %q", stderr.String())
-			}
+			startAndWait(t, cmd, pidFile)
 			pid := readPID(t, pidFile)
 			if err := cmd.Process.Signal(sig); err != nil {
 				t.Fatal(err)
@@ -472,25 +475,23 @@ func TestExecStopsTheGroupOnASignal(t *testing.T) {
 // group of its own, so it does not stop a test that passes.
 func TestExecKeepsAnIgnoredSignalIgnored(t *testing.T) {
 	t.Parallel()
-	bin := gateBinary(t)
 	dir := t.TempDir()
-	started := filepath.Join(dir, "started")
+	started, finish := filepath.Join(dir, "started"), filepath.Join(dir, "finish")
 	logPath := filepath.Join(dir, "events.log")
-	cmd := exec.CommandContext(t.Context(), "sh", "-c", `trap "" HUP; exec "$0" "$@"`, bin,
-		commandExec, "-cap=1m", "-memory-mib=4096", "-log="+logPath,
-		"sh", "-c", `: >"$1"; sleep 2`, "sh", started)
+	inner := execCommand(t, logPath, "sh", "-c",
+		`: >"$1"; while [ ! -e "$2" ]; do sleep 0.05; done`, "sh", started, finish)
+	cmd := exec.CommandContext(t.Context(), "sh",
+		append([]string{"-c", `trap "" HUP; exec "$0" "$@"`}, inner.Args...)...)
 	var output bytes.Buffer
 	cmd.Stdout = &output
 	cmd.Stderr = &output
-	if err := cmd.Start(); err != nil {
+	startAndWait(t, cmd, started)
+	if err := cmd.Process.Signal(syscall.SIGHUP); err != nil {
 		t.Fatal(err)
 	}
-	if !waitUntil(time.Minute, func() bool { return exists(started) }) {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-		t.Fatalf("the test process did not start; output %q", output.String())
-	}
-	if err := cmd.Process.Signal(syscall.SIGHUP); err != nil {
+	// Give a hangup that is not ignored time to stop the test process.
+	time.Sleep(300 * time.Millisecond)
+	if err := os.WriteFile(finish, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	err := cmd.Wait()
@@ -507,7 +508,6 @@ func TestExecKeepsAnIgnoredSignalIgnored(t *testing.T) {
 // as an orphan.
 func TestExecStopsTheGroupWhenItsOutputCloses(t *testing.T) {
 	t.Parallel()
-	bin := gateBinary(t)
 	dir := t.TempDir()
 	pidFile := filepath.Join(dir, "child.pid")
 	logPath := filepath.Join(dir, "events.log")
@@ -516,9 +516,8 @@ func TestExecStopsTheGroupWhenItsOutputCloses(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = r.Close() })
-	cmd := exec.CommandContext(t.Context(), bin, commandExec, "-cap=1m", "-memory-mib=4096",
-		"-log="+logPath, "sh", "-c", childScript("while :; do echo x; sleep 0.01; done"), "sh",
-		pidFile)
+	cmd := execCommand(t, logPath, "sh", "-c",
+		childScript("while :; do echo x; sleep 0.01; done"), "sh", pidFile)
 	cmd.Stdout = w
 	cmd.Stderr = w
 	if err = errors.Join(cmd.Start(), w.Close()); err != nil {
@@ -574,43 +573,6 @@ func TestKillGroupOfAnExitedProcess(t *testing.T) {
 	}
 	if err := killGroup(cmd); err != nil {
 		t.Errorf("after Wait: %v", err)
-	}
-}
-
-// A test process of gremlins' coverage run logs how long it ran.
-func TestSuperviseTestLogsABaseline(t *testing.T) {
-	mon := monitor{interval: 10 * time.Millisecond, orphaned: notOrphaned}
-	command := []string{"sh", "-c", "exit 0", "sh", "-test.coverprofile=/tmp/c.out"}
-	exit, _, log := supervise(t, time.Minute, mon, command...)
-	if exit != exitPassed || log != "baseline\tsh\t0s\n" {
-		t.Errorf("exit %d, log %q", exit, log)
-	}
-}
-
-// On Linux the kernel stops a test process at the memory limit: the Go runtime
-// exits 2 with "fatal error: out of memory", which exec logs as a memory event.
-func TestSuperviseTestLogsOutOfMemory(t *testing.T) {
-	mon := monitor{interval: 10 * time.Millisecond, orphaned: notOrphaned}
-	crash := `echo "fatal error: runtime: out of memory" >&2; exit 2`
-	exit, _, log := supervise(t, time.Minute, mon, "sh", "-c", crash)
-	want := "memory\tsh\tran out of memory under the 4096 MiB limit and exited 2\n"
-	if exit != 2 || log != want {
-		t.Errorf("exit %d, log %q", exit, log)
-	}
-	exit, _, log = supervise(t, time.Minute, mon, "sh", "-c", "echo out of memory >&2; exit 1")
-	if exit != 1 || log != "" {
-		t.Errorf("a test that prints out of memory: exit %d, log %q", exit, log)
-	}
-}
-
-// A test process may use exactly the memory limit; only more stops it.
-func TestSuperviseTestAllowsMemoryAtTheLimit(t *testing.T) {
-	t.Parallel()
-	atLimit := func(int) (int64, error) { return 4096 << 10, nil }
-	mon := monitor{interval: 10 * time.Millisecond, memoryKiB: atLimit, orphaned: notOrphaned}
-	exit, stderr, log := supervise(t, time.Minute, mon, "sh", "-c", "sleep 0.2")
-	if exit != exitPassed || log != "" {
-		t.Errorf("exit %d, log %q, stderr %q", exit, log, stderr)
 	}
 }
 
@@ -675,6 +637,7 @@ func TestWatchedWriterFindsASplitReport(t *testing.T) {
 }
 
 func TestRunExecCommandRejectsBadArguments(t *testing.T) {
+	t.Parallel()
 	for _, args := range [][]string{
 		{},
 		{"-cap=1m", "-memory-mib=1"},
@@ -689,6 +652,7 @@ func TestRunExecCommandRejectsBadArguments(t *testing.T) {
 }
 
 func TestRunAllocate(t *testing.T) {
+	t.Parallel()
 	var stdout bytes.Buffer
 	exit := runAllocate([]string{"-up-to-mib", "64"}, &stdout, &bytes.Buffer{})
 	if exit != exitPassed {
@@ -729,15 +693,31 @@ func testExecutable(t *testing.T) string {
 	return self
 }
 
-// gateBinary builds mutationgate as go build does, without -race even when the
-// tests run with it: the race detector's address space reservations cannot start
-// under RLIMIT_AS on Linux, and the gate never runs with it.
+// gateDir is the directory of the mutationgate that buildGate built, which TestMain
+// removes.
+var gateDir string
+
+// buildGate builds mutationgate, once for all tests, as go build does: without -race
+// even when the tests run with it, as the race detector's address space reservations
+// cannot start under RLIMIT_AS on Linux, and the gate never runs with it.
+var buildGate = sync.OnceValues(func() (string, error) {
+	var err error
+	if gateDir, err = os.MkdirTemp("", "mutationgate-test-"); err != nil {
+		return "", err
+	}
+	bin := filepath.Join(gateDir, "mutationgate")
+	build := exec.CommandContext(context.Background(), "go", "build", "-o", bin, ".")
+	if out, err := build.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("go build: %w\n%s", err, out)
+	}
+	return bin, nil
+})
+
 func gateBinary(t *testing.T) string {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "mutationgate")
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", bin, ".")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
+	bin, err := buildGate()
+	if err != nil {
+		t.Fatal(err)
 	}
 	return bin
 }
@@ -754,30 +734,49 @@ func TestProbeMemoryLimit(t *testing.T) {
 	}
 }
 
-// A probe stopped by anything but the memory limit, here the cap, does not show
-// that the limit holds.
-func TestProbeMemoryLimitFailsOnAnotherStop(t *testing.T) {
-	t.Setenv(testMainEnv, "capped")
-	_, err := probeMemoryLimit(testExecutable(t), gateOptions{memoryMiB: 1024})
-	want := "but not at the 1024 MiB limit"
-	if err == nil || !strings.Contains(err.Error(), want) ||
-		!strings.Contains(err.Error(), "cap: ") {
-		t.Errorf("got %v", err)
+// A probe shows that the limit holds only when the memory limit is what stopped it.
+func TestProbeMemoryLimitFails(t *testing.T) {
+	t.Parallel()
+	// gateAs returns a program that runs this test binary as mutationgate in mode.
+	gateAs := func(mode string) string {
+		dir := t.TempDir()
+		writeExecutable(t, dir, mode, fmt.Sprintf("#!/bin/sh\nexec env %s=%s '%s' \"$@\"\n",
+			testMainEnv, mode, testExecutable(t)))
+		return filepath.Join(dir, mode)
 	}
-}
-
-func TestProbeMemoryLimitFailsWithoutALimit(t *testing.T) {
-	t.Setenv(testMainEnv, "unlimited")
-	_, err := probeMemoryLimit(testExecutable(t), gateOptions{memoryMiB: 64})
-	want := "allocated 128 MiB under a 64 MiB limit and was not stopped"
-	if err == nil || !strings.Contains(err.Error(), want) {
-		t.Errorf("got %v", err)
-	}
-}
-
-func TestProbeMemoryLimitFailsIfItCannotRun(t *testing.T) {
-	_, err := probeMemoryLimit("false", gateOptions{memoryMiB: 64})
-	if err == nil || !strings.Contains(err.Error(), "failed before it allocated anything") {
-		t.Errorf("got %v", err)
+	late := filepath.Join(t.TempDir(), "late")
+	writeExecutable(t, filepath.Dir(late), "late", `#!/bin/sh
+for arg; do
+	case $arg in -log=*) printf 'memory\ttest\tover the limit\n' > "${arg#-log=}" ;; esac
+done
+echo "allocated 1024 MiB"
+exit 1
+`)
+	for _, tt := range []struct {
+		name, self string
+		memoryMiB  int64
+		want       string
+	}{
+		{
+			"without a limit", gateAs("unlimited"), 64,
+			"allocated 128 MiB under a 64 MiB limit and was not stopped",
+		},
+		{
+			"when something else stops it", gateAs("orphaned"), 1024,
+			"but not at the 1024 MiB limit (exit status 1; orphan: ",
+		},
+		{
+			"when the limit stops it late", late, 64,
+			"allocated 1024 MiB before the 64 MiB limit stopped it",
+		},
+		{"when it cannot run", "false", 64, "failed before it allocated anything"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := probeMemoryLimit(tt.self, gateOptions{memoryMiB: tt.memoryMiB})
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("got %v, want an error with %q", err, tt.want)
+			}
+		})
 	}
 }

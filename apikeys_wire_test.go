@@ -2,7 +2,6 @@ package permit_test
 
 import (
 	"context"
-	"iter"
 	"net/http"
 
 	"github.com/permitio/permit-golang/v2"
@@ -75,23 +74,6 @@ func listedAPIKeys() []models.APIKeyRead {
 			Name: "Reports", ID: reportsAPIKeyID, CreatedAt: at("2026-10-15T08:00:00Z"),
 		},
 	}
-}
-
-// firstAPIKeys returns the first n API keys that seq yields, and ends the loop there, so that it
-// asks for no page past them; or the first error that seq yields.
-func firstAPIKeys(seq iter.Seq2[models.APIKeyRead, error], n int,
-) ([]models.APIKeyRead, error) {
-	var got []models.APIKeyRead
-	for key, err := range seq {
-		if err != nil {
-			return nil, err
-		}
-		got = append(got, key)
-		if len(got) == n {
-			break
-		}
-	}
-	return got, nil
 }
 
 // newAPIKey is the API key that the wire case of APIKeysService.Create creates, with every field
@@ -205,7 +187,7 @@ func apiKeyCases() []wireCase {
 			Route:  "GET /v2/api-key",
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return firstAPIKeys(c.APIKeys.All(ctx, nil), 2)
+				return firstOf(c.APIKeys.All(ctx, nil), 2)
 			},
 			Request:    wireRequest{RawPath: "/v2/api-key", RawQuery: "page=1&per_page=100"},
 			Reply:      mockpermit.Reply{Body: replyFixture("list_api_keys.200.json")},

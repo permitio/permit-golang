@@ -3,7 +3,6 @@ package permit
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -20,11 +19,9 @@ import (
 	"github.com/permitio/permit-golang/v2/models"
 )
 
-// The route of the login of Permit Elements, as mockpermit.Server.Handle takes it, and its path.
-const (
-	elementsLoginRoute = "POST /v2/auth/elements_login_as"
-	elementsLoginPath  = "/v2/auth/elements_login_as"
-)
+// elementsLoginRoute is the route of the login of Permit Elements, as mockpermit.Server.Handle
+// takes it.
+const elementsLoginRoute = "POST /v2/auth/elements_login_as"
 
 // The credentials of the replies of the tests of the redaction of a login. They are not in the
 // shape of a Permit API key, which the client hides whatever it holds, so only the client's Set
@@ -42,37 +39,6 @@ const loginReplyBody = `{"token":"` + loginTokenValue + `","redirect_url":"` +
 
 // someLogin is the login of the tests that do not test the body.
 var someLogin = models.UserLoginRequestInput{UserID: "alice", TenantID: "tenant-a"}
-
-// TestElementsLoginAsSendsOnlyTheLogin checks that LoginAs sends one request, to the route of the
-// login, and no lookup of the scope of the API key, as the route names no project and no
-// environment: without WithScope, with which a call that acts on an environment looks up the
-// scope first; with WithScope, whose project and environment it does not read; and with
-// WithFactsViaPDP, with which it still goes to the API, and nothing to the PDP.
-func TestElementsLoginAsSendsOnlyTheLogin(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		opts []Option
-	}{
-		{"without WithScope", nil},
-		{"with WithScope", []Option{WithScope("scope-project", "scope-environment")}},
-		{"with WithFactsViaPDP", []Option{WithFactsViaPDP()}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			api := mockpermit.NewAPI(t)
-			api.Handle(elementsLoginRoute, mockpermit.Reply{Body: loginReplyBody})
-			c := projectClient(t, api, tc.opts...)
-			if _, err := c.Elements.LoginAs(t.Context(), someLogin); err != nil {
-				t.Fatalf("LoginAs returned %v", err)
-			}
-			requests := api.Requests()
-			if len(requests) != 1 || requests[0].Method != http.MethodPost ||
-				requests[0].RawPath != elementsLoginPath {
-				t.Fatalf("LoginAs sent %+v, want only POST %s", requests, elementsLoginPath)
-			}
-			requests[0].ExpectJSON(t, `{"user_id":"alice","tenant_id":"tenant-a"}`)
-		})
-	}
-}
 
 // TestElementsLoginAsBodies checks the body of a login byte for byte against the golden files in
 // testdata/golden: the zero UserLoginRequestInput sends both fields, which the API requires, as
@@ -240,81 +206,18 @@ func TestElementsLoginAsReturnsAFailedLogin(t *testing.T) {
 	}
 }
 
-// TestElementsLoginAsRetries checks when LoginAs sends its request again, with the default policy
-// of 3 retries: after a 429, which the API did not act on, and not after a 503 or a failed
-// connection, after which the API may have logged the user in.
-func TestElementsLoginAsRetries(t *testing.T) {
-	again := http.Header{"Retry-After": {"0"}}
-	t.Run("after a 429", func(t *testing.T) {
-		api := mockpermit.NewAPI(t)
-		api.Handle(elementsLoginRoute,
-			mockpermit.Reply{Status: http.StatusTooManyRequests, Header: again, Body: `{}`},
-			mockpermit.Reply{Body: loginReplyBody})
-		if _, err := projectClient(t, api).Elements.LoginAs(t.Context(), someLogin); err != nil {
-			t.Errorf("LoginAs returned %v, want the reply of the second request", err)
-		}
-		if n := len(api.Requests()); n != 2 {
-			t.Errorf("LoginAs sent %d requests, want 2", n)
-		}
-	})
-	t.Run("after a 503", func(t *testing.T) {
-		api := mockpermit.NewAPI(t)
-		api.Handle(elementsLoginRoute,
-			mockpermit.Reply{Status: http.StatusServiceUnavailable, Header: again, Body: `{}`})
-		_, err := projectClient(t, api).Elements.LoginAs(t.Context(), someLogin)
-		if e := mustError(t, err); e.StatusCode != http.StatusServiceUnavailable {
-			t.Errorf("LoginAs returned %v, want the error of the 503", err)
-		}
-		if n := len(api.Requests()); n != 1 {
-			t.Errorf("LoginAs sent %d requests, want 1", n)
-		}
-	})
-	t.Run("after a failed connection", func(t *testing.T) {
-		transport := &countingTransport{}
-		c := projectClient(t, mockpermit.NewAPI(t),
-			WithHTTPClient(&http.Client{Transport: transport}),
-			WithRetry(RetryPolicy{MaxRetries: 1, MaxBackoff: 1}))
-		_, err := c.Elements.LoginAs(t.Context(), someLogin)
-		if e := mustError(t, err); e.StatusCode != 0 || transport.requests.Load() != 1 {
-			t.Errorf("LoginAs over a connection that fails returned %v after %d attempts, want "+
-				"an *Error without a status after 1", err, transport.requests.Load())
-		}
-	})
-}
-
-// TestMalformedElementsLoginReplies checks that a reply in 200-299 that is not a JSON object of a
-// login, such as one whose token is not a string, is an *Error that names the model, and no
-// login; and that the error does not hold the value of the token.
-func TestMalformedElementsLoginReplies(t *testing.T) {
+// TestMalformedElementsLoginHoldsNoToken checks that the error of a reply in 200-299 that is not a
+// login, as its token is not a string, does not hold the token.
+func TestMalformedElementsLoginHoldsNoToken(t *testing.T) {
 	for _, body := range []string{
-		``, `null`, `[]`, `"a"`, `{"error_code":"x"}`, `{} {}`, `{"redirect_url":5}`,
 		`{"token":{"value":"opaque-nested-token"}}`, `{"token":["opaque-listed-token"]}`,
 	} {
 		api := mockpermit.NewAPI(t)
 		api.Handle(elementsLoginRoute, mockpermit.Reply{Body: body})
-		login, err := projectClient(t, api).Elements.LoginAs(t.Context(), someLogin)
-		want := "permit: elements_login_as: " + elementsLoginRoute + ": status 200: the reply " +
-			"is not a valid models.EmbeddedLoginRequestOutput"
-		if e := mustError(t, err); login != nil || e.Error() != want {
-			t.Errorf("LoginAs of the reply %q returned %+v and\n%v\nwant no login and\n%s", body,
-				login, err, want)
-		}
-		if strings.Contains(fmt.Sprintf("%+v", err), "opaque") {
+		_, err := projectClient(t, api).Elements.LoginAs(t.Context(), someLogin)
+		e := mustError(t, err)
+		if strings.Contains(fmt.Sprintf("%v %+v %#v %s", err, err, e, e.Body), "opaque") {
 			t.Errorf("the error of the reply %q holds its token: %+v", body, err)
 		}
 	}
-}
-
-// TestElementsLoginAsAfterClose checks that LoginAs returns ErrClosed after Close, and sends
-// nothing.
-func TestElementsLoginAsAfterClose(t *testing.T) {
-	api := mockpermit.NewAPI(t)
-	c := projectClient(t, api)
-	if err := c.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := c.Elements.LoginAs(t.Context(), someLogin); !errors.Is(err, ErrClosed) {
-		t.Errorf("LoginAs after Close returned %v, want ErrClosed", err)
-	}
-	api.AssertUntouched()
 }

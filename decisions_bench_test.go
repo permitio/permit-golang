@@ -19,7 +19,7 @@ import (
 // at slog.LevelDebug, through the client's redacting handler, to a JSON handler that writes to
 // io.Discard. Their ns/op and allocs/op count encoding the checks, the retry wrapper, the Debug
 // line of each attempt and decoding the decisions. CONTRIBUTING.md ("Benchmarks") says how to
-// run them and how CI compares them with the previous result.
+// run them and how to compare two results.
 
 // decisionTransport is an http.RoundTripper that answers each request to path with a 200 whose
 // JSON body is reply, without a connection. It reads and closes the body of the request, as a

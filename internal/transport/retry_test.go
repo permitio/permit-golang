@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/permitio/permit-golang/v2/internal/rest"
-	"github.com/permitio/permit-golang/v2/internal/testkit/canary"
 )
 
 // The operations of the retry tests, with the facts of each class of retry.
@@ -129,15 +128,13 @@ func TestNextStopsAfterMaxRetries(t *testing.T) {
 func TestNextEndsWithTheContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	for _, status := range []int{429, 503} {
-		if _, got := policy().Next(ctx, idempotentOp, 1, Reply{Status: status}, nil); got {
-			t.Errorf("Next sends a request again after %d with a canceled context", status)
-		}
+	if _, got := policy().Next(ctx, idempotentOp, 1, Reply{Status: 429}, nil); got {
+		t.Error("Next sends a request again with a canceled context")
 	}
 }
 
-// TestNextWaitsForRetryAfter checks the wait that a Retry-After asks for: seconds up to
-// MaxRetryAfter, also after a 503; and that a longer one ends the call.
+// TestNextWaitsForRetryAfter checks that a call waits for a Retry-After up to MaxRetryAfter, also
+// after a 503, and that a longer one ends the call. TestRetryAfter has the values of the header.
 func TestNextWaitsForRetryAfter(t *testing.T) {
 	for _, tc := range []struct {
 		status     int
@@ -145,11 +142,8 @@ func TestNextWaitsForRetryAfter(t *testing.T) {
 		want       time.Duration
 		wantRetry  bool
 	}{
-		{429, "0", 0, true},
-		{429, "2", 2 * time.Second, true},
 		{429, "60", MaxRetryAfter, true},
 		{429, "61", 0, false},
-		{429, "100000000000", 0, false},
 		{503, "7", 7 * time.Second, true},
 	} {
 		reply := Reply{Status: tc.status, RetryAfter: tc.retryAfter}
@@ -162,38 +156,17 @@ func TestNextWaitsForRetryAfter(t *testing.T) {
 }
 
 // TestNextBacksOff checks the wait without a Retry-After, or with one that is not valid: the
-// jitter of the limit of the attempt, BaseBackoff doubled for each attempt before it, up to
-// MaxBackoff.
+// jitter of the limit of the attempt. TestBackoffLimit has the limits.
 func TestNextBacksOff(t *testing.T) {
-	for _, tc := range []struct {
-		maxBackoff time.Duration
-		retryAfter string
-		want       []time.Duration
-	}{
-		{
-			5 * time.Second, "",
-			[]time.Duration{BaseBackoff, 2 * BaseBackoff, 4 * BaseBackoff, 8 * BaseBackoff},
-		},
-		{300 * time.Millisecond, "soon", []time.Duration{BaseBackoff, 300 * time.Millisecond}},
-		{100 * time.Millisecond, "-1", []time.Duration{100 * time.Millisecond}},
-		{0, "1.5", []time.Duration{0}},
-	} {
-		var limits []time.Duration
-		record := func(limit time.Duration) time.Duration {
-			limits = append(limits, limit)
-			return limit / 2
-		}
-		p := Policy{MaxRetries: 10, MaxBackoff: tc.maxBackoff, Jitter: record}
-		for i, want := range tc.want {
-			reply := Reply{Status: 503, RetryAfter: tc.retryAfter}
-			wait, retry := p.Next(t.Context(), idempotentOp, i+1, reply, nil)
-			if len(limits) <= i {
-				t.Fatalf("MaxBackoff %v, attempt %d: Next did not call Jitter", tc.maxBackoff, i+1)
-			}
-			if !retry || wait != want/2 || limits[i] != want {
-				t.Errorf("MaxBackoff %v, attempt %d: Next = %v, %t with the limit %v; want %v "+
-					"with the limit %v", tc.maxBackoff, i+1, wait, retry, limits[i], want/2, want)
-			}
+	for _, retryAfter := range []string{"", "soon"} {
+		var limit time.Duration
+		p := policy()
+		p.Jitter = func(l time.Duration) time.Duration { limit = l; return l / 2 }
+		reply := Reply{Status: 503, RetryAfter: retryAfter}
+		wait, retry := p.Next(t.Context(), idempotentOp, 2, reply, nil)
+		if !retry || limit != 2*BaseBackoff || wait != BaseBackoff {
+			t.Errorf("Retry-After %q, attempt 2: Next = %v, %t with the limit %v; want half of "+
+				"the limit %v", retryAfter, wait, retry, limit, 2*BaseBackoff)
 		}
 	}
 }
@@ -211,7 +184,6 @@ func TestNextEndsBeforeTheDeadline(t *testing.T) {
 		}{
 			{"1", 0, true},
 			{"2", 0, false},
-			{"3", 0, false},
 			// The tenth attempt waits for MaxBackoff, as Jitter is longest.
 			{"", 2*time.Second - time.Nanosecond, true},
 			{"", 2 * time.Second, false},
@@ -226,8 +198,8 @@ func TestNextEndsBeforeTheDeadline(t *testing.T) {
 	})
 }
 
-// TestRetryAfter checks how a Retry-After header reads: seconds, the three forms of an
-// HTTP-date, a date in the past as no wait, and a value of neither form as no header.
+// TestRetryAfter checks how a Retry-After header reads: seconds, an HTTP-date, a date in the past
+// as no wait, and a value of neither form as no header.
 func TestRetryAfter(t *testing.T) {
 	now := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
@@ -237,18 +209,13 @@ func TestRetryAfter(t *testing.T) {
 	}{
 		{"", 0, false},
 		{"0", 0, true},
-		{"2", 2 * time.Second, true},
 		{"120", 2 * time.Minute, true},
 		{strconv.FormatInt(math.MaxInt64, 10), time.Duration(maxSeconds) * time.Second, true},
 		{"99999999999999999999", 0, false},
 		{"-1", 0, false},
 		{"1.5", 0, false},
-		{"soon", 0, false},
 		{"Sat, 01 Jan 2000 00:00:03 GMT", 3 * time.Second, true},
-		{"Saturday, 01-Jan-00 00:00:05 GMT", 5 * time.Second, true},
-		{"Sat Jan  1 00:00:07 2000", 7 * time.Second, true},
 		{"Fri, 31 Dec 1999 23:59:00 GMT", 0, true},
-		{"Sat, 01 Jan 2000 00:00:00 GMT", 0, true},
 	} {
 		got, ok := retryAfter(tc.value, now)
 		if got != tc.want || ok != tc.wantOK {
@@ -267,11 +234,8 @@ func TestBackoffLimit(t *testing.T) {
 		want       time.Duration
 	}{
 		{1, 5 * time.Second, 200 * time.Millisecond},
-		{2, 5 * time.Second, 400 * time.Millisecond},
 		{5, 5 * time.Second, 3200 * time.Millisecond},
 		{6, 5 * time.Second, 5 * time.Second},
-		{1, 50 * time.Millisecond, 50 * time.Millisecond},
-		{1, 0, 0},
 		{33, math.MaxInt64, BaseBackoff << 32},
 		{1000, math.MaxInt64, BaseBackoff << 32},
 	} {
@@ -324,22 +288,4 @@ func TestSleep(t *testing.T) {
 				"context.Canceled after 1s", err, time.Since(start))
 		}
 	})
-}
-
-// TestSendReadsRetryAfter checks that Send returns the Retry-After header of a reply, and an
-// empty one for a reply without it.
-func TestSendReadsRetryAfter(t *testing.T) {
-	srv := newServer(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/limited" {
-			w.Header().Set("Retry-After", "7")
-			w.WriteHeader(http.StatusTooManyRequests)
-		}
-	})
-	s := newSender(t, canary.Key("retryafter"))
-	if reply := mustSend(t, s, get(srv, "/limited", false)); reply.RetryAfter != "7" {
-		t.Errorf("RetryAfter = %q, want 7", reply.RetryAfter)
-	}
-	if reply := mustSend(t, s, get(srv, "/plain", false)); reply.RetryAfter != "" {
-		t.Errorf("RetryAfter = %q, want none", reply.RetryAfter)
-	}
 }

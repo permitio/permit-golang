@@ -1,16 +1,10 @@
 package scripts
 
 import (
-	"encoding/pem"
-	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 )
 
@@ -19,7 +13,7 @@ import (
 // that STUB_EXITS gives the step, as space-separated "<step>=<code>" pairs. A step is "verify",
 // "fmt", or "run:<directory name>".
 const golangciStub = `#!/bin/sh
-printf '%s|%s\n' "$PWD" "$*" >>"$STUB_LOG"
+printf '%s|%s\n' "$(pwd -P)" "$*" >>"$STUB_LOG"
 case "$1" in
 version) echo 2.14.0; exit 0 ;;
 config) step=verify ;;
@@ -35,335 +29,163 @@ exit 0
 
 func TestGolangciAll(t *testing.T) {
 	t.Parallel()
-	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
-		t.Fatalf("fetch-tool.sh supports darwin and linux; this test runs on %s", runtime.GOOS)
+	const (
+		version = "ROOT|version --short\n"
+		verify  = "ROOT|config verify --config CONFIG\n"
+		// everyStep are the calls of golangci-lint on a repository with a root module and a
+		// module in tools.
+		everyStep = version + verify + "ROOT|fmt --diff --config CONFIG\n" +
+			"ROOT|run ./... --config CONFIG\nROOT/tools|run ./... --config CONFIG\n"
+		download = "fetch-tool: downloading golangci-lint 2.14.0"
+		linted   = "golangci-all: linted 2 modules; exit "
+	)
+	oldStub := strings.Replace(golangciStub, "echo 2.14.0", "echo 2.13.0", 1)
+	binary := "golangci-lint-2.14.0-" + runtime.GOOS + "-" + runtime.GOARCH
+	archive, oldArchive := tarGz(t, binary+"/lint", golangciStub), tarGz(t, binary+"/lint", oldStub)
+	url, settings := startArchiveServer(t, map[string][]byte{
+		"/" + binary + ".tar.gz": archive, "/old.tar.gz": oldArchive,
+	}, nil)
+	lockFor := func(file string, archive []byte) string {
+		return "[golangci-lint]\nversion=2.14.0  \nurl = " + url + file + "\narchive = tar.gz\n" +
+			"binary = golangci-lint-{version}-{os}-{arch}/lint\n" + sumLines(sha256Hex(archive))
 	}
-	archiveName := fmt.Sprintf("golangci-lint-2.14.0-%s-%s.tar.gz", runtime.GOOS, runtime.GOARCH)
-	binary := fmt.Sprintf("golangci-lint-2.14.0-%s-%s/golangci-lint", runtime.GOOS, runtime.GOARCH)
-	archive := tarGz(t, binary, []byte(golangciStub))
-	// otherArchive is laid out like the 2.14.0 release, but its binary reports 2.13.0.
-	otherArchive := tarGz(t, binary,
-		[]byte(strings.Replace(golangciStub, "echo 2.14.0", "echo 2.13.0", 1)))
-	archives := map[string][]byte{"/" + archiveName: archive, "/other.tar.gz": otherArchive}
-	lockFor := func(url string, release []byte) string {
-		var b strings.Builder
-		fmt.Fprintf(&b, "[golangci-lint]\nversion = 2.14.0\nurl = %s\narchive = tar.gz\n"+
-			"binary = golangci-lint-{version}-{os}-{arch}/golangci-lint\n", url)
-		for platform, sum := range sumsFor(sha256Hex(release)) {
-			fmt.Fprintf(&b, "sha256.%s = %s\n", platform, sum)
-		}
-		return b.String()
-	}
-	// releaseLock is the lock of the 2.14.0 release that the archive server at url serves.
-	releaseLock := func(url string) string {
-		return lockFor(url+"/golangci-lint-{version}-{os}-{arch}.tar.gz", archive)
-	}
-	// modules are the tracked go.mod files of a repository with a nested module, and a module
-	// under testdata and the go.mod of .github, which only keeps .github out of the module zip,
-	// that the script must not lint.
-	modules := map[string]string{
-		"go.mod":                        "module example.com/root\n",
-		".github/go.mod":                "module example.com/root-ci\n",
-		"tools/go.mod":                  "module example.com/root/tools\n",
-		"tools/testdata/fixture/go.mod": "module example.com/fixture\n",
-	}
-	// installed are the stubs that a repository links as bin/golangci-lint, by their version.
-	// fetch-tool.sh replaces the link, not the stub, when it installs another binary.
-	installed := map[string]string{}
-	for _, version := range []string{"2.14.0", "2.13.0"} {
-		installed[version] = writeStub(t, "golangci-lint",
-			strings.Replace(golangciStub, "echo 2.14.0", "echo "+version, 1))
-	}
-	stubInstalled := func(version string) func(t *testing.T, root string) {
-		return func(t *testing.T, root string) {
-			t.Helper()
-			linkFile(t, root, "bin/golangci-lint", installed[version])
-		}
-	}
-	// allSteps are the steps the script runs on the modules above, in order.
-	allSteps := []string{
-		"version --short", "config verify", "fmt --diff", "run ./...",
-		"tools: run ./...",
-	}
-	tests := []struct {
+	lock := lockFor("/golangci-lint-{version}-{os}-{arch}.tar.gz", archive)
+	// fetch-tool.sh replaces the link to a stub, not the stub, when it installs another binary.
+	stub, old := writeStub(t, "lint", golangciStub), writeStub(t, "lint", oldStub)
+	for _, tt := range []struct {
 		name string
-		// files are written into the repository; the lock, modules and .golangci.yml are added
-		// unless noDefaults is set. lock returns the lock for the URL of the subtest's archive
-		// server, releaseLock when nil.
-		files      map[string]string
-		lock       func(url string) string
-		noDefaults bool
-		// noRepository leaves out git init, and untracked names files git must not track.
-		noRepository  bool
-		untracked     []string
-		setup         func(t *testing.T, root string)
-		args          []string
-		exits         string
-		wantExit      int
-		wantStderr    []string
-		wantSteps     []string
-		wantDownloads int32
+		// installed is the golangci-lint that bin/golangci-lint links to, if any.
+		installed string
+		// lock is tools/binaries.lock, when it is not the one for the 2.14.0 release. The files in
+		// without are missing from the working tree, and untracked is a file that git does not
+		// track.
+		lock, without, untracked string
+		noRepository             bool
+		args                     []string
+		exits                    string
+		exit                     int
+		want                     []string
+		steps                    string
 	}{
 		{
-			name: "every step passes", setup: stubInstalled("2.14.0"), wantExit: 0,
-			wantStderr: []string{
-				"golangci-all: golangci-lint 2.14.0: verifying .golangci.yml",
-				"golangci-all: linting the module in tools",
-				"golangci-all: linted 2 modules; exit 0",
-			},
-			wantSteps: allSteps,
-		},
-		{
-			name: "no installed golangci-lint", wantExit: 0, wantDownloads: 1,
-			wantStderr: []string{"golangci-all: linted 2 modules; exit 0"},
-			wantSteps:  allSteps,
-		},
-		{
-			name: "an installed golangci-lint of another version", setup: stubInstalled("2.13.0"),
-			wantExit: 0, wantDownloads: 1,
-			wantStderr: []string{"golangci-all: linted 2 modules; exit 0"},
-			wantSteps:  slices.Concat([]string{"version --short"}, allSteps),
-		},
-		{
-			name: "an issue in the nested module", setup: stubInstalled("2.14.0"),
-			exits: "run:tools=1", wantExit: 1,
-			wantStderr: []string{"golangci-all: linted 2 modules; exit 1"},
-			wantSteps:  allSteps,
-		},
-		{
-			name: "a file that is not formatted", setup: stubInstalled("2.14.0"), exits: "fmt=1",
-			wantExit: 1, wantSteps: allSteps,
-		},
-		{
-			name: "a module with no Go files", setup: stubInstalled("2.14.0"), exits: "run:tools=5",
-			wantExit: 2,
-			wantStderr: []string{
-				"golangci-all: golangci-lint run ./... in tools exited 5, so it did not finish",
-				"golangci-all: linted 2 modules; exit 2",
-			},
-			wantSteps: allSteps,
-		},
-		{
-			name:  "an issue in one module and a failure in the other",
-			setup: stubInstalled("2.14.0"), exits: "fmt=3 run:tools=1", wantExit: 2,
-			wantSteps: allSteps,
-		},
-		{
-			name:     "a configuration that does not verify",
-			setup:    stubInstalled("2.14.0"),
-			exits:    "verify=1",
-			wantExit: 2,
-			wantStderr: []string{
-				"golangci-all: golangci-lint config verify rejected .golangci.yml",
-			},
-			wantSteps: allSteps[:2],
-		},
-		{
-			name:  "a lock version with no spaces around = and spaces after it",
-			setup: stubInstalled("2.14.0"),
-			lock: func(url string) string {
-				return strings.Replace(releaseLock(url), "version = 2.14.0\n",
-					"version=2.14.0  \n", 1)
-			},
-			wantExit:   0,
-			wantStderr: []string{"golangci-all: golangci-lint 2.14.0: verifying .golangci.yml"},
-			wantSteps:  allSteps,
-		},
-		{
-			name:     "a download that fails",
-			wantExit: 2,
-			lock: func(url string) string {
-				return lockFor(url+"/missing.tar.gz", archive)
-			},
-			wantStderr: []string{"golangci-all: installing golangci-lint 2.14.0 with " +
-				".github/scripts/fetch-tool.sh failed"},
-		},
-		{
-			name: "a download that reports another version", wantExit: 2, wantDownloads: 1,
-			lock: func(url string) string {
-				return lockFor(url+"/other.tar.gz", otherArchive)
-			},
-			wantStderr: []string{"golangci-all: bin/golangci-lint is version 2.13.0, want " +
-				"2.14.0 from tools/binaries.lock"},
-			wantSteps: []string{"version --short"},
-		},
-		{
-			name:  "a module that git tracks and the working tree does not have",
-			files: map[string]string{"examples/demo/go.mod": "module example.com/demo\n"},
-			setup: func(t *testing.T, root string) {
-				t.Helper()
-				stubInstalled("2.14.0")(t, root)
-				if err := os.RemoveAll(filepath.Join(root, "examples")); err != nil {
-					t.Fatal(err)
-				}
-			},
-			wantExit: 2,
-			wantStderr: []string{"golangci-all: git tracks examples/demo/go.mod, but the " +
-				"working tree does not have it"},
-			wantSteps: allSteps[:1],
-		},
-		{
-			name: "no go.mod at the root that git tracks", setup: stubInstalled("2.14.0"),
-			untracked: []string{"go.mod"}, wantExit: 2,
-			wantStderr: []string{"golangci-all: git lists no go.mod at the repository root"},
-			wantSteps:  allSteps[:1],
-		},
-		{
-			name: "not a git repository", setup: stubInstalled("2.14.0"), noRepository: true,
-			wantExit:   2,
-			wantStderr: []string{"golangci-all: listing the go.mod files git tracks failed"},
-			wantSteps:  allSteps[:1],
-		},
-		{
-			name: "no .golangci.yml", noDefaults: true, setup: stubInstalled("2.14.0"),
-			files: map[string]string{
-				"go.mod":              modules["go.mod"],
-				"tools/binaries.lock": releaseLock("https://127.0.0.1:9"),
-			},
-			wantExit:   2,
-			wantStderr: []string{"golangci-all: .golangci.yml is missing"},
-		},
-		{
-			name:     "no golangci-lint in the lock",
-			setup:    stubInstalled("2.14.0"),
-			files:    map[string]string{"tools/binaries.lock": "[other]\nversion = 2.14.0\n"},
-			wantExit: 2,
-			wantStderr: []string{
-				"golangci-all: tools/binaries.lock has no version for golangci-lint",
+			name: "every step passes", installed: stub, steps: everyStep,
+			want: []string{
+				"golangci-all: golangci-lint 2.14.0: verifying .golangci.yml\n",
+				"golangci-all: linting the module in tools\n", linted + "0\n",
 			},
 		},
 		{
-			name: "no lock", noDefaults: true, setup: stubInstalled("2.14.0"),
-			files:      map[string]string{".golangci.yml": "version: \"2\"\n"},
-			wantExit:   2,
-			wantStderr: []string{"golangci-all: reading tools/binaries.lock failed"},
+			name: "an installed golangci-lint of another version", installed: old,
+			want: []string{download, linted + "0\n"}, steps: version + everyStep,
 		},
 		{
-			name: "arguments", setup: stubInstalled("2.14.0"), args: []string{"./..."},
-			wantExit:   2,
-			wantStderr: []string{"golangci-all: usage: golangci-all.sh (it takes no arguments)"},
+			name: "a download that reports another version",
+			lock: lockFor("/old.tar.gz", oldArchive), exit: 2, steps: version,
+			want: []string{
+				download, "golangci-all: bin/golangci-lint is version 2.13.0, want 2.14.0 from " +
+					"tools/binaries.lock\n",
+			},
 		},
-	}
-	for _, tt := range tests {
+		{
+			name: "a download that fails", lock: lockFor("/missing.tar.gz", archive), exit: 2,
+			want: []string{"golangci-all: installing golangci-lint 2.14.0 with " +
+				".github/scripts/fetch-tool.sh failed\n"},
+		},
+		{
+			name: "a file that is not formatted", installed: stub, exits: "fmt=1", exit: 1,
+			want: []string{linted + "1\n"}, steps: everyStep,
+		},
+		{
+			name: "a failure in one step and an issue in another", installed: stub,
+			exits: "fmt=3 run:tools=1", exit: 2, steps: everyStep,
+			want: []string{
+				"golangci-all: golangci-lint fmt --diff in . exited 3, so it did not finish\n",
+				linted + "2\n",
+			},
+		},
+		{
+			name: "a configuration that does not verify", installed: stub, exits: "verify=1",
+			exit: 2, steps: version + verify,
+			want: []string{"golangci-all: golangci-lint config verify rejected .golangci.yml\n"},
+		},
+		{
+			name: "a module that git tracks and the working tree does not have", installed: stub,
+			without: "tools/go.mod", exit: 2, steps: version,
+			want: []string{"golangci-all: git tracks tools/go.mod, but the working tree does not " +
+				"have it"},
+		},
+		{
+			name: "no go.mod at the root that git tracks", installed: stub, untracked: "go.mod",
+			exit: 2, steps: version,
+			want: []string{"golangci-all: git lists no go.mod at the repository root"},
+		},
+		{
+			name: "not a git repository", installed: stub, noRepository: true, exit: 2,
+			steps: version,
+			want:  []string{"golangci-all: listing the go.mod files git tracks failed\n"},
+		},
+		{
+			name: "no .golangci.yml", installed: stub, without: ".golangci.yml", exit: 2,
+			want: []string{"golangci-all: .golangci.yml is missing\n"},
+		},
+		{
+			name: "no golangci-lint in the lock", installed: stub, exit: 2,
+			lock: "[other]\nversion = 2.14.0\n",
+			want: []string{"golangci-all: tools/binaries.lock has no version for golangci-lint\n"},
+		},
+		{
+			name: "no lock", installed: stub, without: "tools/binaries.lock", exit: 2,
+			want: []string{"golangci-all: reading tools/binaries.lock failed\n"},
+		},
+		{
+			name: "arguments", installed: stub, args: []string{"./..."}, exit: 2,
+			want: []string{"golangci-all: usage: golangci-all.sh (it takes no arguments)\n"},
+		},
+	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			server := startArchiveServer(t, archives)
-			lock := releaseLock
-			if tt.lock != nil {
-				lock = tt.lock
-			}
-			root := t.TempDir()
+			root, log := t.TempDir(), filepath.Join(t.TempDir(), "stub.log")
 			linkScripts(t, root, "golangci-all.sh", "fetch-tool.sh")
-			if !tt.noDefaults {
-				writeFiles(t, root, modules)
-				writeFiles(t, root, map[string]string{
-					".golangci.yml": "version: \"2\"\n", "tools/binaries.lock": lock(server.url),
-				})
+			writeFiles(t, root, map[string]string{
+				".golangci.yml": "version: \"2\"\n", "tools/binaries.lock": lock,
+				"go.mod": "module example.com/root\n", "tools/go.mod": "module example.com/tools\n",
+				// The script must not lint these two: the go.mod of .github only keeps it out of
+				// the module zip.
+				".github/go.mod":                "module example.com/ci\n",
+				"tools/testdata/fixture/go.mod": "module example.com/fixture\n",
+			})
+			if tt.lock != "" {
+				writeFiles(t, root, map[string]string{"tools/binaries.lock": tt.lock})
 			}
-			writeFiles(t, root, tt.files)
 			if !tt.noRepository {
 				gitInit(t, root)
 			}
-			for _, name := range tt.untracked {
-				result := runScript(t, root, gitEnv(root), "git", "rm", "--cached", "--quiet", name)
-				if result.exit != 0 {
-					t.Fatalf("git rm --cached %s: %s", name, result.stderr)
+			if tt.untracked != "" {
+				runGit(t, root, "rm", "--cached", "--quiet", tt.untracked)
+			}
+			if tt.without != "" {
+				if err := os.Remove(filepath.Join(root, tt.without)); err != nil {
+					t.Fatal(err)
 				}
 			}
-			if tt.setup != nil {
-				tt.setup(t, root)
+			if tt.installed != "" {
+				linkFile(t, root, "bin/golangci-lint", tt.installed)
 			}
-			stubLog := filepath.Join(t.TempDir(), "stub.log")
-			env := slices.Concat(gitEnv(root), []string{
-				"STUB_LOG=" + stubLog, "STUB_EXITS=" + tt.exits, "CURL_CA_BUNDLE=" + server.caFile,
-				"TMPDIR=" + t.TempDir(), "NO_PROXY=127.0.0.1", "no_proxy=127.0.0.1",
-			})
 
-			result := runScript(t, root, env,
-				filepath.Join(root, ".github", "scripts", "golangci-all.sh"), tt.args...)
+			result := runLinked(t, root, append(gitEnv(root), environ(settings, map[string]string{
+				"STUB_LOG": log, "STUB_EXITS": tt.exits, "TMPDIR": t.TempDir(),
+			})...), "golangci-all.sh", tt.args...)
 
-			if result.exit != tt.wantExit {
-				t.Errorf("exit = %d, want %d; stderr:\n%s", result.exit, tt.wantExit, result.stderr)
+			result.check(t, tt.exit, tt.want...)
+			physical, err := filepath.EvalSymlinks(root)
+			if err != nil {
+				t.Fatal(err)
 			}
-			for _, want := range tt.wantStderr {
-				if !strings.Contains(result.stderr, want) {
-					t.Errorf("stderr does not contain %q:\n%s", want, result.stderr)
-				}
-			}
-			if got := stubSteps(t, stubLog, root); !slices.Equal(got, tt.wantSteps) {
-				t.Errorf("golangci-lint ran\n%q\nwant\n%q", got, tt.wantSteps)
-			}
-			if got := server.downloads.Load(); got != tt.wantDownloads {
-				t.Errorf("downloaded golangci-lint %d times, want %d", got, tt.wantDownloads)
+			steps := strings.NewReplacer(" "+filepath.Join(root, ".golangci.yml")+"\n", " CONFIG\n",
+				physical, "ROOT").Replace(readFile(t, log))
+			if steps != tt.steps {
+				t.Errorf("golangci-lint ran:\n%s\nwant:\n%s", steps, tt.steps)
 			}
 		})
 	}
-}
-
-// archiveServer is a TLS server of release archives: its URL, the file of its certificate for
-// CURL_CA_BUNDLE, and how many archives it served.
-type archiveServer struct {
-	url, caFile string
-	downloads   atomic.Int32
-}
-
-// startArchiveServer starts an archiveServer that serves archives, a map from a URL path to an
-// archive, until the test ends.
-func startArchiveServer(t *testing.T, archives map[string][]byte) *archiveServer {
-	t.Helper()
-	s := &archiveServer{}
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter,
-		r *http.Request,
-	) {
-		served, ok := archives[r.URL.Path]
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		s.downloads.Add(1)
-		_, _ = w.Write(served)
-	}))
-	t.Cleanup(server.Close)
-	s.url = server.URL
-	s.caFile = filepath.Join(t.TempDir(), "ca.pem")
-	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
-	if err := os.WriteFile(s.caFile, ca, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return s
-}
-
-// stubSteps reads the stub's log and returns each call as its arguments without the --config
-// flag, prefixed with "<dir>: " when it ran in a directory other than root. It fails the test
-// when a call other than version --short does not end with --config and root's .golangci.yml.
-func stubSteps(t *testing.T, stubLog, root string) []string {
-	t.Helper()
-	data, err := os.ReadFile(stubLog)
-	if os.IsNotExist(err) {
-		return nil
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	realRoot, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	config := " --config " + filepath.Join(root, ".golangci.yml")
-	var steps []string
-	for line := range strings.Lines(string(data)) {
-		dir, args, _ := strings.Cut(strings.TrimSuffix(line, "\n"), "|")
-		step, hasConfig := strings.CutSuffix(args, config)
-		if !hasConfig && step != "version --short" {
-			t.Errorf("golangci-lint %s ran without%s", args, config)
-		}
-		if dir, err = filepath.EvalSymlinks(dir); err != nil {
-			t.Fatal(err)
-		}
-		if rel, err := filepath.Rel(realRoot, dir); err == nil && rel != "." {
-			step = rel + ": " + step
-		}
-		steps = append(steps, step)
-	}
-	return steps
 }

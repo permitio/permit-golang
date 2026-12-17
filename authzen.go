@@ -487,6 +487,11 @@ func (s *AuthZENService) Evaluations(ctx context.Context, r AuthZENEvaluationsRe
 // nil asks for the first, and the NextToken of a page asks for the page after it.
 // [AuthZENService.SearchSubjectsAll] reads every page.
 //
+// At the time of this release, the PDP container finds the users whom a role allows, and a user
+// whom only an attribute-based rule allows only when the Context of r holds the key
+// enable_abac_authorized_users with the value true. Permit leaves the key off by default, as it
+// makes the PDP do much more work.
+//
 // SearchSubjects sends one request, POST /access/v1/search/subject, to the PDP at the PDP URL,
 // [WithPDPURL]: the PDP container and the cloud PDP both serve it. It needs an environment-level
 // API key. The call changes nothing, so it sends its request again as [Client.Check] does.

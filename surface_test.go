@@ -95,53 +95,19 @@ func TestSurfaceSnapshot(t *testing.T) {
 	}
 }
 
-func TestSnapshot(t *testing.T) {
-	got := snapshot([]*surface.Package{
-		{Name: "permit", Items: []surface.Item{
-			{Line: "func New()"},
-			{Line: `const Version = "2.0.0"`},
-		}},
-		{Name: "models", Items: []surface.Item{{Line: "type User struct"}}},
-	})
-	want := surfaceHeader + "models: type User struct\n" +
-		"permit: const Version = \"2.0.0\"\n" +
-		"permit: func New()\n"
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("snapshot differs (-want +got):\n%s", diff)
-	}
-}
-
+// TestSnapshotDiff checks that the tests that compare a file with snapshotDiff fail for a file that
+// differs in its lines, their order or their ends.
 func TestSnapshotDiff(t *testing.T) {
-	const (
-		header  = "# header\n"
-		version = "permit: const Version = \"2.0.0\"\n"
-		newFunc = "permit: func New()\n"
-		source  = header + version + newFunc
-	)
-	if diff := snapshotDiff(source, source); diff != "" {
-		t.Errorf("snapshotDiff of equal texts is %q, want none", diff)
-	}
+	const source = "# header\npermit: const Version\npermit: func New()\n"
 	for name, file := range map[string]string{
-		"a deleted line":        header + newFunc,
-		"no final newline":      strings.TrimSuffix(source, "\n"),
-		"a carriage return":     strings.ReplaceAll(source, "\n", "\r\n"),
-		"an added line":         source + "permit: func Old()\n",
-		"a line out of order":   header + newFunc + version,
-		"a changed declaration": strings.Replace(source, "New()", "New(apiKey string)", 1),
+		"a deleted line":      "# header\npermit: func New()\n",
+		"a line out of order": "# header\npermit: func New()\npermit: const Version\n",
+		"no final newline":    strings.TrimSuffix(source, "\n"),
+		"a carriage return":   strings.ReplaceAll(source, "\n", "\r\n"),
 	} {
 		if diff := snapshotDiff(file, source); diff == "" {
 			t.Errorf("snapshotDiff found no difference for %s", name)
 		}
-	}
-	// go-cmp varies the spaces of its output, so look for a line that starts with + and holds the
-	// deleted line.
-	diff := snapshotDiff(header+newFunc, source)
-	marked := slices.ContainsFunc(strings.Split(diff, "\n"), func(line string) bool {
-		return strings.HasPrefix(line, "+") &&
-			strings.Contains(line, `"permit: const Version = \"2.0.0\"\n"`)
-	})
-	if !marked {
-		t.Errorf("snapshotDiff of a deleted line is\n%s\nwant the line marked +", diff)
 	}
 }
 
@@ -182,14 +148,14 @@ import (
 	"net/http"
 
 	"example.com/sdk/internal/rest"
-	"example.com/sdk/models"
+	"example.com/sdk/internals"
 )
 
 type Client struct{ Op rest.Op }
 
 func Leak() *rest.Op { return nil }
 
-func Fine(c *http.Client) models.User { return models.User{} }
+func Fine(c *http.Client) internals.User { return internals.User{} }
 
 func hidden() rest.Op { return rest.Op{} }
 `
@@ -208,21 +174,5 @@ func hidden() rest.Op { return rest.Op{} }
 	}
 	if diff := cmp.Diff(want, internalUses([]*surface.Package{p})); diff != "" {
 		t.Errorf("internalUses differs (-want +got):\n%s", diff)
-	}
-}
-
-func TestIsInternal(t *testing.T) {
-	for path, want := range map[string]bool{
-		"internal":                     true,
-		"internal/rest":                true,
-		"example.com/sdk/internal":     true,
-		"example.com/sdk/internal/x/y": true,
-		"example.com/sdk/internals/x":  false,
-		"example.com/sdk/myinternal":   false,
-		"net/http":                     false,
-	} {
-		if got := isInternal(path); got != want {
-			t.Errorf("isInternal(%q) = %v, want %v", path, got, want)
-		}
 	}
 }

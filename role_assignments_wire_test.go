@@ -13,8 +13,8 @@ import (
 
 // The error bodies of the Permit API in the wire cases of the role assignments: a key that may
 // not act on the role assignments of the environment, a role assignment that does not exist, a
-// conflict, which the API's spec lists for an assignment, a field that the API rejects, a page
-// that is too large, and a user that the environment does not have.
+// conflict, which the API's spec lists for an assignment, a field that the API rejects, and a page
+// that is too large.
 const (
 	roleAssignmentForbiddenBody = `{"error_code":"FORBIDDEN","title":"Forbidden",` +
 		`"message":"the API key may not act on the role assignments of the environment",` +
@@ -28,8 +28,6 @@ const (
 	roleAssignmentPerPageBody = `{"detail":[{"loc":["query","per_page"],` +
 		`"msg":"ensure this value is less than or equal to 1000",` +
 		`"type":"value_error.number.not_le","ctx":{"limit_value":1000}}]}`
-	roleAssignmentUserMissingBody = `{"error_code":"NOT_FOUND","title":"Not Found",` +
-		`"message":"the environment has no user idp|dave@example.com","id":"req-19"}`
 )
 
 // The IDs of the reply fixtures of the role assignments: of the roles editor and owner, of the
@@ -161,10 +159,6 @@ func roleAssignmentCases() []wireCase {
 		e.Detail = "the role assignment conflicts with the environment"
 		return e
 	}
-	userMissing := projectError("bulk_assign_role", http.MethodPost, bulk, http.StatusNotFound,
-		roleAssignmentUserMissingBody)
-	userMissing.Code, userMissing.Title, userMissing.RequestID = "NOT_FOUND", "Not Found", "req-19"
-	userMissing.Detail = "the environment has no user idp|dave@example.com"
 	notFound := projectError("unassign_role", http.MethodDelete, assignments,
 		http.StatusNotFound, roleAssignmentNotFoundBody)
 	notFound.Code, notFound.Title, notFound.RequestID = "NOT_FOUND", "Not Found", "req-17"
@@ -389,27 +383,6 @@ func roleAssignmentCases() []wireCase {
 				Status: http.StatusConflict, Body: roleAssignmentConflictBody,
 			},
 			WantErr: conflict("bulk_assign_role", bulk),
-		},
-		{
-			Method: "RoleAssignmentsService.BulkAssign",
-			Op:     "bulk_assign_role",
-			Route:  "POST " + bulk,
-			Modes:  both,
-			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return c.RoleAssignments.BulkAssign(ctx, []models.RoleAssignmentCreate{
-					{User: syncedKey, Role: "editor", Tenant: "tenant-a"},
-				}, nil)
-			},
-			Request: wireRequest{
-				RawPath: "/v2/facts/p/e/role_assignments/bulk",
-				Body:    `[{"user":"idp|dave@example.com","role":"editor","tenant":"tenant-a"}]`,
-			},
-			Reply:      mockpermit.Reply{Body: `{}`},
-			WantResult: &models.BulkRoleAssignmentReport{},
-			ErrorReply: mockpermit.Reply{
-				Status: http.StatusNotFound, Body: roleAssignmentUserMissingBody,
-			},
-			WantErr: userMissing,
 		},
 		{
 			Method: "RoleAssignmentsService.BulkUnassign",

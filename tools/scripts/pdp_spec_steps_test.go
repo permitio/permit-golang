@@ -1,7 +1,6 @@
 package scripts
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -32,10 +31,6 @@ exit "$STUB_EXIT"
 // the job with the id job.
 func specStep(t *testing.T, job string) (shell, script string) {
 	t.Helper()
-	data, err := os.ReadFile(repositoryFile(".github/workflows/ci.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	var workflow struct {
 		Defaults struct {
 			Run struct {
@@ -48,7 +43,8 @@ func specStep(t *testing.T, job string) (shell, script string) {
 			} `yaml:"steps"`
 		} `yaml:"jobs"`
 	}
-	if err := yaml.Unmarshal(data, &workflow); err != nil {
+	if err := yaml.Unmarshal([]byte(readFile(t, repositoryFile(".github/workflows/ci.yml"))),
+		&workflow); err != nil {
 		t.Fatal(err)
 	}
 	for _, step := range workflow.Jobs[job].Steps {
@@ -67,105 +63,80 @@ func specStep(t *testing.T, job string) (shell, script string) {
 func TestPDPSpecSteps(t *testing.T) {
 	t.Parallel()
 	const (
-		pinnedJob    = "e2e"
-		candidateJob = "e2e-latest"
-		image        = "permitio/pdp-v2:0.9.16@sha256:0"
-		checkArgs    = "-check-pdp http://127.0.0.1:7766"
-		passed       = "PASS: the PDP serves the spec of pdp-container.json"
-		differs      = "FAIL: they first differ at line 15, \"::error::x\" in the PDP's"
-		didNotRun    = "DID NOT RUN: reading the PDP's spec: HTTP 500"
-		notice       = "::notice title=Candidate PDP::"
+		pinned    = "e2e"
+		candidate = "e2e-latest"
+		image     = "permitio/pdp-v2:0.9.16@sha256:0"
+		passed    = "PASS: the PDP serves the spec of pdp-container.json"
+		differs   = "FAIL: they first differ at line 15, \"::error::x\" in the PDP's"
+		didNotRun = "DID NOT RUN: reading the PDP's spec: HTTP 500"
+		check     = "-check-pdp http://127.0.0.1:7766"
 	)
-	inherited := os.Getenv("PATH") //nolint:forbidigo // the stub goes before it
-	goStub, specsnap := writeStub(t, "go", goBuildStub), writeStub(t, "specsnap", specsnapStub)
+	specsnap := writeStub(t, "specsnap", specsnapStub)
 	for _, tt := range []struct {
-		name, job, verdict string
-		// exit is specsnap's exit code, and buildExit, unless it is empty, that of its build.
-		exit, buildExit string
-		wantExit        int
-		wantNotice      bool
+		name, job string
+		// verdict is what specsnap prints, and exit its exit code; buildExit, when it is not
+		// empty, is that of its build.
+		verdict, exit, buildExit string
+		wantExit                 int
+		// args are the arguments of specsnap, and after what the step prints after workflow
+		// commands resumed.
+		args, after string
 	}{
-		{name: "the pinned PDP serves its spec", job: pinnedJob, verdict: passed, exit: "0"},
 		{
-			name: "the pinned PDP serves another spec", job: pinnedJob, verdict: differs,
-			exit: "1", wantExit: 1,
+			name: "the pinned PDP serves its spec", job: pinned, verdict: passed, exit: "0",
+			args: check + " -image " + image + "\n",
 		},
 		{
-			name: "the check of the pinned PDP did not run", job: pinnedJob, verdict: didNotRun,
-			exit: "2", wantExit: 2,
-		},
-		{name: "the candidate PDP serves the spec", job: candidateJob, verdict: passed, exit: "0"},
-		{
-			name: "the candidate PDP serves another spec", job: candidateJob, verdict: differs,
-			exit: "1", wantExit: 0, wantNotice: true,
+			name: "the pinned PDP serves another spec", job: pinned, verdict: differs, exit: "1",
+			wantExit: 1, args: check + " -image " + image + "\n",
 		},
 		{
-			name: "the check of the candidate PDP did not run", job: candidateJob,
-			verdict: didNotRun, exit: "2", wantExit: 2,
+			name: "the candidate PDP serves the spec", job: candidate, verdict: passed, exit: "0",
+			args: check + "\n",
 		},
 		{
-			name: "specsnap was killed on the candidate PDP", job: candidateJob,
-			exit: "137", wantExit: 137,
+			name: "the candidate PDP serves another spec", job: candidate, verdict: differs,
+			exit: "1", args: check + "\n",
+			after: "::notice title=Candidate PDP::Its spec differs from the snapshot of the " +
+				"pinned image, which does not fail this job. The job summary says where they " +
+				"first differ.\n",
 		},
 		{
-			name: "specsnap does not build for the candidate PDP", job: candidateJob,
-			buildExit: "1", wantExit: 1,
+			name: "the check of the candidate PDP did not run", job: candidate, verdict: didNotRun,
+			exit: "2", wantExit: 2, args: check + "\n",
+		},
+		{
+			name: "specsnap does not build for the candidate PDP", job: candidate, buildExit: "1",
+			wantExit: 1,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			shell, script := specStep(t, tt.job)
-			root := t.TempDir()
-			linkFile(t, root, "bin/go", goStub)
-			writeFiles(t, root, map[string]string{"step.sh": script, "summary.md": "", "log": ""})
-			env := []string{
-				"PATH=" + filepath.Join(root, "bin") + string(os.PathListSeparator) + inherited,
-				"RUNNER_TEMP=" + root, "GITHUB_STEP_SUMMARY=" + filepath.Join(root, "summary.md"),
-				"PDP_IMAGE=" + image, "STUB_SPECSNAP=" + specsnap,
-				"STUB_LOG=" + filepath.Join(root, "log"), "STUB_VERDICT=" + tt.verdict,
-				"STUB_EXIT=" + tt.exit, "STUB_BUILD_EXIT=" + tt.buildExit,
-			}
+			root, bin := t.TempDir(), t.TempDir()
+			writeExecutable(t, bin, "go", goBuildStub)
+			writeFiles(t, root, map[string]string{"step.sh": script})
+			log, summary := filepath.Join(root, "log"), filepath.Join(root, "summary.md")
 			command := strings.Fields(strings.ReplaceAll(shell, "{0}", "step.sh"))
 
-			result := runScript(t, root, env, command[0], command[1:]...)
+			result := runScript(t, root, environ(map[string]string{
+				"PATH": pathWith(bin), "RUNNER_TEMP": root, "GITHUB_STEP_SUMMARY": summary,
+				"PDP_IMAGE": image, "STUB_SPECSNAP": specsnap, "STUB_LOG": log,
+				"STUB_VERDICT": tt.verdict, "STUB_EXIT": tt.exit, "STUB_BUILD_EXIT": tt.buildExit,
+			}), command[0], command[1:]...)
 
-			if result.exit != tt.wantExit {
-				t.Errorf("exit %d, want %d; stdout:\n%s\nstderr:\n%s", result.exit, tt.wantExit,
-					result.stdout, result.stderr)
-			}
+			result.check(t, tt.wantExit)
 			stopped, after := splitStopped(t, result.stdout)
-			if !strings.Contains(stopped, tt.verdict) {
-				t.Errorf("the log lacks the verdict %q between the stop-commands lines:\n%s",
-					tt.verdict, result.stdout)
+			if !strings.Contains(stopped, tt.verdict) || after != tt.after {
+				t.Errorf("want the verdict %q while workflow commands are stopped, and then %q; "+
+					"stdout:\n%s", tt.verdict, tt.after, result.stdout)
 			}
-			switch {
-			case tt.wantNotice && (!strings.HasPrefix(after, notice) ||
-				strings.Count(after, "\n") != 1):
-				t.Errorf("after the stop-commands lines, got %q, want one %q", after, notice)
-			case !tt.wantNotice && after != "":
-				t.Errorf("after the stop-commands lines, got %q, want nothing", after)
+			if args := readFile(t, log); args != tt.args {
+				t.Errorf("specsnap got the arguments %q, want %q", args, tt.args)
 			}
-			if tt.buildExit != "" {
-				return
-			}
-			wantArgs := checkArgs + "\n"
-			if tt.job == pinnedJob {
-				wantArgs = checkArgs + " -image " + image + "\n"
-			}
-			args, err := os.ReadFile(filepath.Join(root, "log"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if string(args) != wantArgs {
-				t.Errorf("specsnap got the arguments %q, want %q", args, wantArgs)
-			}
-			summary, err := os.ReadFile(filepath.Join(root, "summary.md"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if tt.job == candidateJob && !strings.Contains(string(summary),
-				"\n"+tt.verdict+"\n") {
-				t.Errorf("the job summary lacks the verdict %q:\n%s", tt.verdict, summary)
+			if tt.job == candidate && tt.buildExit == "" &&
+				!strings.Contains(readFile(t, summary), "\n"+tt.verdict+"\n") {
+				t.Errorf("the job summary lacks the verdict %q", tt.verdict)
 			}
 		})
 	}

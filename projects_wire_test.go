@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"iter"
 	"net/http"
 
 	"github.com/permitio/permit-golang/v2"
@@ -72,23 +71,6 @@ func listedProjects() []models.ProjectRead {
 			Name: "Staging", Description: "Tests before a release",
 		},
 	}
-}
-
-// firstProjects returns the first n projects that seq yields, and ends the loop there, so that
-// it asks for no page past them; or the first error that seq yields.
-func firstProjects(seq iter.Seq2[models.ProjectRead, error], n int,
-) ([]models.ProjectRead, error) {
-	var got []models.ProjectRead
-	for project, err := range seq {
-		if err != nil {
-			return nil, err
-		}
-		got = append(got, project)
-		if len(got) == n {
-			break
-		}
-	}
-	return got, nil
 }
 
 // projectError returns the error that a call of the operation op, along the route method and
@@ -177,7 +159,7 @@ func projectCases() []wireCase {
 			Route:  "GET /v2/projects",
 			Modes:  []wireMode{apiMode},
 			Call: func(ctx context.Context, c *permit.Client) (any, error) {
-				return firstProjects(c.Projects.All(ctx, nil), 2)
+				return firstOf(c.Projects.All(ctx, nil), 2)
 			},
 			Request:    wireRequest{RawPath: "/v2/projects", RawQuery: "page=1&per_page=100"},
 			Reply:      mockpermit.Reply{Body: replyFixture("list_projects.200.json")},

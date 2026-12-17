@@ -17,7 +17,8 @@
 #                            unset
 #   RELEASE_VERIFY_ATTEMPTS  how many times to ask for a version that the proxy does not serve
 #                            yet, or that the checksum database does not answer for, 30 seconds
-#                            apart; 20 when unset
+#                            apart; 70 when unset, about 35 minutes, as the proxy remembers for 30
+#                            minutes that a version did not exist when someone asked for it
 #
 # It downloads into a module cache of its own, with GOENV=off, GOWORK=off, GOFLAGS set to
 # -modcacherw only, so that the cache can be deleted, and GONOSUMDB, GOPRIVATE, GONOPROXY and
@@ -25,14 +26,14 @@
 # GOTOOLCHAIN=local, the go command on PATH, which needs no other toolchain outside a module. What
 # the go command and zipcheck print is printed with workflow commands stopped.
 #
-# Exit codes: 0 when the version verifies; 1 when it does not: the proxy does not serve it, the
-# checksum database rejects it (the go command reports a checksum mismatch or a SECURITY ERROR),
-# the hash of its zip is not <h1>, or zipcheck fails on its zip, and then the version, which
-# cannot change, must be retracted in the next patch release, as Releases in CONTRIBUTING.md
-# says; 2 when the script did not run: the arguments or a setting are wrong, go or jq is missing,
-# the checksum database does not answer for the version, which says nothing of the version, so
-# the job runs again later, the go command prints no zip, zipcheck does not run, or <zip> exists
-# or cannot be written.
+# Exit codes: 0 when the version verifies; 1 when it does not: the checksum database rejects it
+# (the go command reports a checksum mismatch or a SECURITY ERROR), the hash of its zip is not
+# <h1>, or zipcheck fails on its zip, and then the version, which cannot change, must be retracted
+# in the next patch release, as Releases in CONTRIBUTING.md says; 2 when the script did not run:
+# the arguments or a setting are wrong, go or jq is missing, the proxy does not serve the version
+# or the checksum database does not answer for it, which says nothing of the version, so the job
+# runs again later, the go command prints no zip, zipcheck does not run, or <zip> exists or cannot
+# be written.
 set -euo pipefail
 
 token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
@@ -66,7 +67,7 @@ kept=$3
 proxy=${GOPROXY:-}
 [[ $proxy =~ ^(https|file):// && $proxy != *[,\|]* ]] ||
   fail "GOPROXY \"$proxy\" is not one https:// or file:// URL without a fallback"
-attempts=${RELEASE_VERIFY_ATTEMPTS:-20}
+attempts=${RELEASE_VERIFY_ATTEMPTS:-70}
 [[ $attempts =~ ^[1-9][0-9]*$ ]] || fail "RELEASE_VERIFY_ATTEMPTS \"$attempts\" is not a count"
 root=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 zipcheck=${ZIPCHECK:-$root/bin/zipcheck}
@@ -107,7 +108,8 @@ for ((attempt = 1; ; attempt++)); do
     ;;
   *)
     [[ $attempt -lt $attempts ]] ||
-      reject "the module proxy $proxy does not serve $target after $attempts attempts: $error"
+      fail "the module proxy $proxy does not serve $target after $attempts attempts: $error;" \
+        "this says nothing of the version: run the job again"
     echo "release-verify: attempt $attempt: the proxy does not serve $target yet: $error"
     ;;
   esac

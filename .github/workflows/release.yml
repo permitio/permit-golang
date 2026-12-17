@@ -205,7 +205,8 @@ jobs:
   # that very file, so that anyone who downloads it from the proxy can verify both. The output code
   # is the script's exit code, from which notify words the result: a version that does not verify,
   # exit 1, cannot change and must be retracted; a check that did not run, exit 2, such as when
-  # sum.golang.org does not answer, says nothing of the version, and the job is run again.
+  # proxy.golang.org does not serve the version yet or sum.golang.org does not answer, says nothing
+  # of the version, and the job is run again. The script waits about 35 minutes for both.
   publish:
     name: publish
     needs: [validate, coverage]
@@ -213,7 +214,7 @@ jobs:
       ${{ !cancelled() && needs.validate.result == 'success'
       && needs.coverage.result == 'success' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     environment: release
     permissions:
       contents: read

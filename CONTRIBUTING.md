@@ -683,9 +683,12 @@ version, it does not hold it back, and a version that fails is
 3. Approve the `publish` job in the `release` environment once the checks passed. A member of the
    team that `.github/CODEOWNERS` names approves it, the one who published the release included. The
    job downloads the version from the module proxy, so that the proxy and pkg.go.dev list it, checks
-   that it is the zip built from the tag's commit, and signs its build provenance and SBOM.
+   that it is the zip built from the tag's commit, and signs its build provenance and SBOM. It waits
+   about 35 minutes for the version: when someone asked for it before its tag existed, the proxy
+   answers for up to 30 minutes that there is no such version.
 4. Read the result in Slack. When a job failed for a reason that is not in the version, such as a
-   check that could not reach a service, run the failed jobs of the same run again. Otherwise
+   check that could not reach a service, or a version that the module proxy does not serve yet, run
+   the failed jobs of the same run again. Otherwise
    [withdraw the version](#withdrawing-a-version).
 
 The run keeps the vulnerability report and the SBOM as its artifact `release-vulnerabilities` for 90

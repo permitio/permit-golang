@@ -1,11 +1,11 @@
 ---
 name: permit-golang-v2-migration
-description: Migrates Go code from v1 of the Go SDK for Permit.io, the module github.com/permitio/permit-golang (v1.3.x), to v2, github.com/permitio/permit-golang/v2. Use it when a Go module imports github.com/permitio/permit-golang/pkg/... and is to move to v2. A scanner lists each use of v1 with the entries of v2's migration guide that replace it; then edit each use by its entry and verify with go build and go vet.
+description: Migrates Go code from v1 of the Go SDK for Permit.io, the module github.com/permitio/permit-golang (v1.3.x or v1.4.0), to v2, github.com/permitio/permit-golang/v2. Use it when a Go module imports github.com/permitio/permit-golang/pkg/... and is to move to v2. A scanner lists each use of v1 with the entries of v2's migration guide that replace it; then edit each use by its entry and verify with go build and go vet.
 ---
 
 # Migrate from permit-golang v1 to v2
 
-Move a Go module from `github.com/permitio/permit-golang` (v1.3.x) to
+Move a Go module from `github.com/permitio/permit-golang` (v1.3.x or v1.4.0) to
 `github.com/permitio/permit-golang/v2`, each use of v1 by its entry in v2's migration guide,
 `MIGRATION.md`. Run the commands from the root of the module. `<skill>` is the directory of this
 file. Each entry has an ID, such as `M-users-5`, that never changes; this file links entries on

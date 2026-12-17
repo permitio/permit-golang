@@ -2,8 +2,8 @@
 //
 // This is v2 of the SDK, imported as github.com/permitio/permit-golang/v2.
 //
-// Applications that use v1, github.com/permitio/permit-golang, should stay on v1.3.x until they
-// move to v2. v1.4.0 will be the last v1 release, and v1 gets no fixes after it.
+// Applications that use v1, github.com/permitio/permit-golang, should stay on v1.4.0 until they
+// move to v2. It is the last v1 release, and v1 gets no fixes after it.
 //
 // # Facts and wait-for-sync
 //

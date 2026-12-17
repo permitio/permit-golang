@@ -2,20 +2,19 @@
 
 v2 of the Go SDK for Permit.io is the module `github.com/permitio/permit-golang/v2`. It replaces
 v1, the module `github.com/permitio/permit-golang`, with a new client: the packages, the
-identifiers and some requests change. This guide lists each part of the API of v1.3.0, the latest
-v1 release, and what takes its place in v2.
+identifiers and some requests change. This guide lists each part of the API of v1.3.0, which the
+last v1 release, v1.4.0, has too, and what takes its place in v2.
 
 ## Staying on v1
 
-Until you move to v2, stay on the latest v1 release: pin v1.3.x now, and v1.4.x once v1.4.0 is
-released.
+Until you move to v2, stay on the last v1 release, v1.4.0. It behaves as v1.3.0 does, and marks
+each part of v1 as deprecated, with what to use in v2.
 
 ```sh
-go get github.com/permitio/permit-golang@v1.3
+go get github.com/permitio/permit-golang@v1.4.0
 ```
 
-v1.4.0 will be the last v1 release, and v1 gets no fixes after it, security fixes included. See
-[SECURITY.md](SECURITY.md).
+v1 gets no fixes after v1.4.0, security fixes included. See [SECURITY.md](SECURITY.md).
 
 If your application printed the SDK's configuration or a client, or logged the SDK's errors or
 its log output, with v1.2.8 or earlier, those logs may hold your Permit API key: rotate the API

@@ -786,7 +786,7 @@ rule.
 
 | Environment | Deploys from | Holds |
 | --- | --- | --- |
-| `security-scan` | `master` | The variable `DEPENDABOT_ALERTS_APP_CLIENT_ID` and the secret `DEPENDABOT_ALERTS_APP_PRIVATE_KEY` of a GitHub App that can only read this repository's Dependabot alerts, and the secret `GITLEAKS_HISTORY_ACCEPT_SHA256`; see [Security scan](#security-scan) |
+| `security-scan` | `master` | The secret `GITLEAKS_HISTORY_ACCEPT_SHA256`; see [Security scan](#security-scan) |
 | `release` | Tags `v[0-9]*` | No variable or secret. The team of `.github/CODEOWNERS` approves its job, with no bypass for administrators |
 
 The organization shares four secrets with the repository. Set none of them in the repository or an

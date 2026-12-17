@@ -8,8 +8,9 @@
 #
 #   GITHUB_REPOSITORY               owner/name of the repository, which the report names and
 #                                   whose Dependabot alerts it reads; required
-#   DEPENDABOT_ALERTS_TOKEN         a token that can read the repository's Dependabot alerts,
-#                                   which the GITHUB_TOKEN cannot
+#   DEPENDABOT_ALERTS_TOKEN         a token that can read the repository's Dependabot alerts:
+#                                   the GITHUB_TOKEN of a job with the permission
+#                                   vulnerability-alerts: read
 #   GITLEAKS_HISTORY_ACCEPT_SHA256  the sha256 digests of the accepted history findings' gitleaks
 #                                   fingerprints, one per line
 #   SECURITY_SUMMARY                the file to write the summary to, described below
@@ -642,7 +643,7 @@ if [[ -n $alerts_token ]]; then
   names+=(dependabot-alerts)
 else
   echo "security-scan: DEPENDABOT_ALERTS_TOKEN is not set, so the open Dependabot alerts are" \
-    "not read; the GITHUB_TOKEN cannot read them"
+    "not read"
 fi
 run_source history-secrets check_history
 if [[ -z $history_note ]]; then

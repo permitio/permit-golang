@@ -431,7 +431,7 @@ func TestSecurityScan(t *testing.T) {
 			wantNot: []string{"Clean", "::warning"},
 		},
 		{
-			// The source of the alerts needs a token that the scan may not have yet.
+			// The scan of a pull request has no token for the alerts.
 			name:       "TruffleHog found nothing, no token for the alerts, and latest a commit",
 			trufflehog: true, fakeGitleaks: true, latest: "v2.0.0-20261014120000-0123456789ab",
 			vars: map[string]string{"DEPENDABOT_ALERTS_TOKEN": ""},
@@ -439,7 +439,7 @@ func TestSecurityScan(t *testing.T) {
 				"security-scan: " + module + "@latest is \"v2.0.0-20261014120000-0123456789ab\", " +
 					"not a release; it has no release yet\n",
 				"security-scan: DEPENDABOT_ALERTS_TOKEN is not set, so the open Dependabot " +
-					"alerts are not read; the GITHUB_TOKEN cannot read them\n",
+					"alerts are not read\n",
 				"secreport: Clean: all 6 scans completed, and none found anything.\n",
 			},
 			wantOutputs: "history_exit=0\nhistory_findings=0\nhistory_new=0\nverified_exit=0\n" +

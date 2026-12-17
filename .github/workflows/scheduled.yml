@@ -292,15 +292,13 @@ jobs:
 
   # Twice a week (SECURITY_CRON) and in the mode security: .github/scripts/security-scan.sh scans
   # master's floor, ceiling and tools/, the SDK's latest release as an application resolves it,
-  # the open Dependabot alerts once the GitHub App below is set up, and the full history, and
-  # writes the report to the job summary. Findings are reported and pass; a source that did not
-  # complete fails the job, and so does a secret in the history that TruffleHog verified. The job
-  # runs in the security-scan environment, which deploys only from master and holds the
-  # variable DEPENDABOT_ALERTS_APP_CLIENT_ID and the secret DEPENDABOT_ALERTS_APP_PRIVATE_KEY of a
-  # GitHub App that can only read this repository's alerts, which the GITHUB_TOKEN cannot; the
-  # job's own token only checks out the repository. Only the step that gets
-  # the token sees the App's key, and only the step that runs the script gets the token and the
-  # accepted digests; the script passes each to the one command that needs it.
+  # the open Dependabot alerts and the full history, and writes the report to the job summary.
+  # Findings are reported and pass; a source that did not complete fails the job, and so does a
+  # secret in the history that TruffleHog verified. The job runs in the security-scan
+  # environment, which deploys only from master and holds the accepted digests. The job's own
+  # token reads the alerts, with the permission vulnerability-alerts. Only the step that runs the
+  # script gets the token and the digests; the script passes each to the one command that needs
+  # it.
   # The trees' results go to security-summary.json, an artifact, and the private sources, the
   # history, TruffleHog and the alerts, give their counts only, as outputs: the repository is
   # public, and anyone can download its artifacts. security-notify posts the result.
@@ -312,6 +310,7 @@ jobs:
     environment: security-scan
     permissions:
       contents: read
+      vulnerability-alerts: read  # reads the open Dependabot alerts
     outputs:
       history_exit: ${{ steps.scan.outputs.history_exit }}
       history_findings: ${{ steps.scan.outputs.history_findings }}
@@ -330,18 +329,10 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Get a token that can read the Dependabot alerts
-        id: alerts-token
-        if: vars.DEPENDABOT_ALERTS_APP_CLIENT_ID != ''
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
-        with:
-          client-id: ${{ vars.DEPENDABOT_ALERTS_APP_CLIENT_ID }}
-          private-key: ${{ secrets.DEPENDABOT_ALERTS_APP_PRIVATE_KEY }}
-          permission-vulnerability-alerts: read
       - name: Scan and report
         id: scan
         env:
-          DEPENDABOT_ALERTS_TOKEN: ${{ steps.alerts-token.outputs.token }}
+          DEPENDABOT_ALERTS_TOKEN: ${{ github.token }}
           GITLEAKS_HISTORY_ACCEPT_SHA256: ${{ secrets.GITLEAKS_HISTORY_ACCEPT_SHA256 }}
           SECURITY_SUMMARY: ${{ runner.temp }}/security-summary.json
           LOCATIONS_FILE: ${{ runner.temp }}/locations.txt

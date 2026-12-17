@@ -130,10 +130,12 @@ func TestReleaseVerifyDownload(t *testing.T) {
 			},
 		},
 		{
-			name: "a version that the proxy does not serve", proxy: t.TempDir(), wantExit: 1,
+			name: "a version that the proxy does not serve", proxy: t.TempDir(), wantExit: 2,
 			want: []string{
-				"release-verify: FAIL: the module proxy file://",
+				"release-verify: the module proxy file://",
 				" does not serve " + verifiedVersion + " after 1 attempts: ",
+				"; this says nothing of the version: run the job again\n",
+				"release-verify: DID NOT RUN\n",
 			},
 		},
 		{
@@ -210,8 +212,9 @@ func downloadError(err string) goReply {
 // TestReleaseVerify checks what release-verify.sh does with each answer of the go command and of
 // zipcheck. The go command reports a rejection by the checksum database as a checksum mismatch
 // with a SECURITY ERROR, which exits 1 at once, and a lookup that failed as "verifying module:"
-// alone, which the script asks again and, once the attempts run out, reports as a check that did
-// not run, exit 2, not as a version to retract.
+// alone. The script asks again after such a lookup, and for a version that the proxy does not serve
+// yet, and, once the attempts run out, reports a check that did not run, exit 2, not a version to
+// retract.
 func TestReleaseVerify(t *testing.T) {
 	t.Parallel()
 	const (
@@ -225,6 +228,7 @@ func TestReleaseVerify(t *testing.T) {
 			"\n\tsum.golang.org: " + other
 		notFound = "verifying module: " + verifiedVersion + ": reading https://sum.golang.org/" +
 			"lookup/" + verifiedVersion + ": 404 Not Found\n\tserver response: not found\n"
+		unknown = "invalid version: unknown revision v2.1.0"
 		rejects = "release-verify: FAIL: the checksum database rejects " + verifiedVersion + ": "
 	)
 	// The script runs in the directory of m.zip.
@@ -289,6 +293,30 @@ func TestReleaseVerify(t *testing.T) {
 			want: []string{
 				"release-verify: attempt 1: the checksum database does not answer for ",
 				"release-verify: the checksum database sum.golang.org has the same hash\n",
+				"release-verify: PASS\n",
+			},
+		},
+		{
+			// The proxy remembers for 30 minutes that a version did not exist.
+			name:     "a version that the proxy does not serve for 34 minutes",
+			replies:  []goReply{downloadError(unknown)},
+			vars:     map[string]string{"RELEASE_VERIFY_ATTEMPTS": ""},
+			wantExit: 2,
+			calls:    strings.Repeat(download+"sleep 30\n", 69) + download,
+			want: []string{
+				"release-verify: the module proxy https://proxy.golang.org does not serve " +
+					verifiedVersion + " after 70 attempts: " + verifiedVersion + ": " + unknown +
+					"; this says nothing of the version: run the job again\n",
+				"release-verify: DID NOT RUN\n",
+			},
+		},
+		{
+			name:    "a version that the proxy serves later",
+			replies: []goReply{downloadError(unknown), downloaded},
+			calls:   download + "sleep 30\n" + download, zipcheck: true,
+			want: []string{
+				"release-verify: attempt 1: the proxy does not serve " + verifiedVersion +
+					" yet: " + verifiedVersion + ": " + unknown + "\n",
 				"release-verify: PASS\n",
 			},
 		},

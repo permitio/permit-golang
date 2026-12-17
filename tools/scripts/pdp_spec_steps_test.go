@@ -27,9 +27,9 @@ printf '%s\n' "$STUB_VERDICT"
 exit "$STUB_EXIT"
 `
 
-// specStep returns the shell of ci.yml and the run: of the step that runs specsnap -check-pdp in
-// the job with the id job.
-func specStep(t *testing.T, job string) (shell, script string) {
+// workflowStep returns the shell of the workflow file and the run: of the step that contains text
+// in the job with the id job.
+func workflowStep(t *testing.T, file, job, text string) (shell, script string) {
 	t.Helper()
 	var workflow struct {
 		Defaults struct {
@@ -43,16 +43,16 @@ func specStep(t *testing.T, job string) (shell, script string) {
 			} `yaml:"steps"`
 		} `yaml:"jobs"`
 	}
-	if err := yaml.Unmarshal([]byte(readFile(t, repositoryFile(".github/workflows/ci.yml"))),
+	if err := yaml.Unmarshal([]byte(readFile(t, repositoryFile(".github/workflows/"+file))),
 		&workflow); err != nil {
 		t.Fatal(err)
 	}
 	for _, step := range workflow.Jobs[job].Steps {
-		if strings.Contains(step.Run, "-check-pdp") {
+		if strings.Contains(step.Run, text) {
 			return workflow.Defaults.Run.Shell, step.Run
 		}
 	}
-	t.Fatalf("ci.yml has no step in its job %s that runs specsnap -check-pdp", job)
+	t.Fatalf("%s has no step in its job %s that contains %q", file, job, text)
 	return "", ""
 }
 
@@ -112,7 +112,7 @@ func TestPDPSpecSteps(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			shell, script := specStep(t, tt.job)
+			shell, script := workflowStep(t, "ci.yml", tt.job, "-check-pdp")
 			root, bin := t.TempDir(), t.TempDir()
 			writeExecutable(t, bin, "go", goBuildStub)
 			writeFiles(t, root, map[string]string{"step.sh": script})

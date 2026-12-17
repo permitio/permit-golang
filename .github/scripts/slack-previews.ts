@@ -22,6 +22,7 @@ import {
   RELEASE_JOBS,
   SECRET_NAME as RELEASE_SECRET,
 } from "./release-slack.ts";
+import { main as releaseVerifyMain } from "./release-verify-slack.ts";
 import { main as specDriftMain, SECRET_NAME as SPEC_DRIFT_SECRET } from "./spec-drift-slack.ts";
 import { type PostingJob, runFailedStep } from "./run-failed-step.ts";
 import { main as sweepMain, SECRET_NAME as SWEEP_SECRET } from "./scratch-env-sweep-slack.ts";
@@ -284,16 +285,12 @@ const RELEASE_ENV: CaseEnv = {
   GATES_RESULT: "success",
   COVERAGE_RESULT: "success",
   DRAFT_RESULT: "success",
-  PUBLISH_RESULT: "success",
-  VERIFY_RESULT: "success",
-  VERIFY_EXIT: "0",
-  ATTEST_OUTCOME: "success",
 };
 
 /** A release whose job of `variable` ended `result`, so no job after it ran. */
 function releaseStopped(variable: string, result: string): CaseEnv {
   const variables: readonly string[] = RELEASE_JOBS.map((job) => job.variable);
-  const env: Record<string, string> = { [variable]: result, VERIFY_EXIT: "", ATTEST_OUTCOME: "" };
+  const env: Record<string, string> = { [variable]: result };
   for (const later of variables.slice(variables.indexOf(variable) + 1)) {
     env[later] = "skipped";
   }
@@ -750,19 +747,14 @@ export const MESSAGES: readonly PreviewMessage[] = [
     env: RELEASE_ENV,
     cases: [
       {
-        case: "released",
-        when: "Every job passed, so the version is the Latest release.",
-      },
-      {
-        case: "release-candidate",
-        when: "Every job passed for a release candidate, a pre-release.",
-        env: { TAG: "v2.1.0-rc.1" },
+        case: "drafted",
+        when: "Every job passed, so the draft waits for an admin to publish it.",
       },
       {
         case: "gates-advisory-failed",
         when:
           "An advisory job failed the called CI, and coverage let the release go on, so the " +
-          "release is announced.",
+          "draft is ready.",
         env: { GATES_RESULT: "failure" },
       },
       {
@@ -781,30 +773,6 @@ export const MESSAGES: readonly PreviewMessage[] = [
         env: releaseStopped("DRAFT_RESULT", "failure"),
       },
       {
-        case: "publish-failed",
-        when: "publish could not publish the draft, here because the release App's key is unset.",
-        env: releaseStopped("PUBLISH_RESULT", "failure"),
-      },
-      {
-        case: "did-not-verify",
-        when:
-          "The published version did not verify, release-verify.sh's exit 1, so it must be " +
-          "retracted.",
-        env: { VERIFY_RESULT: "failure", VERIFY_EXIT: "1", ATTEST_OUTCOME: "skipped" },
-      },
-      {
-        case: "verify-did-not-run",
-        when:
-          "The check of the published version did not run, exit 2, here because " +
-          "sum.golang.org did not answer.",
-        env: { VERIFY_RESULT: "failure", VERIFY_EXIT: "2", ATTEST_OUTCOME: "skipped" },
-      },
-      {
-        case: "attestations-failed",
-        when: "The published version verifies, but the attestations of its zip did not verify.",
-        env: { VERIFY_RESULT: "failure", ATTEST_OUTCOME: "failure" },
-      },
-      {
         case: "cancelled",
         when: "The run was cancelled while gates ran, so no job after it ran.",
         env: releaseStopped("GATES_RESULT", "cancelled"),
@@ -812,8 +780,8 @@ export const MESSAGES: readonly PreviewMessage[] = [
       {
         case: "post-refused",
         when:
-          "Slack refuses the release announcement, here because the webhook was removed, so " +
-          "the job fails and its last step posts that the run failed.",
+          "Slack refuses the post that the draft is ready, here because the webhook was " +
+          "removed, so the job fails and its last step posts that the run failed.",
         slackAnswer: { status: 404, body: "no_service" },
       },
       {
@@ -832,6 +800,67 @@ export const MESSAGES: readonly PreviewMessage[] = [
         when:
           "The release post did not succeed, here because Node could not be set up, so the " +
           "job's last step posts this with bash, jq and curl.",
+        lastStep: true,
+      },
+    ],
+  },
+  {
+    message: "release-verify",
+    job: { file: "release-verify.yml", job: "notify" },
+    channel: "rnd",
+    secretName: RELEASE_SECRET,
+    main: releaseVerifyMain,
+    env: {
+      GITHUB_EVENT_NAME: "release",
+      GITHUB_REF_NAME: "v2.1.0",
+      VERIFY_RESULT: "success",
+      VERIFY_EXIT: "0",
+      ATTEST_OUTCOME: "success",
+    },
+    cases: [
+      {
+        case: "released",
+        when: "An admin published the draft and the version verifies: the Latest release.",
+      },
+      {
+        case: "release-candidate",
+        when: "An admin published a release candidate, a pre-release, and it verifies.",
+        env: { GITHUB_REF_NAME: "v2.1.0-rc.1" },
+      },
+      {
+        case: "did-not-verify",
+        when:
+          "The published version did not verify, release-verify.sh's exit 1, so it must be " +
+          "retracted.",
+        env: { VERIFY_RESULT: "failure", VERIFY_EXIT: "1" },
+      },
+      {
+        case: "verify-did-not-run",
+        when:
+          "The check of the published version did not run, exit 2, here because " +
+          "sum.golang.org did not answer.",
+        env: { VERIFY_RESULT: "failure", VERIFY_EXIT: "2" },
+      },
+      {
+        case: "attestations-failed",
+        when: "The attestations of the release's zip did not verify, so nothing else was checked.",
+        env: { VERIFY_RESULT: "failure", VERIFY_EXIT: "", ATTEST_OUTCOME: "failure" },
+      },
+      {
+        case: "worst-case",
+        when: "A test of the limits, not a real run: a long tag with special characters.",
+        env: {
+          GITHUB_REF_NAME: LONG_BRANCH,
+          VERIFY_RESULT: "failure",
+          VERIFY_EXIT: "",
+          ATTEST_OUTCOME: "failure",
+        },
+      },
+      {
+        case: "fallback",
+        when:
+          "The post of the published release did not succeed, here because Node could not be " +
+          "set up, so the job's last step posts this with bash, jq and curl.",
         lastStep: true,
       },
     ],

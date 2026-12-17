@@ -23,8 +23,8 @@ const (
 
 // ghStub stands in for gh. It appends its arguments to the file STUB_LOG names. For release view
 // it prints the file view-<n>.json of STUB_DIR, where n counts the views so far, and fails as gh
-// does for a release it does not find when there is no such file. For release create and release
-// edit it exits with STUB_EXIT. For api repos/octo/repo/git/ref/tags/<tag> it prints STUB_REF.
+// does for a release it does not find when there is no such file. For release create it exits with
+// STUB_EXIT.
 const ghStub = `#!/bin/sh
 printf '%s\n' "$*" >>"$STUB_LOG"
 case "$1 $2" in
@@ -36,95 +36,87 @@ case "$1 $2" in
 	fi
 	cat "$STUB_DIR/view-$n.json"
 	;;
-"release create" | "release edit") exit "${STUB_EXIT:-0}" ;;
-"api repos/octo/repo/git/ref/tags/"*) printf '%s' "$STUB_REF" ;;
+"release create") exit "${STUB_EXIT:-0}" ;;
 *) exit 99 ;;
 esac
 `
 
-// releaseJSON is gh release view's JSON of a release of v2.1.0, or of v2.1.0-rc.1 when
-// prerelease, at the target, with the assets.
+// releaseJSON is gh release view's JSON of a release at the target, with the assets.
 func releaseJSON(draft, prerelease bool, target string, assets ...string) string {
-	tag := "v2.1.0"
-	if prerelease {
-		tag = "v2.1.0-rc.1"
-	}
 	var names []string
 	for _, a := range assets {
 		names = append(names, fmt.Sprintf(`{"name": %q}`, a))
 	}
-	return fmt.Sprintf(`{"isDraft": %t, "isPrerelease": %t, "tagName": %q, `+
-		`"targetCommitish": %q, "assets": [%s]}`, draft, prerelease, tag, target,
-		strings.Join(names, ", "))
+	return fmt.Sprintf(`{"isDraft": %t, "isPrerelease": %t, "targetCommitish": %q, "assets": [%s]}`,
+		draft, prerelease, target, strings.Join(names, ", "))
 }
 
-// TestReleaseGitHub checks the release that release-github.sh drafts and publishes: at the
-// commit, with every asset, as a prerelease and never the latest exactly when its tag is a
-// release candidate. It checks each release on the way, and stops at the first that is not as it
-// should be.
+// TestReleaseGitHub checks the release that release-github.sh drafts: at the commit, with every
+// asset, as a prerelease exactly when its tag is a release candidate. It checks the draft that it
+// created, and fails when that is not as it should be.
 func TestReleaseGitHub(t *testing.T) {
 	t.Parallel()
 	const (
 		final     = "v2.1.0 " + releaseCommit
 		candidate = "v2.1.0-rc.1 " + releaseCommit
 		files     = " notes.md dist"
-		// The gh commands that draft and publish.
+		// The gh commands that draft.
 		create = "release create v2.1.0 --draft --target " + releaseCommit +
 			" --title v2.1.0 --notes-file notes.md dist/SHA256SUMS dist/m.zip"
 		createCandidate = "release create v2.1.0-rc.1 --draft --target " + releaseCommit +
 			" --title v2.1.0-rc.1 --notes-file notes.md --prerelease dist/SHA256SUMS dist/m.zip"
-		edit          = "release edit v2.1.0 --draft=false --latest"
-		editCandidate = "release edit v2.1.0-rc.1 --draft=false --prerelease --latest=false"
+		usage = "release-github: usage: release-github.sh <tag> <sha> <notes> <dir>\n"
 	)
 	assets := []string{"SHA256SUMS", "m.zip"}
-	var (
-		drafted            = releaseJSON(true, false, releaseCommit, assets...)
-		draftedCandidate   = releaseJSON(true, true, releaseCommit, assets...)
-		published          = releaseJSON(false, false, releaseCommit, assets...)
-		publishedCandidate = releaseJSON(false, true, releaseCommit, assets...)
-	)
+	drafted := releaseJSON(true, false, releaseCommit, assets...)
 	tests := []struct {
 		name, args string
-		// views are the releases that gh release view prints in turn, none when empty; ref is
-		// the tag's commit, and ghExit the exit code of gh release create and edit.
-		views       []string
-		ref, ghExit string
-		wantExit    int
-		want        string
-		// wrote is the gh release create or edit that the script runs, or "" for none.
+		// views are the releases that gh release view prints in turn, none when empty, and
+		// ghExit the exit code of gh release create.
+		views    []string
+		ghExit   string
+		wantExit int
+		want     string
+		// wrote is the gh release create that the script runs, or "" for none.
 		wrote string
 	}{
 		{
-			name: "draft a release", args: "draft " + final + files, views: []string{"", drafted},
+			name: "a release", args: final + files, views: []string{"", drafted},
 			want:  "release-github: drafted v2.1.0 at " + releaseCommit + " with 2 assets\n",
 			wrote: create,
 		},
 		{
-			name: "draft a release candidate", args: "draft " + candidate + files,
-			views: []string{"", draftedCandidate},
+			name: "a release candidate", args: candidate + files,
+			views: []string{"", releaseJSON(true, true, releaseCommit, assets...)},
 			want:  "release-github: drafted v2.1.0-rc.1 at ", wrote: createCandidate,
 		},
 		{
 			name: "a draft of a release candidate that is not a prerelease",
-			args: "draft " + candidate + files, views: []string{"", drafted}, wantExit: 1,
+			args: candidate + files, views: []string{"", drafted}, wantExit: 1,
 			want: "release-github: FAIL: the draft of v2.1.0-rc.1 must be a prerelease exactly " +
 				"when the tag is a release candidate; v2.1.0-rc.1 is one: true, and the draft " +
 				"is a prerelease: false\n",
 			wrote: createCandidate,
 		},
 		{
-			name: "a release that exists", args: "draft " + final + files,
-			views: []string{published}, wantExit: 1,
+			name: "a release that exists", args: final + files,
+			views: []string{releaseJSON(false, false, releaseCommit, assets...)}, wantExit: 1,
 			want: "release-github: FAIL: a release of v2.1.0 exists already: ",
 		},
 		{
-			name: "a draft without an asset", args: "draft " + final + files,
+			name: "a release that is not a draft", args: final + files,
+			views:    []string{"", releaseJSON(false, false, releaseCommit, assets...)},
+			wantExit: 1, want: "release-github: FAIL: the release of v2.1.0 is not a draft\n",
+			wrote: create,
+		},
+		{
+			name: "a draft without an asset", args: final + files,
 			views:    []string{"", releaseJSON(true, false, releaseCommit, "SHA256SUMS")},
 			wantExit: 1, want: "release-github: FAIL: the draft of v2.1.0 has no asset m.zip\n",
 			wrote: create,
 		},
 		{
-			name: "a draft at another commit", args: "draft " + final + files,
+			name: "a draft at another commit", args: final + files,
 			views:    []string{"", releaseJSON(true, false, otherCommit, assets...)},
 			wantExit: 1,
 			want: "release-github: FAIL: the draft of v2.1.0 targets " + otherCommit +
@@ -132,92 +124,32 @@ func TestReleaseGitHub(t *testing.T) {
 			wrote: create,
 		},
 		{
-			name: "a create that fails", args: "draft " + final + files, ghExit: "1",
+			name: "a create that fails", args: final + files, ghExit: "1",
 			wantExit: 2, want: "release-github: gh release create v2.1.0 failed\n", wrote: create,
 		},
 		{
-			name: "a tag that is not a release tag", args: "draft v2.1 " + releaseCommit + files,
+			name: "a draft that cannot be read", args: final + files, wantExit: 2,
+			want:  "release-github: gh release view v2.1.0 failed after the draft was created\n",
+			wrote: create,
+		},
+		{
+			name: "a tag that is not a release tag", args: "v2.1 " + releaseCommit + files,
 			wantExit: 2, want: "release-github: the tag \"v2.1\" is not a v2 release tag",
 		},
 		{
-			name: "a commit that is not a hash", args: "draft v2.1.0 HEAD" + files,
+			name: "a commit that is not a hash", args: "v2.1.0 HEAD" + files,
 			wantExit: 2, want: "release-github: \"HEAD\" is not a full commit hash\n",
 		},
 		{
-			name: "a directory without SHA256SUMS", args: "draft " + final + " notes.md views",
+			name: "a directory without SHA256SUMS", args: final + " notes.md views",
 			wantExit: 2, want: "release-github: views holds no SHA256SUMS\n",
 		},
 		{
-			name: "no notes", args: "draft " + final + " none.md dist",
+			name: "no notes", args: final + " none.md dist",
 			wantExit: 2, want: "release-github: the notes none.md are not a file\n",
 		},
-		{
-			name: "no directory", args: "draft " + final + " notes.md",
-			wantExit: 2, want: "release-github: usage: release-github.sh draft <tag> <sha>",
-		},
-		{
-			name: "publish a release, which becomes the latest", args: "publish " + final,
-			views: []string{drafted, published}, ref: releaseCommit,
-			want:  "release-github: published v2.1.0 at " + releaseCommit + "\n",
-			wrote: edit,
-		},
-		{
-			name: "publish a release candidate", args: "publish " + candidate,
-			views: []string{draftedCandidate, publishedCandidate}, ref: releaseCommit,
-			want: "release-github: published v2.1.0-rc.1 at ", wrote: editCandidate,
-		},
-		{
-			name: "a release whose draft is a prerelease", args: "publish " + final,
-			views: []string{draftedCandidate}, wantExit: 1,
-			want: "v2.1.0 is one: false, and the draft is a prerelease: true\n",
-		},
-		{
-			name: "a release candidate that was published as a release",
-			args: "publish " + candidate, views: []string{draftedCandidate, published}, wantExit: 1,
-			want: "release-github: FAIL: the published release of v2.1.0-rc.1 is a prerelease: " +
-				"false, but v2.1.0-rc.1 is a release candidate: true\n",
-			wrote: editCandidate,
-		},
-		{
-			name: "a release that is published already", args: "publish " + final,
-			views: []string{published}, wantExit: 1,
-			want: "release-github: FAIL: the release of v2.1.0 is published already, or is not " +
-				"a draft\n",
-		},
-		{
-			name: "a draft without SHA256SUMS", args: "publish " + final,
-			views: []string{releaseJSON(true, false, releaseCommit, "m.zip")}, wantExit: 1,
-			want: "release-github: FAIL: the draft of v2.1.0 has no asset SHA256SUMS\n",
-		},
-		{
-			name: "a release that is still a draft", args: "publish " + final,
-			views: []string{drafted, drafted}, wantExit: 1,
-			want: "release-github: FAIL: the release of v2.1.0 is still a draft\n", wrote: edit,
-		},
-		{
-			name: "a tag at another commit", args: "publish " + final,
-			views: []string{drafted, published}, ref: otherCommit, wantExit: 1,
-			want: "release-github: FAIL: the tag v2.1.0 points at " + otherCommit + ", not " +
-				releaseCommit + ": retract the version in the next patch release",
-			wrote: edit,
-		},
-		{
-			name: "no draft", args: "publish " + final, wantExit: 2,
-			want: "release-github: gh release view v2.1.0 failed: there is no draft of v2.1.0\n",
-		},
-		{
-			name: "an edit that fails", args: "publish " + final, views: []string{drafted},
-			ghExit: "1", wantExit: 2, want: "release-github: gh release edit v2.1.0 failed\n",
-			wrote: edit,
-		},
-		{
-			name: "no commit", args: "publish v2.1.0",
-			wantExit: 2, want: "release-github: usage: ",
-		},
-		{
-			name: "an extra argument", args: "publish " + final + " notes.md",
-			wantExit: 2, want: "release-github: usage: ",
-		},
+		{name: "no directory", args: final + " notes.md", wantExit: 2, want: usage},
+		{name: "an extra argument", args: final + files + " more", wantExit: 2, want: usage},
 	}
 	gh := writeStub(t, "gh", ghStub)
 	for _, tt := range tests {
@@ -238,16 +170,14 @@ func TestReleaseGitHub(t *testing.T) {
 			log := filepath.Join(root, "gh.log")
 
 			result := runLinked(t, root, environ(map[string]string{
-				"PATH": pathWith(filepath.Dir(gh)), "STUB_LOG": log, "STUB_REF": tt.ref,
+				"PATH": pathWith(filepath.Dir(gh)), "STUB_LOG": log,
 				"STUB_DIR": filepath.Join(root, "views"), "STUB_EXIT": tt.ghExit,
-				"GITHUB_REPOSITORY": "octo/repo",
 			}), "release-github.sh", strings.Fields(tt.args)...)
 
 			result.check(t, tt.wantExit, tt.want)
 			var wrote strings.Builder
 			for command := range strings.Lines(readFile(t, log)) {
-				if strings.HasPrefix(command, "release create") ||
-					strings.HasPrefix(command, "release edit") {
+				if strings.HasPrefix(command, "release create") {
 					wrote.WriteString(strings.TrimSuffix(command, "\n"))
 				}
 			}

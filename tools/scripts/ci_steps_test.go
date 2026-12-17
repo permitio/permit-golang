@@ -75,10 +75,9 @@ type ciCase struct {
 func TestCISteps(t *testing.T) {
 	t.Parallel()
 	const (
-		module = "github.com/permitio/permit-golang/v2"
-		sha    = "0123456789abcdef0123456789abcdef01234567"
-		v1     = `[{"name": "v1.3.0", "commit": {"sha": "` + sha + `"}}]`
-		v2     = `[{"tag_name": "v2.0.0", "draft": false}, {"tag_name": "v2.1.0", "draft": true}]`
+		sha = "0123456789abcdef0123456789abcdef01234567"
+		v1  = `[{"name": "v1.3.0", "commit": {"sha": "` + sha + `"}}]`
+		v2  = `[{"tag_name": "v2.0.0", "draft": false}, {"tag_name": "v2.1.0", "draft": true}]`
 		// queueNow is 2026-12-16T12:00:00Z.
 		queueNow = "1797422400"
 	)
@@ -149,22 +148,16 @@ func TestCISteps(t *testing.T) {
 			// dist holds the zip that the archive step of the job left, so SHA256SUMS lists it.
 			files: map[string]string{"runner/dist/placeholder.txt": "x"},
 			vars: map[string]string{
-				"TAG": "v2.0.0", "MODULE": module,
-				"STUB_BUILT_OUTPUT": "zipcheck: " + module + "@v2.0.0 h1:AbC+/d=",
+				"TAG": "v2.0.0",
 			},
 			cases: []ciCase{
 				{
-					name: "the artifacts are written", output: "h1=h1:AbC+/d=\n",
-					out: []string{sha256Hex([]byte("x")) + "  placeholder.txt\n"},
+					name: "the artifacts are written",
+					out:  []string{sha256Hex([]byte("x")) + "  placeholder.txt\n"},
 				},
 				{
 					name: "zipcheck did not run", vars: map[string]string{"STUB_BUILT_EXIT": "2"},
 					exit: 2,
-				},
-				{
-					name: "zipcheck prints no hash", exit: 1,
-					vars: map[string]string{"STUB_BUILT_OUTPUT": "zipcheck: something else"},
-					out:  []string{"zipcheck printed no h1: hash of " + module + "@v2.0.0"},
 				},
 			},
 		},

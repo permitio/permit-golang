@@ -54,7 +54,8 @@ describe("every Slack message", () => {
     for (const preview of previews.filter((each) => each.case !== "fallback")) {
       if (preview.payload !== null) {
         const last = blockTexts(preview.payload).at(-1) ?? "";
-        const start = preview.message === "tag-watchdog" ? "Tag `" : "Branch `";
+        const onTag = ["release-verify", "tag-watchdog"].includes(preview.message);
+        const start = onTag ? "Tag `" : "Branch `";
         assert.ok(
           last.startsWith(start) && last.endsWith(end),
           `${previewName(preview)} ends with ${last}`,

@@ -952,7 +952,7 @@ with `Deprecated:` and names what to use instead, and is listed here.
 
 The GitHub release of each v2 version holds its module zip, `permit-golang-<tag>.zip`, with the
 files and the `h1:` hash of the zip that `go get` downloads from the module proxy, and its
-CycloneDX SBOM, `permit-golang-<tag>.cdx.json`. Before it publishes the release, the release
+CycloneDX SBOM, `permit-golang-<tag>.cdx.json`. Before the release is published, the release
 workflow attests the build provenance of the zip and the SBOM, and the SBOM of the zip, signed for
 `.github/workflows/release.yml` of this repository run from `master`. Check both attestations of
 the zip with the [GitHub CLI](https://cli.github.com), signed in with `gh auth login`; set

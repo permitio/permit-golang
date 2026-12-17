@@ -106,7 +106,8 @@ func (s *UsersService) BulkReplace(ctx context.Context, users []models.UserCreat
 // idents, as an empty slice does, which the API's documentation says that it answers with a 400.
 // BulkDelete sends every key in the one request.
 // https://docs.permit.io/how-to/bulk-operations lists how many the API takes, and the API answers a
-// larger request with a 403 and deletes none of the users. The reply is a JSON object without fields, so BulkDelete reads
+// larger request with a 403 and deletes none of the users.
+// The reply is a JSON object without fields, so BulkDelete reads
 // no body from a reply in 200-299, and returns nil for it.
 //
 // The API accepts a key that names no user, and deletes nothing for it, so BulkDelete returns

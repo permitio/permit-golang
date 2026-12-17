@@ -18,7 +18,8 @@ const (
 // [models.TenantCreate] says. Nil sends an empty operations, as an empty slice does. BulkCreate
 // sends every tenant in the one request.
 // https://docs.permit.io/how-to/bulk-operations lists how many the API takes, and the API answers a
-// larger request with a 403 and creates none of the tenants. The reply is a JSON object without fields, so BulkCreate
+// larger request with a 403 and creates none of the tenants.
+// The reply is a JSON object without fields, so BulkCreate
 // reads no body from a reply in 200-299, and returns nil for it.
 //
 // BulkCreate needs an environment-level API key, or higher, and the scope of an environment, as

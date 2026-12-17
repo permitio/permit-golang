@@ -79,7 +79,8 @@ func (s *ResourceInstancesService) BulkReplace(ctx context.Context,
 // which the API answers with 422. Nil sends an empty idents, as an empty slice does. BulkDelete
 // sends every instance in the one request.
 // https://docs.permit.io/how-to/bulk-operations lists how many the API takes, and the API answers a
-// larger request with a 403 and deletes none of the instances. The reply is a JSON object without fields, so BulkDelete
+// larger request with a 403 and deletes none of the instances.
+// The reply is a JSON object without fields, so BulkDelete
 // reads no body from a reply in 200-299, and returns nil for it.
 //
 // The API accepts an identifier that names no instance, and deletes nothing for it, so

@@ -24,9 +24,9 @@ const (
 // which [ConditionSetsService] creates. A rule has no key of its own in a request: a create names
 // the user set, the permission and the resource set, and a delete names the same three.
 //
-// The routes of the rules start with /v2/facts/, as those of the facts API do, but only the API
-// serves them: a client with [WithFactsViaPDP] sends them to the API too, with the project and
-// the environment of its scope, and never to the PDP.
+// The routes of the rules start with /v2/facts/, as those of the facts API do, but the SDK sends
+// them to the API only: a client with [WithFactsViaPDP] sends them to the API too, with the
+// project and the environment of its scope, and never to the PDP.
 //
 // Its calls act on the environment of the client's scope, whose project and environment fill the
 // route: those that [WithScope] gives, or else those of the client's API key, which the first call

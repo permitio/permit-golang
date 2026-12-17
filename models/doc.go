@@ -7,10 +7,10 @@
 // states: unset, its zero value, leaves the field out of the body, so the API keeps what it
 // stores; [Null] sends null; and [Some] sends a value. The Key, the FirstName, the LastName and
 // the ResourceInstanceID of [ElementsUserInviteCreate] and of [ElementsUserInviteUpdate] are each
-// an Optional because the API takes null there, but the spec requires each field and what the API
-// does when one is left out is not confirmed yet, so set each with Some or Null. A nested map that
-// the API does not accept null for is a plain map whose field is tagged omitzero instead: nil
-// leaves the field out, and an empty map that is not nil sends {}.
+// an Optional because the API takes null there, but it requires each field, in an update as in a
+// create: it answers a request that leaves one out with 422, so set each with Some or Null. A
+// nested map that the API does not accept null for is a plain map whose field is tagged omitzero
+// instead: nil leaves the field out, and an empty map that is not nil sends {}.
 //
 // # Enums
 //

@@ -47,7 +47,8 @@ type ResourceRoleUpdate struct {
 	Name string `json:"name,omitzero"`
 
 	// Description is the role's new description: unset, the zero value, leaves it out, and the
-	// role keeps its description; [Null] sends null, and [Some] sends the value.
+	// role keeps its description; [Null] sends null, which clears it, and [Some] sends the
+	// value.
 	Description Optional[string] `json:"description,omitzero"`
 
 	// Permissions are the keys of the actions of the resource that the role grants, which
@@ -56,8 +57,8 @@ type ResourceRoleUpdate struct {
 	Permissions []string `json:"permissions,omitzero"`
 
 	// Attributes are the role's new attributes, which replace its attributes as a whole: unset
-	// leaves them out, and the role keeps its attributes; [Null] sends null, and [Some] sends the
-	// map, an empty map as {}.
+	// leaves them out, and the role keeps its attributes; [Null] sends null, which clears them,
+	// and [Some] sends the map, an empty map as {}.
 	Attributes Optional[Attributes] `json:"attributes,omitzero"`
 
 	// Extends are the keys of the roles of the resource whose permissions the role inherits,
@@ -66,8 +67,8 @@ type ResourceRoleUpdate struct {
 	Extends []string `json:"extends,omitzero"`
 
 	// GrantedTo is how users get the role through the roles that they have on related
-	// resources: unset leaves it out, and the role keeps it; [Null] sends null, and [Some] sends
-	// the value.
+	// resources: unset leaves it out, and the role keeps it; [Null] sends null, which clears
+	// it, and [Some] sends the value.
 	GrantedTo Optional[DerivedRoleBlockEdit] `json:"granted_to,omitzero"`
 }
 

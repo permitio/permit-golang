@@ -168,8 +168,9 @@ func (s *ResourceRolesService) Create(ctx context.Context, resourceKey string,
 // resourceKey, with PATCH /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/roles/{role_id},
 // and returns it as the API stores it. The request holds only the fields of update that are set,
 // as [models.ResourceRoleUpdate] says: each list, such as the permissions and the roles that it
-// extends, as a whole, in place of the role's list, an empty slice that is not nil as [], and nil
-// not at all; null for a Description, Attributes or GrantedTo of [models.Null].
+// extends, as a whole, in place of the role's list, an empty slice that is not nil as [], which
+// clears it, and nil not at all; null for a Description, Attributes or GrantedTo of
+// [models.Null], which clears it.
 //
 // Update is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [ResourceRolesService] says. Sending the same update twice sets the same
@@ -242,9 +243,9 @@ func (s *ResourceRolesService) Delete(ctx context.Context, resourceKey, roleKey 
 // has. The request holds permissions as they are given; nil sends [], as an empty slice does.
 //
 // AssignPermissions is sent with an environment-level API key, or with a key of a wider level
-// and [WithScope], as [ResourceRolesService] says. v1's documentation says that the API skips a
-// permission that the role has already, so the call sends its request again after a 500, 502,
-// 503 or 504 reply or a failed connection, as after a 429.
+// and [WithScope], as [ResourceRolesService] says. The API skips a permission that the role has
+// already, so the call sends its request again after a 500, 502, 503 or 504 reply or a failed
+// connection, as after a 429.
 //
 // AssignPermissions returns an error, and no role:
 //
@@ -279,9 +280,9 @@ func (s *ResourceRolesService) AssignPermissions(ctx context.Context, resourceKe
 // remove.
 //
 // RemovePermissions is sent with an environment-level API key, or with a key of a wider level
-// and [WithScope], as [ResourceRolesService] says. v1's documentation says that the API skips a
-// permission that the role does not have, so the call sends its request again after a 500, 502,
-// 503 or 504 reply or a failed connection, as after a 429.
+// and [WithScope], as [ResourceRolesService] says. The API skips a permission that the role does
+// not have, so the call sends its request again after a 500, 502, 503 or 504 reply or a failed
+// connection, as after a 429.
 //
 // RemovePermissions returns an error, and no role:
 //
@@ -306,8 +307,8 @@ func (s *ResourceRolesService) RemovePermissions(ctx context.Context, resourceKe
 	})
 }
 
-// Ancestors returns the roles that the API lists as the ancestors of the role whose key or ID is
-// roleKey of the resource whose key or ID is resourceKey, such as a role that it extends, with
+// Ancestors returns the ancestors of the role whose key or ID is roleKey of the resource whose
+// key or ID is resourceKey, every role that it extends, directly or through another role, with
 // GET /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/roles/{role_id}/ancestors, in the
 // order of the reply. The reply holds them as a JSON array or as a paginated JSON object, and
 // Ancestors reads either, as [models.ResourceRoleList] says; a reply without roles returns an
@@ -324,7 +325,7 @@ func (s *ResourceRolesService) RemovePermissions(ctx context.Context, resourceKe
 //     [ErrInvalidConfig], and no request for the roles; without WithScope, the lookup of the scope
 //     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     such as one that matches [ErrNotFound] for a 404;
+//     such as one that matches [ErrNotFound] when the resource has no such role;
 //   - for a reply in 200-299 that is not a JSON object whose roles are a list of roles: an Error
 //     that says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
@@ -335,8 +336,8 @@ func (s *ResourceRolesService) Ancestors(ctx context.Context, resourceKey, roleK
 	return s.relatives(ctx, opResourceRoleAncestors, resourceKey, roleKey)
 }
 
-// Descendants returns the roles that the API lists as the descendants of the role whose key or
-// ID is roleKey of the resource whose key or ID is resourceKey, such as a role that extends it,
+// Descendants returns the descendants of the role whose key or ID is roleKey of the resource
+// whose key or ID is resourceKey, every role that extends it, directly or through another role,
 // with GET /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/roles/{role_id}/descendants, in
 // the order of the reply. The reply holds them as a JSON array or as a paginated JSON object, and
 // Descendants reads either, as [models.ResourceRoleList] says; a reply without roles returns an
@@ -353,7 +354,7 @@ func (s *ResourceRolesService) Ancestors(ctx context.Context, resourceKey, roleK
 //     [ErrInvalidConfig], and no request for the roles; without WithScope, the lookup of the scope
 //     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     such as one that matches [ErrNotFound] for a 404;
+//     such as one that matches [ErrNotFound] when the resource has no such role;
 //   - for a reply in 200-299 that is not a JSON object whose roles are a list of roles: an Error
 //     that says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.

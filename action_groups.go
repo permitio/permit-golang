@@ -57,8 +57,8 @@ type ResourceActionGroupsService struct {
 //   - a Page or a PerPage less than zero: an error that matches ErrInvalidConfig, and no request
 //     for the list;
 //   - a reply with an error status, such as 422 for a PerPage above 100: an [Error] with the
-//     status and the body of the reply, which matches [ErrNotFound] when the environment has no
-//     such resource;
+//     status and the body of the reply; a resource that the environment does not have is not an
+//     error, but an empty page;
 //   - a reply in 200-299 that is not a JSON array of action groups: an Error that says so;
 //   - a request that got no reply: an Error whose Err wraps the cause.
 //
@@ -158,9 +158,10 @@ func (s *ResourceActionGroupsService) Get(ctx context.Context,
 //   - for a field of group that cannot be JSON, such as an attribute whose value is a channel:
 //     an error that matches ErrInvalidConfig, and no request for the action group;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     which matches [ErrNotFound] when the environment has no such resource and [ErrConflict]
-//     when the resource has an action group with the key already, and whose Detail names each
-//     field that the API rejects for a 422, such as a key that is not URL-friendly;
+//     which matches [ErrNotFound] when the environment has no such resource, or the resource no
+//     action that the Actions of group name, and [ErrConflict] when the resource has an action
+//     group or an action with the key already, and whose Detail names each field that the API
+//     rejects for a 422, such as a key that is not URL-friendly;
 //   - for a reply in 200-299 that is not a JSON object of an action group: an Error that says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
 //
@@ -201,7 +202,8 @@ func (s *ResourceActionGroupsService) Create(ctx context.Context, resourceKey st
 //     an error that matches ErrInvalidConfig, and no request for the action group;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     which matches [ErrNotFound] when the environment has no such resource, or the resource no
-//     such action group, and whose Detail names each field that the API rejects for a 422;
+//     such action group or no action that the Actions of update name, and whose Detail names each
+//     field that the API rejects for a 422;
 //   - for a reply in 200-299 that is not a JSON object of an action group: an Error that says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
 //

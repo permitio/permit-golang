@@ -62,8 +62,8 @@ type ResourceActionGroupCreate struct {
 	Attributes Attributes `json:"attributes,omitzero"`
 
 	// Actions are the keys of the actions of the resource that the group holds, such as read and
-	// write. Nil leaves them out, and the API's documentation gives an empty list as their
-	// default; an empty slice that is not nil sends [].
+	// write. Nil leaves them out, and the API creates a group without actions; an empty slice
+	// that is not nil sends [], which does the same.
 	Actions []string `json:"actions,omitzero"`
 }
 

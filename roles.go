@@ -192,9 +192,9 @@ func (s *RolesService) Get(ctx context.Context, roleKey string) (*models.RoleRea
 //   - for an attribute of role that cannot be JSON, such as a value that is a channel: an error
 //     that matches ErrInvalidConfig, and no request for the role;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     such as one that matches [ErrConflict] when the environment has a role with the key
-//     already, or one whose Detail names each field that the API rejects for a 422, such as a
-//     key that is not URL-friendly;
+//     such as one that matches [ErrConflict] when the environment has a role or a user set with
+//     the key already, or one whose Detail names each field that the API rejects for a 422, such
+//     as a key that is not URL-friendly;
 //   - for a reply in 200-299 that is not a JSON object of a role: an Error that says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
 //
@@ -274,9 +274,9 @@ func (s *RolesService) Delete(ctx context.Context, roleKey string) error {
 // they are given; nil sends [], as an empty slice does.
 //
 // AssignPermissions is sent with an environment-level API key, or with a key of a wider level
-// and [WithScope], as [RolesService] says. v1's documentation says that the API skips a
-// permission that the role has already, so the call sends its request again after a 500, 502,
-// 503 or 504 reply or a failed connection, as after a 429.
+// and [WithScope], as [RolesService] says. The API skips a permission that the role has already,
+// so the call sends its request again after a 500, 502, 503 or 504 reply or a failed connection,
+// as after a 429.
 //
 // AssignPermissions returns an error, and no role:
 //
@@ -284,8 +284,9 @@ func (s *RolesService) Delete(ctx context.Context, roleKey string) error {
 //     #, a %, a backslash or an ASCII control character: an error that matches [ErrInvalidConfig],
 //     and no request for the role; without WithScope, the lookup of the scope comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     such as one that matches [ErrNotFound] when the environment has no such role, or one whose
-//     Detail names each field that the API rejects for a 422;
+//     such as one that matches [ErrNotFound] when the environment has no such role, or no action
+//     or action group that one of permissions names, and then the role gets none of them, or one
+//     whose Detail names each field that the API rejects for a 422;
 //   - for a reply in 200-299 that is not a JSON object of a role: an Error that says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
 //
@@ -307,9 +308,9 @@ func (s *RolesService) AssignPermissions(ctx context.Context, roleKey string,
 // body what to remove.
 //
 // RemovePermissions is sent with an environment-level API key, or with a key of a wider level
-// and [WithScope], as [RolesService] says. v1's documentation says that the API skips a
-// permission that the role does not have, so the call sends its request again after a 500, 502,
-// 503 or 504 reply or a failed connection, as after a 429.
+// and [WithScope], as [RolesService] says. The API skips a permission that the role does not
+// have, so the call sends its request again after a 500, 502, 503 or 504 reply or a failed
+// connection, as after a 429.
 //
 // RemovePermissions returns an error, and no role:
 //
@@ -332,8 +333,8 @@ func (s *RolesService) RemovePermissions(ctx context.Context, roleKey string,
 	})
 }
 
-// Ancestors returns the roles that the API lists as the ancestors of the role whose key or ID is
-// roleKey, such as a role that it extends, with
+// Ancestors returns the ancestors of the role whose key or ID is roleKey, every role that it
+// extends, directly or through another role, with
 // GET /v2/schema/{proj_id}/{env_id}/roles/{role_id}/ancestors, in the order of the reply. The
 // reply holds them as a JSON array or as a paginated JSON object, and Ancestors reads either, as
 // [models.RoleList] says; a reply without roles returns an empty slice, not nil.
@@ -348,7 +349,7 @@ func (s *RolesService) RemovePermissions(ctx context.Context, roleKey string,
 //     #, a %, a backslash or an ASCII control character: an error that matches [ErrInvalidConfig],
 //     and no request for the roles; without WithScope, the lookup of the scope comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     such as one that matches [ErrNotFound] for a 404;
+//     such as one that matches [ErrNotFound] when the environment has no such role;
 //   - for a reply in 200-299 that is not a JSON object whose roles are a list of roles: an Error
 //     that says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
@@ -358,8 +359,8 @@ func (s *RolesService) Ancestors(ctx context.Context, roleKey string) ([]models.
 	return s.relatives(ctx, opRoleAncestors, roleKey)
 }
 
-// Descendants returns the roles that the API lists as the descendants of the role whose key or ID
-// is roleKey, such as a role that extends it, with
+// Descendants returns the descendants of the role whose key or ID is roleKey, every role that
+// extends it, directly or through another role, with
 // GET /v2/schema/{proj_id}/{env_id}/roles/{role_id}/descendants, in the order of the reply. The
 // reply holds them as a JSON array or as a paginated JSON object, and Descendants reads either,
 // as [models.RoleList] says; a reply without roles returns an empty slice, not nil.
@@ -374,7 +375,7 @@ func (s *RolesService) Ancestors(ctx context.Context, roleKey string) ([]models.
 //     #, a %, a backslash or an ASCII control character: an error that matches [ErrInvalidConfig],
 //     and no request for the roles; without WithScope, the lookup of the scope comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     such as one that matches [ErrNotFound] for a 404;
+//     such as one that matches [ErrNotFound] when the environment has no such role;
 //   - for a reply in 200-299 that is not a JSON object whose roles are a list of roles: an Error
 //     that says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
@@ -389,7 +390,13 @@ func (s *RolesService) Descendants(ctx context.Context, roleKey string,
 // role that it has, by its key, with PUT /v2/schema/{proj_id}/{env_id}/bulk/roles. It returns the
 // reply's lists of the roles that the call created and of those that it replaced, as
 // [models.RoleCreateBulkOperationResult] says, never the roles of the request. The request holds
-// roles in order, each as [models.RoleCreateBulk] says; nil sends [], as an empty slice does.
+// roles in order, each as [models.RoleCreateBulk] says; nil sends [], as an empty slice does,
+// which the API answers with 400.
+//
+// A replace is not a [RolesService.Update]: a role that the environment has loses the
+// description, the attributes and the permissions on actions that the request leaves out, and
+// keeps the roles that it extends, its GrantedTo and its action groups, as
+// [models.RoleCreateBulk] says of each field.
 //
 // BulkReplace is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [RolesService] says. Sending the same roles twice leaves the environment with
@@ -404,7 +411,9 @@ func (s *RolesService) Descendants(ctx context.Context, roleKey string,
 //   - for an attribute of a role that cannot be JSON, such as a value that is a channel: an
 //     error that matches ErrInvalidConfig, and no request for the roles;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     such as one whose Detail names each field that the API rejects for a 422;
+//     such as one that matches [ErrNotFound] when the environment has no resource, action or
+//     role that one of roles names, or one whose Detail names each field that the API rejects for
+//     a 422;
 //   - for a reply in 200-299 that is not a JSON object of the result: an Error that says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
 //

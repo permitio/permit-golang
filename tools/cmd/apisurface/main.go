@@ -75,8 +75,9 @@
 // have it. A models type that is new in the map breaks nothing. apisurface reads only the flag
 // at models.<type>.fields.<field>.required of the map, which may be missing from both commits.
 // With -breaking-label, which says that the pull request has the breaking label, breaking
-// changes are listed and pass. Diff mode also fails when a commit after -base, or the working
-// tree, drops the ID of an entry from MIGRATION.md.
+// changes are listed and pass. Another value of the constant Version in version.go, which each
+// release has, is no breaking change. Diff mode also fails when a commit after -base, or the
+// working tree, drops the ID of an entry from MIGRATION.md.
 //
 // # Pull request mode
 //
@@ -90,7 +91,8 @@
 // git tag of the same major version before it: with -base=none -version=<version> when there is
 // none; with -base=<tag> when that tag is a prerelease, which lists incompatible changes and
 // allows them; and with -base=<tag> -version=<version> otherwise, which fails on an incompatible
-// change and on a version that does not follow from the changes. The tag of -version may exist
+// change and on a version that does not follow from the changes. It checks the files of HEAD, and
+// the value of the constant Version in version.go is no change. The tag of -version may exist
 // already, as in the release workflow, which an admin starts by publishing the release: gorelease
 // sees only the versions before it.
 //

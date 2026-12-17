@@ -99,13 +99,21 @@ func apidiffChanges(ctx context.Context, opts options, sys system, modulePath st
 	return changes, nil
 }
 
-// baseExport writes the files of the commit opts.base under work, and the export data of its
-// module there with apidiff -m -w, and returns the export data's path. opts.apidiff must be an
-// absolute path. It fails when apidiff cannot load the module or writes no export data.
+// baseExport writes the files of the commit opts.base under work, with the Version of the
+// working tree, and the export data of its module there with apidiff -m -w, and returns the
+// export data's path. opts.apidiff must be an absolute path. It fails when apidiff cannot load
+// the module or writes no export data.
 func baseExport(ctx context.Context, opts options, sys system, modulePath, work string,
 ) (string, error) {
 	tree := filepath.Join(work, "tree")
 	if err := sys.extractCommit(ctx, opts.root, opts.base, tree); err != nil {
+		return "", err
+	}
+	version, err := versionIn(opts.root)
+	if err != nil {
+		return "", err
+	}
+	if err = setVersion(tree, version); err != nil {
 		return "", err
 	}
 	export := filepath.Join(work, "base.export")

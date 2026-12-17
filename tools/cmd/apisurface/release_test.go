@@ -5,9 +5,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"golang.org/x/mod/module"
+	"golang.org/x/mod/semver"
 	modzip "golang.org/x/mod/zip"
 
 	"github.com/permitio/permit-golang/v2/tools/internal/execfile"
@@ -33,12 +35,22 @@ type releaseFixture struct {
 	dir, proxy string
 }
 
+// versionGo returns the version.go of a fixture for a version: the constant Version, which holds
+// the version without its v and its prerelease, as the SDK's does.
+func versionGo(version string) string {
+	number := strings.TrimSuffix(strings.TrimPrefix(version, "v"), semver.Prerelease(version))
+	return "package sdk\n\n// Version is the version.\nconst Version = \"" + number + "\"\n"
+}
+
 // newReleaseFixture creates a repository whose tags each mark a commit of apiV1; the proxy
-// serves the published tags. The working tree then holds head as doc.go.
-func newReleaseFixture(t *testing.T, tags, published []string, head string) releaseFixture {
+// serves the published tags. HEAD then holds head as doc.go, and version as its Version.
+func newReleaseFixture(t *testing.T, tags, published []string, head, version string,
+) releaseFixture {
 	t.Helper()
 	f := releaseFixture{
-		dir:   newRepo(t, map[string]string{"go.mod": releaseGoMod, "doc.go": apiV1}),
+		dir: newRepo(t, map[string]string{
+			"go.mod": releaseGoMod, "doc.go": apiV1, "version.go": versionGo("v0.0.1"),
+		}),
 		proxy: t.TempDir(),
 	}
 	for _, tag := range tags {
@@ -47,7 +59,7 @@ func newReleaseFixture(t *testing.T, tags, published []string, head string) rele
 	for _, version := range published {
 		f.publish(t, version)
 	}
-	writeFiles(t, f.dir, map[string]string{"doc.go": head})
+	writeFiles(t, f.dir, map[string]string{"doc.go": head, "version.go": versionGo(version)})
 	commitAll(t, f.dir, "head")
 	return f
 }
@@ -57,7 +69,9 @@ func newReleaseFixture(t *testing.T, tags, published []string, head string) rele
 func (f releaseFixture) publish(t *testing.T, version string) {
 	t.Helper()
 	src := t.TempDir()
-	writeFiles(t, src, map[string]string{"go.mod": releaseGoMod, "doc.go": apiV1})
+	writeFiles(t, src, map[string]string{
+		"go.mod": releaseGoMod, "doc.go": apiV1, "version.go": versionGo(version),
+	})
 	dir := filepath.Join(f.proxy, filepath.FromSlash(releaseModule), "@v")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -172,6 +186,16 @@ func TestRelease(t *testing.T) {
 				"- gorelease rejects v2.0.1 against v2.0.0\n",
 			},
 		},
+		"a patch that changes only the version": {
+			tags: []string{"v2.0.0"}, published: []string{"v2.0.0"},
+			head: apiV1, version: "v2.0.1",
+			code: exitPassed,
+			want: []string{
+				"gorelease -base=v2.0.0 -version=v2.0.1\n",
+				"v2.0.1 is a valid semantic version for this release.",
+				"PASS: gorelease accepts v2.0.1 against v2.0.0\n",
+			},
+		},
 		"a base the proxy does not have": {
 			tags: []string{"v2.0.0"},
 			head: apiCompatible, version: "v2.1.0",
@@ -182,12 +206,25 @@ func TestRelease(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f := newReleaseFixture(t, tc.tags, tc.published, tc.head)
+			f := newReleaseFixture(t, tc.tags, tc.published, tc.head, tc.version)
 			code, out := runTool(t, f.sys(t), "-mode", "release", "-root", f.dir, "-version",
 				tc.version, "-gorelease", gorelease)
 			wantRun(t, code, out, tc.code, tc.want...)
 		})
 	}
+}
+
+// TestReleaseWithoutTheVersion checks that gorelease still finds a release that drops the
+// constant Version.
+func TestReleaseWithoutTheVersion(t *testing.T) {
+	t.Parallel()
+	f := newReleaseFixture(t, []string{"v2.0.0"}, []string{"v2.0.0"}, apiV1, "v2.0.1")
+	writeFiles(t, f.dir, map[string]string{"version.go": "package sdk\n"})
+	commitAll(t, f.dir, "drop the version")
+	code, out := runTool(t, f.sys(t), "-mode", "release", "-root", f.dir, "-version", "v2.0.1",
+		"-gorelease", buildTool(t, "golang.org/x/exp/cmd/gorelease"))
+	wantRun(t, code, out, exitFailed, "  incompatible: Version: removed\n",
+		"- gorelease rejects v2.0.1 against v2.0.0\n")
 }
 
 // fakeGorelease writes a script that prints out and exits with code, and returns its path.
@@ -235,7 +272,7 @@ func TestReleaseWithoutAVerdict(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f := newReleaseFixture(t, tc.tags, nil, apiCompatible)
+			f := newReleaseFixture(t, tc.tags, nil, apiCompatible, "v2.1.0")
 			gorelease := filepath.Join(t.TempDir(), "none")
 			if !tc.missing {
 				gorelease = fakeGorelease(t, tc.out, tc.exit)

@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.4.0 (unreleased)
+## v1.4.0 (2026-12-17)
 
 v1.4.0 is the last v1 release, and v1 gets no fixes after it, security fixes included. Use v2, the
 module `github.com/permitio/permit-golang/v2`. The

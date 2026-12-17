@@ -22,7 +22,7 @@ asks a PDP container at `http://localhost:7766`, as
 go get github.com/permitio/permit-golang/v2
 ```
 
-This program creates the user alice in the environment of the API key, or replaces her when she
+This program creates the user alice in the environment of the API key, or updates her when she
 exists, asks the PDP whether she may read the document doc-1 in the tenant tenant-a, and closes
 the client:
 
@@ -754,7 +754,7 @@ the body itself, and the cause of a request that got no reply. Its text never ho
 
 For some failures of the PDP, `Hint` says what to check, and the text of the error ends with it:
 a 401 or a 403 of a PDP other than the cloud PDP, which a PDP container started with another API
-key answers; a 501 of the cloud PDP, which does not decide on ABAC or ReBAC policies; and a bulk
+key answers; a 501 of the cloud PDP, which does not decide on ABAC policies; and a bulk
 check that the PDP answers with no decisions, as a PDP container older than 0.9.0 does before its
 policy has loaded.
 

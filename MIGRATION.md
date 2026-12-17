@@ -4030,11 +4030,12 @@ v1.3.0 could neither assign a role to a group nor assign a group to another grou
 `models.GroupAddRole`, which names the role, its resource, the resource instance and the tenant,
 each required. The API's documentation says that the assignment creates a "derivation from the
 member role to this role", so the role applies to the members of the group through the environment's
-ReBAC model; what a decision of the PDP then allows a member is not confirmed yet. `ListRoles`
+ReBAC model. `ListRoles`
 returns a `*permit.Page[models.GroupRoleReadSchema]`, and `AllRoles` reads every page. `AssignGroup`
 and `RemoveGroup` take the instance key of the group and a `models.GroupAssignment`, which names the
-other group by the plain key of its instance, such as `backend`; the API answers `group:backend`
-with 404. `ListChildren` and `ListParents` each return a `*permit.Page[models.GroupReadSchema]`,
+other group by the plain key of its instance, such as `staff`; the API answers `group:staff`
+with 404. The members of the first group get the roles of the other, and not the other way round.
+`ListChildren` and `ListParents` each return a `*permit.Page[models.GroupReadSchema]`,
 and `AllChildren` and `AllParents` read every page. `RemoveRole` and `RemoveGroup`, whose bodies
 name what they remove, return an error that matches `permit.ErrNotFound` for a 404.
 

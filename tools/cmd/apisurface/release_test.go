@@ -152,6 +152,26 @@ func TestRelease(t *testing.T) {
 			code: exitPassed,
 			want: []string{"gorelease -base=v2.0.0 -version=v2.1.0\n", "PASS: "},
 		},
+		"a version that is tagged and that the proxy serves": {
+			tags:      []string{"v2.0.0", "v2.1.0"},
+			published: []string{"v2.0.0", "v2.1.0"},
+			head:      apiCompatible, version: "v2.1.0",
+			code: exitPassed,
+			want: []string{
+				"gorelease -base=v2.0.0 -version=v2.1.0\n",
+				"PASS: gorelease accepts v2.1.0 against v2.0.0\n",
+			},
+		},
+		"a patch that the proxy serves and that adds to the API": {
+			tags:      []string{"v2.0.0", "v2.0.1"},
+			published: []string{"v2.0.0", "v2.0.1"},
+			head:      apiCompatible, version: "v2.0.1",
+			code: exitFailed,
+			want: []string{
+				"There are compatible changes, but the minor version is not incremented",
+				"- gorelease rejects v2.0.1 against v2.0.0\n",
+			},
+		},
 		"a base the proxy does not have": {
 			tags: []string{"v2.0.0"},
 			head: apiCompatible, version: "v2.1.0",

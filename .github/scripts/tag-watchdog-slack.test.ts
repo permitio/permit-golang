@@ -62,7 +62,7 @@ describe("tag-watchdog-slack.ts", () => {
     [
       "releasecheck could not read or check",
       { CHECK_EXIT: "2" },
-      "releasecheck could not read or check the tags, the releases, the runs or the attestations",
+      "releasecheck could not read or check the tags, the releases or the runs",
     ],
     [
       "the job was cancelled before releasecheck ended",

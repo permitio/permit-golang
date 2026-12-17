@@ -42,8 +42,7 @@ const POSTING_JOBS = [
     "The security-scan job",
     "SCAN_RESULT",
   ],
-  ["release.yml", "notify", RND, "v2.1.0", "The draft job", "DRAFT_RESULT"],
-  ["release-verify.yml", "notify", RND, REPOSITORY, "The verify job", "VERIFY_RESULT"],
+  ["release.yml", "notify", RND, REPOSITORY, "The publish job", "PUBLISH_RESULT"],
   ["tag-watchdog.yml", "notify", SECURITY, REPOSITORY, "The watchdog job", "WATCHDOG_RESULT"],
   ["gitleaks-history.yml", "notify", SECURITY, REPOSITORY, "The history job", "HISTORY_RESULT"],
   ["scratch-env-sweep.yml", "notify", RND, REPOSITORY, "The sweep job", "SWEEP_RESULT"],
@@ -95,7 +94,6 @@ describe("the post that the run failed", () => {
       const run = await runMain(runFailedStep({ file, job }), {
         ...RUNNER_ENV,
         [secret]: WEBHOOK,
-        TAG: "v2.1.0",
         [result]: "failure",
       });
 

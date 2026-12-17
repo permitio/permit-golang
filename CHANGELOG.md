@@ -12,6 +12,9 @@
 - The documentation says where the API's limits of the bulk calls are listed, that `Tenants.Delete`
   and `Tenants.BulkDelete` delete the related data of a tenant, and when `Tenants.RemoveUser`
   deletes the user from the environment.
+- The release workflow signs the zip that the module proxy serves, after the version is tagged.
+  The GitHub release no longer holds a module zip and an SBOM:
+  [Verify a release](README.md#verify-a-release) says how to check the zip of the proxy.
 
 ## v2.0.0 (2026-12-17)
 

@@ -9,8 +9,12 @@ import (
 	"testing"
 )
 
+// otherCommit is a commit that no test repository has.
+const otherCommit = "2222222222222222222222222222222222222222"
+
 // The stubs of the dry run's tools append their command lines to the file STUB_LOG names.
-// releasecheck copies the file that -ci-runs names into STUB_DIR, and exits with STUB_VALIDATE.
+// releasecheck copies the files that -ci-runs and -master name into STUB_DIR, and exits with
+// STUB_VALIDATE.
 // apisurface exits with STUB_MIGRATION. zipcheck -repo <dir> -version <v> -out <file> copies
 // STUB_DIR/module.zip to <file>, prints zipcheck's first line with the version STUB_VERSION, or
 // <v>, and the hash STUB_HASH, and exits with STUB_ZIPCHECK; zipcheck -zip <file> exits 0.
@@ -20,6 +24,7 @@ printf 'releasecheck %s\n' "$*" >>"$STUB_LOG"
 while [ $# -gt 0 ]; do
 	case $1 in
 	-ci-runs) cp "$2" "$STUB_DIR/ci-runs.json" ;;
+	-master) cp "$2" "$STUB_DIR/master.txt" ;;
 	esac
 	shift
 done
@@ -76,8 +81,7 @@ func TestReleaseDryrun(t *testing.T) {
 		"go.mod": moduleFiles["go.mod"], "LICENSE": moduleFiles["LICENSE"],
 		"m.go": moduleFiles["m.go"], "install.go": "package m\n\nfunc init() {}\n",
 	})
-	validate := "releasecheck validate -root <root> -tag v2.1.0-rc.1 -sha {head} " +
-		"-master {head} -ci-runs "
+	validate := "releasecheck validate -root <root> -tag v2.1.0-rc.1 -sha {head} -master "
 	migration := "apisurface -mode migration -root <root>"
 	build := "zipcheck -repo <root> -version v2.1.0-dryrun -out "
 	check := "zipcheck -zip "
@@ -231,20 +235,25 @@ func TestReleaseDryrun(t *testing.T) {
 				t.Errorf("the tools ran\n%q\nwant\n%q", ran, tt.ran)
 			}
 			if tt.wantExit == 0 {
-				checkDryrunInputs(t, head, readFile(t, filepath.Join(stubDir, "ci-runs.json")))
+				checkDryrunInputs(t, head, readFile(t, filepath.Join(stubDir, "ci-runs.json")),
+					readFile(t, filepath.Join(stubDir, "master.txt")))
 			}
 		})
 	}
 }
 
-// checkDryrunInputs checks the input that the dry run made up for releasecheck: one run of CI, a
-// push of head that succeeded.
-func checkDryrunInputs(t *testing.T, head, ciRuns string) {
+// checkDryrunInputs checks the inputs that the dry run made up for releasecheck: one run of CI, a
+// push of head that succeeded, and a master that holds head alone.
+func checkDryrunInputs(t *testing.T, head, ciRuns, master string) {
 	t.Helper()
+	if master != head+"\n" {
+		t.Errorf("the commits of master are %q, want %q", master, head)
+	}
 	type run struct {
 		ID         int64  `json:"id"`
 		RunAttempt int    `json:"run_attempt"`
 		HeadSHA    string `json:"head_sha"`
+		HeadBranch string `json:"head_branch"`
 		Event      string `json:"event"`
 		Status     string `json:"status"`
 		Conclusion string `json:"conclusion"`
@@ -256,7 +265,7 @@ func checkDryrunInputs(t *testing.T, head, ciRuns string) {
 	if err := json.Unmarshal([]byte(ciRuns), &runs); err != nil {
 		t.Fatalf("the runs of CI are not JSON: %v\n%s", err, ciRuns)
 	}
-	want := []run{{1, 1, head, "push", "completed", "success"}}
+	want := []run{{1, 1, head, "master", "push", "completed", "success"}}
 	if runs.TotalCount != 1 || !slices.Equal(runs.WorkflowRuns, want) {
 		t.Errorf("the runs of CI are %+v, want %+v", runs, want)
 	}

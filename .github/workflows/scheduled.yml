@@ -391,8 +391,7 @@ jobs:
     uses: ./.github/workflows/tag-watchdog.yml  # zizmor: ignore[self-repository]
     permissions:
       contents: read
-      actions: read  # the runs of release.yml and of ci.yml
-      attestations: read  # the attestations of the module zips of the v2 releases
+      actions: read  # the runs of ci.yml
 
   # After security-scan and tag-watchdog, twice a week (SECURITY_CRON) and in the mode security:
   # .github/scripts/security-slack.ts posts the scan's result to the security channel,

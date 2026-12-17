@@ -7,15 +7,15 @@
 #
 #   validate   bin/releasecheck validate, as the validate job of release.yml runs it, with the
 #              tag v<Version>-rc.1, a release candidate of the Version of version.go, whose
-#              changelog section may still say (unreleased); <sha> as the commit and as the head
-#              of master; and an input that only a release has, made up to pass: a run of CI for
-#              a push of <sha> that succeeded. So the tree decides: the version, the changelog
-#              and tools/e2e/pending.txt.
+#              changelog section may still say (unreleased), on the commit <sha>; and with the
+#              inputs that only a release has made up to pass: a master that holds <sha>, and a
+#              run of CI for a push of <sha> that succeeded. So the tree decides: the version,
+#              the changelog and tools/e2e/pending.txt.
 #   migration  bin/apisurface -mode migration: MIGRATION.md covers the v1 API.
 #   zipcheck   bin/zipcheck -version v<Version>-dryrun -out <zip>: builds the module zip of HEAD
 #              for a version that is never published, checks it, and prints its h1: hash.
-#   verify     .github/scripts/release-verify.sh <module>@v<Version>-dryrun <h1>, as the verify
-#              job of release-verify.yml runs it, against a module proxy in a directory that
+#   verify     .github/scripts/release-verify.sh <module>@v<Version>-dryrun <h1> <zip>, as the
+#              publish job of release.yml runs it, against a module proxy in a directory that
 #              serves the zip, GOPROXY=file://<dir>, with GOSUMDB=off and one attempt; it runs
 #              only when zipcheck passed and printed the hash.
 #
@@ -62,9 +62,10 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/release-dryrun.XXXXXX") ||
 
 tag=v$version-rc.1
 zipversion=v$version-dryrun
+printf '%s\n' "$sha" >"$work/master.txt"
 jq -n --arg sha "$sha" '{total_count: 1, workflow_runs: [{id: 1, run_attempt: 1,
-  head_sha: $sha, event: "push", status: "completed", conclusion: "success"}]}' \
-  >"$work/ci-runs.json"
+  head_sha: $sha, head_branch: "master", event: "push", status: "completed",
+  conclusion: "success"}]}' >"$work/ci-runs.json"
 
 failed=''
 skipped=''
@@ -79,7 +80,7 @@ record() {
 
 echo "release-dryrun: validate $tag at $sha"
 code=0
-"$bin/releasecheck" validate -root "$root" -tag "$tag" -sha "$sha" -master "$sha" \
+"$bin/releasecheck" validate -root "$root" -tag "$tag" -sha "$sha" -master "$work/master.txt" \
   -ci-runs "$work/ci-runs.json" || code=$?
 record validate "$code"
 
@@ -115,7 +116,8 @@ else
   cp -- "$work/module.zip" "$at/$zipversion.zip"
   code=0
   GOPROXY=file://$work/proxy GOSUMDB=off RELEASE_VERIFY_ATTEMPTS=1 ZIPCHECK=$bin/zipcheck \
-    "$root/.github/scripts/release-verify.sh" "$module@$zipversion" "$h1" || code=$?
+    "$root/.github/scripts/release-verify.sh" "$module@$zipversion" "$h1" "$work/served.zip" ||
+    code=$?
   record verify "$code"
 fi
 

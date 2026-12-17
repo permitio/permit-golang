@@ -22,7 +22,6 @@ import {
   RELEASE_JOBS,
   SECRET_NAME as RELEASE_SECRET,
 } from "./release-slack.ts";
-import { main as releaseVerifyMain } from "./release-verify-slack.ts";
 import { main as outsidePrsMain, SECRET_NAME as OUTSIDE_PRS_SECRET } from "./outside-prs-slack.ts";
 import { main as specDriftMain, SECRET_NAME as SPEC_DRIFT_SECRET } from "./spec-drift-slack.ts";
 import { type PostingJob, runFailedStep } from "./run-failed-step.ts";
@@ -281,18 +280,20 @@ const SCAN_ENV: CaseEnv = {
 
 // The step's environment for a release whose every job passed.
 const RELEASE_ENV: CaseEnv = {
-  GITHUB_EVENT_NAME: "workflow_dispatch",
-  TAG: "v2.1.0",
+  GITHUB_EVENT_NAME: "release",
+  GITHUB_REF_NAME: "v2.1.0",
   VALIDATE_RESULT: "success",
   GATES_RESULT: "success",
   COVERAGE_RESULT: "success",
-  DRAFT_RESULT: "success",
+  PUBLISH_RESULT: "success",
+  VERIFY_EXIT: "0",
+  LATEST_TAG: "v2.1.0",
 };
 
 /** A release whose job of `variable` ended `result`, so no job after it ran. */
 function releaseStopped(variable: string, result: string): CaseEnv {
   const variables: readonly string[] = RELEASE_JOBS.map((job) => job.variable);
-  const env: Record<string, string> = { [variable]: result };
+  const env: Record<string, string> = { [variable]: result, VERIFY_EXIT: "" };
   for (const later of variables.slice(variables.indexOf(variable) + 1)) {
     env[later] = "skipped";
   }
@@ -749,14 +750,24 @@ export const MESSAGES: readonly PreviewMessage[] = [
     env: RELEASE_ENV,
     cases: [
       {
-        case: "drafted",
-        when: "Every job passed, so the draft waits for an admin to publish it.",
+        case: "released",
+        when: "Every job passed, and the version is the Latest release.",
+      },
+      {
+        case: "release-candidate",
+        when: "Every job passed for a release candidate, a pre-release.",
+        env: { GITHUB_REF_NAME: "v2.1.0-rc.1", LATEST_TAG: "v2.0.0" },
+      },
+      {
+        case: "latest-not-read",
+        when: "Every job passed, but the Latest release could not be read.",
+        env: { LATEST_TAG: "" },
       },
       {
         case: "gates-advisory-failed",
         when:
-          "An advisory job failed the called CI, and coverage let the release go on, so the " +
-          "draft is ready.",
+          "An advisory job failed the called CI, and coverage let the release go on, so it is " +
+          "announced.",
         env: { GATES_RESULT: "failure" },
       },
       {
@@ -770,9 +781,23 @@ export const MESSAGES: readonly PreviewMessage[] = [
         env: { ...releaseStopped("COVERAGE_RESULT", "failure"), GATES_RESULT: "failure" },
       },
       {
-        case: "draft-failed",
-        when: "draft could not create the draft release, here because an attestation failed.",
-        env: releaseStopped("DRAFT_RESULT", "failure"),
+        case: "did-not-verify",
+        when:
+          "The version did not verify in publish, release-verify.sh's exit 1, so it must be " +
+          "retracted.",
+        env: { PUBLISH_RESULT: "failure", VERIFY_EXIT: "1" },
+      },
+      {
+        case: "check-did-not-run",
+        when:
+          "The check of the version did not run, exit 2, here because sum.golang.org did not " +
+          "answer.",
+        env: { PUBLISH_RESULT: "failure", VERIFY_EXIT: "2" },
+      },
+      {
+        case: "not-signed",
+        when: "The version verified, but publish could not sign it.",
+        env: { PUBLISH_RESULT: "failure" },
       },
       {
         case: "cancelled",
@@ -782,87 +807,22 @@ export const MESSAGES: readonly PreviewMessage[] = [
       {
         case: "post-refused",
         when:
-          "Slack refuses the post that the draft is ready, here because the webhook was " +
+          "Slack refuses the post of the release, here because the webhook was " +
           "removed, so the job fails and its last step posts that the run failed.",
         slackAnswer: { status: 404, body: "no_service" },
       },
       {
         case: "worst-case",
         when:
-          "A test of the limits, not a real run: a tag that validate refused, with special " +
-          "characters, and a long branch name.",
-        env: {
-          ...releaseStopped("VALIDATE_RESULT", "failure"),
-          TAG: SPECIAL,
-          GITHUB_REF_NAME: LONG_BRANCH,
-        },
+          "A test of the limits, not a real run: a long tag with special characters, which " +
+          "validate refused.",
+        env: { ...releaseStopped("VALIDATE_RESULT", "failure"), GITHUB_REF_NAME: LONG_BRANCH },
       },
       {
         case: "fallback",
         when:
           "The release post did not succeed, here because Node could not be set up, so the " +
           "job's last step posts this with bash, jq and curl.",
-        lastStep: true,
-      },
-    ],
-  },
-  {
-    message: "release-verify",
-    job: { file: "release-verify.yml", job: "notify" },
-    channel: "rnd",
-    secretName: RELEASE_SECRET,
-    main: releaseVerifyMain,
-    env: {
-      GITHUB_EVENT_NAME: "release",
-      GITHUB_REF_NAME: "v2.1.0",
-      VERIFY_RESULT: "success",
-      VERIFY_EXIT: "0",
-      ATTEST_OUTCOME: "success",
-    },
-    cases: [
-      {
-        case: "released",
-        when: "An admin published the draft and the version verifies: the Latest release.",
-      },
-      {
-        case: "release-candidate",
-        when: "An admin published a release candidate, a pre-release, and it verifies.",
-        env: { GITHUB_REF_NAME: "v2.1.0-rc.1" },
-      },
-      {
-        case: "did-not-verify",
-        when:
-          "The published version did not verify, release-verify.sh's exit 1, so it must be " +
-          "retracted.",
-        env: { VERIFY_RESULT: "failure", VERIFY_EXIT: "1" },
-      },
-      {
-        case: "verify-did-not-run",
-        when:
-          "The check of the published version did not run, exit 2, here because " +
-          "sum.golang.org did not answer.",
-        env: { VERIFY_RESULT: "failure", VERIFY_EXIT: "2" },
-      },
-      {
-        case: "attestations-failed",
-        when: "The attestations of the release's zip did not verify, so nothing else was checked.",
-        env: { VERIFY_RESULT: "failure", VERIFY_EXIT: "", ATTEST_OUTCOME: "failure" },
-      },
-      {
-        case: "worst-case",
-        when: "A test of the limits, not a real run: a long tag with special characters.",
-        env: {
-          GITHUB_REF_NAME: LONG_BRANCH,
-          VERIFY_RESULT: "failure",
-          VERIFY_EXIT: "",
-          ATTEST_OUTCOME: "failure",
-        },
-      },
-      {
-        case: "fallback",
-        when:
-          "The post of the published release did not succeed, here because Node could not be " +
-          "set up, so the job's last step posts this with bash, jq and curl.",
         lastStep: true,
       },
     ],
@@ -889,9 +849,7 @@ export const MESSAGES: readonly PreviewMessage[] = [
       },
       {
         case: "not-checked",
-        when:
-          "The watchdog could not read or check the tags, the releases, the runs or the " +
-          "attestations.",
+        when: "The watchdog could not read or check the tags, the releases or the runs.",
         env: { CHECK_EXIT: "2", TAGS: "" },
       },
       {

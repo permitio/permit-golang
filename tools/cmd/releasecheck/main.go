@@ -1,13 +1,12 @@
 // Command releasecheck checks a release of the SDK in the release workflow,
-// .github/workflows/release.yml, before the workflow drafts it, and writes its release notes.
+// .github/workflows/release.yml, which starts once an admin published it, and every version tag
+// in .github/workflows/tag-watchdog.yml.
 //
 // Usage:
 //
-//	releasecheck validate -tag tag -sha sha -master sha -ci-runs file [-root dir]
+//	releasecheck validate -tag tag -sha sha -master file -ci-runs file [-root dir]
 //	releasecheck e2e -jobs file -ci-job name -e2e-job name -record file [-root dir]
-//	releasecheck notes -tag tag [-surface file] [-root dir]
-//	releasecheck watchdog -repo owner/name -tags file -release-runs file -releases file \
-//	    -ci-runs file -attestations file [-root dir]
+//	releasecheck watchdog -tags file -releases file -master file -ci-runs file [-root dir]
 //
 // -root names the repository root, the current directory by default; the paths below are
 // relative to it.
@@ -21,13 +20,15 @@
 //     v2.0 or v2.1.0 with anything around it;
 //   - the tag is v followed by Version, the constant of version.go, or a release candidate of
 //     that version, v<Version>-rc.<n>;
-//   - -sha, the commit the workflow runs on, is -master, the head of master;
+//   - -sha, the commit that the tag names, is on master: -master, the commits of master, one full
+//     hash per line as git rev-list origin/master prints them, holds it; it need not be the head
+//     of master, which may have moved since;
 //   - CI succeeded for that commit on its push to master: -ci-runs, the runs of ci.yml for a push
 //     of the commit as the GitHub API lists them
 //     (repos/<repo>/actions/workflows/ci.yml/runs?head_sha=<sha>&event=push), has a run of the
-//     event push for that commit, and the newest such run completed with the conclusion success
-//     in its latest attempt; a scheduled or manual run, an earlier attempt or an older run does
-//     not count;
+//     event push for that commit on master, and the newest such run completed with the conclusion
+//     success in its latest attempt; a run of another branch, a scheduled or manual run, an
+//     earlier attempt or an older run does not count;
 //   - CHANGELOG.md has a section for the version, a ## v<Version> heading, which for a release
 //     that is not a release candidate no longer says (unreleased);
 //   - tools/e2e/pending.txt has no line other than blank lines and comments, lines whose first
@@ -44,66 +45,46 @@
 // and at least as many live requests as tools/e2e/required.txt lists scenarios, its subtests (a
 // count sentinel).
 //
-// # notes
-//
-// notes prints the release notes of -tag: the body of the section of CHANGELOG.md for its
-// version. With -surface, the output of apisurface -mode release, it adds the incompatible
-// changes that gorelease listed, which a release after a release candidate may make.
-//
 // # watchdog
 //
 // watchdog runs in .github/workflows/tag-watchdog.yml on a push of a tag and twice a week, and
-// checks that each version tag was published by the release rules. -repo is the repository,
-// <owner>/<name>. Four inputs are lists of the GitHub API, each one or more pages, one after the
-// other, as gh api --paginate prints them: -tags, the tags (repos/<repo>/tags), each with the
-// commit it names; -release-runs, the runs of release.yml
-// (repos/<repo>/actions/workflows/release.yml/runs); -releases, the GitHub releases
-// (repos/<repo>/releases); and -ci-runs, the runs of ci.yml for a push of the commit of each v1
-// tag (repos/<repo>/actions/workflows/ci.yml/runs?head_sha=<sha>&event=push). -attestations is
-// what the workflow found for the module zip of each published v2 release, a JSON array of
-// {"tag": ..., "sha256": ..., "error": ..., "verified": [...]}: the SHA-256 of the release's
-// asset permit-golang-<tag>.zip, and what gh attestation verify --format json printed for it, or
-// why the zip could not be downloaded or verified. It checks:
+// checks that each version tag was published by the release rules. Three inputs are lists of the
+// GitHub API, each one or more pages, one after the other, as gh api --paginate prints them:
+// -tags, the tags (repos/<repo>/tags), each with the commit it names; -releases, the GitHub
+// releases (repos/<repo>/releases); and -ci-runs, the runs of ci.yml for a push of the commit of
+// each v1 and v2 tag (repos/<repo>/actions/workflows/ci.yml/runs?head_sha=<sha>&event=push).
+// -master is the commits of master, as for validate. It checks:
 //
 //   - a tag that .github/accepted-tags.txt lists, <tag> <commit> <reason> per line, names that
-//     commit; the file accepts the tags published before the release rules, a v1 tag that
-//     passed once its runs are near the end of their retention, and a tag created by hand once
-//     a maintainer handled it, as Releases in CONTRIBUTING.md says;
-//   - any other v2 tag has a published GitHub release whose module zip has a build provenance
-//     attestation (https://slsa.dev/provenance/v1) signed by .github/workflows/release.yml of
-//     -repo at refs/heads/master, from that ref, for the tag's commit, whose subjects include the
-//     zip by its name and SHA-256. Workflow runs are deleted after the retention period, and
-//     attestations are kept, so a run only says why a tag has none: while a run of release.yml
-//     named release <tag>, from master by workflow_dispatch, for the tag's commit, is
-//     in_progress, the tag is pending and passes, and the next run checks it, as for a tag
-//     created by hand whose release such a run is drafting; when such a run completed, the
-//     failure names it and its conclusion; and without one, the tag was created without
-//     release.yml;
-//   - any other v1 tag has a published GitHub release, and a run of ci.yml for a push of its
-//     commit that completed with success in its latest attempt, on master for a tag up to
-//     v1.3.0, the last v1 version released from master, and on release/v1 for a later one;
+//     commit; the file accepts the tags published before the release rules, a tag that passed
+//     once its runs are near the end of their retention, and a tag created by hand once a
+//     maintainer handled it, as Releases in CONTRIBUTING.md says;
+//   - any other v1 or v2 tag has a published GitHub release, and a run of ci.yml for a push of its
+//     commit that completed with success in its latest attempt, on release/v1 for a v1 tag after
+//     v1.3.0, the last v1 version released from master, and on master for the others;
+//   - the commit of such a v2 tag is on master;
 //   - no other tag that is a semantic version, such as v0.0.20 or v3.0.0, exists: no workflow
-//     publishes it.
+//     checks it.
 //
 // A tag that is not a semantic version, such as 1.2.1, is no version of the module, and is not
 // checked.
 //
 // # Exit codes
 //
-//	0  every check passed, or the notes were printed
+//	0  every check passed
 //	1  a check failed
 //	2  releasecheck did not run: the command line is wrong; a file cannot be read or parsed,
-//	   such as -ci-runs, -jobs, -record or -tags, or a list of the GitHub API holds no page;
-//	   tools/e2e/required.txt lists no subtest; a line of .github/accepted-tags.txt is not
-//	   <tag> <commit> <reason>, or a tag is on it twice; -attestations lists a zip without a
-//	   tag, or without either an error or its SHA-256 and verified attestations, or a tag twice;
-//	   or the notes find no section
+//	   such as -master, -ci-runs, -jobs, -record or -tags, or a list of the GitHub API holds no
+//	   page; tools/e2e/required.txt lists no subtest; or a line of .github/accepted-tags.txt is
+//	   not <tag> <commit> <reason>, or a tag is on it twice
 //
-// The last line validate, e2e and watchdog print is the verdict: PASS, FAIL or DID NOT RUN.
+// The last line that releasecheck prints is the verdict: PASS, FAIL or DID NOT RUN.
 // Build it before use, because go run reports every non-zero exit as 1:
 //
 //	go -C tools build -o ../bin/releasecheck ./cmd/releasecheck
-//	bin/releasecheck validate -tag v2.1.0 -sha "$sha" -master "$sha" -ci-runs ci-runs.json
+//	git rev-list origin/master >master.txt
+//	bin/releasecheck validate -tag v2.1.0 -sha "$sha" -master master.txt \
+//	  -ci-runs ci-runs.json
 package main
 
 import (
@@ -130,8 +111,6 @@ var (
 	tagPattern = regexp.MustCompile(`^v2\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?$`)
 	// commitPattern matches a full commit hash.
 	commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	// sha256Pattern matches a SHA-256 hash in hex.
-	sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
 func main() {
@@ -139,7 +118,7 @@ func main() {
 }
 
 // usage is the command line, for messages.
-const usage = "usage: releasecheck validate|e2e|notes|watchdog [flags]; " +
+const usage = "usage: releasecheck validate|e2e|watchdog [flags]; " +
 	"go -C tools doc ./cmd/releasecheck describes each"
 
 // run runs the subcommand that args name and returns the exit code.
@@ -152,8 +131,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runValidate(args[1:], stdout, stderr)
 	case "e2e":
 		return runE2E(args[1:], stdout, stderr)
-	case "notes":
-		return runNotes(args[1:], stdout, stderr)
 	case "watchdog":
 		return runWatchdog(args[1:], stdout, stderr)
 	}

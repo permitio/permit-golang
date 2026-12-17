@@ -952,28 +952,28 @@ with `Deprecated:` and names what to use instead, and is listed here.
 
 ## Verify a release
 
-The GitHub release of each v2 version holds its module zip, `permit-golang-<tag>.zip`, with the
-files and the `h1:` hash of the zip that `go get` downloads from the module proxy, and its
-CycloneDX SBOM, `permit-golang-<tag>.cdx.json`. Before the release is published, the release
-workflow attests the build provenance of the zip and the SBOM, and the SBOM of the zip, signed for
-`.github/workflows/release.yml` of this repository run from `master`. Check both attestations of
-the zip with the [GitHub CLI](https://cli.github.com), signed in with `gh auth login`; set
-`version` to the version you use:
+The release workflow signs two attestations of the module zip of each v2 version, the zip that
+`go get` downloads from the module proxy: its build provenance, which names the workflow, the tag
+and the commit that it is from, and its CycloneDX SBOM. Download the zip from the proxy and check
+both with the [GitHub CLI](https://cli.github.com), signed in with `gh auth login`. Set `version`
+to the version you use, and for v2.0.0, which was signed before it was tagged, set `ref` to
+`refs/heads/master`:
 
 ```sh
-version=v2.0.0
-gh release download "$version" --repo permitio/permit-golang \
-  --pattern "permit-golang-$version.zip"
-gh attestation verify "permit-golang-$version.zip" --repo permitio/permit-golang \
+version=v2.0.1
+ref=refs/tags/$version
+curl -fO "https://proxy.golang.org/github.com/permitio/permit-golang/v2/@v/$version.zip"
+gh attestation verify "$version.zip" --repo permitio/permit-golang \
   --signer-workflow permitio/permit-golang/.github/workflows/release.yml \
-  --source-ref refs/heads/master
-gh attestation verify "permit-golang-$version.zip" --repo permitio/permit-golang \
+  --source-ref "$ref"
+gh attestation verify "$version.zip" --repo permitio/permit-golang \
   --signer-workflow permitio/permit-golang/.github/workflows/release.yml \
-  --source-ref refs/heads/master --predicate-type https://cyclonedx.org/bom
+  --source-ref "$ref" --predicate-type https://cyclonedx.org/bom
 ```
 
 The first checks the build provenance, the second the SBOM; each exits with a status other than
-0 when the zip has no such attestation.
+0 when the zip has no such attestation. To print the SBOM, add
+`--format json --jq '.[0].verificationResult.statement.predicate'` to the second.
 
 ## More documentation
 

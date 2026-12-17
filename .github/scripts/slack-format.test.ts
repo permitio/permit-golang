@@ -60,7 +60,7 @@ describe("every Slack message", () => {
           assert.equal(last, run, previewName(preview));
           continue;
         }
-        const onTag = ["release-verify", "tag-watchdog"].includes(preview.message);
+        const onTag = ["release", "tag-watchdog"].includes(preview.message);
         const start = onTag ? "Tag `" : "Branch `";
         assert.ok(
           last.startsWith(start) && last.endsWith(end),

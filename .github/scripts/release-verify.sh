@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# release-verify.sh <module>@<version> <h1> checks a published version as an application gets it.
-# It downloads the version with go mod download from the module proxy that GOPROXY names, which
-# checks it against the checksum database that GOSUMDB names; checks that the h1: hash of the zip
-# the proxy serves is <h1>, the hash of the zip that the release workflow built from the tagged
-# commit and attested; and checks that zip with zipcheck -zip. .github/workflows/release-verify.yml
-# runs it once the version is published, with GOPROXY=https://proxy.golang.org and
-# GOSUMDB=sum.golang.org. With GOSUMDB=off, as against a local GOPROXY=file:// proxy, no checksum
-# database is asked, which the script says.
+# release-verify.sh <module>@<version> <h1> <zip> checks a published version as an application gets
+# it, and keeps the zip that the module proxy serves as the new file <zip>. It downloads the version
+# with go mod download from the module proxy that GOPROXY names, which checks it against the
+# checksum database that GOSUMDB names; checks that the h1: hash of the zip the proxy serves is
+# <h1>, the hash of the zip that the release workflow built from the tagged commit; and checks that
+# zip with zipcheck -zip. The publish job of .github/workflows/release.yml runs it, with
+# GOPROXY=https://proxy.golang.org and GOSUMDB=sum.golang.org, and attests <zip>, which is there
+# only when the version verifies. With GOSUMDB=off, as against a local GOPROXY=file:// proxy, no
+# checksum database is asked, which the script says.
 #
 # It reads:
 #
@@ -30,7 +31,8 @@
 # cannot change, must be retracted in the next patch release, as Releases in CONTRIBUTING.md
 # says; 2 when the script did not run: the arguments or a setting are wrong, go or jq is missing,
 # the checksum database does not answer for the version, which says nothing of the version, so
-# verify runs again later, the go command prints no zip, or zipcheck does not run.
+# the job runs again later, the go command prints no zip, zipcheck does not run, or <zip> exists
+# or cannot be written.
 set -euo pipefail
 
 token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
@@ -52,12 +54,15 @@ reject() {
   exit 1
 }
 
-[[ $# -eq 2 ]] || fail "usage: release-verify.sh <module>@<version> <h1>"
+[[ $# -eq 3 ]] || fail "usage: release-verify.sh <module>@<version> <h1> <zip>"
 target=$1
 want=$2
+kept=$3
 [[ $target =~ ^[^@[:space:]]+@v[0-9][^@[:space:]]*$ ]] ||
   fail "\"$target\" is not <module>@<version>"
 [[ $want =~ ^h1:[A-Za-z0-9+/]{43}=$ ]] || fail "\"$want\" is not an h1: hash"
+[[ ! -e $kept && -d $(dirname -- "$kept") ]] ||
+  fail "$kept exists already, or its directory does not"
 proxy=${GOPROXY:-}
 [[ $proxy =~ ^(https|file):// && $proxy != *[,\|]* ]] ||
   fail "GOPROXY \"$proxy\" is not one https:// or file:// URL without a fallback"
@@ -96,7 +101,7 @@ for ((attempt = 1; ; attempt++)); do
   *"verifying "*)
     [[ $attempt -lt $attempts ]] ||
       fail "the checksum database ${GOSUMDB:-sum.golang.org} does not answer for $target after" \
-        "$attempts attempts: $error; this says nothing of the version: re-run verify"
+        "$attempts attempts: $error; this says nothing of the version: run the job again"
     echo "release-verify: attempt $attempt: the checksum database does not answer for $target" \
       "yet: $error"
     ;;
@@ -127,4 +132,5 @@ case $code in
 1) reject "zipcheck fails on the zip that the module proxy serves" ;;
 *) fail "zipcheck did not run on the zip that the module proxy serves; it exited $code" ;;
 esac
+cp -- "$zip" "$kept" || fail "the zip that the module proxy serves could not be kept at $kept"
 echo "release-verify: PASS"

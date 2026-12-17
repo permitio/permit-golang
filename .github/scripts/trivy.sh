@@ -14,7 +14,7 @@
 #
 # trivy.sh sbom <module directory> <SBOM file> writes the CycloneDX SBOM that Trivy makes of the
 # go.mod in the directory to the SBOM file, with no vulnerabilities in it; the release workflow
-# attaches it to a release and attests it. Trivy reads a copy of go.mod, alone in a directory of
+# attests it. Trivy reads a copy of go.mod, alone in a directory of
 # its own, as go.mod, so that the SBOM names no path of the machine. The SBOM must have the
 # bomFormat CycloneDX, a specVersion and a serialNumber, which actions/attest requires. The file
 # is written only when the SBOM counts.

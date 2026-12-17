@@ -90,7 +90,9 @@
 // git tag of the same major version before it: with -base=none -version=<version> when there is
 // none; with -base=<tag> when that tag is a prerelease, which lists incompatible changes and
 // allows them; and with -base=<tag> -version=<version> otherwise, which fails on an incompatible
-// change and on a version that does not follow from the changes.
+// change and on a version that does not follow from the changes. The tag of -version may exist
+// already, as in the release workflow, which an admin starts by publishing the release: gorelease
+// sees only the versions before it.
 //
 // The last line apisurface prints is its verdict: PASS, FAIL or DID NOT RUN, then a colon and
 // what it found. The exit codes:

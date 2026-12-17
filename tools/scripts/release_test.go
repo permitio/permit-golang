@@ -15,179 +15,6 @@ import (
 	modzip "golang.org/x/mod/zip"
 )
 
-// The release of the fixtures.
-const (
-	releaseCommit = "1111111111111111111111111111111111111111"
-	otherCommit   = "2222222222222222222222222222222222222222"
-)
-
-// ghStub stands in for gh. It appends its arguments to the file STUB_LOG names. For release view
-// it prints the file view-<n>.json of STUB_DIR, where n counts the views so far, and fails as gh
-// does for a release it does not find when there is no such file. For release create it exits with
-// STUB_EXIT.
-const ghStub = `#!/bin/sh
-printf '%s\n' "$*" >>"$STUB_LOG"
-case "$1 $2" in
-"release view")
-	n=$(grep -c '^release view' "$STUB_LOG")
-	if [ ! -f "$STUB_DIR/view-$n.json" ]; then
-		echo "release not found" >&2
-		exit 1
-	fi
-	cat "$STUB_DIR/view-$n.json"
-	;;
-"release create") exit "${STUB_EXIT:-0}" ;;
-*) exit 99 ;;
-esac
-`
-
-// releaseJSON is gh release view's JSON of a release at the target, with the assets.
-func releaseJSON(draft, prerelease bool, target string, assets ...string) string {
-	var names []string
-	for _, a := range assets {
-		names = append(names, fmt.Sprintf(`{"name": %q}`, a))
-	}
-	return fmt.Sprintf(`{"isDraft": %t, "isPrerelease": %t, "targetCommitish": %q, "assets": [%s]}`,
-		draft, prerelease, target, strings.Join(names, ", "))
-}
-
-// TestReleaseGitHub checks the release that release-github.sh drafts: at the commit, with every
-// asset, as a prerelease exactly when its tag is a release candidate. It checks the draft that it
-// created, and fails when that is not as it should be.
-func TestReleaseGitHub(t *testing.T) {
-	t.Parallel()
-	const (
-		final     = "v2.1.0 " + releaseCommit
-		candidate = "v2.1.0-rc.1 " + releaseCommit
-		files     = " notes.md dist"
-		// The gh commands that draft.
-		create = "release create v2.1.0 --draft --target " + releaseCommit +
-			" --title v2.1.0 --notes-file notes.md dist/SHA256SUMS dist/m.zip"
-		createCandidate = "release create v2.1.0-rc.1 --draft --target " + releaseCommit +
-			" --title v2.1.0-rc.1 --notes-file notes.md --prerelease dist/SHA256SUMS dist/m.zip"
-		usage = "release-github: usage: release-github.sh <tag> <sha> <notes> <dir>\n"
-	)
-	assets := []string{"SHA256SUMS", "m.zip"}
-	drafted := releaseJSON(true, false, releaseCommit, assets...)
-	tests := []struct {
-		name, args string
-		// views are the releases that gh release view prints in turn, none when empty, and
-		// ghExit the exit code of gh release create.
-		views    []string
-		ghExit   string
-		wantExit int
-		want     string
-		// wrote is the gh release create that the script runs, or "" for none.
-		wrote string
-	}{
-		{
-			name: "a release", args: final + files, views: []string{"", drafted},
-			want:  "release-github: drafted v2.1.0 at " + releaseCommit + " with 2 assets\n",
-			wrote: create,
-		},
-		{
-			name: "a release candidate", args: candidate + files,
-			views: []string{"", releaseJSON(true, true, releaseCommit, assets...)},
-			want:  "release-github: drafted v2.1.0-rc.1 at ", wrote: createCandidate,
-		},
-		{
-			name: "a draft of a release candidate that is not a prerelease",
-			args: candidate + files, views: []string{"", drafted}, wantExit: 1,
-			want: "release-github: FAIL: the draft of v2.1.0-rc.1 must be a prerelease exactly " +
-				"when the tag is a release candidate; v2.1.0-rc.1 is one: true, and the draft " +
-				"is a prerelease: false\n",
-			wrote: createCandidate,
-		},
-		{
-			name: "a release that exists", args: final + files,
-			views: []string{releaseJSON(false, false, releaseCommit, assets...)}, wantExit: 1,
-			want: "release-github: FAIL: a release of v2.1.0 exists already: ",
-		},
-		{
-			name: "a release that is not a draft", args: final + files,
-			views:    []string{"", releaseJSON(false, false, releaseCommit, assets...)},
-			wantExit: 1, want: "release-github: FAIL: the release of v2.1.0 is not a draft\n",
-			wrote: create,
-		},
-		{
-			name: "a draft without an asset", args: final + files,
-			views:    []string{"", releaseJSON(true, false, releaseCommit, "SHA256SUMS")},
-			wantExit: 1, want: "release-github: FAIL: the draft of v2.1.0 has no asset m.zip\n",
-			wrote: create,
-		},
-		{
-			name: "a draft at another commit", args: final + files,
-			views:    []string{"", releaseJSON(true, false, otherCommit, assets...)},
-			wantExit: 1,
-			want: "release-github: FAIL: the draft of v2.1.0 targets " + otherCommit +
-				", not " + releaseCommit + "\n",
-			wrote: create,
-		},
-		{
-			name: "a create that fails", args: final + files, ghExit: "1",
-			wantExit: 2, want: "release-github: gh release create v2.1.0 failed\n", wrote: create,
-		},
-		{
-			name: "a draft that cannot be read", args: final + files, wantExit: 2,
-			want:  "release-github: gh release view v2.1.0 failed after the draft was created\n",
-			wrote: create,
-		},
-		{
-			name: "a tag that is not a release tag", args: "v2.1 " + releaseCommit + files,
-			wantExit: 2, want: "release-github: the tag \"v2.1\" is not a v2 release tag",
-		},
-		{
-			name: "a commit that is not a hash", args: "v2.1.0 HEAD" + files,
-			wantExit: 2, want: "release-github: \"HEAD\" is not a full commit hash\n",
-		},
-		{
-			name: "a directory without SHA256SUMS", args: final + " notes.md views",
-			wantExit: 2, want: "release-github: views holds no SHA256SUMS\n",
-		},
-		{
-			name: "no notes", args: final + " none.md dist",
-			wantExit: 2, want: "release-github: the notes none.md are not a file\n",
-		},
-		{name: "no directory", args: final + " notes.md", wantExit: 2, want: usage},
-		{name: "an extra argument", args: final + files + " more", wantExit: 2, want: usage},
-	}
-	gh := writeStub(t, "gh", ghStub)
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			root := t.TempDir()
-			linkScripts(t, root, "release-github.sh")
-			contents := map[string]string{
-				"dist/SHA256SUMS": "sums\n", "dist/m.zip": "zip\n", "notes.md": "- A change.\n",
-				"views/README": "",
-			}
-			for i, view := range tt.views {
-				if view != "" {
-					contents["views/view-"+strconv.Itoa(i+1)+".json"] = view
-				}
-			}
-			writeFiles(t, root, contents)
-			log := filepath.Join(root, "gh.log")
-
-			result := runLinked(t, root, environ(map[string]string{
-				"PATH": pathWith(filepath.Dir(gh)), "STUB_LOG": log,
-				"STUB_DIR": filepath.Join(root, "views"), "STUB_EXIT": tt.ghExit,
-			}), "release-github.sh", strings.Fields(tt.args)...)
-
-			result.check(t, tt.wantExit, tt.want)
-			var wrote strings.Builder
-			for command := range strings.Lines(readFile(t, log)) {
-				if strings.HasPrefix(command, "release create") {
-					wrote.WriteString(strings.TrimSuffix(command, "\n"))
-				}
-			}
-			if wrote.String() != tt.wrote {
-				t.Errorf("gh wrote with %q, want %q", wrote.String(), tt.wrote)
-			}
-		})
-	}
-}
-
 // moduleFiles are the files of the fixture module.
 var moduleFiles = map[string]string{
 	"go.mod": "module example.com/m/v2\n\ngo 1.26.0\n", "LICENSE": "MIT License\n",
@@ -231,13 +58,18 @@ var offline = map[string]string{
 	"http_proxy": "http://127.0.0.1:9", "https_proxy": "http://127.0.0.1:9", "no_proxy": "",
 }
 
-// verifiedVersion is the version that release-verify.sh checks in the tests.
-const verifiedVersion = "example.com/m/v2@v2.1.0"
+// verifiedVersion is the version that release-verify.sh checks in the tests, and keptZip where
+// it keeps the zip of the module proxy, from the repository's root, in which it runs.
+const (
+	verifiedVersion = "example.com/m/v2@v2.1.0"
+	keptZip         = "kept.zip"
+)
 
 // runReleaseVerify runs release-verify.sh with args, offline, with zipcheck, the stub, at
 // bin/zipcheck, and with vars, in root. It returns the result and the arguments of each zipcheck,
 // and checks that the script advises to retract the version exactly when it exits 1: a version
-// that verifies, or a check that did not run, says nothing against the version.
+// that verifies, or a check that did not run, says nothing against the version. It also checks
+// that the script keeps a zip exactly when the version verifies.
 func runReleaseVerify(t *testing.T, root, zipcheck string, vars map[string]string,
 	args ...string,
 ) (scriptResult, string) {
@@ -253,6 +85,9 @@ func runReleaseVerify(t *testing.T, root, zipcheck string, vars map[string]strin
 	if advises := strings.Contains(result.stdout, advice); advises != (result.exit == 1) {
 		t.Errorf("release-verify.sh exited %d and advised to retract the version: %t; stdout:\n%s",
 			result.exit, advises, result.stdout)
+	}
+	if kept := readFile(t, filepath.Join(root, keptZip)); (kept != "") != (result.exit == 0) {
+		t.Errorf("release-verify.sh exited %d and kept a zip of %d bytes", result.exit, len(kept))
 	}
 	return result, readFile(t, log)
 }
@@ -309,7 +144,7 @@ func TestReleaseVerifyDownload(t *testing.T) {
 			want: []string{
 				"release-verify: the checksum database sum.golang.org does not answer for " +
 					verifiedVersion + " after 1 attempts: " + verifiedVersion + ": verifying ",
-				"; this says nothing of the version: re-run verify\n",
+				"; this says nothing of the version: run the job again\n",
 				"release-verify: DID NOT RUN\n",
 			},
 		},
@@ -324,10 +159,14 @@ func TestReleaseVerifyDownload(t *testing.T) {
 			}
 			maps.Copy(vars, tt.vars)
 
-			result, checked := runReleaseVerify(t, t.TempDir(), zipcheck, vars,
-				verifiedVersion, sum)
+			root := t.TempDir()
+			result, checked := runReleaseVerify(t, root, zipcheck, vars, verifiedVersion, sum,
+				keptZip)
 
 			result.check(t, tt.wantExit, tt.want...)
+			if kept := readFile(t, filepath.Join(root, keptZip)); kept != "" && kept != zip {
+				t.Error("release-verify.sh kept another zip than the one that the proxy serves")
+			}
 			onCache := strings.HasPrefix(checked, "-zip ") && strings.Count(checked, "\n") == 1 &&
 				strings.HasSuffix(checked, "/cache/download/"+at+"v2.1.0.zip\n")
 			if onCache != tt.zipcheck || (checked != "") != tt.zipcheck {
@@ -390,7 +229,7 @@ func TestReleaseVerify(t *testing.T) {
 	)
 	// The script runs in the directory of m.zip.
 	downloaded := goReply{json: `{"Zip": "m.zip", "Sum": "` + served + `"}` + "\n"}
-	version := []string{verifiedVersion, served}
+	version := []string{verifiedVersion, served, keptZip}
 	tests := []struct {
 		name    string
 		replies []goReply
@@ -439,7 +278,7 @@ func TestReleaseVerify(t *testing.T) {
 				"release-verify: the checksum database sum.golang.org does not answer for " +
 					verifiedVersion + " after 3 attempts: ",
 				": 404 Not Found\n\tserver response: not found; this says nothing of the " +
-					"version: re-run verify\n",
+					"version: run the job again\n",
 				"release-verify: DID NOT RUN\n",
 			},
 		},
@@ -455,7 +294,7 @@ func TestReleaseVerify(t *testing.T) {
 		},
 		{
 			name: "a hash that is not the release's", replies: []goReply{downloaded},
-			args: []string{verifiedVersion, other}, wantExit: 1, calls: download,
+			args: []string{verifiedVersion, other, keptZip}, wantExit: 1, calls: download,
 			want: []string{
 				"release-verify: FAIL: the module proxy serves " + verifiedVersion + " with the " +
 					"hash " + served + ", not " + other + ", the hash of the zip built from the " +
@@ -477,16 +316,28 @@ func TestReleaseVerify(t *testing.T) {
 				"proxy serves; it exited 2\n"},
 		},
 		{
-			name: "one argument", args: []string{verifiedVersion}, wantExit: 2,
-			want: []string{"release-verify: usage: release-verify.sh <module>@<version> <h1>\n"},
+			name: "two arguments", args: []string{verifiedVersion, served}, wantExit: 2,
+			want: []string{"release-verify: usage: release-verify.sh <module>@<version> <h1> " +
+				"<zip>\n"},
 		},
 		{
-			name: "a module without a version", args: []string{"example.com/m/v2", served},
-			wantExit: 2, want: []string{"\"example.com/m/v2\" is not <module>@<version>\n"},
+			name: "a module without a version",
+			args: []string{"example.com/m/v2", served, keptZip}, wantExit: 2,
+			want: []string{"\"example.com/m/v2\" is not <module>@<version>\n"},
 		},
 		{
-			name: "a hash that is not h1", args: []string{verifiedVersion, "abc"},
+			name: "a hash that is not h1", args: []string{verifiedVersion, "abc", keptZip},
 			wantExit: 2, want: []string{"release-verify: \"abc\" is not an h1: hash\n"},
+		},
+		{
+			name: "a zip to keep that exists", args: []string{verifiedVersion, served, "m.zip"},
+			wantExit: 2,
+			want:     []string{"release-verify: m.zip exists already, or its directory does not\n"},
+		},
+		{
+			name: "a zip to keep in no directory", wantExit: 2,
+			args: []string{verifiedVersion, served, "none/kept.zip"},
+			want: []string{"none/kept.zip exists already, or its directory does not\n"},
 		},
 		{
 			name: "a proxy with a fallback", wantExit: 2,

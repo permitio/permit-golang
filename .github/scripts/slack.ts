@@ -9,10 +9,8 @@
 // - security-slack.ts: the security scan's results, in scheduled.yml's security-notify job; where
 //   the secrets are, from inside its security-scan job; and a scheduled scan of the history that
 //   did not pass, in gitleaks-history.yml's notify job.
-// - release-slack.ts: that a release's draft is ready to publish, or that the release failed, in
+// - release-slack.ts: a published release's announcement, or that its release failed, in
 //   release.yml's notify job.
-// - release-verify-slack.ts: a published release's announcement, or that it did not verify, in
-//   release-verify.yml's notify job.
 // - tag-watchdog-slack.ts: a tag that the release rules did not publish, or a check that did
 //   not complete, on a push of a tag, in tag-watchdog.yml's notify job.
 // - scratch-env-sweep-slack.ts: the leftover scratch environments that the daily sweep found or

@@ -14,6 +14,13 @@ echo "$STUB_PULLS"
 exit "$STUB_PR_EXIT"
 `
 
+// accessGhStub is a stand-in for gh: gh api prints STUB_ACCESS and exits with STUB_API_EXIT.
+const accessGhStub = `#!/bin/sh
+echo "gh $*" >>"$STUB_LOG"
+echo "$STUB_ACCESS"
+exit "$STUB_API_EXIT"
+`
+
 // watchdogGhStub is a stand-in for gh. For gh api it prints STUB_TAGS_JSON for the tags,
 // STUB_RELEASES_JSON for the releases and an empty list for the runs, and exits with
 // STUB_API_EXIT. For gh release download it writes the zip into the --dir, as the --pattern names
@@ -68,6 +75,35 @@ type ciCase struct {
 	// unresumed says that the script ends inside a command whose output goes to a file, which then
 	// gets the line that resumes workflow commands.
 	unresumed bool
+}
+
+// accessCases returns the cases of pr-author-permission.sh: each access that GitHub gives, a
+// refused read and an answer that is no access.
+func accessCases() []ciCase {
+	cases := []ciCase{
+		{
+			name: "gh cannot read the access", exit: 1,
+			vars: map[string]string{
+				"STUB_ACCESS": `{"message":"Must have push access"}`, "STUB_API_EXIT": "1",
+			},
+			out: []string{"pr-author-permission: gh api could not read the access of octocat to " +
+				"permitio/permit-golang\n"},
+		},
+		{
+			name: "gh returns something else", exit: 1,
+			vars: map[string]string{"STUB_ACCESS": "write\npermission=admin"},
+			out:  []string{"\", not admin, write, read or none\n"},
+		},
+	}
+	for _, access := range []string{"admin", "write", "read", "none"} {
+		cases = append(cases, ciCase{
+			name: "the access " + access, vars: map[string]string{"STUB_ACCESS": access},
+			output: "permission=" + access + "\n",
+			calls: []string{"gh api repos/permitio/permit-golang/collaborators/octocat/" +
+				"permission --jq .permission\n"},
+		})
+	}
+	return cases
 }
 
 // TestCISteps checks the scripts of the CI steps that only run other programs, with stubs of
@@ -160,6 +196,14 @@ func TestCISteps(t *testing.T) {
 					exit: 2,
 				},
 			},
+		},
+		"pr-author-permission.sh": {
+			stubs: map[string]string{"gh": accessGhStub},
+			vars: map[string]string{
+				"GH_TOKEN": "fake", "GITHUB_REPOSITORY": "permitio/permit-golang",
+				"PR_AUTHOR": "octocat", "STUB_API_EXIT": "0",
+			},
+			cases: accessCases(),
 		},
 		"test-leg.sh": {
 			vars: map[string]string{

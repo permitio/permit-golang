@@ -17,6 +17,7 @@ const CONTRIBUTING = join(import.meta.dirname, "..", "..", "CONTRIBUTING.md");
 const CHANNEL_SECRETS = {
   rnd: "PERMITIO_RND_SLACK_WEBHOOK_URL",
   security: "PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL",
+  support: "PERMITIO_SUPPORT_GITHUB_SLACK_WEBHOOK_URL",
 };
 
 const previews = await buildPreviews();
@@ -46,14 +47,19 @@ describe("every Slack message", () => {
     }
   });
 
-  it("ends with the branch or the tag, the commit and the run", () => {
+  it("ends with the branch or the tag, the commit and the run, or with the run alone", () => {
     const repo = "https://github.com/permitio/permit-golang";
-    const end =
-      `\` · Commit <${repo}/commit/0123456789abcdef0123456789abcdef01234567|0123456> · ` +
-      `<${repo}/actions/runs/42|View the run>`;
+    const run = `<${repo}/actions/runs/42|View the run>`;
+    const commit = `${repo}/commit/0123456789abcdef0123456789abcdef01234567`;
+    const end = `\` · Commit <${commit}|0123456> · ${run}`;
     for (const preview of previews.filter((each) => each.case !== "fallback")) {
       if (preview.payload !== null) {
         const last = blockTexts(preview.payload).at(-1) ?? "";
+        // The branch and commit of its run are the default branch's, not the pull request's.
+        if (preview.message === "outside-prs") {
+          assert.equal(last, run, previewName(preview));
+          continue;
+        }
         const onTag = ["release-verify", "tag-watchdog"].includes(preview.message);
         const start = onTag ? "Tag `" : "Branch `";
         assert.ok(
@@ -89,7 +95,8 @@ describe("every Slack message", () => {
     assert.deepEqual(jobNames(MESSAGES.map((message) => message.job)), jobNames(jobs));
   });
 
-  for (const message of MESSAGES) {
+  // outside-prs passes without it, as a run of a pull request does: outside-prs-slack.test.ts.
+  for (const message of MESSAGES.filter((each) => each.message !== "outside-prs")) {
     it(`${message.message}: fails without its channel's webhook, naming the secret`, async () => {
       const entry = message.cases.find((each) => each.case === "worst-case");
       assert.ok(entry !== undefined, "no worst case");

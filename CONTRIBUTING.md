@@ -469,7 +469,8 @@ on a pull request, does a dry run of it or runs its tests:
 | The jobs that post to Slack | `slack-scripts`: each message, and the step that posts it |
 
 Of the other workflows, `release-dryrun` covers `release.yml` and `release-verify.yml`, and `test`
-runs the tests of the scripts and programs of `gitleaks-history.yml` and `scratch-env-sweep.yml`.
+runs the tests of the scripts and programs of `gitleaks-history.yml`, `scratch-env-sweep.yml` and
+`outside-prs.yml`.
 
 When you add a job:
 
@@ -561,6 +562,23 @@ node --test ./*.test.ts
 look at the messages, run `node .github/scripts/slack-previews.ts`: it writes the previews to
 `.github/scripts/slack-previews`, which git ignores, and prints a link to each in Slack's Block Kit
 Builder. Never commit the previews: cicheck fails on them.
+
+When a script's post does not succeed, the last step of its job posts that the run failed, in bash.
+Keep that bash the same in every workflow: cicheck compares the copies.
+
+### Pull requests from outside the team
+
+`.github/workflows/outside-prs.yml` posts each pull request of an author without write access to the
+support channel. It runs on `pull_request_target`, so it gets its secret for a pull request from a
+fork too, and runs nothing of the pull request. cicheck refuses that event in any other workflow,
+and any change to this one that `tools/cmd/cicheck/outside-prs.yml` does not have. Before you change
+both, check that the job still uses nothing of the pull request but its number, title and author.
+
+GitHub blocks `pull_request_target` in a public repository unless an Actions policy allows it. The
+workflow needs an organization policy that allows the event for the path
+`.github/workflows/outside-prs.yml`. Without one, or after a rename of the file, no run starts its
+job, and the pull request does not show that. Keep the policy to this path: one that covers every
+workflow would stop their runs on the events that it does not allow.
 
 ### Leftover scratch environments
 
@@ -746,7 +764,8 @@ Version tags have a ruleset of their own; see [Tags created by hand](#tags-creat
   another one does not start. Install another tool from its release with
   `.github/scripts/fetch-tool.sh`, or have an admin allow the action first.
 - A pull request from a fork runs workflows only after a maintainer approves the run, for every
-  outside contributor, not only for a first contribution.
+  outside contributor, not only for a first contribution. Only `outside-prs.yml` needs no approval,
+  as GitHub asks for none on `pull_request_target`.
 
 ### Environments and secrets
 
@@ -758,13 +777,14 @@ rule.
 | `security-scan` | `master` | The variable `DEPENDABOT_ALERTS_APP_CLIENT_ID` and the secret `DEPENDABOT_ALERTS_APP_PRIVATE_KEY` of a GitHub App that can only read this repository's Dependabot alerts, and the secret `GITLEAKS_HISTORY_ACCEPT_SHA256`; see [Security scan](#security-scan) |
 | `release` | `master` | No variable or secret. The team of `.github/CODEOWNERS` approves its job, with no bypass for administrators |
 
-The organization shares three secrets with the repository. Set none of them in the repository or an
+The organization shares four secrets with the repository. Set none of them in the repository or an
 environment, where it would take the place of the organization's:
 
 - `PERMITIO_SDK_CI_PROJECT_API_KEY`, a project-level API key of the CI project that can create, read
   and delete its environments and read their API keys;
-- `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL`, the Slack webhook of the security channel, and
-  `PERMITIO_RND_SLACK_WEBHOOK_URL`, that of every other message.
+- `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL`, the Slack webhook of the security channel,
+  `PERMITIO_SUPPORT_GITHUB_SLACK_WEBHOOK_URL`, that of the support channel, which only
+  `outside-prs.yml` reads, and `PERMITIO_RND_SLACK_WEBHOOK_URL`, that of every other message.
 
 ## Public repository rules
 

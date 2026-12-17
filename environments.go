@@ -33,6 +33,8 @@ const (
 // key that it is sent with; the API answers a key that may not act on the project with an error
 // status, which the call returns as an [Error], such as one that matches [ErrForbidden], except
 // that [EnvironmentsService.List] returns only the environments that the key may read.
+// [EnvironmentsService.Get] and List also accept an environment-level API key, and then read only
+// its environment.
 type EnvironmentsService struct {
 	client *Client
 }
@@ -99,8 +101,9 @@ func (s *EnvironmentsService) All(ctx context.Context, projectKey string, opts *
 // configuration.
 //
 // Get is sent with a project-level API key of the project, or an organization-level key, and
-// needs no scope. The call changes nothing, so it sends its request again after a 500, 502, 503
-// or 504 reply or a failed connection, as after a 429.
+// needs no scope. The API also accepts an environment-level API key for its own environment, and
+// answers 404 for another. The call changes nothing, so it sends its request again after a 500,
+// 502, 503 or 504 reply or a failed connection, as after a 429.
 //
 // Get returns an error, and no environment:
 //
@@ -108,7 +111,8 @@ func (s *EnvironmentsService) All(ctx context.Context, projectKey string, opts *
 //     backslash or an ASCII control character: an error that matches [ErrInvalidConfig], and no
 //     request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     which matches [ErrNotFound] when the project has no such environment;
+//     which matches [ErrNotFound] when the project has no such environment, or none that the key
+//     may read;
 //   - for a reply in 200-299 that is not a JSON object of an environment: an Error that says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
 //

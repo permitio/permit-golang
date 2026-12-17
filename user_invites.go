@@ -52,7 +52,8 @@ type UserInvitesService struct {
 // UserInvitesListOptions are the page and the filters of [UserInvitesService.List] and
 // [UserInvitesService.All]. Each filter that is set is sent as it is given; one that is empty is
 // left out of the query. The API's documentation describes each filter, as each field says; the
-// filters of a role and of a tenant each take its key or its ID.
+// filters of a role and of a tenant each take its key or its ID, and the API answers one that the
+// environment does not have with 404.
 type UserInvitesListOptions struct {
 	// ListOptions picks the page and the number of invites on it, sent in page and per_page.
 	// With a PerPage of 0, List leaves the number to the API, which gives 30, and All asks for
@@ -68,7 +69,8 @@ type UserInvitesListOptions struct {
 	Tenant string
 
 	// Search is sent in the query parameter search. The API's documentation says that it "will
-	// only return invited users to that email, key or name", and a part of the email matches too.
+	// only return invited users to that email, key or name": a part of the email, of the key, of
+	// the first name or of the last name matches, in upper or lower case.
 	Search string
 }
 
@@ -121,7 +123,8 @@ func (s *UserInvitesService) call(ctx context.Context, r request,
 //   - a Page or a PerPage less than zero: an error that matches ErrInvalidConfig, and no request
 //     for the list;
 //   - a reply with an error status, such as 422 for a PerPage above 100: an [Error] with the
-//     status and the body of the reply;
+//     status and the body of the reply, which matches [ErrNotFound] when the environment does not
+//     have the Role or the Tenant of opts;
 //   - a reply in 200-299 that is not the paginated JSON object of invites, such as a JSON array:
 //     an Error that says so;
 //   - a request that got no reply: an Error whose Err wraps the cause.
@@ -193,7 +196,8 @@ func (s *UserInvitesService) Get(ctx context.Context, userInviteID string,
 // ID. The request holds each field of invite, also when it is empty, as the spec requires each,
 // but a Key, a FirstName, a LastName or a ResourceInstanceID that is unset, as
 // [models.ElementsUserInviteCreate] says; [models.Null] sends null for an invite without a key,
-// without a name or without a resource instance.
+// without a name or without a resource instance. Do not count on the API to refuse a second invite
+// of the same user: look for the first with [UserInvitesService.List] and its Search.
 //
 // Create is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [UserInvitesService] says. It is sent again only after a 429, which the API did
@@ -206,8 +210,7 @@ func (s *UserInvitesService) Get(ctx context.Context, userInviteID string,
 //   - for a scope without an environment: an error that matches [ErrInvalidConfig], and no
 //     request for the invite; without WithScope, the lookup of the scope comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     such as one that matches [ErrConflict] for a 409, or one whose Detail names each field that
-//     the API rejects for a 422;
+//     such as one whose Detail names each field that the API rejects for a 422;
 //   - for a reply in 200-299 that is not a JSON object of an invite: an Error that says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
 //
@@ -254,8 +257,11 @@ func (s *UserInvitesService) Update(ctx context.Context, userInviteID string,
 // POST /v2/facts/{proj_id}/{env_id}/user_invites/{user_invite_id}/approve, and returns the user of
 // the API's reply, a [models.UserRead]. The request holds the email address, the key and the
 // attributes of approval, as [models.ElementsUserInviteApprove] says, and {} for its attributes
-// when they are nil. The approval creates the user of the reply in the environment, where a get
-// of the user finds it, and the invite's status becomes approved.
+// when they are nil. The approval takes the user of the environment that has the key of approval,
+// or creates one with it when there is none, adds the user to the tenant of the invite, and gives
+// it the role of the invite, on the resource instance of the invite when it has one; the invite's
+// status becomes approved. The attributes of approval are for a user that the approval creates: set
+// those of a user that the environment has already with [UsersService.Update].
 //
 // Approve is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [UserInvitesService] says. The API's documentation says that it answers 400 to

@@ -24,7 +24,8 @@ type TenantRead struct {
 	// UpdatedAt is when the tenant was last changed.
 	UpdatedAt Time `json:"updated_at"`
 
-	// LastActionAt is when the tenant was last acted on.
+	// LastActionAt is the time that the API keeps in last_action_at. It tells neither when the
+	// tenant was last changed, which UpdatedAt does, nor when it was last used.
 	LastActionAt Time `json:"last_action_at"`
 
 	// Name is the tenant's name.

@@ -83,13 +83,14 @@ type TenantUsersListOptions struct {
 	// asks for 100, the most that the API gives.
 	ListOptions
 
-	// Search keeps the users that the API's text search for it matches, sent in search, which
-	// the API's documentation describes as a text search of the email of a user. Empty keeps
-	// every user in the tenant.
+	// Search keeps the users that the API's text search for it matches, sent in search: a part of
+	// the email, of the key, of the first name or of the last name of a user matches, in upper or
+	// lower case. Empty keeps every user in the tenant.
 	Search string
 
-	// Role keeps the users that have the role of this key, sent in role; empty keeps every user
-	// in the tenant.
+	// Role keeps the users that have this role in the tenant, by the key or the ID of the role,
+	// sent in role; a role on a resource instance does not count. Empty keeps every user in the
+	// tenant.
 	Role string
 }
 
@@ -338,9 +339,9 @@ func (s *TenantsService) Delete(ctx context.Context, tenantKey string) error {
 // GET /v2/facts/{proj_id}/{env_id}/tenants/{tenant_id}/users. A nil opts, like the zero
 // TenantUsersListOptions, asks for the first page of every user in the tenant, with the API's
 // default of 30 users on it; the API gives at most 100 on a page. The page holds the counts that
-// the reply reports. [TenantsService.AllUsers] reads every page. A list does not ask for the
-// users' roles on resource instances, so the ResourceInstanceRoles of each of their
-// AssociatedTenants may be empty; [UsersService.Get] returns them.
+// the reply reports. [TenantsService.AllUsers] reads every page. The AssociatedTenants of each user
+// hold this tenant alone, without the user's roles on its resource instances, which
+// [RoleAssignmentsService.List] returns.
 //
 // ListUsers needs an environment-level API key, or higher, and the scope of an environment, as
 // [TenantsService] says. The call changes nothing, so it sends its request again after a 500,
@@ -384,8 +385,8 @@ func (s *TenantsService) ListUsers(ctx context.Context, tenantKey string,
 // opts does not change the iterator. Each loop over the iterator reads the users again, from the
 // first page that opts asks for. The pages are requests of their own, so a user added to the tenant
 // or removed from it during a loop can move the others from one page to the next. Like ListUsers,
-// AllUsers does not ask for the users' roles on resource instances, so they may be empty;
-// [UsersService.Get] returns them.
+// AllUsers does not return the users' roles on resource instances: [RoleAssignmentsService.All]
+// reads them.
 //
 // AllUsers needs an environment-level API key, or higher, and the scope of an environment, as
 // ListUsers does; each loop gets the scope before its first page. Each page is a call of its own,

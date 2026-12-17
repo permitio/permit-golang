@@ -55,7 +55,7 @@ func ExampleUsersService() {
 	// tenant-b pending []
 }
 
-// Sync a user twice with one request each: the first creates the user, and the second replaces
+// Sync a user twice with one request each: the first creates the user, and the second updates
 // it, and the API keeps the first name that it leaves out. To clear a field, use Update with
 // models.Null.
 func ExampleUsersService_Sync() {

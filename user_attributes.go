@@ -154,8 +154,9 @@ func (s *UserAttributesService) Get(ctx context.Context, attributeKey string,
 //     request for the attribute; without WithScope, the lookup of the scope comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrConflict] when the users have an attribute with the key
-//     already, or one whose Detail names each field that the API rejects for a 422, such as a
-//     key that is not URL-friendly or a type that the API does not know;
+//     already, one with a 400 for the key type, which is reserved, or one whose Detail names each
+//     field that the API rejects for a 422, such as a key that is not URL-friendly or a type that
+//     the API does not know;
 //   - for a reply in 200-299 that is not a JSON object of an attribute: an Error that says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
 //
@@ -189,8 +190,9 @@ func (s *UserAttributesService) Create(ctx context.Context,
 //     [ErrInvalidConfig], and no request for the attribute; without WithScope, the lookup of the
 //     scope comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     such as one that matches [ErrNotFound] when the users have no such attribute, or one whose
-//     Detail names each field that the API rejects for a 422;
+//     such as one that matches [ErrNotFound] when the users have no such attribute, or
+//     [ErrForbidden] for a built-in attribute, which no call changes, or one whose Detail names
+//     each field that the API rejects for a 422;
 //   - for a reply in 200-299 that is not a JSON object of an attribute: an Error that says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
 //
@@ -214,6 +216,10 @@ func (s *UserAttributesService) Update(ctx context.Context, attributeKey string,
 // answers 404, as the attribute is gone already, such as when an earlier attempt of the call
 // deleted it; so a mistyped key returns nil too, and deletes nothing.
 //
+// With the attribute, the API deletes the user sets whose conditions use it, and their condition
+// set rules, so the permissions that those rules grant are gone too: look at the conditions of the
+// user sets, with [ConditionSetsService.List], before the delete.
+//
 // Delete is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [UserAttributesService] says. Deleting an attribute twice leaves it deleted, so
 // the call sends its request again after a 500, 502, 503 or 504 reply or a failed connection, as
@@ -227,7 +233,7 @@ func (s *UserAttributesService) Update(ctx context.Context, attributeKey string,
 //     scope comes first;
 //   - for a reply with an error status other than 404: an [Error] with the status and the body
 //     of the reply, such as one that matches [ErrForbidden] for a key that may not delete the
-//     attribute;
+//     attribute, or for a built-in attribute, which no call deletes;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
 //
 // After [Client.Close], it returns an error that matches [ErrClosed] and sends no request.

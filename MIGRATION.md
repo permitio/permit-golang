@@ -1518,9 +1518,10 @@ that its calls return out of its errors and its log lines, as it does its own AP
 with the API's default of 30 keys, in place of the `Page` and `PerPage` setters of the request,
 and returns a `*permit.Page[models.APIKeyRead]` with the counts of the reply, in place of a
 `*models.PaginatedResultAPIKeyRead`, as [M-lists-1](#M-lists-1) says. The options embed
-`permit.ListOptions`, and filter by the level of the key, `ObjectType`, and by its project,
-`Project`, neither of which v1 could send. `APIKeysService.All(ctx, opts)` returns an
-`iter.Seq2[models.APIKeyRead, error]` that reads every page, 100 keys at a time.
+`permit.ListOptions`, and filter by the level of the key, `ObjectType`, and by the ID of its
+project, `Project`, neither of which v1 could send. `APIKeysService.All(ctx, opts)` returns an
+`iter.Seq2[models.APIKeyRead, error]` that reads every page, 100 keys at a time. The keys of a list
+hold no credential: `APIKeysService.Get` returns that of one key.
 
 <a id="M-apikeys-3"></a>
 ### M-apikeys-3: GetApiKey becomes Get
@@ -1540,9 +1541,12 @@ A key that the organization does not have is a `*permit.Error` that matches
 - v1: `openapi.APIKeysApiService.CreateApiKey`
 - v2: `permit.APIKeysService.Create`
 
-Build the key as a struct literal, such as `models.APIKeyCreate{OrganizationID: orgID}`, in place
+Build the key as a struct literal, such as
+`models.APIKeyCreate{OrganizationID: orgID, ObjectType: models.MemberAccessObjOrg}`, in place
 of `models.NewAPIKeyCreate` and its setters; an optional field that is empty is left out of the
-request, in place of a nil pointer, and the API gives it its default. `ObjectType`, `AccessLevel`
+request, in place of a nil pointer, and the API gives it its default. Without an `ObjectType`, the
+API makes an environment-level key, which needs a `ProjectID` and an `EnvironmentID`; a
+project-level key needs a `ProjectID`. `ObjectType`, `AccessLevel`
 and `OwnerType` are open enums with a constant for each value, such as `models.MemberAccessObjEnv`,
 `models.MemberAccessLevelRead` and `models.APIKeyOwnerTypeMember`, and `models.APIKeyOwnerType`
 has the value `nats_pdp_config`, which v1 did not know. Create is sent again only after a 429, as
@@ -1885,8 +1889,8 @@ environment as arguments and sent
 `TenantsService.RemoveUser(ctx, tenantKey, userKey)` sends the same request in the environment of
 the client's scope, or, with `permit.WithFactsViaPDP()`, to the PDP container,
 `DELETE /facts/tenants/{tenant_id}/users/{user_id}`, which answers it without waiting for sync.
-The API deletes the user from the environment too: after the removal of a user with a role in the
-tenant, a get of the user answers 404. RemoveUser returns nil when the API answers 404, as the
+The API deletes a user who then has no role and no membership in any tenant from the environment
+too: a get of that user answers 404. RemoveUser returns nil when the API answers 404, as the
 user is not in the tenant, such as when a retry follows a removal that succeeded; a mistyped key
 returns nil too. Any other error status is a `*permit.Error` with the status and the body. It is
 sent again after a 500, 502, 503 or 504 reply or a failed connection, as after a 429, as removing
@@ -3177,10 +3181,10 @@ environment-level API key may call each of them.
 `OrganizationId`, `ProjectId` and `EnvironmentId`; `Email`, `FirstName` and `LastName` are plain
 strings, empty when the reply has none, in place of pointers; and `Attributes` is a
 `models.Attributes`, whose numbers are `json.Number`, as [M-models-1](#M-models-1) says. It adds
-`CreatedAt` and `UpdatedAt`, as `models.Time`, and `AssociatedTenants`, each tenant in which the
-user has a role, with the keys of its roles in the tenant, its status there and its roles on the
-tenant's resource instances. It has no `Roles`, which the API's spec marks deprecated: read the
-roles of the user in each tenant from `AssociatedTenants`.
+`CreatedAt` and `UpdatedAt`, as `models.Time`, and `AssociatedTenants`, each tenant that the user
+is a member of, with the keys of its roles in the tenant and its status there. It has no `Roles`,
+which the API's spec marks deprecated: read the roles of the user in each tenant from
+`AssociatedTenants`, and those on resource instances with `RoleAssignmentsService.List`.
 
 `UsersService.BulkCreate`, `UsersService.BulkReplace` and `UsersService.BulkDelete` are new: v1
 had no bulk operation of the users, neither in `api.Users` nor in its generated client. Each sends
@@ -3214,8 +3218,8 @@ ints, and returns a `*permit.Page[models.UserRead]` with the counts of the reply
 [M-lists-1](#M-lists-1) says. v1 failed for a page below 1, and for a number of users below 1 or
 above 100, before any request; v2 sends a number that is not 0 as given, and the API answers above
 100 with an error. The options also filter the list: `Search` keeps the users that the API's text
-search for it matches, and `Role` the users that have the role, sent in the query parameters
-`search` and `role`; v1 could not send them. `UsersService.All(ctx, opts)` returns an
+search for it matches, and `Role` the users that have the role in a tenant, sent in the query
+parameters `search` and `role`; v1 could not send them. `UsersService.All(ctx, opts)` returns an
 `iter.Seq2[models.UserRead, error]` that reads every page, 100 users at a time.
 
 <a id="M-users-4"></a>

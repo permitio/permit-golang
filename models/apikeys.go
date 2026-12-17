@@ -34,7 +34,7 @@ type APIKeyRead struct {
 	ID string `json:"id"`
 
 	// Secret is the credential of the key, which prints a marker in place of the credential, or
-	// the empty Secret when the reply holds none.
+	// the empty Secret when the reply holds none, as for each key of a list.
 	Secret Secret `json:"secret,omitzero"`
 
 	// CreatedAt is when the key was created.
@@ -50,16 +50,21 @@ type APIKeyRead struct {
 	Project *ProjectRead `json:"project,omitzero"`
 }
 
-// APIKeyCreate is an API key to create. OrganizationID is required; each other field that is its
-// zero value (empty for a string) is left out of the request, and the API gives it its default.
+// APIKeyCreate is an API key to create. OrganizationID is required, and so are ProjectID for a
+// project-level key, and ProjectID and EnvironmentID for an environment-level one, which is what an
+// empty ObjectType makes: the API answers a request without them with a 422. Each other field that
+// is its zero value (empty for a string) is left out of the request, and the API gives it its
+// default.
 type APIKeyCreate struct {
 	// OrganizationID is the ID of the organization of the key.
 	OrganizationID string `json:"organization_id"`
 
-	// ProjectID is the ID of the project that the key acts on. Empty leaves it out.
+	// ProjectID is the ID of the project that the key acts on, or of the project of its
+	// environment. Empty leaves it out, and an organization-level key does not use it.
 	ProjectID string `json:"project_id,omitzero"`
 
-	// EnvironmentID is the ID of the environment that the key acts on. Empty leaves it out.
+	// EnvironmentID is the ID of the environment that the key acts on. Empty leaves it out, and
+	// only an environment-level key uses it.
 	EnvironmentID string `json:"environment_id,omitzero"`
 
 	// ObjectType is the level of the key: [MemberAccessObjOrg], [MemberAccessObjProject] or
@@ -71,10 +76,10 @@ type APIKeyCreate struct {
 	AccessLevel MemberAccessLevel `json:"access_level,omitzero"`
 
 	// OwnerType is what the key belongs to. Empty leaves it out, and the API makes the key
-	// [APIKeyOwnerTypeMember].
+	// [APIKeyOwnerTypeMember], the only type of key that a call creates.
 	OwnerType APIKeyOwnerType `json:"owner_type,omitzero"`
 
-	// Name is the key's name. Empty leaves it out.
+	// Name is the key's name. Empty leaves it out, and the API generates one.
 	Name string `json:"name,omitzero"`
 }
 

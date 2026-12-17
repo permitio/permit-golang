@@ -156,19 +156,20 @@ type ElementsUserInviteRead struct {
 }
 
 // ElementsUserInviteApprove is the approval of a user invite: the email address of the invited
-// user, as the invite holds it, the key that the approval gives the user, and the attributes of
-// the user. Each field is required, and the request always holds it: UserInvitesService.Approve
-// of the root package sends {} for nil Attributes.
+// user, as the invite holds it, the key of the user, and the attributes of a user that the
+// approval creates. Each field is required, and the request always holds it:
+// UserInvitesService.Approve of the root package sends {} for nil Attributes.
 type ElementsUserInviteApprove struct {
 	// Email is the email address of the invited user. The API's documentation says that the API
 	// answers 400 when it is not the email address of the invite.
 	Email string `json:"email"`
 
-	// Key is the key that the approval gives the invited user, such as alice@example.com; the
-	// invite holds it afterwards.
+	// Key is the key of the invited user, such as alice@example.com: the approval takes the user
+	// that has it already, or creates one with it. The invite holds it afterwards.
 	Key string `json:"key"`
 
-	// Attributes are the attributes of the user, which the request always holds:
-	// UserInvitesService.Approve sends {} for nil, as it does for an empty map.
+	// Attributes are the attributes of the user that the approval creates, which the request
+	// always holds: UserInvitesService.Approve sends {} for nil, as it does for an empty map. Set
+	// those of a user that the environment has already with UsersService.Update.
 	Attributes Attributes `json:"attributes"`
 }

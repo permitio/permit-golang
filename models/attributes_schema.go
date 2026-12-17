@@ -48,7 +48,7 @@ type ResourceAttributeRead struct {
 // the request always holds them; Description is left out of the request when it is empty.
 type ResourceAttributeCreate struct {
 	// Key is the attribute's key, a URL-friendly name of letters, digits, - and _, such as owner.
-	// It cannot be changed later.
+	// It cannot be changed later. The key type is reserved: the API answers it with a 400.
 	Key string `json:"key"`
 
 	// Type is the type of the attribute's values, such as [AttributeTypeString]. The request

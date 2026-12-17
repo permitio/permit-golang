@@ -37,25 +37,26 @@ type UserRead struct {
 	// reply holds null or none, and an empty map that is not nil when it holds {}.
 	Attributes Attributes `json:"attributes,omitzero"`
 
-	// AssociatedTenants are the tenants in which the user has a role, each with the user's
-	// roles in it and on its resource instances.
+	// AssociatedTenants are the tenants that the user is a member of, each with the user's roles
+	// in it; a tenant in which the user has no role is one of them too, with no Roles. In a list
+	// of the users of one tenant, they hold that tenant alone.
 	AssociatedTenants []UserInTenant `json:"associated_tenants,omitzero"`
 }
 
-// UserInTenant is a tenant in which a user has a role, as [UserRead] lists it.
+// UserInTenant is a tenant that a user is a member of, as [UserRead] lists it.
 type UserInTenant struct {
 	// Tenant is the tenant's key.
 	Tenant string `json:"tenant"`
 
-	// Roles are the keys of the user's roles in the tenant.
+	// Roles are the keys of the user's roles in the tenant, empty for a member without a role.
 	Roles []string `json:"roles"`
 
 	// Status is the user's status in the tenant.
 	Status UserStatus `json:"status"`
 
-	// ResourceInstanceRoles are the user's roles on the resource instances of the tenant. A list
-	// of users does not ask for them, so they may be empty in a user that a list returns; a get
-	// of the user returns them.
+	// ResourceInstanceRoles are the user's roles on the resource instances of the tenant, when
+	// the reply holds them. Neither a get nor a list of users returns them, so they are empty:
+	// RoleAssignmentsService.List of the root package returns those roles.
 	ResourceInstanceRoles []UserResourceInstanceRole `json:"resource_instance_roles,omitzero"`
 }
 

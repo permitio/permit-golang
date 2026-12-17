@@ -14,6 +14,7 @@ type DerivedRoleRuleDelete struct {
 	LinkedByRelation string `json:"linked_by_relation"`
 
 	// When are the settings of the rule, which the API's documentation lists in the request of a
-	// delete too. Nil leaves them out.
+	// delete too. The API finds the rule by the other fields, and does not use When. Nil leaves
+	// them out.
 	When *DerivationSettings `json:"when,omitzero"`
 }

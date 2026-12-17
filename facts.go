@@ -60,10 +60,11 @@ func WithFactsViaPDP() Option {
 // write sends the headers X-Wait-Timeout, the timeout in decimal seconds, such as 0.5 for 500
 // milliseconds, and X-Timeout-Policy when opts give a policy with [WithSyncPolicy]; the section
 // Facts and wait-for-sync of the package documentation lists the routes that the container waits
-// on. The other calls of the facts API, such as the reads, the deletes and the bulk writes, send
-// neither, and the option makes none of them fail. Without the option the client sends neither
-// header, and the container waits its own default, 10 seconds unless its
-// PDP_LOCAL_FACTS_WAIT_TIMEOUT sets another; WithWaitForSync(0) makes it not wait.
+// on. The other calls of the facts API, such as the reads, the bulk writes and the deletes of
+// users, tenants, resource instances and relationship tuples, send neither, and the option makes
+// none of them fail. Without the option the client sends neither header, and the container waits
+// its own default, 10 seconds unless its PDP_LOCAL_FACTS_WAIT_TIMEOUT sets another;
+// WithWaitForSync(0) makes it not wait.
 //
 // A timeout of 0 makes the container answer as soon as it has sent the write on, without waiting
 // for the write to reach its policy. A timeout less than zero, sent as -1, makes it wait without

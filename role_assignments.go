@@ -53,24 +53,24 @@ type RoleAssignmentsListOptions struct {
 	// gives 30, and All and AllDetailed ask for 1000, the most that the API gives.
 	ListOptions
 
-	// Users keeps the role assignments of the users with these keys, such as alice. Each is sent
-	// as it is given, the empty string too, in the query parameter user, which the request
+	// Users keeps the role assignments of the users with these keys or IDs, such as alice. Each
+	// is sent as it is given, the empty string too, in the query parameter user, which the request
 	// repeats for each, in order: user=alice&user=bob. Nil or empty keeps the role assignments of
 	// every user. The API's spec takes at most 100 of them. Through a PDP container older than
-	// 0.9.17, with [WithFactsViaPDP], only the last key filters, as WithFactsViaPDP says.
+	// 0.9.17, with [WithFactsViaPDP], only the last one filters, as WithFactsViaPDP says.
 	Users []string
 
-	// Roles keeps the role assignments of the roles with these keys, such as editor, each sent as
-	// Users says, in the query parameter role. A key matches a role of the environment, in a
-	// tenant, and a role of a resource with that key, on an instance. Nil or empty keeps the role
-	// assignments of every role. The API's spec takes at most 100 of them. Through a PDP
-	// container older than 0.9.17, only the last key filters, as Users says.
+	// Roles keeps the role assignments of the roles with these keys or IDs, such as editor, each
+	// sent as Users says, in the query parameter role. A key matches a role of the environment, in
+	// a tenant, and a role of a resource with that key, on an instance. Nil or empty keeps the
+	// role assignments of every role. The API's spec takes at most 100 of them. Through a PDP
+	// container older than 0.9.17, only the last one filters, as Users says.
 	Roles []string
 
-	// Tenants keeps the role assignments in the tenants with these keys, such as tenant-a, each
-	// sent as Users says, in the query parameter tenant. Nil or empty keeps the role assignments
-	// of every tenant. The API's spec takes at most 100 of them. Through a PDP container older
-	// than 0.9.17, only the last key filters, as Users says.
+	// Tenants keeps the role assignments in the tenants with these keys or IDs, such as tenant-a,
+	// each sent as Users says, in the query parameter tenant. Nil or empty keeps the role
+	// assignments of every tenant. The API's spec takes at most 100 of them. Through a PDP
+	// container older than 0.9.17, only the last one filters, as Users says.
 	Tenants []string
 
 	// Resource keeps the role assignments on the instances of the resource with this key or ID,
@@ -81,9 +81,11 @@ type RoleAssignmentsListOptions struct {
 	Resource string
 
 	// ResourceInstance keeps the role assignments on this resource instance, as
-	// <resource>:<key>, such as document:doc-1, sent in the query parameter resource_instance.
-	// The API answers an instance that the environment does not have with a 404. Empty keeps the
-	// role assignments in a tenant and those on every resource instance.
+	// <resource>:<key>, such as document:doc-1, or its ID, sent in the query parameter
+	// resource_instance. The API answers an instance that the environment does not have with a
+	// 404, and also, with Tenants, one that is not in the tenant: give the one tenant of the
+	// instance, not several. Empty keeps the role assignments in a tenant and those on every
+	// resource instance.
 	ResourceInstance string
 }
 
@@ -270,26 +272,29 @@ func (s *RoleAssignmentsService) AllDetailed(ctx context.Context,
 // returns the role assignment as the API stores it. The request holds the User and the Role of
 // assignment always, and its Tenant and its ResourceInstance when each is set, as
 // [models.RoleAssignmentCreate] says: a role in a tenant names the tenant, and a role of a
-// resource on one of its instances names the instance too, such as document:doc-1. An empty
-// Tenant is left out of the request, not sent as an empty string.
+// resource on one of its instances names the instance too, such as document:doc-1. The API
+// creates an instance given as <resource>:<key> that does not exist, in Tenant. An empty Tenant is
+// left out of the request, not sent as an empty string.
 //
 // Assign needs an environment-level API key, or higher, and the scope of an environment, as
 // [RoleAssignmentsService] says. Through a copy of [RoleAssignmentsService.WaitForSync], or from a
 // client with [WithWaitForSync], and with [WithFactsViaPDP], it waits for sync: the PDP container
 // holds its answer until the new role assignment reaches its policy, or the timeout of the wait
 // passes, so that a check made after Assign returns sees the role. The API accepts the assignment
-// of a role that the user has already, but its spec lists a 409 for an assignment, so the call is
-// sent again only after a 429, which the API did not act on: after a 500, 502, 503 or 504 reply or
-// a failed connection, the API may have assigned the role, so Assign returns that error, and a List
-// of the user's role assignments tells whether the user has the role.
+// of a role that the user has already. The call is sent again only after a 429, which the API did
+// not act on: after a 500, 502, 503 or 504 reply or a failed connection, the API may have assigned
+// the role, so Assign returns that error, and a List of the user's role assignments tells whether
+// the user has the role.
 //
 // Assign returns an error, and no role assignment:
 //
 //   - for a wait that the call cannot make, as [RoleAssignmentsService.WaitForSync] says: an
 //     error that matches [ErrInvalidConfig], and no request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     which matches [ErrConflict] for a 409, which the API's spec lists for an assignment, and
-//     [ErrNotFound] for a 404, and whose Detail names each field that the API rejects for a 422;
+//     which matches [ErrConflict] for a 409, such as for a ResourceInstance that exists in
+//     another tenant than Tenant, and [ErrNotFound] for a 404, such as for a user, a role or a
+//     tenant that does not exist, and whose Detail names each field that the API rejects for a
+//     422;
 //   - for a reply in 200-299 that is not a JSON object of a role assignment, such as an empty
 //     body: an Error that says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
@@ -356,22 +361,24 @@ type RoleAssignmentsBulkAssignOptions struct {
 
 // BulkAssign assigns roles to users in one request, with
 // POST /v2/facts/{proj_id}/{env_id}/role_assignments/bulk, and returns the report of the reply,
-// which counts the role assignments that the call created. The body is a JSON array of
+// which counts the role assignments that the call created, not the roles that the users have
+// already, which the API accepts. The API assigns all of the roles or none of them, apart from
+// those of missing users that [models.MissingUserPolicyIgnore] skips. The body is a JSON array of
 // assignments, in order, each as [RoleAssignmentsService.Assign] sends one: with the User and the
 // Role always, and the Tenant and the ResourceInstance when each is set, as
 // [models.RoleAssignmentCreate] says, so an empty Tenant is left out of its item, not sent as an
-// empty string. Nil sends [], as an empty slice does: the API's spec sets no least number of
-// items. The query holds missing_user_policy when opts sets it, as
-// [RoleAssignmentsBulkAssignOptions] says, and is empty otherwise; a nil opts is the zero
-// RoleAssignmentsBulkAssignOptions.
+// empty string. Nil sends [], as an empty slice does, and the API answers it with a 400.
+// https://docs.permit.io/how-to/bulk-operations lists how many the API takes, and the API answers a
+// larger request with a 403 and assigns none of the roles. The query holds missing_user_policy when
+// opts sets it, as [RoleAssignmentsBulkAssignOptions] says, and is empty otherwise; a nil opts is
+// the zero RoleAssignmentsBulkAssignOptions.
 //
 // BulkAssign needs an environment-level API key, or higher, and the scope of an environment, as
 // [RoleAssignmentsService] says. With [WithFactsViaPDP], it goes to the PDP container, under
 // /facts/role_assignments/bulk, which sends it on to the API and answers without waiting for its
-// policy. The API's spec lists a 409 for it, so it is sent again only after a 429, which the API
-// did not act on: after a 500, 502, 503 or 504 reply or a failed connection, the API may have
-// assigned some of the roles, so BulkAssign returns that error, and a List of the users' role
-// assignments tells which roles they have.
+// policy. It is sent again only after a 429, which the API did not act on: after a 500, 502, 503 or
+// 504 reply or a failed connection, the API may have assigned the roles, so BulkAssign returns that
+// error, and a List of the users' role assignments tells which roles they have.
 //
 // BulkAssign returns an error, and no report:
 //
@@ -379,10 +386,11 @@ type RoleAssignmentsBulkAssignOptions struct {
 //     [ErrInvalidConfig], and no request, as RoleAssignmentsService.WaitForSync says: the PDP
 //     container answers the bulk routes without waiting;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     which matches [ErrConflict] for a 409 and [ErrNotFound] for a 404, both of which the API's
-//     spec lists for the route, and whose Detail names each field that the API rejects for a
-//     422; with WithFactsViaPDP, a 404 with an empty body, which is how the cloud PDP answers
-//     every route under /facts, matches [ErrContainerPDPOnly] instead of ErrNotFound;
+//     which matches [ErrConflict] for a 409, such as for a ResourceInstance that exists in
+//     another tenant than its Tenant, and [ErrNotFound] for a 404, such as for a role or a tenant
+//     that does not exist, and whose Detail names each field that the API rejects for a 422; with
+//     WithFactsViaPDP, a 404 with an empty body, which is how the cloud PDP answers every route
+//     under /facts, matches [ErrContainerPDPOnly] instead of ErrNotFound;
 //   - for a reply in 200-299 that is not a JSON object of a report, such as an empty body: an
 //     Error that says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
@@ -413,9 +421,15 @@ func (s *RoleAssignmentsService) BulkAssign(ctx context.Context,
 // reply, which counts the role assignments that its request removed. The body is a JSON array of
 // unassignments, in order, each as [RoleAssignmentsService.Unassign] sends one: with the User,
 // the Role and the Tenant always, also when they are empty, and the ResourceInstance when it is
-// set, as [models.RoleAssignmentRemove] says. Nil sends [], as an empty slice does: the API's
-// spec sets no least number of items. The body, not the path, names the role assignments to
-// remove, so a 404 can mean a mistyped key: BulkUnassign returns it as an [Error] that matches
+// set, as [models.RoleAssignmentRemove] says. Nil sends [], as an empty slice does, and the API
+// answers it with a 400.
+// https://docs.permit.io/how-to/bulk-operations lists how many the API takes, and the API answers a
+// larger request with a 403 and removes none of the roles.
+//
+// The API accepts a role that the user does not have, also when the key of the user, the role or
+// the tenant is mistyped, and does not count it, so compare AssignmentsRemoved of the report with
+// the number of unassignments. It answers a ResourceInstance that the tenant does not have with a
+// 404, and then removes none of the roles: BulkUnassign returns it as an [Error] that matches
 // [ErrNotFound], never a report. With [WithFactsViaPDP], a 404 with an empty body, which is how
 // the cloud PDP answers every route under /facts, is an error that matches [ErrContainerPDPOnly]
 // instead.

@@ -26,14 +26,15 @@ const (
 // group - It will create relation between the group and the resource, relationship between the
 // resource instances and derivation from the member role to this role." So the role applies to
 // the members of the group through a derivation of the environment's ReBAC model, from the
-// group's member role.
+// group's member role. The API creates a resource instance that does not exist, in the tenant of
+// the group, whatever the Tenant of role is.
 //
 // AssignRole is sent with an environment-level API key, or with a key of a wider level and
-// [WithScope], as [GroupsService] says. What the API answers to the assignment of a role that the
-// group has already is not confirmed, so the call is sent again only after a 429, which the API
-// did not act on: after a 500, 502, 503 or 504 reply or a failed connection, the API may have
-// assigned the role, so AssignRole returns that error, and [GroupsService.ListRoles] tells
-// whether the group holds the role.
+// [WithScope], as [GroupsService] says. The API accepts the assignment of a role that the group
+// has already, and returns the group. The call is sent again only after a 429, which the API did
+// not act on: after a 500, 502, 503 or 504 reply or a failed connection, the API may have assigned
+// the role, so AssignRole returns that error, and [GroupsService.ListRoles] tells whether the
+// group holds the role.
 //
 // AssignRole returns an error, and no group:
 //
@@ -42,8 +43,9 @@ const (
 //     [ErrInvalidConfig], and no request for the role; without WithScope, the lookup of the scope
 //     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     such as one that matches [ErrNotFound] for a 404, and whose Detail names each field that
-//     the API rejects for a 422;
+//     such as one that matches [ErrNotFound] for a 404, when the environment has no such group,
+//     role or resource, or [ErrConflict] for a 409, when the resource instance is in another
+//     tenant than the group, and whose Detail names each field that the API rejects for a 422;
 //   - for a reply in 200-299 that is not a JSON object of a group: an Error that says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
 //
@@ -64,9 +66,10 @@ func (s *GroupsService) AssignRole(ctx context.Context, groupInstanceKey string,
 // groupInstanceKey, with DELETE /v2/schema/{proj_id}/{env_id}/groups/{group_instance_key}/roles,
 // whose body holds the role, the resource, the resource instance and the tenant of role, as
 // [models.GroupAddRole] says. The API's documentation says of the route: "Remove a role from a
-// group- It will remove the derivation from the member role to this role." The body names the
-// role that the call removes, so a 404 can mean a mistyped key: RemoveRole returns it as an
-// [Error] that matches [ErrNotFound], never nil.
+// group- It will remove the derivation from the member role to this role." The API removes that
+// derivation only with the last assignment of the role to a group: other groups that have the role
+// keep it. The body names the role that the call removes, so a 404 can mean a mistyped key:
+// RemoveRole returns it as an [Error] that matches [ErrNotFound], never nil.
 //
 // RemoveRole is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [GroupsService] says. Removing a role twice leaves it removed, so the call sends
@@ -104,7 +107,7 @@ func (s *GroupsService) RemoveRole(ctx context.Context, groupInstanceKey string,
 // at most 100 on a page. The reply is the paginated object, and the page holds its counts: the
 // TotalCount of the roles of the group and the PageCount, each nil when the reply leaves it out.
 // Each role is its key, and the ID and the key of its resource and of its resource instance.
-// [GroupsService.AllRoles] reads every page.
+// [GroupsService.AllRoles] reads every page. The route is in early access, as [GroupsService] says.
 //
 // ListRoles is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [GroupsService] says. The call changes nothing, so it sends its request again
@@ -149,7 +152,8 @@ func (s *GroupsService) ListRoles(ctx context.Context, groupInstanceKey string,
 // request. It reads opts when it is called: a later change to opts does not change the iterator.
 // Each loop over the iterator reads the roles again, from the first page that opts asks for. The
 // pages are requests of their own, so a role assigned to the group or removed from it during a loop
-// can move the others from one page to the next.
+// can move the others from one page to the next. The route is in early access, as [GroupsService]
+// says.
 //
 // AllRoles is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as ListRoles is; each loop gets the scope as ListRoles does before its first page.
@@ -175,14 +179,15 @@ func (s *GroupsService) AllRoles(ctx context.Context, groupInstanceKey string,
 // instance, such as engineering, not group:engineering, which the API answers with 404. The API
 // calls the group of assignment a child of the group of groupInstanceKey, although the roles go
 // from the child to the parent's members: [GroupsService.ListChildren] of groupInstanceKey lists
-// it, and [GroupsService.ListParents] of it lists groupInstanceKey.
+// it, and [GroupsService.ListParents] of it lists groupInstanceKey. The two groups must be of the
+// same resource and in the same tenant.
 //
 // AssignGroup is sent with an environment-level API key, or with a key of a wider level and
-// [WithScope], as [GroupsService] says. What the API answers to the assignment of a group that
-// the group has already is not confirmed, so the call is sent again only after a 429, which the
-// API did not act on: after a 500, 502, 503 or 504 reply or a failed connection, the API may have
-// assigned the group, so AssignGroup returns that error, and [GroupsService.ListChildren] tells
-// whether the group holds the other.
+// [WithScope], as [GroupsService] says. The API answers the assignment of a group that the group
+// has already with 409. The call is sent again only after a 429, which the API did not act on:
+// after a 500, 502, 503 or 504 reply or a failed connection, the API may have assigned the group,
+// so AssignGroup returns that error, and [GroupsService.ListChildren] tells whether the group
+// holds the other.
 //
 // AssignGroup returns an error, and no group:
 //
@@ -191,8 +196,9 @@ func (s *GroupsService) AllRoles(ctx context.Context, groupInstanceKey string,
 //     [ErrInvalidConfig], and no request for the group; without WithScope, the lookup of the scope
 //     comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     such as one that matches [ErrNotFound] for a 404, and whose Detail names each field that
-//     the API rejects for a 422;
+//     such as one that matches [ErrNotFound] for a 404, when the resource of the group has no
+//     group that assignment names, or [ErrConflict] for a 409, when the group has it already, and
+//     whose Detail names each field that the API rejects for a 422;
 //   - for a reply in 200-299 that is not a JSON object of a group: an Error that says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
 //
@@ -255,7 +261,8 @@ func (s *GroupsService) RemoveGroup(ctx context.Context, groupInstanceKey string
 // zero ListOptions, asks for the first page, with the API's default of 30 groups on it; the API
 // gives at most 100 on a page. The reply is the paginated object, and the page holds its counts:
 // the TotalCount of the children and the PageCount, each nil when the reply leaves it out.
-// [GroupsService.AllChildren] reads every page.
+// [GroupsService.AllChildren] reads every page. The route is in early access, as [GroupsService]
+// says.
 //
 // ListChildren is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [GroupsService] says. The call changes nothing, so it sends its request again
@@ -300,7 +307,7 @@ func (s *GroupsService) ListChildren(ctx context.Context, groupInstanceKey strin
 // other request. It reads opts when it is called: a later change to opts does not change the
 // iterator. Each loop over the iterator reads the groups again, from the first page that opts asks
 // for. The pages are requests of their own, so a group assigned or removed during a loop can move
-// the others from one page to the next.
+// the others from one page to the next. The route is in early access, as [GroupsService] says.
 //
 // AllChildren is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as ListChildren is; each loop gets the scope as ListChildren does before its first
@@ -322,7 +329,8 @@ func (s *GroupsService) AllChildren(ctx context.Context, groupInstanceKey string
 // zero ListOptions, asks for the first page, with the API's default of 30 groups on it; the API
 // gives at most 100 on a page. The reply is the paginated object, and the page holds its counts:
 // the TotalCount of the parents and the PageCount, each nil when the reply leaves it out.
-// [GroupsService.AllParents] reads every page.
+// [GroupsService.AllParents] reads every page. The route is in early access, as [GroupsService]
+// says.
 //
 // ListParents is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [GroupsService] says. The call changes nothing, so it sends its request again
@@ -367,7 +375,7 @@ func (s *GroupsService) ListParents(ctx context.Context, groupInstanceKey string
 // other request. It reads opts when it is called: a later change to opts does not change the
 // iterator. Each loop over the iterator reads the groups again, from the first page that opts asks
 // for. The pages are requests of their own, so a group assigned or removed during a loop can move
-// the others from one page to the next.
+// the others from one page to the next. The route is in early access, as [GroupsService] says.
 //
 // AllParents is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as ListParents is; each loop gets the scope as ListParents does before its first

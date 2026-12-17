@@ -28,16 +28,24 @@ const (
 // A method that acts on one group takes it as groupInstanceKey and sends it as it is given, as one
 // segment of the path, escaped; a key that holds a /, a ?, a #, a %, a backslash or an ASCII
 // control character, which no escaping keeps in one segment, is an error that matches
-// [ErrInvalidConfig], and the call sends no request. The SDK does not tell an instance key from an
-// ID, so a key in the shape of a UUID is sent as it is, as any other key is. The API's
-// documentation says that the path takes "Either the unique id of the resource instance, or the
-// URL-friendly key of the resource instance" of the group, and the API finds a group by its ID in
-// the path too. A method that acts on one user of a group takes the key or the ID of the user next,
-// as userKey, and sends it in the same way. A path can fit two routes: /groups/direct/users is the
-// list of the users of the group direct, as [GroupsService.ListUsers] sends it, and the group
-// users, as [GroupsService.Get] sends it, and the API answers ListUsers of a group whose key is
-// direct with 404. /groups/direct/roles, /groups/direct/children and /groups/direct/parents fit two
-// routes in the same way; which of the two the API answers for them is not confirmed yet.
+// [ErrInvalidConfig], and the call sends no request. A key without a : names a group of the
+// resource group; name a group of another resource as <resource>:<key>, such as team:engineering.
+// The API reads a key in the shape of a UUID as the ID of a group, so name a group whose key has
+// that shape as group:<key>. Get, Delete and the methods that assign or remove take the ID of a
+// group too; pass the key, not the ID, to the methods that list the users, the roles, the children
+// or the parents of a group. A method that acts on one user of a group takes the key or the ID of
+// the user next, as userKey, and sends it in the same way.
+//
+// A path can fit two routes: /groups/direct/users is the list of the users of the group direct, as
+// [GroupsService.ListUsers] sends it, and the group users, as [GroupsService.Get] sends it. The API
+// answers it as Get, so ListUsers of a group whose key is direct returns an error, such as a 404
+// when there is no group users; /groups/direct/roles, /groups/direct/children and
+// /groups/direct/parents are answered in the same way. Name that group as group:direct in the
+// calls that list its users, its roles, its children or its parents.
+//
+// Early access: the API's spec marks the routes that list the users, the roles, the children and
+// the parents of a group as early access (EAP), so the API may change them before they are
+// generally available, and a call that the API no longer accepts returns the API's error.
 //
 // The SDK lists the groups and reads a group under /groups/direct, and never sends the GET of
 // /groups or of /groups/{group_instance_key}, which the API's spec marks deprecated.
@@ -56,21 +64,24 @@ type GroupsService struct {
 
 // GroupsListOptions are the page and the filters of [GroupsService.List] and
 // [GroupsService.All]. Each filter that is set is sent as it is given; one that is empty is left
-// out of the query. The spec does not describe the filters: Search keeps the groups whose key
-// holds the text; what the other filters keep is not confirmed yet.
+// out of the query. The API gives the groups that match every filter that is set.
 type GroupsListOptions struct {
 	// ListOptions picks the page and the number of groups on it, sent in page and per_page. With
 	// a PerPage of 0, List leaves the number to the API, which gives 30, and All asks for 100,
 	// the most that the API gives.
 	ListOptions
 
-	// Tenant is sent in the query parameter tenant, as it is given, and left out when empty.
+	// Tenant keeps the groups of the tenant of this key or ID, such as tenant-a, sent in tenant.
+	// Empty keeps the groups of every tenant.
 	Tenant string
 
-	// Resource is sent in the query parameter resource, as it is given, and left out when empty.
+	// Resource keeps the groups whose instance is of the resource of this key or ID, such as
+	// group, sent in resource. The resource must be one of groups, with a role member: the API
+	// answers any other with 400. Empty keeps the groups of every such resource.
 	Resource string
 
-	// Search is sent in the query parameter search, as it is given, and left out when empty.
+	// Search keeps the groups whose key holds this text, in upper or lower case, sent in search.
+	// Empty keeps every group.
 	Search string
 }
 
@@ -254,7 +265,9 @@ func (s *GroupsService) Delete(ctx context.Context, groupInstanceKey string) err
 // ListOptions, asks for the first page, with the API's default of 30 users on it; the API gives
 // at most 100 on a page. The reply is the paginated object, and the page holds its counts: the
 // TotalCount of the users in the group and the PageCount, each nil when the reply leaves it out.
-// Each user is its ID and its key. [GroupsService.AllUsers] reads every page.
+// Each user is its ID and its key. [GroupsService.AllUsers] reads every page. An empty page does
+// not tell that the group exists: [GroupsService.Get] does. The route is in early access, as
+// [GroupsService] says.
 //
 // ListUsers is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [GroupsService] says. The call changes nothing, so it sends its request again
@@ -269,8 +282,7 @@ func (s *GroupsService) Delete(ctx context.Context, groupInstanceKey string) err
 //   - a Page or a PerPage less than zero: an error that matches ErrInvalidConfig, and no request
 //     for the users;
 //   - a reply with an error status, such as 422 for a PerPage above 100: an [Error] with the
-//     status and the body of the reply, which matches [ErrNotFound] when the environment has no
-//     such group;
+//     status and the body of the reply;
 //   - a reply in 200-299 that is not the paginated JSON object of users, such as a JSON array:
 //     an Error that says so;
 //   - a request that got no reply: an Error whose Err wraps the cause.
@@ -300,7 +312,7 @@ func (s *GroupsService) ListUsers(ctx context.Context, groupInstanceKey string,
 // opts when it is called: a later change to opts does not change the iterator. Each loop over the
 // iterator reads the users again, from the first page that opts asks for. The pages are requests of
 // their own, so a user assigned to the group or removed from it during a loop can move the others
-// from one page to the next.
+// from one page to the next. The route is in early access, as [GroupsService] says.
 //
 // AllUsers is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as ListUsers is; each loop gets the scope as ListUsers does before its first page.
@@ -316,10 +328,11 @@ func (s *GroupsService) AllUsers(ctx context.Context, groupInstanceKey string,
 }
 
 // AssignUser assigns the user whose key or ID is userKey to the group of the instance key
-// groupInstanceKey, in the tenant of membership, with
+// groupInstanceKey, with
 // PUT /v2/schema/{proj_id}/{env_id}/groups/{group_instance_key}/users/{user_id}, and returns the
-// group as the API returns it, with the IDs of its users. The request holds the tenant of
-// membership, as [models.GroupAssignUser] says.
+// group as the API returns it, with the IDs of its users. The user becomes a member in the tenant
+// of the group. The request holds the tenant of membership, which the API requires and does not
+// use, as [models.GroupAssignUser] says.
 //
 // AssignUser is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [GroupsService] says. The API accepts the assignment of a user that the group
@@ -335,8 +348,8 @@ func (s *GroupsService) AllUsers(ctx context.Context, groupInstanceKey string,
 //     matches [ErrInvalidConfig], and no request for the user; without WithScope, the lookup of the
 //     scope comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     such as one that matches [ErrNotFound] for a 404, and whose Detail names each field that
-//     the API rejects for a 422;
+//     such as one that matches [ErrNotFound] for a 404, when the environment has no such group
+//     or no such user, and whose Detail names each field that the API rejects for a 422;
 //   - for a reply in 200-299 that is not a JSON object of a group: an Error that says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
 //
@@ -355,11 +368,12 @@ func (s *GroupsService) AssignUser(ctx context.Context, groupInstanceKey, userKe
 }
 
 // RemoveUser removes the user whose key or ID is userKey from the group of the instance key
-// groupInstanceKey, in the tenant of membership, with
+// groupInstanceKey, with
 // DELETE /v2/schema/{proj_id}/{env_id}/groups/{group_instance_key}/users/{user_id}, whose body
-// holds the tenant of membership, as [models.GroupAssignUser] says. The body names the tenant of
-// the membership, so a 404 can mean a mistyped tenant: RemoveUser returns it as an [Error] that
-// matches [ErrNotFound], never nil.
+// holds the tenant of membership, which the API requires and does not use, as
+// [models.GroupAssignUser] says. A 404 means that the environment has no such group or no such
+// user, such as for a mistyped key: RemoveUser returns it as an [Error] that matches
+// [ErrNotFound], never nil.
 //
 // RemoveUser is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [GroupsService] says. Removing a user twice leaves it removed, so the call

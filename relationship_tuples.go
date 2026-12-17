@@ -266,8 +266,9 @@ func (s *RelationshipTuplesService) AllDetailed(ctx context.Context,
 // [RelationshipTuplesService] says. Through a copy of [RelationshipTuplesService.WaitForSync], or
 // from a client with [WithWaitForSync], and with [WithFactsViaPDP], it waits for sync: the PDP
 // container holds its answer until the new relationship tuple reaches its policy, or the timeout of
-// the wait passes, so that a check made after Create returns sees the relation. It is sent again
-// only after a 429, which the API did not act on: after a 500, 502, 503 or 504 reply or a failed
+// the wait passes, so that a check made after Create returns sees the relation. The API accepts the
+// creation of a relationship tuple that exists already, and returns it. The call is sent again only
+// after a 429, which the API did not act on: after a 500, 502, 503 or 504 reply or a failed
 // connection, the API may have created the relationship tuple, so Create returns that error, and a
 // List with the subject, the relation and the object of the tuple tells whether it exists.
 //
@@ -276,9 +277,9 @@ func (s *RelationshipTuplesService) AllDetailed(ctx context.Context,
 //   - for a wait that the call cannot make, as [RelationshipTuplesService.WaitForSync] says: an
 //     error that matches [ErrInvalidConfig], and no request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     such as one for a 400, which the API's spec lists for the route, one that matches
-//     [ErrNotFound] for a 404, or one whose Detail names each field that the API rejects for a
-//     422;
+//     such as one for a 400, for a subject and an object in different tenants, one that matches
+//     [ErrNotFound] for a 404, such as for a relation that the two resources do not have, or one
+//     whose Detail names each field that the API rejects for a 422;
 //   - for a reply in 200-299 that is not a JSON object of a relationship tuple, such as an empty
 //     body: an Error that says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
@@ -298,11 +299,11 @@ func (s *RelationshipTuplesService) Create(ctx context.Context,
 // /v2/facts/{proj_id}/{env_id}/relationship_tuples and a body that holds the Subject, the
 // Relation and the Object of tuple, as [models.RelationshipTupleDelete] says, and reads no body
 // from a reply in 200-299, for which it returns nil: the API's spec lists a 204 without a body.
-// The API also answers 204 to the delete of a relationship tuple that does not exist, so Delete
-// returns nil for it. The body, not the path, names the relationship tuple to delete, so Delete
-// returns a 404 as an [Error] that matches [ErrNotFound], never nil. With [WithFactsViaPDP], a
-// 404 with an empty body, which is how the cloud PDP answers every route under /facts, is an
-// error that matches [ErrContainerPDPOnly] instead.
+// The API also answers 204 to the delete of a relationship tuple that does not exist between two
+// instances that do, so Delete returns nil for it. It answers a subject, an object or a relation
+// that does not exist with a 404, which Delete returns as an [Error] that matches [ErrNotFound],
+// never nil. With [WithFactsViaPDP], a 404 with an empty body, which is how the cloud PDP answers
+// every route under /facts, is an error that matches [ErrContainerPDPOnly] instead.
 //
 // Delete needs an environment-level API key, or higher, and the scope of an environment, as
 // [RelationshipTuplesService] says. With WithFactsViaPDP, it goes to the PDP container, under
@@ -340,9 +341,10 @@ func (s *RelationshipTuplesService) Delete(ctx context.Context,
 // object of [models.RelationshipTupleCreateBulkOperation], whose operations hold tuples, in
 // order, each as [RelationshipTuplesService.Create] sends one: with the Subject, the Relation and
 // the Object always, and the Tenant when it is set. Nil sends an empty operations, [], as an
-// empty slice does: the API's spec sets no least number of tuples, and takes at most 1000. The
-// API's documentation says that a 400 rejects the whole request, and creates none of the tuples,
-// such as for a tuple whose subject and object are in different tenants.
+// empty slice does, and the API answers it with a 400; the API's spec takes at most 1000 tuples.
+// The API accepts a tuple that exists already. It creates all of the tuples or none of them: a
+// 400, such as for a tuple whose subject and object are in different tenants, rejects the whole
+// request.
 //
 // BulkCreate needs an environment-level API key, or higher, and the scope of an environment, as
 // [RelationshipTuplesService] says. With [WithFactsViaPDP], it goes to the PDP container, under
@@ -357,10 +359,10 @@ func (s *RelationshipTuplesService) Delete(ctx context.Context,
 //     [ErrInvalidConfig], and no request, as RelationshipTuplesService.WaitForSync says: the PDP
 //     container answers the bulk routes without waiting;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     such as one for a 400, one that matches [ErrNotFound] for a 404, or one whose Detail names
-//     each field that the API rejects for a 422; with WithFactsViaPDP, a 404 with an empty body,
-//     which is how the cloud PDP answers every route under /facts, matches
-//     [ErrContainerPDPOnly] instead of ErrNotFound;
+//     such as one for a 400, one that matches [ErrNotFound] for a 404, such as for a relation that
+//     does not exist, or one whose Detail names each field that the API rejects for a 422; with
+//     WithFactsViaPDP, a 404 with an empty body, which is how the cloud PDP answers every route
+//     under /facts, matches [ErrContainerPDPOnly] instead of ErrNotFound;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
 //
 // After [Client.Close], it returns an error that matches [ErrClosed] and sends no request.
@@ -383,20 +385,20 @@ func (s *RelationshipTuplesService) BulkCreate(ctx context.Context,
 // which it returns nil, whatever the reply holds, or without a body. The request body is the JSON
 // object of [models.RelationshipTupleDeleteBulkOperation], whose idents hold tuples, in order,
 // each as [RelationshipTuplesService.Delete] sends one: with the Subject, the Relation and the
-// Object always, also when they are empty. Nil sends an empty idents, [], as an empty slice does:
-// the API's spec sets no least number of tuples, and takes at most 1000. The body, not the path,
-// names the relationship tuples to delete, so a 404 can mean a mistyped key: BulkDelete returns
-// it as an [Error] that matches [ErrNotFound], never nil. With [WithFactsViaPDP], a 404 with an
-// empty body, which is how the cloud PDP answers every route under /facts, is an error that
-// matches [ErrContainerPDPOnly] instead.
+// Object always, also when they are empty. Nil sends an empty idents, [], as an empty slice does,
+// and the API answers it with a 400; the API's spec takes at most 1000 tuples. The API accepts a
+// tuple that does not exist between two instances that do. It answers a subject, an object or a
+// relation that does not exist, such as a mistyped key, with a 404, and then deletes none of the
+// tuples: BulkDelete returns it as an [Error] that matches [ErrNotFound], never nil. With
+// [WithFactsViaPDP], a 404 with an empty body, which is how the cloud PDP answers every route under
+// /facts, is an error that matches [ErrContainerPDPOnly] instead.
 //
 // BulkDelete needs an environment-level API key, or higher, and the scope of an environment, as
 // [RelationshipTuplesService] says. With WithFactsViaPDP, it goes to the PDP container, under
 // /facts/relationship_tuples/bulk, which sends it on to the API and answers without waiting for
 // its policy. Deleting relationship tuples twice leaves them deleted, so the call sends its
 // request again after a 500, 502, 503 or 504 reply or a failed connection, as after a 429; when
-// an attempt that got no complete reply deleted them, the next attempt can get an error status,
-// which BulkDelete returns.
+// an attempt that got no complete reply deleted them, the API accepts the next attempt.
 //
 // BulkDelete returns an error:
 //

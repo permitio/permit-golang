@@ -105,7 +105,7 @@ func ExampleGroupsService_AssignRole() {
 		fmt.Println(err)
 		return
 	}
-	fmt.Println(group.GroupInstanceKey, "has the roles", group.AssignedRoles)
+	fmt.Println("assigned editor on document doc-1 to", group.GroupInstanceKey)
 	for r, err := range client.Groups.AllRoles(ctx, "engineering", nil) {
 		if err != nil {
 			fmt.Println(err)
@@ -136,7 +136,7 @@ func ExampleGroupsService_AssignRole() {
 	}
 	fmt.Println("engineering has neither staff nor editor any more")
 	// Output:
-	// engineering has the roles [editor]
+	// assigned editor on document doc-1 to engineering
 	// role: editor on document doc-1
 	// role: viewer on document doc-2
 	// child: staff

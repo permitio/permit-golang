@@ -61,7 +61,8 @@ type RoleAssignmentCreate struct {
 	Tenant string `json:"tenant,omitzero"`
 
 	// ResourceInstance is the instance as <resource>:<key>, such as document:doc-1, or its ID,
-	// for a role on the instance. Empty leaves it out, for a role in the tenant.
+	// for a role on the instance. The API creates an instance given as <resource>:<key> that does
+	// not exist, in Tenant. Empty leaves it out, for a role in the tenant.
 	ResourceInstance string `json:"resource_instance,omitzero"`
 }
 

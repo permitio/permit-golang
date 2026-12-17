@@ -63,17 +63,19 @@ type ResourceInstancesListOptions struct {
 	// All and AllDetailed ask for 100, the most that the API gives.
 	ListOptions
 
-	// Tenant keeps the instances of the tenant of this key, such as tenant-a, sent in tenant.
+	// Tenant keeps the instances of the tenant of this key or ID, such as tenant-a, sent in
+	// tenant.
 	Tenant string
 
-	// Resource keeps the instances of the resource of this key, such as document, sent in
+	// Resource keeps the instances of the resource of this key or ID, such as document, sent in
 	// resource.
 	Resource string
 
-	// Search keeps the instances that the API's text search matches, which v1's documentation
-	// of the parameter describes as a text search of the name or the key of an object: a key
-	// that holds the text matches, not only the key equal to it, so Search is no filter of one
-	// key. Each text that is not empty is sent in a search parameter of its own, in order, such
+	// Search keeps the instances that a text matches. In List and All, a text matches each key
+	// that holds it, in upper or lower case, not only the key equal to it, and the instance whose
+	// ID it is. In ListDetailed and AllDetailed, it matches only the key or the ID equal to it:
+	// use those to find instances by their keys. A key is the Key of the instance alone, such as
+	// doc-1. Each text that is not empty is sent in a search parameter of its own, in order, such
 	// as search=a&search=b, and the API keeps the instances that any of the texts matches. The
 	// API's spec allows at most 25 texts in a list and 100 in a detailed list. Through a PDP
 	// container older than 0.9.17, with [WithFactsViaPDP], only the last text searches, as

@@ -3527,8 +3527,8 @@ API's spec gives `fail` as its default. `models.MissingUserPolicy` is an open en
 `models.MissingUserPolicyFail`, `models.MissingUserPolicyIgnore` and
 `models.MissingUserPolicyCreate`; a value that the SDK does not know is sent as it is. A 409
 matches `permit.ErrConflict`, and a 404 `permit.ErrNotFound`. It is sent again only after a 429,
-as [M-wire-5](#M-wire-5) says, as the API may have assigned some of the roles when a request got
-no complete reply. v1 sent it to the Permit API also with `WithProxyFactsViaPDP(true)`; with
+as [M-wire-5](#M-wire-5) says, as the API may have assigned the roles when a request got no
+complete reply. v1 sent it to the Permit API also with `WithProxyFactsViaPDP(true)`; with
 `permit.WithFactsViaPDP()`, v2 sends it to the PDP container, `POST /facts/role_assignments/bulk`,
 which answers without waiting for sync, so a call through a copy of
 `RoleAssignmentsService.WaitForSync` is an error that matches `permit.ErrInvalidConfig`, as
@@ -3548,13 +3548,15 @@ a JSON array of the remove model, in order, as v1 did, and returns the
 the reply has none, in place of a `*int32`. Each role assignment holds its user, its role and its
 tenant, also when they are empty, and its `ResourceInstance` is a plain string, left out when
 empty, in place of a pointer, as [M-role-assignments-6](#M-role-assignments-6) says. v1 sent
-`null` for a nil slice and `[]` for an empty one; v2 sends `[]` for both. A 404 is a
-`*permit.Error` that matches `permit.ErrNotFound`, never a report, as the body names the role
-assignments to remove and a 404 can mean a mistyped key. It is sent again after a 500, 502, 503 or
-504 reply or a failed connection, as after a 429, as removing roles twice leaves them removed. v1
-sent it to the Permit API also with `WithProxyFactsViaPDP(true)`; with `permit.WithFactsViaPDP()`,
-v2 sends it to the PDP container, `DELETE /facts/role_assignments/bulk`, which answers without
-waiting for sync, as `BulkAssign` does.
+`null` for a nil slice and `[]` for an empty one; v2 sends `[]` for both. The API accepts a role
+that the user does not have, also for a mistyped key of a user, a role or a tenant, and does not
+count it in `AssignmentsRemoved`. A 404, such as for a resource instance that does not exist, is a
+`*permit.Error` that matches `permit.ErrNotFound`, never a report. It is sent again after a 500,
+502, 503 or 504 reply or a failed connection, as after a 429, as removing roles twice leaves them
+removed. v1 sent it to the Permit API also with `WithProxyFactsViaPDP(true)`; with
+`permit.WithFactsViaPDP()`, v2 sends it to the PDP container,
+`DELETE /facts/role_assignments/bulk`, which answers without waiting for sync, as `BulkAssign`
+does.
 
 <a id="M-resource-instances-1"></a>
 ### M-resource-instances-1: ResourceInstances becomes Client.ResourceInstances
@@ -3619,9 +3621,11 @@ field for the relationships: it never returned the details that it asked for. v2
 `GET /v2/facts/{proj_id}/{env_id}/resource_instances/detailed`, as
 [M-resource-instances-9](#M-resource-instances-9) says, and returns a
 `*permit.Page[models.ResourceInstanceDetailedRead]`, whose instances hold their `Relationships`.
-It takes the same `*permit.ResourceInstancesListOptions` as `List`, and
-`ResourceInstancesService.AllDetailed(ctx, opts)` reads every page. Code that called `ListDetailed`
-got the instances without their relationships, so check what it did without them.
+It takes the same `*permit.ResourceInstancesListOptions` as `List`, but its `Search` matches only
+the whole key or the ID of an instance, where that of `List`, and of v1's `ListDetailed`, also
+matches a key that holds the text. `ResourceInstancesService.AllDetailed(ctx, opts)` reads every
+page. Code that called `ListDetailed` got the instances without their relationships, so check what
+it did without them.
 
 <a id="M-resource-instances-4"></a>
 ### M-resource-instances-4: ResourceInstances.Get takes the instance as resource:key or its ID
@@ -3805,11 +3809,11 @@ can wait for sync, as [M-relationship-tuples-4](#M-relationship-tuples-4) says.
 body, as v1 did, and returns only an error, nil for a reply in 200-299. Build the body as a struct
 literal of `models.RelationshipTupleDelete`, whose subject, relation and object every request
 holds. The API answers 204 when the relationship tuple does not exist, so `Delete` returns nil
-for it. A 404 is a `*permit.Error` that matches `permit.ErrNotFound`, never nil, as the body names
-the relationship tuple to delete. It is sent again after a 500, 502, 503 or 504 reply or a failed
-connection, as after a 429, as deleting a relationship tuple twice leaves it deleted. v1 sent it
-to the Permit API also with `WithProxyFactsViaPDP(true)`; with `permit.WithFactsViaPDP()`, v2
-sends it to the PDP container, `DELETE /facts/relationship_tuples`,
+for it. A 404, for a subject, an object or a relation that does not exist, is a `*permit.Error`
+that matches `permit.ErrNotFound`, never nil. It is sent again after a 500, 502, 503 or 504 reply
+or a failed connection, as after a 429, as deleting a relationship tuple twice leaves it deleted.
+v1 sent it to the Permit API also with `WithProxyFactsViaPDP(true)`; with
+`permit.WithFactsViaPDP()`, v2 sends it to the PDP container, `DELETE /facts/relationship_tuples`,
 which answers without waiting for sync, so a call through a copy of
 `RelationshipTuplesService.WaitForSync` is an error that matches `permit.ErrInvalidConfig`, as
 [M-relationship-tuples-4](#M-relationship-tuples-4) says.
@@ -4020,12 +4024,14 @@ escaped: a key in the shape of a UUID is sent as it is too. `Create` takes a `mo
 and returns a `*models.GroupRead`; `Get` returns a `*models.GroupReadSchema`; `List` takes a
 `*permit.GroupsListOptions` and returns a `*permit.Page[models.GroupReadSchema]`, and `All` reads
 every page; `AssignUser` and `RemoveUser` take the key or the ID of a user and a
-`models.GroupAssignUser`, which names the tenant of the membership; `ListUsers` returns a
-`*permit.Page[models.GroupUserReadSchema]`, and `AllUsers` reads every page. `Delete` returns nil
-when the API answers 404, as the group is gone already; `RemoveUser`, whose body names the tenant,
-returns an error that matches `permit.ErrNotFound` for a 404. The SDK lists and reads the groups
-under `/groups/direct`, and never sends the GET of `/groups` or of `/groups/{group_instance_key}`,
-which the API's spec marks deprecated.
+`models.GroupAssignUser`, whose `Tenant` the API requires and does not use: the membership is in
+the tenant of the group; `ListUsers` returns a `*permit.Page[models.GroupUserReadSchema]`, and
+`AllUsers` reads every page. `Delete` returns nil when the API answers 404, as the group is gone
+already; `RemoveUser` returns an error that matches `permit.ErrNotFound` for a 404, which means
+that the group or the user does not exist. The SDK lists and reads the groups under
+`/groups/direct`, and never sends the GET of `/groups` or of `/groups/{group_instance_key}`, which
+the API's spec marks deprecated. The spec marks the list of the users of a group as early access
+(EAP), so the API may change it before it is generally available.
 
 <a id="M-groups-2"></a>
 ### M-groups-2: The roles and the nesting of groups are new: v1 had no call of them
@@ -4037,16 +4043,18 @@ which the API's spec marks deprecated.
 v1.3.0 could neither assign a role to a group nor assign a group to another group. v2's
 `client.Groups` does both. `AssignRole` and `RemoveRole` take the instance key of the group and a
 `models.GroupAddRole`, which names the role, its resource, the resource instance and the tenant,
-each required. The API's documentation says that the assignment creates a "derivation from the
-member role to this role", so the role applies to the members of the group through the environment's
-ReBAC model. `ListRoles`
-returns a `*permit.Page[models.GroupRoleReadSchema]`, and `AllRoles` reads every page. `AssignGroup`
-and `RemoveGroup` take the instance key of the group and a `models.GroupAssignment`, which names the
-other group by the plain key of its instance, such as `staff`; the API answers `group:staff`
-with 404. The members of the first group get the roles of the other, and not the other way round.
+each required, although the API acts in the tenant of the group, whatever the `Tenant` says. The
+API's documentation says that the assignment creates a "derivation from the member role to this
+role", so the role applies to the members of the group through the environment's ReBAC model.
+`ListRoles` returns a `*permit.Page[models.GroupRoleReadSchema]`, and `AllRoles` reads every page.
+`AssignGroup` and `RemoveGroup` take the instance key of the group and a `models.GroupAssignment`,
+which names the other group by the plain key of its instance, such as `staff`; the API answers
+`group:staff` with 404. The members of the first group get the roles of the other, and not the other way round.
 `ListChildren` and `ListParents` each return a `*permit.Page[models.GroupReadSchema]`,
-and `AllChildren` and `AllParents` read every page. `RemoveRole` and `RemoveGroup`, whose bodies
-name what they remove, return an error that matches `permit.ErrNotFound` for a 404.
+and `AllChildren` and `AllParents` read every page. The API's spec marks the lists of the roles,
+the children and the parents of a group as early access (EAP), as that of its users. `RemoveRole`
+and `RemoveGroup`, whose bodies name what they remove, return an error that matches
+`permit.ErrNotFound` for a 404.
 
 <a id="M-pdps-1"></a>
 ### M-pdps-1: ListPdpConfigs of the generated client becomes PDPs.List

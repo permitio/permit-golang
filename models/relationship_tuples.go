@@ -126,11 +126,11 @@ type RelationshipTupleCreate struct {
 	// <resource>:<key>, such as document:doc-1, or its ID.
 	Object string `json:"object"`
 
-	// Tenant is the key or the ID of the tenant of the subject and the object. The API's
-	// documentation says that it needs the tenant when neither instance exists, and creates
-	// both in it, that it rejects a tenant other than that of the one instance that exists, and
-	// that it ignores the tenant when both exist. Empty leaves it out, rather than sending an
-	// empty string.
+	// Tenant is the key or the ID of the tenant of the subject and the object. The API needs it
+	// when neither instance exists, and creates both in it. When one of them exists, the API
+	// creates the other in the tenant of that one, so give that tenant or none. When both exist,
+	// the API does not use it. The API creates only an instance given as <resource>:<key>, not one
+	// given by an ID. Empty leaves Tenant out, rather than sending an empty string.
 	Tenant string `json:"tenant,omitzero"`
 }
 

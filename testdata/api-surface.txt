@@ -1305,7 +1305,7 @@ permit: const AuthZENSemanticExecuteAll AuthZENSemantic = "execute_all"
 permit: const AuthZENSemanticPermitOnFirstPermit AuthZENSemantic = "permit_on_first_permit"
 permit: const SyncPolicyFail SyncPolicy = "fail"
 permit: const SyncPolicyIgnore SyncPolicy = "ignore"
-permit: const Version = "2.0.0"
+permit: const Version = "2.0.1"
 permit: func AttributeEquals[T string | bool | int | int64 | float64](name string, value T) AttributeFilter
 permit: func FilterObjects[T any](ctx context.Context, c *Client, items []T, check func(item T) CheckRequest, opts ...CheckOption) ([]T, error)
 permit: func New(opts ...Option) (*Client, error)

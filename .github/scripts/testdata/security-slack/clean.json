@@ -1,0 +1,26 @@
+{
+  "today": "2026-12-16",
+  "trees": [
+    {
+      "name": "master-floor", "exit": 0, "state": "",
+      "govulncheck": {"exit": 0, "findings": []},
+      "trivy": {"exit": 0, "findings": []}
+    },
+    {
+      "name": "master-ceiling", "exit": 0, "state": "",
+      "govulncheck": {"exit": 0, "findings": []},
+      "trivy": {"exit": 0, "findings": []}
+    },
+    {
+      "name": "tools", "exit": 0, "state": "",
+      "govulncheck": {"exit": 0, "findings": []},
+      "trivy": {"exit": 0, "findings": []}
+    },
+    {
+      "name": "consumer-v2-latest", "exit": 0, "state": "no release yet",
+      "govulncheck": null,
+      "trivy": null
+    }
+  ],
+  "accepted": []
+}

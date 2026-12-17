@@ -1,0 +1,30 @@
+name: CI (scheduled)
+on:
+  schedule:
+    - cron: "0 1 * * 1"
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [weekly]
+permissions: {}
+concurrency:
+  group: scheduled-${{ github.sha }}
+env:
+  HOOKS: "28"
+  WEEKLY_CRON: "0 1 * * 1"
+  PULL_REQUEST_CHECKS: weekly:test
+jobs:
+  weekly:
+    if: github.event.schedule == '0 1 * * 1' || inputs.mode == 'weekly'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: |
+          # A comment line.
+          .github/scripts/wrap.sh \
+            --flag

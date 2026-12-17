@@ -1,0 +1,114 @@
+# Release binaries that CI and the git hooks download, each pinned by version and sha256. Go
+# tools are pinned in tools/go.mod instead.
+#
+# .github/scripts/fetch-tool.sh <name> reads this file. It downloads the entry's release for the
+# machine it runs on, checks the sha256 before it unpacks anything, and installs the binary as
+# bin/<name>. It exits 2 when the lock is missing, has no complete entry for the name or this
+# platform, bin/<name> exists and is not a regular file, the download fails, the sha256 does not
+# match, or the binary cannot be unpacked or installed.
+#
+# Each entry starts with a [name] line and holds "key = value" lines. Blank lines and lines that
+# start with # are ignored.
+#
+#   version                 the release version, as the URL spells it without a "v" prefix
+#   url                     the download URL, https only; {version}, {os} and {arch} are
+#                           replaced with the version and the platform's names
+#   archive                 the download's format: tar.gz, the only one fetch-tool.sh unpacks
+#   binary                  the binary's path inside the archive, as tar -tzf lists it; the same
+#                           placeholders are replaced
+#   os.<goos>               optional: the release's name for a Go OS (darwin, linux) when it
+#                           differs, such as os.darwin = macOS
+#   arch.<goarch>           optional: the release's name for a Go architecture (amd64, arm64)
+#                           when it differs, such as arch.amd64 = x86_64
+#   sha256.<goos>/<goarch>  the download's sha256 in lowercase hex; every entry has one for each
+#                           of darwin/arm64, darwin/amd64, linux/amd64 and linux/arm64
+#
+# For example:
+#
+#   [example-tool]
+#   version = 1.2.3
+#   url = https://example.com/releases/v{version}/example-tool_{version}_{os}_{arch}.tar.gz
+#   archive = tar.gz
+#   binary = example-tool_{version}_{os}_{arch}/example-tool
+#   arch.amd64 = x86_64
+#   sha256.darwin/arm64 = <64 hex digits>
+#   sha256.darwin/amd64 = <64 hex digits>
+#   sha256.linux/amd64 = <64 hex digits>
+#   sha256.linux/arm64 = <64 hex digits>
+#
+# tools/README.md says how to add or update an entry.
+
+[gitleaks]
+version = 8.30.1
+url = https://github.com/gitleaks/gitleaks/releases/download/v{version}/gitleaks_{version}_{os}_{arch}.tar.gz
+archive = tar.gz
+binary = gitleaks
+arch.amd64 = x64
+sha256.darwin/arm64 = b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5
+sha256.darwin/amd64 = dfe101a4db2255fc85120ac7f3d25e4342c3c20cf749f2c20a18081af1952709
+sha256.linux/amd64 = 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+sha256.linux/arm64 = e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
+
+[golangci-lint]
+version = 2.16.0
+url = https://github.com/golangci/golangci-lint/releases/download/v{version}/golangci-lint-{version}-{os}-{arch}.tar.gz
+archive = tar.gz
+binary = golangci-lint-{version}-{os}-{arch}/golangci-lint
+sha256.darwin/arm64 = 8f3104e0d219eab74e020263cc3b7a19f5b8868bbf4778ccce2eaaa86bfe5bcf
+sha256.darwin/amd64 = 7710ab59de86192b35ec8426689c2f872a76ee4bd9bb32d1b5250a46bcdbe073
+sha256.linux/amd64 = 9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758
+sha256.linux/arm64 = 528fd13315d32c624407cbd1f8e0193cbb469c3911ff5c998fbc5a40091e1066
+
+# Run gremlins only through tools/cmd/mutationgate, which bounds its test runs; CONTRIBUTING.md
+# says how.
+# The gate stands in for the git and go commands that 0.6.0 runs. 0.7.0 runs another git diff, and
+# 0.8.0 also tests a mutant without copying the module, so a newer one needs a change of the gate.
+[gremlins]
+version = 0.6.0
+url = https://github.com/go-gremlins/gremlins/releases/download/v{version}/gremlins_{version}_{os}_{arch}.tar.gz
+archive = tar.gz
+binary = gremlins
+sha256.darwin/arm64 = 90de858ffad3eea5018e41cdf28747b7003966684b9420f4605eb10bdad0c301
+sha256.darwin/amd64 = 6b00937bb51a9ac994371b9835572320f1f26f4e3ffce7b212b8b85afa0a12ae
+sha256.linux/amd64 = b02a42e47935f891c9a411d68c07e211c7082609e79c2435b67c85ee9658c538
+sha256.linux/arm64 = 686542674e54559afb7e86d6994d342c19a856cfd970c315748989537936664c
+
+[prek]
+version = 0.6.1
+url = https://github.com/j178/prek/releases/download/v{version}/prek-{arch}-{os}.tar.gz
+archive = tar.gz
+binary = prek-{arch}-{os}/prek
+os.darwin = apple-darwin
+os.linux = unknown-linux-gnu
+arch.amd64 = x86_64
+arch.arm64 = aarch64
+sha256.darwin/arm64 = eb5fbb30a3e66f0c574dc2aa2459151809a47c5263f9979f20a9a991036441e8
+sha256.darwin/amd64 = c33d0ed219970ee3eb1bd0c3ff62743bf60bec29018addaaabb97a4bc02b1dfa
+sha256.linux/amd64 = 4b227c3b6c6d0cba663971b1e0ad5a9c10eae0cc40bf5690778201e08be5c9b5
+sha256.linux/arm64 = 482ae200b8da48dc75ce96cc139b70e67e3a0f8e3112c6e242cc0681906497ec
+
+[trivy]
+version = 0.77.0
+url = https://github.com/aquasecurity/trivy/releases/download/v{version}/trivy_{version}_{os}-{arch}.tar.gz
+archive = tar.gz
+binary = trivy
+os.darwin = macOS
+os.linux = Linux
+arch.amd64 = 64bit
+arch.arm64 = ARM64
+sha256.darwin/arm64 = 83a0ed9b360e31c07b9bdfed3dadea01136f83fbe3b7f6f57112b2aa033783c5
+sha256.darwin/amd64 = 80418b41b3371b2013a28d438f6051e0d430ba6619a71efb4bcb423b367fdfd7
+sha256.linux/amd64 = c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+sha256.linux/arm64 = fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595
+
+# Run only through .github/scripts/security-scan.sh, which never prints its output: with
+# --results=verified, it reports secrets that work.
+[trufflehog]
+version = 3.100.1
+url = https://github.com/trufflesecurity/trufflehog/releases/download/v{version}/trufflehog_{version}_{os}_{arch}.tar.gz
+archive = tar.gz
+binary = trufflehog
+sha256.darwin/arm64 = baf7600403c029adcaabbc7efd262c5e26b7c654fb88d7334eb56682aaa2f000
+sha256.darwin/amd64 = 928cb350c72861077e1e05cca1570513418c54ad22a4fd61141f9fc97634c62f
+sha256.linux/amd64 = b2460688116f29ce33f1afe16d14fef3fa3db928e74ba55a6c9fed392c60ad69
+sha256.linux/arm64 = 017b4f2124199c164579caff85c07839be1c79f6e5908b0f1dd3bccc775c6452

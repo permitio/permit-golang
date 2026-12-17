@@ -1,0 +1,58 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: ci-${{ github.sha }}
+env:
+  GO_OLD: "1.26.8"
+  GO_NEW: "1.27.1"
+  HOOKS: "28"
+jobs:
+  test:
+    needs: format
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        include:
+          - {go: GO_OLD}
+          - {go: GO_NEW}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7.0.0
+        with:
+          go-version: ${{ env[matrix.go] }}
+          cache: false
+      - name: Test
+        env:
+          GO_VERSION: ${{ env[matrix.go] }}
+        run: |
+          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          go test ./...
+  format:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: ./.github/actions/format
+  ci:
+    name: CI
+    if: always()
+    needs: [format, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check the needed jobs
+        env:
+          EXPECTED_JOBS: 2
+          FIRST_STAGE_JOBS: format
+          PULL_REQUEST_JOBS: ""
+          ADVISORY_JOBS: ""
+        run: .github/scripts/wrap.sh

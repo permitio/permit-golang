@@ -1,0 +1,39 @@
+{
+  "today": "2026-12-16",
+  "trees": [
+    {
+      "name": "master-floor", "exit": 1, "state": "",
+      "govulncheck": {"exit": 1, "findings": [
+        {"id":"GO-2025-3503","package":"golang.org/x/net","version":"v0.23.0","fix":"v0.36.0","url":"https://pkg.go.dev/vuln/GO-2025-3503"},
+        {"id":"GO-2026-6603","package":"stdlib","version":"go1.26.5","fix":"go1.26.9","url":"https://pkg.go.dev/vuln/GO-2026-6603"}
+      ]},
+      "trivy": {"exit": 0, "findings": [
+        {"id":"CVE-2024-45338","package":"golang.org/x/net","version":"v0.23.0","fix":"0.33.0","severity":"high","url":""},
+        {"id":"CVE-2025-22870","package":"golang.org/x/net","version":"v0.23.0","fix":"0.36.0","severity":"medium","url":"https://avd.aquasec.com/nvd/cve-2025-22870"},
+        {"id":"CVE-2026-78659","package":"golang.org/x/net","version":"v0.23.0","fix":"0.60.0","severity":"","url":"https://avd.aquasec.com/nvd/cve-2026-78659"}
+      ]}
+    },
+    {
+      "name": "master-ceiling", "exit": 0, "state": "",
+      "govulncheck": {"exit": 0, "findings": [
+        {"id":"GO-2024-3333","package":"golang.org/x/net","version":"v0.23.0, v0.24.0","fix":"accepted until 2027-01-31: the SDK does not run an HTTP/2 server","url":"https://pkg.go.dev/vuln/GO-2024-3333"}
+      ]},
+      "trivy": {"exit": 0, "findings": []}
+    },
+    {
+      "name": "tools", "exit": 0, "state": "",
+      "govulncheck": {"exit": 0, "findings": []},
+      "trivy": {"exit": 0, "findings": [
+        {"id":"CVE-2024-45338","package":"golang.org/x/net","version":"v0.24.0","fix":"0.33.0","severity":"high","url":""}
+      ]}
+    },
+    {
+      "name": "consumer-v2-latest", "exit": 0, "state": "latest release v2.0.0",
+      "govulncheck": {"exit": 0, "findings": []},
+      "trivy": {"exit": 0, "findings": []}
+    }
+  ],
+  "accepted": [
+    {"id":"GO-2024-3333","module":"golang.org/x/net","reason":"the SDK does not run an HTTP/2 server","last":"2027-01-31"}
+  ]
+}

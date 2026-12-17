@@ -1,0 +1,1 @@
+{"is_allowed":true,"resource_key":"document","role_key":"viewer","action_key":"read","resource_set":{"key":"finance_docs","attribute":"department","operator":"equals","value":"<R&D>"},"user_set":{"key":"finance\u2028","attribute":"department","operator":"equals","value":"<R&D>"}}

@@ -1,0 +1,1 @@
+{"name":"<Users> & \u2028co","elements_type":"approval_flow","settings":{"max_users":50,"primary_color":"#3366ff","show_header":true},"email_notifications":true,"roles_to_levels":{"LEVEL_3":["editor"]},"webhook":{"url":"https://hooks.example.com/v2","bearer_token":"opaque-hook-value"}}

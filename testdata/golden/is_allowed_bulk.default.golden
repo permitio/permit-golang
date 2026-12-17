@@ -1,0 +1,1 @@
+[{"user":{"key":"alice"},"action":"read","resource":{"type":"document","key":"2026-report","tenant":"default","context":{"source":"web"}}},{"user":{"key":"bob"},"action":"edit","resource":{"type":"document","key":"memo","tenant":"tenant-b"}}]

@@ -23,10 +23,28 @@ _testmain.go
 *.test
 *.prof
 
-permit-golang
 .idea
-permit-golang.iml
+
+# Build and test output
+/bin/
+coverage.out
+
+# The packages that check the Slack scripts (.github/scripts/package.json)
+node_modules/
+
+# The previews of the Slack messages (.github/scripts/slack-previews.ts)
+slack-previews/
 
 # Secrets
-.env
+.env*
+!.env.example
 .secrets
+*.pem
+*.key
+*.p12
+*.pfx
+*.tfstate*
+credentials*
+
+# Local agent settings
+.claude/

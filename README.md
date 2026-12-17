@@ -10,7 +10,9 @@ This is v2 of the SDK, the module `github.com/permitio/permit-golang/v2`.
 
 If you use v1, the module `github.com/permitio/permit-golang`, stay on v1.3.x until you move to
 v2. v1.4.0 will be the last v1 release, and v1 gets no fixes after it. See
-[SECURITY.md](SECURITY.md), and [MIGRATION.md](MIGRATION.md) for the move to v2.
+[SECURITY.md](SECURITY.md), and [MIGRATION.md](MIGRATION.md) for the move to v2. An AI coding agent
+can do most of that move with the skill in
+[skills/permit-golang-v2-migration](skills/permit-golang-v2-migration/SKILL.md).
 
 ## Quick start
 

@@ -23,6 +23,12 @@ key and delete those logs. If it read proxy configs whose credential is a set of
 logged `PermitError.ResponseBody` or the debug output, rotate the values of those headers too. The
 first section of the [release notes of v1.3.0](CHANGELOG.md#v130-2026-10-13) says the same.
 
+## Migrating with an AI coding agent
+
+The skill in [skills/permit-golang-v2-migration](skills/permit-golang-v2-migration/SKILL.md) has a
+scanner that lists each use of v1 in a Go module with the entries of this guide that replace it, and
+tells an agent how to edit each use and check the result.
+
 ## How to read this guide
 
 Each change is an entry with an ID, such as M-module-1, that stays the same in every later

@@ -20,8 +20,9 @@ const (
 // always, and its Attributes when they are not nil, as [models.ResourceInstanceCreate] says.
 // The API's documentation says that the call creates each instance that the environment does
 // not have, and replaces each one that it has, by its key and its resource. Nil sends an empty
-// operations, as an empty slice does. The API's spec sets no least or largest number of
-// instances, and BulkReplace sends every instance in the one request, however many there are.
+// operations, as an empty slice does. BulkReplace sends every instance in the one request.
+// https://docs.permit.io/how-to/bulk-operations lists how many the API takes, and the API answers a
+// larger request with a 403 and replaces none of the instances.
 // The reply is a JSON object without fields, so BulkReplace reads no body from a reply in
 // 200-299, and returns nil for it.
 //
@@ -75,9 +76,10 @@ func (s *ResourceInstancesService) BulkReplace(ctx context.Context,
 // DELETE /v2/facts/{proj_id}/{env_id}/bulk/resource_instances. The body is a JSON object whose
 // idents holds instances, in order, as they are given: each as <resource>:<key>, such as
 // document:doc-1, not as the Key of the instance alone, such as doc-1, nor as the instance's ID,
-// which the API answers with 422. Nil sends an empty idents, as an empty slice does. The API's
-// spec sets no least or largest number of instances, and BulkDelete sends every instance in the
-// one request, however many there are. The reply is a JSON object without fields, so BulkDelete
+// which the API answers with 422. Nil sends an empty idents, as an empty slice does. BulkDelete
+// sends every instance in the one request.
+// https://docs.permit.io/how-to/bulk-operations lists how many the API takes, and the API answers a
+// larger request with a 403 and deletes none of the instances. The reply is a JSON object without fields, so BulkDelete
 // reads no body from a reply in 200-299, and returns nil for it.
 //
 // The API accepts an identifier that names no instance, and deletes nothing for it, so

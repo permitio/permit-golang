@@ -7,6 +7,11 @@
   the other way round. The example of `GroupsService.AssignRole` shows it.
 - The hint of a 501 of the cloud PDP, `Error.Hint`, no longer says that the cloud PDP does not
   decide on ReBAC policies: it does, and only ABAC policies need the PDP container.
+- The documentation of `ResourceActionGroupsService.Update` no longer asks for the `Actions` of the
+  group in each update: the API keeps the actions that an update leaves out.
+- The documentation says where the API's limits of the bulk calls are listed, that `Tenants.Delete`
+  and `Tenants.BulkDelete` delete the related data of a tenant, and when `Tenants.RemoveUser`
+  deletes the user from the environment.
 
 ## v2.0.0 (2026-12-17)
 

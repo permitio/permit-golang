@@ -2057,9 +2057,8 @@ update of an action group. It takes a `models.ResourceActionGroupUpdate`, whose 
 only the fields that are set. Its `Description` is a `models.Optional[string]` and its `Attributes`
 are a `models.Optional[models.Attributes]`: unset leaves the field out, `models.Null` sends null,
 which clears it, and `models.Some` sends the value. Its `Actions` are a `[]string`: nil leaves them
-out, and an empty slice that is not nil sends `[]`, a group without actions. Set the actions in each
-update, to the keys of the actions that the group keeps: an update that leaves them out may remove
-them all.
+out, and the group keeps its actions; an empty slice that is not nil sends `[]`, a group without
+actions.
 
 <a id="M-action-groups-2"></a>
 ### M-action-groups-2: GetById and GetByKey become Get

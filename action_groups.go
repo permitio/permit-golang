@@ -183,11 +183,8 @@ func (s *ResourceActionGroupsService) Create(ctx context.Context, resourceKey st
 // PATCH /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/action_groups/{action_group_id},
 // and returns it as the API stores it. The request holds only the fields of update that are set,
 // as [models.ResourceActionGroupUpdate] says: an update whose Actions are nil sends no actions,
-// and one whose Actions are an empty slice that is not nil sends [].
-//
-// Set the Actions of update to the keys of the actions that the group keeps, also when the update
-// changes only another field, such as its name: the API has been seen to remove every action of
-// a group when an update leaves its actions out.
+// which leaves the group its actions, and one whose Actions are an empty slice that is not nil
+// sends [].
 //
 // Update is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [ResourceActionGroupsService] says. Sending the same update twice sets the

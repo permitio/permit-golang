@@ -23,6 +23,12 @@ key and delete those logs. If it read proxy configs whose credential is a set of
 logged `PermitError.ResponseBody` or the debug output, rotate the values of those headers too. The
 first section of the [release notes of v1.3.0](CHANGELOG.md#v130-2026-10-13) says the same.
 
+## Migrating with an AI coding agent
+
+The skill in [skills/permit-golang-v2-migration](skills/permit-golang-v2-migration/SKILL.md) has a
+scanner that lists each use of v1 in a Go module with the entries of this guide that replace it, and
+tells an agent how to edit each use and check the result.
+
 ## How to read this guide
 
 Each change is an entry with an ID, such as M-module-1, that stays the same in every later
@@ -2057,9 +2063,8 @@ update of an action group. It takes a `models.ResourceActionGroupUpdate`, whose 
 only the fields that are set. Its `Description` is a `models.Optional[string]` and its `Attributes`
 are a `models.Optional[models.Attributes]`: unset leaves the field out, `models.Null` sends null,
 which clears it, and `models.Some` sends the value. Its `Actions` are a `[]string`: nil leaves them
-out, and an empty slice that is not nil sends `[]`, a group without actions. Set the actions in each
-update, to the keys of the actions that the group keeps: an update that leaves them out may remove
-them all.
+out, and the group keeps its actions; an empty slice that is not nil sends `[]`, a group without
+actions.
 
 <a id="M-action-groups-2"></a>
 ### M-action-groups-2: GetById and GetByKey become Get

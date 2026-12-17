@@ -15,9 +15,11 @@ const (
 // BulkCreate creates tenants in the environment in one request, with
 // POST /v2/facts/{proj_id}/{env_id}/bulk/tenants. The body is a JSON object whose operations
 // holds the tenants, in order, each as [TenantsService.Create] sends one, as
-// [models.TenantCreate] says. Nil sends an empty operations, as an empty slice does. The API's
-// spec sets no least or largest number of tenants, and BulkCreate sends every tenant in the one
-// request, however many there are. The reply is a JSON object without fields, so BulkCreate
+// [models.TenantCreate] says. Nil sends an empty operations, as an empty slice does. BulkCreate
+// sends every tenant in the one request.
+// https://docs.permit.io/how-to/bulk-operations lists how many the API takes, and the API answers a
+// larger request with a 403 and creates none of the tenants.
+// The reply is a JSON object without fields, so BulkCreate
 // reads no body from a reply in 200-299, and returns nil for it.
 //
 // BulkCreate needs an environment-level API key, or higher, and the scope of an environment, as
@@ -50,11 +52,13 @@ func (s *TenantsService) BulkCreate(ctx context.Context, tenants []models.Tenant
 	return s.facts.client.doNoValue(ctx, r)
 }
 
-// BulkDelete deletes tenants of the environment in one request, with
+// BulkDelete deletes tenants of the environment, with all their related data as
+// [TenantsService.Delete] does, in one request, with
 // DELETE /v2/facts/{proj_id}/{env_id}/bulk/tenants. The body is a JSON object whose idents holds
 // tenantKeys, the keys or the IDs of the tenants, in order, as they are given. Nil sends an empty
-// idents, as an empty slice does. The API's spec sets no least or largest number of tenants, and
-// BulkDelete sends every key in the one request, however many there are. The reply is a JSON
+// idents, as an empty slice does. BulkDelete sends every key in the one request.
+// https://docs.permit.io/how-to/bulk-operations lists how many the API takes, and the API answers a
+// larger request with a 403 and deletes none of the tenants. The reply is a JSON
 // object without fields, so BulkDelete reads no body from a reply in 200-299, and returns nil for
 // it.
 //

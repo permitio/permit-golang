@@ -181,8 +181,8 @@ type RoleCreateBulk struct {
 	// resources. Nil leaves it out.
 	GrantedTo *DerivedRoleBlockEdit `json:"granted_to,omitzero"`
 
-	// Resource is sent in the field resource, a string that the API's documentation lists
-	// without describing it. Empty leaves it out.
+	// Resource is the key of the resource that the role belongs to. Empty, for a tenant role,
+	// leaves it out.
 	Resource string `json:"resource,omitzero"`
 }
 

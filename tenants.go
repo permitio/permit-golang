@@ -301,7 +301,8 @@ func (s *TenantsService) Update(ctx context.Context, tenantKey string,
 	return do[models.TenantRead](ctx, s.facts.client, r)
 }
 
-// Delete deletes the tenant whose key or ID is tenantKey with
+// Delete deletes the tenant whose key or ID is tenantKey, and all its related data, such as its
+// resource instances and the role assignments in it, with
 // DELETE /v2/facts/{proj_id}/{env_id}/tenants/{tenant_id}. It returns nil when the API answers
 // 404, as the tenant is gone already, such as when an earlier attempt of the call deleted it; so
 // a mistyped key returns nil too, and deletes nothing. With [WithFactsViaPDP], a 404 with an
@@ -441,11 +442,11 @@ func (s *TenantsService) AddUser(ctx context.Context, tenantKey string, user mod
 }
 
 // RemoveUser removes the user whose key or ID is userKey from the tenant whose key or ID is
-// tenantKey with DELETE /v2/facts/{proj_id}/{env_id}/tenants/{tenant_id}/users/{user_id}, which
-// the API's documentation describes as the delete of a user under a tenant. The API deletes the
-// user from the environment too: after the removal of a user with a role in the tenant, a get of
-// the user answers 404; what it does to a user that is in other tenants too is not confirmed
-// yet. It returns nil when the API answers 404, as the path names a user that is not in the
+// tenantKey with DELETE /v2/facts/{proj_id}/{env_id}/tenants/{tenant_id}/users/{user_id}: the
+// user loses the roles on the tenant and on its resource instances, and the membership in it. A
+// user who then has no role and no membership in any tenant is deleted from the environment too,
+// as the API's documentation says. It returns nil when the API answers 404, as the path names a
+// user that is not in the
 // tenant, such as when an earlier attempt of the call removed it; so a mistyped key returns nil
 // too, and removes nothing. With [WithFactsViaPDP], a 404 with an empty body, which is how the
 // cloud PDP answers every route under /facts, is an error that matches [ErrContainerPDPOnly]

@@ -16,8 +16,10 @@ const (
 // BulkCreate creates users in the environment in one request, with
 // POST /v2/facts/{proj_id}/{env_id}/bulk/users. The body is a JSON object whose operations holds
 // the users, in order, each as [UsersService.Create] sends one, as [models.UserCreate] says. Nil
-// sends an empty operations, as an empty slice does. The API's spec sets no least or largest
-// number of users, and BulkCreate sends every user in the one request, however many there are.
+// sends an empty operations, as an empty slice does. BulkCreate sends every user in the one
+// request.
+// https://docs.permit.io/how-to/bulk-operations lists how many the API takes, and the API answers a
+// larger request with a 403 and creates none of the users.
 // The reply is a JSON object without fields, so BulkCreate reads no body from a reply in 200-299,
 // and returns nil for it.
 //
@@ -61,9 +63,9 @@ func (s *UsersService) BulkCreate(ctx context.Context, users []models.UserCreate
 // The request also sends the RoleAssignments of each user, and none when it has none: a replace
 // without them keeps the roles that the user has already, and what a replace with them does to
 // those roles is not confirmed yet. Nil sends an empty operations, as an empty slice does.
-// The API's spec sets no least or largest number of users, and BulkReplace sends every user in
-// the one request, however many there are; the API's documentation says that it answers a
-// request above the API's bulk limit with a 403, and replaces none of the users. The reply is a
+// BulkReplace sends every user in the one request.
+// https://docs.permit.io/how-to/bulk-operations lists how many the API takes, and the API answers a
+// larger request with a 403 and replaces none of the users. The reply is a
 // JSON object without fields, so BulkReplace reads no body from a reply in 200-299, and returns
 // nil for it.
 //
@@ -102,9 +104,10 @@ func (s *UsersService) BulkReplace(ctx context.Context, users []models.UserCreat
 // DELETE /v2/facts/{proj_id}/{env_id}/bulk/users. The body is a JSON object whose idents holds
 // userKeys, the keys or the IDs of the users, in order, as they are given. Nil sends an empty
 // idents, as an empty slice does, which the API's documentation says that it answers with a 400.
-// The API's spec sets no largest number of users, and BulkDelete sends every key in the one
-// request, however many there are; the API's documentation says that it answers a request above
-// the API's bulk limit with a 403. The reply is a JSON object without fields, so BulkDelete reads
+// BulkDelete sends every key in the one request.
+// https://docs.permit.io/how-to/bulk-operations lists how many the API takes, and the API answers a
+// larger request with a 403 and deletes none of the users.
+// The reply is a JSON object without fields, so BulkDelete reads
 // no body from a reply in 200-299, and returns nil for it.
 //
 // The API accepts a key that names no user, and deletes nothing for it, so BulkDelete returns

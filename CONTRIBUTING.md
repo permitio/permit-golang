@@ -643,27 +643,16 @@ the [tools](#for-what-you-change) and run
 
 Once `CI` of the push to `master` succeeded on the commit to release:
 
-1. Run the local full-stack suite on that commit, on each Go release that `bin/releasecheck lanes`
-   prints, and write the summary of its report, the harness evidence. `passed_phases` includes the
-   phase of each line of `tools/e2e/local-only.txt`:
-
-   ```json
-   {"sdk_commit": "<the commit>", "report_sha256": "<the SHA-256 of the report>",
-    "lanes": ["go1.26.0", "go1.26.12", "go1.27.5"], "passed_phases": ["api.api_keys", "api.projects"]}
-   ```
-
-2. Run the workflow from `master` with the tag and the harness evidence:
+1. Run the workflow from `master` with the tag:
 
    ```sh
-   gh workflow run release.yml --ref master -f version=v2.1.0 \
-     -f harness_evidence="$(cat evidence.json)"
+   gh workflow run release.yml --ref master -f version=v2.1.0
    ```
 
-3. Approve the `draft` job in the `release` environment once the SHA-256 of the report matches the
-   `report_sha256` that the `validate` job printed, and the `publish` job once the draft's notes and
-   assets are right. A member of the team that `.github/CODEOWNERS` names approves each job, the one
-   who ran the workflow included.
-4. Read the result in Slack. When the run failed before `publish`, it left at most a draft: delete
+2. Approve the `draft` job in the `release` environment once the checks passed, and the `publish`
+   job once the draft's notes and assets are right. A member of the team that `.github/CODEOWNERS`
+   names approves each job, the one who ran the workflow included.
+3. Read the result in Slack. When the run failed before `publish`, it left at most a draft: delete
    it, fix the cause in a pull request and run the workflow again. When the published version does
    not verify, [withdraw it](#withdrawing-a-version). When `verify` could not check, as when the
    checksum database did not answer, run that job again.

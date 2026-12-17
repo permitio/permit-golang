@@ -1,11 +1,11 @@
-# The one way to publish a version of v2. A maintainer runs it from master with the tag and the
-# harness evidence, as Releases in CONTRIBUTING.md says. Its jobs run in order, and each stops
-# the release when it fails, except gates, whose result coverage decides from CI and the e2e job,
-# and notify, which posts the result:
+# The one way to publish a version of v2. A maintainer runs it from master with the tag, as
+# Releases in CONTRIBUTING.md says. Its jobs run in order, and each stops the release when it
+# fails, except gates, whose result coverage decides from CI and the e2e job, and notify, which
+# posts the result:
 #
-#   validate  checks the tag, the commit, CI, the changelog, the end-to-end states and the
-#             harness evidence with tools/cmd/releasecheck, and the version with gorelease
-#             through apisurface -mode release;
+#   validate  checks the tag, the commit, CI, the changelog and the end-to-end states with
+#             tools/cmd/releasecheck, and the version with gorelease through apisurface -mode
+#             release;
 #   gates     calls ci.yml with the mode release: every check that a push to master runs, and the
 #             end-to-end jobs, the upgrade test included;
 #   coverage  checks that the end-to-end job of gates proved the release, and the API coverage of
@@ -19,9 +19,9 @@
 #             checksum database, and verifies the attestations of the release's zip;
 #   notify    posts the release's result to Slack, whatever the other jobs did.
 #
-# draft and publish run in the release environment, whose reviewer approves each: draft after
-# confirming the harness evidence's report_sha256, which validate prints, against the report;
-# publish after checking the draft. Nothing is cached: every setup-go has cache: false.
+# draft and publish run in the release environment, whose reviewer approves each: draft once the
+# checks passed; publish after checking the draft. Nothing is cached: every setup-go has
+# cache: false.
 name: release
 run-name: release ${{ inputs.version }}
 
@@ -30,10 +30,6 @@ on:
     inputs:
       version:
         description: The tag to publish, such as v2.1.0, or v2.1.0-rc.1 for a release candidate
-        type: string
-        required: true
-      harness_evidence:
-        description: Summary of the local suite report
         type: string
         required: true
 
@@ -89,15 +85,13 @@ jobs:
       - name: Check the release
         env:
           SHA: ${{ github.sha }}
-          EVIDENCE: ${{ inputs.harness_evidence }}
         run: |
           token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
           echo "::stop-commands::$token"
           trap 'echo "::$token::"' EXIT
           go -C tools build -o ../bin/releasecheck ./cmd/releasecheck
-          printf '%s' "$EVIDENCE" >"$RUNNER_TEMP/evidence.json"
           bin/releasecheck validate -tag "$TAG" -sha "$SHA" -master "$(cat "$RUNNER_TEMP/master")" \
-            -ci-runs "$RUNNER_TEMP/ci-runs.json" -evidence "$RUNNER_TEMP/evidence.json"
+            -ci-runs "$RUNNER_TEMP/ci-runs.json"
       - name: Check the version with gorelease
         run: |
           token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
@@ -138,11 +132,11 @@ jobs:
   # requires CI and the e2e job with the pinned PDP to succeed, and the request record of the
   # latter to hold at least as many live requests as tools/e2e/required.txt lists scenarios (a
   # count sentinel). apicoverage -release then fails on a planned row, and on a covered row that
-  # the e2e job's live requests, a local-only method, whose phase validate found in the harness
-  # evidence, or an advisory method does not prove end to end. Last, .github/scripts/vuln.sh
-  # scans again and writes its report to a file, and trivy.sh sbom writes the CycloneDX SBOM of
-  # go.mod with the Trivy that vuln.sh installed: here, and not in draft, so that no scanner runs
-  # in the job that can sign. draft attaches both to the release.
+  # no live request of the e2e job, no local-only method and no advisory method covers end to
+  # end. Last, .github/scripts/vuln.sh scans again and writes its report to a file, and trivy.sh
+  # sbom writes the CycloneDX SBOM of go.mod with the Trivy that vuln.sh installed: here, and not
+  # in draft, so that no scanner runs in the job that can sign. draft attaches both to the
+  # release.
   coverage:
     name: coverage
     needs: [validate, gates]

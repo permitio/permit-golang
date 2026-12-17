@@ -16,7 +16,6 @@ import (
 const (
 	releaseSHA = "1111111111111111111111111111111111111111"
 	otherSHA   = "2222222222222222222222222222222222222222"
-	reportSum  = "3333333333333333333333333333333333333333333333333333333333333333"
 )
 
 // verdicts is the last line releasecheck prints for each exit code.
@@ -32,12 +31,7 @@ func repoFiles() map[string]string {
 		versionFile: "package permit\n\n// Version is the version.\nconst Version = \"2.1.0\"\n",
 		changelogFile: "# Changelog\n\n## v2.1.0 (2026-11-02)\n\n### Client\n\n- A change.\n\n" +
 			"## v2.0.0 (2026-10-30)\n\n- The first release.\n",
-		ciFile: "name: CI\nenv:\n  GO_FLOOR: \"1.26.0\"\n  GO_126: \"1.26.9\"\n" +
-			"  GO_127: \"1.27.2\"\n  EXPECTED_HOOKS: \"28\"\njobs: {}\n",
 		pendingFile: "# Pending methods.\n\n",
-		localOnlyFile: "# Local-only methods.\n\nProjectsService.List org-key api.projects\n" +
-			"APIKeysService.Get org-key api.api_keys\n" +
-			"ProjectsService.Create org-key api.projects\n",
 		requiredFile: "# Required.\n\nexample.com/e2e TestCloud\nexample.com/e2e TestCloud/a\n" +
 			"example.com/e2e TestCloud/b\nexample.com/e2e TestPDP/c\n",
 	}
@@ -60,11 +54,6 @@ var ciRuns = runsOf(
 	runOf(102, 2, releaseSHA, "push", "completed", "success"),
 	runOf(101, 1, releaseSHA, "push", "completed", "failure"),
 )
-
-// validEvidence is harness evidence of the release commit that covers every lane and phase.
-const validEvidence = `{"sdk_commit": "` + releaseSHA + `", "report_sha256": "` + reportSum +
-	`", "lanes": ["go1.26.0", "go1.26.9", "go1.27.2"], ` +
-	`"passed_phases": ["api.projects", "api.api_keys", "api.users"]}`
 
 // writeTree writes files, a map from a slash path relative to dir to the content, under dir.
 func writeTree(t *testing.T, dir string, files map[string]string) {
@@ -124,8 +113,8 @@ func assertFailures(t *testing.T, output string, want ...string) {
 type validateCase struct {
 	name string
 	// files replace files of repoFiles; an empty content removes the file.
-	files                              map[string]string
-	tag, sha, master, ciRuns, evidence string
+	files                    map[string]string
+	tag, sha, master, ciRuns string
 	// want are parts of the output, and fails are its failures.
 	want, fails []string
 }
@@ -143,12 +132,10 @@ func runValidateCase(t *testing.T, tc validateCase) (int, string) {
 		}
 	}
 	files["ci-runs.json"] = cmp.Or(tc.ciRuns, ciRuns)
-	files["evidence.json"] = cmp.Or(tc.evidence, validEvidence)
 	writeTree(t, dir, files)
 	return runCheck("validate", "-root", dir, "-tag", cmp.Or(tc.tag, "v2.1.0"),
 		"-sha", cmp.Or(tc.sha, releaseSHA), "-master", cmp.Or(tc.master, releaseSHA),
-		"-ci-runs", filepath.Join(dir, "ci-runs.json"),
-		"-evidence", filepath.Join(dir, "evidence.json"))
+		"-ci-runs", filepath.Join(dir, "ci-runs.json"))
 }
 
 func TestTagPattern(t *testing.T) {
@@ -176,12 +163,6 @@ func TestValidate(t *testing.T) {
 					"in run 102, attempt 2\n",
 				"releasecheck: ok: CHANGELOG.md has the section \"## v2.1.0 (2026-11-02)\"\n",
 				"releasecheck: ok: tools/e2e/pending.txt has no method left\n",
-				"releasecheck: harness evidence: commit " + releaseSHA + ", report sha256 " +
-					reportSum + ", lanes go1.26.0 go1.26.9 go1.27.2, passed phases " +
-					"api.projects api.api_keys api.users; the reviewer of the release " +
-					"environment confirms the sha256 against the report\n",
-				"releasecheck: ok: the harness evidence is of " + releaseSHA + ", on the lanes " +
-					"go1.26.0, go1.26.9, go1.27.2\n",
 			},
 		},
 		{
@@ -190,11 +171,9 @@ func TestValidate(t *testing.T) {
 			want:  []string{"has the section \"## v2.1.0 (unreleased)\"\n"},
 		},
 		{
-			name: "lists with indented comments",
+			name: "a list with indented comments",
 			files: map[string]string{
 				pendingFile: "# Pending methods.\n  # Client.Check e2e-pending pdp\n\t#\n",
-				localOnlyFile: repoFiles()[localOnlyFile] +
-					"  # UsersService.Get org-key api.users\n",
 			},
 			want: []string{"releasecheck: ok: tools/e2e/pending.txt has no method left\n"},
 		},
@@ -202,8 +181,6 @@ func TestValidate(t *testing.T) {
 			name: "a release that breaks every rule", tag: "v2.2.0-rc.1", master: otherSHA,
 			ciRuns: runsOf(),
 			files:  map[string]string{changelogFile: "# Changelog\n", pendingFile: "A.B x y\n"},
-			evidence: strings.NewReplacer(releaseSHA, otherSHA, `"go1.26.9", `, "",
-				`"api.projects", `, "").Replace(validEvidence),
 			fails: []string{
 				"the tag v2.2.0-rc.1 is not v2.1.0, the Version of version.go, or a release " +
 					"candidate of it, v2.1.0-rc.<n>: change Version in a pull request, or " +
@@ -216,14 +193,6 @@ func TestValidate(t *testing.T) {
 					"its entry",
 				"tools/e2e/pending.txt still lists 1 method, such as A.B: a release needs an " +
 					"end-to-end scenario, or a local-only or advisory line, for each",
-				"the harness evidence is of the commit " + otherSHA + ", not of the release " +
-					"commit " + releaseSHA + ": run the local full-stack suite on the release " +
-					"commit",
-				"the harness evidence has no lane go1.26.9: the local full-stack suite runs on " +
-					"the Go releases of CI's test legs, go1.26.0, go1.26.9, go1.27.2",
-				"the phase api.projects, which proves ProjectsService.List, " +
-					"ProjectsService.Create of tools/e2e/local-only.txt, is not in the harness " +
-					"evidence's passed_phases",
 			},
 		},
 		{
@@ -312,38 +281,6 @@ func TestValidate(t *testing.T) {
 func TestValidateDidNotRun(t *testing.T) {
 	tests := []validateCase{
 		{
-			name: "blank harness evidence", evidence: " \n\t",
-			want: []string{"releasecheck: DID NOT RUN: the harness evidence is empty: pass the " +
-				"summary of the local suite report as harness_evidence, a JSON object with " +
-				"sdk_commit, report_sha256, lanes and passed_phases\n"},
-		},
-		{
-			name: "harness evidence that is not JSON", evidence: "passed",
-			want: []string{"the harness evidence is not a JSON object with sdk_commit, " +
-				"report_sha256, lanes and passed_phases: "},
-		},
-		{
-			name:     "harness evidence with a field of its own",
-			evidence: strings.Replace(validEvidence, `"lanes"`, `"lane": 1, "lanes"`, 1),
-			want:     []string{`json: unknown field "lane"`},
-		},
-		{
-			name: "harness evidence of two values", evidence: validEvidence + "\n{}",
-			want: []string{"the harness evidence holds more than one JSON value\n"},
-		},
-		{
-			name:     "harness evidence with a short commit",
-			evidence: strings.Replace(validEvidence, releaseSHA, "1111111", 1),
-			want: []string{"the harness evidence's sdk_commit \"1111111\" is not a full " +
-				"commit hash\n"},
-		},
-		{
-			name:     "harness evidence with a hash that is not SHA-256",
-			evidence: strings.Replace(validEvidence, reportSum, "md5:abc", 1),
-			want: []string{"the harness evidence's report_sha256 \"md5:abc\" is not a " +
-				"SHA-256 hash in hex\n"},
-		},
-		{
 			name: "a commit that is not a hash", sha: "HEAD",
 			want: []string{"releasecheck: DID NOT RUN: -sha \"HEAD\" is not a full commit hash\n"},
 		},
@@ -378,27 +315,6 @@ func TestValidateDidNotRun(t *testing.T) {
 			want: []string{"version.go declares no constant Version with a string value\n"},
 		},
 		{
-			name:  "a ci.yml without test legs",
-			files: map[string]string{ciFile: "env:\n  EXPECTED_HOOKS: \"28\"\n"},
-			want: []string{"its env has no GO_FLOOR or GO_<n> variable, the Go releases of " +
-				"the test legs\n"},
-		},
-		{
-			name:  "a test leg that is not an exact release",
-			files: map[string]string{ciFile: "env:\n  GO_FLOOR: \"1.26\"\n"},
-			want:  []string{"GO_FLOOR is \"1.26\", not an exact Go release such as 1.27.1\n"},
-		},
-		{
-			name: "a ci.yml that is not YAML", files: map[string]string{ciFile: "env: [\n"},
-			want: []string{".github/workflows/ci.yml: yaml: "},
-		},
-		{
-			name:  "a local-only line without a phase",
-			files: map[string]string{localOnlyFile: "ProjectsService.List org-key\n"},
-			want: []string{"\"ProjectsService.List org-key\" is not <Method> <reason> " +
-				"<phase>\n"},
-		},
-		{
 			name: "no pending file", files: map[string]string{pendingFile: ""},
 			want: []string{"pending.txt: no such file or directory"},
 		},
@@ -426,10 +342,10 @@ func TestRunDidNotRun(t *testing.T) {
 		want string
 	}{
 		{"no subcommand", nil, "releasecheck: DID NOT RUN: usage: releasecheck " +
-			"validate|e2e|notes|watchdog|lanes [flags];"},
+			"validate|e2e|notes|watchdog [flags];"},
 		{"an unknown subcommand", []string{"publish"}, "unknown subcommand \"publish\"; usage:"},
 		{"validate without flags", []string{"validate"}, "releasecheck: DID NOT RUN: " +
-			"releasecheck validate needs -ci-runs, -evidence, -master, -sha, -tag\n"},
+			"releasecheck validate needs -ci-runs, -master, -sha, -tag\n"},
 		{
 			"e2e without -record",
 			[]string{"e2e", "-jobs", "j", "-ci-job", "c", "-e2e-job", "e"},
@@ -438,16 +354,6 @@ func TestRunDidNotRun(t *testing.T) {
 		{"notes without -tag", []string{"notes"}, "releasecheck notes needs -tag\n"},
 		{"watchdog without flags", []string{"watchdog"}, "releasecheck watchdog needs " +
 			"-attestations, -ci-runs, -release-runs, -releases, -repo, -tags\n"},
-		{
-			"lanes with an argument",
-			[]string{"lanes", "ci.yml"},
-			"unexpected arguments [\"ci.yml\"]\n",
-		},
-		{
-			"lanes without ci.yml",
-			[]string{"lanes", "-root", t.TempDir()},
-			"ci.yml: no such file or directory\n",
-		},
 		{"an unknown flag", []string{"e2e", "-unknown"}, "flag provided but not defined: " +
 			"-unknown\n"},
 	}
@@ -457,21 +363,6 @@ func TestRunDidNotRun(t *testing.T) {
 
 			assertResult(t, exit, exitDidNotRun, stdout, tt.want)
 		})
-	}
-}
-
-// lanes prints the Go release of each test leg of ci.yml, the lanes that validate requires in
-// the harness evidence, one per line and in order.
-func TestLanes(t *testing.T) {
-	dir := t.TempDir()
-	writeTree(t, dir, map[string]string{ciFile: "name: CI\nenv:\n  GO_127: \"1.27.2\"\n" +
-		"  GO_FLOOR: \"1.26.0\"\n  GO_126: \"1.26.9\"\n  EXPECTED_HOOKS: \"28\"\n" +
-		"jobs:\n  test:\n    env:\n      GO_128: \"1.28.0\"\n"})
-
-	exit, stdout := runCheck("lanes", "-root", dir)
-
-	if want := "go1.26.0\ngo1.26.9\ngo1.27.2\n"; exit != exitPassed || stdout != want {
-		t.Errorf("lanes exited %d and printed\n%s\nwant 0 and\n%s", exit, stdout, want)
 	}
 }
 

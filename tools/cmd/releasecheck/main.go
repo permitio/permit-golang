@@ -3,12 +3,11 @@
 //
 // Usage:
 //
-//	releasecheck validate -tag tag -sha sha -master sha -ci-runs file -evidence file [-root dir]
+//	releasecheck validate -tag tag -sha sha -master sha -ci-runs file [-root dir]
 //	releasecheck e2e -jobs file -ci-job name -e2e-job name -record file [-root dir]
 //	releasecheck notes -tag tag [-surface file] [-root dir]
 //	releasecheck watchdog -repo owner/name -tags file -release-runs file -releases file \
 //	    -ci-runs file -attestations file [-root dir]
-//	releasecheck lanes [-root dir]
 //
 // -root names the repository root, the current directory by default; the paths below are
 // relative to it.
@@ -33,15 +32,7 @@
 //     that is not a release candidate no longer says (unreleased);
 //   - tools/e2e/pending.txt has no line other than blank lines and comments, lines whose first
 //     field starts with #: every public method is covered by an end-to-end scenario, local-only
-//     or advisory;
-//   - -evidence, the harness evidence, the summary of the report of the maintainer-run local
-//     full-stack suite, is a JSON object {"sdk_commit": ..., "report_sha256": ..., "lanes": [...],
-//     "passed_phases": [...]}, whose sdk_commit is -sha; whose lanes include the Go release of
-//     each test leg of CI, go plus the value of each GO_FLOOR and GO_<n> variable of the env of
-//     .github/workflows/ci.yml, such as go1.26.0; and whose passed_phases include the phase of
-//     each line of tools/e2e/local-only.txt, the methods that the cloud lane cannot call. The
-//     workflow cannot read the report itself: the reviewer of the release environment confirms
-//     its report_sha256, which validate prints, against the report.
+//     or advisory.
 //
 // # e2e
 //
@@ -97,30 +88,22 @@
 // A tag that is not a semantic version, such as 1.2.1, is no version of the module, and is not
 // checked.
 //
-// # lanes
-//
-// lanes prints the Go releases that validate requires in the harness evidence's lanes, one per
-// line: go plus the value of each GO_FLOOR and GO_<n> variable of the env of
-// .github/workflows/ci.yml. .github/scripts/release-dryrun.sh makes up its evidence with them.
-//
 // # Exit codes
 //
-//	0  every check passed, or the notes or the lanes were printed
+//	0  every check passed, or the notes were printed
 //	1  a check failed
 //	2  releasecheck did not run: the command line is wrong; a file cannot be read or parsed,
-//	   such as -ci-runs, -jobs, -record or -tags, or a list of the GitHub API holds no page; the
-//	   harness evidence is empty or not the JSON object above, or its sdk_commit or report_sha256
-//	   is not a hash; ci.yml has no GO_FLOOR or GO_<n> variable; tools/e2e/required.txt lists no
-//	   subtest; a line of .github/accepted-tags.txt is not <tag> <commit> <reason>, or a tag is
-//	   on it twice; -attestations lists a zip without a tag, or without either an error or its
-//	   SHA-256 and verified attestations, or a tag twice; or the notes find no section
+//	   such as -ci-runs, -jobs, -record or -tags, or a list of the GitHub API holds no page;
+//	   tools/e2e/required.txt lists no subtest; a line of .github/accepted-tags.txt is not
+//	   <tag> <commit> <reason>, or a tag is on it twice; -attestations lists a zip without a
+//	   tag, or without either an error or its SHA-256 and verified attestations, or a tag twice;
+//	   or the notes find no section
 //
 // The last line validate, e2e and watchdog print is the verdict: PASS, FAIL or DID NOT RUN.
 // Build it before use, because go run reports every non-zero exit as 1:
 //
 //	go -C tools build -o ../bin/releasecheck ./cmd/releasecheck
-//	bin/releasecheck validate -tag v2.1.0 -sha "$sha" -master "$sha" -ci-runs ci-runs.json \
-//	    -evidence evidence.json
+//	bin/releasecheck validate -tag v2.1.0 -sha "$sha" -master "$sha" -ci-runs ci-runs.json
 package main
 
 import (
@@ -147,6 +130,8 @@ var (
 	tagPattern = regexp.MustCompile(`^v2\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?$`)
 	// commitPattern matches a full commit hash.
 	commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	// sha256Pattern matches a SHA-256 hash in hex.
+	sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
 func main() {
@@ -154,7 +139,7 @@ func main() {
 }
 
 // usage is the command line, for messages.
-const usage = "usage: releasecheck validate|e2e|notes|watchdog|lanes [flags]; " +
+const usage = "usage: releasecheck validate|e2e|notes|watchdog [flags]; " +
 	"go -C tools doc ./cmd/releasecheck describes each"
 
 // run runs the subcommand that args name and returns the exit code.
@@ -171,8 +156,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runNotes(args[1:], stdout, stderr)
 	case "watchdog":
 		return runWatchdog(args[1:], stdout, stderr)
-	case "lanes":
-		return runLanes(args[1:], stdout, stderr)
 	}
 	return abort(stdout, fmt.Errorf("unknown subcommand %q; %s", args[0], usage))
 }

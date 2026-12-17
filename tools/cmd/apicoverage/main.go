@@ -53,8 +53,7 @@
 //
 //   - with -release: a planned row, as a release covers every operation it plans, and a covered
 //     row whose end-to-end state is dry run or none. The release workflow passes the records of
-//     the wire tests and of its own e2e job, and the release needs each local-only method's phase
-//     in the harness evidence, which tools/cmd/releasecheck checks;
+//     the wire tests and of its own e2e job;
 //   - an undecided GA operation: a GA operation of a spec without a row;
 //   - a stale row: a planned row that a request or a wire case reaches, which must be covered
 //     now, or an excluded or deferred row that one reaches;

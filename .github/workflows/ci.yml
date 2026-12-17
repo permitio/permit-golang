@@ -626,12 +626,12 @@ jobs:
 
   # On a pull request only: the checks of a release that need no release, on the pull request's
   # head, through .github/scripts/release-dryrun.sh: releasecheck validate, as release.yml runs
-  # it, with a release candidate of the committed version, and with a run of CI and harness
-  # evidence that it makes up to pass, so that the tree decides; apisurface -mode migration;
-  # zipcheck, which builds the module zip for the version v<Version>-dryrun; and
-  # release-verify.sh, which downloads that version from a module proxy in a directory,
-  # GOPROXY=file://, with GOSUMDB=off. It never tags, creates a release or reads a secret. The
-  # tools are built first, and the dry run then runs offline.
+  # it, with a release candidate of the committed version, and with a run of CI that it makes up
+  # to pass, so that the tree decides; apisurface -mode migration; zipcheck, which builds the
+  # module zip for the version v<Version>-dryrun; and release-verify.sh, which downloads that
+  # version from a module proxy in a directory, GOPROXY=file://, with GOSUMDB=off. It never tags,
+  # creates a release or reads a secret. The tools are built first, and the dry run then runs
+  # offline.
   release-dryrun:
     name: release dry run
     needs: [prek, slack-lint, secrets]

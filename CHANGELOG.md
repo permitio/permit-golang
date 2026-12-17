@@ -1,6 +1,37 @@
 # Changelog
 
-## v1.3.0 (unreleased)
+## v1.4.0 (unreleased)
+
+v1.4.0 is the last v1 release, and v1 gets no fixes after it, security fixes included. Use v2, the
+module `github.com/permitio/permit-golang/v2`. The
+[migration guide](https://github.com/permitio/permit-golang/blob/master/MIGRATION.md)
+says what takes the place of each part of v1, and the
+[migration skill](https://github.com/permitio/permit-golang/tree/master/skills/permit-golang-v2-migration)
+helps a coding agent move your code.
+
+The SDK behaves as v1.3.0 does: this release changes documentation only.
+
+### Deprecations
+
+- `go.mod` marks the module as deprecated: `go get` prints a notice that names v2, and
+  `go list -m -u` shows `(deprecated)`.
+- Each package under `pkg/` is marked as deprecated, and so is each exported function, type,
+  method, variable and constant of `pkg/permit`, `pkg/api`, `pkg/config`, `pkg/enforcement` and
+  `pkg/errors`. The marker names what to use in v2, or says why v2 has nothing in its place, and
+  links to the entry of the migration guide. In `pkg/models` and `pkg/openapi`, which are
+  generated, only the package is marked, and the variable `openapi.ContextOAuth2`, which the
+  client does not read.
+- Editors and linters now report the uses of v1, such as staticcheck with its check SA1019. If
+  your build fails on these reports, exclude them until you move to v2. Nothing is logged at run
+  time.
+
+### CI
+
+- The workflow that ran the integration tests against Permit is removed. The tests stay in
+  `pkg/tests`, behind the `integration` build tag.
+- A unit test fails when a package or an exported identifier has no deprecation marker.
+
+## v1.3.0 (2026-10-13)
 
 ### API keys and proxy config secrets in logs from v1.2.8 and earlier
 

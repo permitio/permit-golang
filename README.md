@@ -2,6 +2,13 @@
 
 # Go SDK for Permit.io
 
+> **v1 is deprecated: use v2, the module `github.com/permitio/permit-golang/v2`.** v1.4.0 is the
+> last v1 release, and v1 gets no fixes after it, security fixes included. The
+> [migration guide](https://github.com/permitio/permit-golang/blob/master/MIGRATION.md)
+> says what takes the place of each part of v1, and the
+> [migration skill](https://github.com/permitio/permit-golang/tree/master/skills/permit-golang-v2-migration)
+> helps a coding agent move your code.
+
 Instructions for installing Go SDK for interacting with Permit.io.
 
 ## Overview
@@ -145,3 +152,16 @@ func main() {
 	fmt.Println(user.Key)
 }
 ```
+
+## Deprecations
+v1.4.0 deprecates the whole of v1. v2 is a module of its own, so your code keeps building with v1
+until you move it, and an application can use both at once.
+
+- `pkg/permit`, `pkg/api`, `pkg/config`, `pkg/enforcement` and `pkg/errors` are removed in v2. The
+  documentation of each exported identifier names what to use in v2, or says why v2 has nothing in
+  its place, and links to its entry in the
+  [migration guide](https://github.com/permitio/permit-golang/blob/master/MIGRATION.md).
+- `pkg/models` is removed in v2, which has a package `models` of its own. The
+  [appendix of the migration guide](https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#appendix-v1-models-types)
+  maps each type.
+- `pkg/openapi`, the generated client, is removed in v2 and has no counterpart.

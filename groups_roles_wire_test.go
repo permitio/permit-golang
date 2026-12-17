@@ -40,9 +40,9 @@ func listedGroupRoles() []models.GroupRoleReadSchema {
 // listedGroupChildren are the groups of the reply fixture list_group_children.200.json: one with
 // its resource, and one without.
 func listedGroupChildren() []models.GroupReadSchema {
-	backend := groupOf("backend", 83)
-	backend.GroupResourceTypeKey = "group"
-	return []models.GroupReadSchema{backend, groupOf("frontend", 84)}
+	staff := groupOf("staff", 83)
+	staff.GroupResourceTypeKey = "group"
+	return []models.GroupReadSchema{staff, groupOf("on-call", 84)}
 }
 
 // groupRoleCases returns the wire cases of the roles of a group and of the groups assigned to a

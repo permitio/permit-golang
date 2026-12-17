@@ -142,9 +142,9 @@ func runWatchdog(args []string, stdout, stderr io.Writer) int {
 	return r.finish()
 }
 
-// watchdog checks that each version tag was published by the rules: a v2 tag by release.yml,
-// which attested the module zip of its release; a v1 tag with a published GitHub release, once CI
-// succeeded for a push of its commit to its branch; and any other tag at the commit that
+// watchdog checks that each version tag was published by the rules: a v2 tag with a published
+// GitHub release whose module zip release.yml attested; a v1 tag with a published GitHub release,
+// once CI succeeded for a push of its commit to its branch; and any other tag at the commit that
 // acceptedTagsFile accepts it at. A tag that is not a semantic version is no version of the
 // module, and is not checked.
 func watchdog(r *report, in watchdogInputs) {
@@ -187,9 +187,8 @@ func watchdog(r *report, in watchdogInputs) {
 // release.yml attested from master for the tag's commit. GitHub deletes workflow runs after the
 // retention period and keeps attestations, so the runs of release.yml named release <tag>, from
 // master, for the commit, only say why a tag has no such attestation: one in progress leaves the
-// tag pending, as for a tag created by hand that the run is publishing, before its draft job
-// attests the zip; one that completed is reported with its conclusion; and without one, the tag
-// was created outside release.yml.
+// tag pending, as for a tag created by hand whose release the run is drafting; one that completed
+// is reported with its conclusion; and without one, the tag was created without release.yml.
 func checkV2Tag(r *report, t tag, in watchdogInputs) {
 	missing := missingAttestation(t, in)
 	if missing == "" {
@@ -224,24 +223,25 @@ func checkV2Tag(r *report, t tag, in watchdogInputs) {
 			"the next run of the watchdog checks it", t.Name, t.Commit.SHA, missing,
 			strings.Join(pending, " and "))
 	case len(succeeded) > 0:
-		r.failf("%s at %s: %s, although its release %s of release.yml succeeded: the release or "+
-			"its attestation changed after the run; %s", t.Name, t.Commit.SHA, missing,
-			strings.Join(succeeded, " and "), whatToDo)
+		r.failf("%s at %s: %s, although its release %s of release.yml succeeded: its draft is "+
+			"not published, or the release or its attestation changed after the run; %s", t.Name,
+			t.Commit.SHA, missing, strings.Join(succeeded, " and "), whatToDo)
 	case len(failed) > 0:
 		advice := "re-run its failed jobs"
 		if len(failed) > 1 {
-			advice = "re-run the failed jobs of the one that published the tag"
+			advice = "re-run the failed jobs of one of them"
 		}
-		r.failf("%s at %s: %s; the release %s: %s, or see Releases in CONTRIBUTING.md", t.Name,
-			t.Commit.SHA, missing, strings.Join(failed, "; "), advice)
+		r.failf("%s at %s: %s; the release %s: %s and publish the draft, or see Releases in "+
+			"CONTRIBUTING.md", t.Name, t.Commit.SHA, missing, strings.Join(failed, "; "), advice)
 	default:
 		found := ""
 		if len(others) > 0 {
 			found = ", only " + strings.Join(others, "; ")
 		}
 		r.failf("%s at %s: %s, and release.yml has no run named %q from master for that "+
-			"commit%s: release.yml is the one way to publish a v2 version, so the tag was "+
-			"created outside it; %s", t.Name, t.Commit.SHA, missing, title, found, whatToDo)
+			"commit%s: a v2 version is published from the draft that release.yml makes, so the "+
+			"tag was created without it; %s", t.Name, t.Commit.SHA, missing, title, found,
+			whatToDo)
 	}
 }
 

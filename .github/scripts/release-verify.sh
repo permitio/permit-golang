@@ -3,10 +3,10 @@
 # It downloads the version with go mod download from the module proxy that GOPROXY names, which
 # checks it against the checksum database that GOSUMDB names; checks that the h1: hash of the zip
 # the proxy serves is <h1>, the hash of the zip that the release workflow built from the tagged
-# commit before it published the version; and checks that zip with zipcheck -zip. The release
-# workflow (.github/workflows/release.yml) runs it once the version is published, with
-# GOPROXY=https://proxy.golang.org and GOSUMDB=sum.golang.org. With GOSUMDB=off, as against a
-# local GOPROXY=file:// proxy, no checksum database is asked, which the script says.
+# commit and attested; and checks that zip with zipcheck -zip. .github/workflows/release-verify.yml
+# runs it once the version is published, with GOPROXY=https://proxy.golang.org and
+# GOSUMDB=sum.golang.org. With GOSUMDB=off, as against a local GOPROXY=file:// proxy, no checksum
+# database is asked, which the script says.
 #
 # It reads:
 #

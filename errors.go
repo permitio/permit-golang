@@ -130,7 +130,7 @@ type Error struct {
 
 	// Hint says what to check, for a failure whose likely cause the SDK knows, or is empty: for a
 	// 401 or 403 of a PDP other than the cloud PDP, that the PDP may run with another API key;
-	// for a 501 of the cloud PDP, that it does not decide on ABAC or ReBAC policies; and for a
+	// for a 501 of the cloud PDP, that it does not decide on ABAC policies; and for a
 	// bulk check that the PDP answers with no decisions, that a PDP container older than 0.9.0
 	// does so until its policy has loaded. It is text of the SDK, never of the reply.
 	Hint string
@@ -240,7 +240,7 @@ const (
 		"client's API key in PDP_API_KEY"
 
 	// hintCloudPDPPolicy is the hint of a 501 of the cloud PDP.
-	hintCloudPDPPolicy = "the cloud PDP does not decide on ABAC or ReBAC policies: run the PDP " +
+	hintCloudPDPPolicy = "the cloud PDP does not decide on ABAC policies: run the PDP " +
 		"container and give its URL to WithPDPURL"
 
 	// hintNoDecisions is the hint of a bulk check that the PDP answers with no decisions.

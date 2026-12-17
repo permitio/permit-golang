@@ -92,7 +92,7 @@ type GroupAddRole struct {
 	Tenant string `json:"tenant"`
 }
 
-// GroupAssignment names a group to assign to another group or to remove from it.
+// GroupAssignment names the group whose roles the members of another group get, or no longer get.
 // GroupInstanceKey is required, and the request always holds it.
 type GroupAssignment struct {
 	// GroupInstanceKey names the group by the plain key of its instance, such as engineering, or,

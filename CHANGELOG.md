@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.0.1 (unreleased)
+
+- The documentation of `GroupsService.AssignGroup` says which way the roles go: the members of the
+  group in `groupInstanceKey` get the roles of the group in the `models.GroupAssignment`, and not
+  the other way round. The example of `GroupsService.AssignRole` shows it.
+- The hint of a 501 of the cloud PDP, `Error.Hint`, no longer says that the cloud PDP does not
+  decide on ReBAC policies: it does, and only ABAC policies need the PDP container.
+
 ## v2.0.0 (2026-12-17)
 
 v2 is the module `github.com/permitio/permit-golang/v2`, with a new client: the packages, the

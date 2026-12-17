@@ -15,9 +15,9 @@
 #   zipcheck   bin/zipcheck -version v<Version>-dryrun -out <zip>: builds the module zip of HEAD
 #              for a version that is never published, checks it, and prints its h1: hash.
 #   verify     .github/scripts/release-verify.sh <module>@v<Version>-dryrun <h1>, as the verify
-#              job of release.yml runs it, against a module proxy in a directory that serves the
-#              zip, GOPROXY=file://<dir>, with GOSUMDB=off and one attempt; it runs only when
-#              zipcheck passed and printed the hash.
+#              job of release-verify.yml runs it, against a module proxy in a directory that
+#              serves the zip, GOPROXY=file://<dir>, with GOSUMDB=off and one attempt; it runs
+#              only when zipcheck passed and printed the hash.
 #
 # Each check runs whatever the others did, and the script prints each check's result. It needs
 # git, jq and unzip, and the release-verify.sh beside it.

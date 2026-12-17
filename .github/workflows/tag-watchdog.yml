@@ -1,6 +1,6 @@
 # Reports a version tag that the release rules did not publish, such as one pushed by hand by an
-# admin who bypasses or disables a tag ruleset. release.yml is the one way to publish a v2
-# version, and a v1 version is published with a GitHub release once CI succeeded on its commit;
+# admin who bypasses or disables a tag ruleset. A v2 version is published from the draft that
+# release.yml makes, and a v1 version with a GitHub release once CI succeeded on its commit;
 # tools/cmd/releasecheck watchdog checks every tag of the repository against these rules and
 # .github/accepted-tags.txt, as Releases in CONTRIBUTING.md says. A v2 tag passes on the build
 # provenance attestation that release.yml's draft job made of the module zip of its release,

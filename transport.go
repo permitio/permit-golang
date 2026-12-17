@@ -331,8 +331,8 @@ func (c *Client) attemptError(op rest.Op, r transport.Request, reply transport.R
 
 // pdpHint returns the hint of a reply of the PDP with status, an error status, from the cloud PDP
 // when cloud is set: for a 401 or a 403 of a PDP other than the cloud PDP, that the PDP may run
-// with another API key; for a 501 of the cloud PDP, that it does not decide on ABAC or ReBAC
-// policies; and "" for any other reply.
+// with another API key; for a 501 of the cloud PDP, that it does not decide on ABAC policies; and
+// "" for any other reply.
 func pdpHint(status int, cloud bool) string {
 	// The checks are if statements, not the cases of a switch, so that coverage, and with it
 	// the mutation tests, reach each condition.

@@ -26,7 +26,7 @@ const (
 // group - It will create relation between the group and the resource, relationship between the
 // resource instances and derivation from the member role to this role." So the role applies to
 // the members of the group through a derivation of the environment's ReBAC model, from the
-// group's member role; what a decision of the PDP then allows a member is not confirmed yet.
+// group's member role.
 //
 // AssignRole is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [GroupsService] says. What the API answers to the assignment of a role that the
@@ -164,17 +164,18 @@ func (s *GroupsService) AllRoles(ctx context.Context, groupInstanceKey string,
 		listOptions(opts))
 }
 
-// AssignGroup assigns the group that assignment names to the group of the instance key
-// groupInstanceKey, with
+// AssignGroup makes the members of the group of the instance key groupInstanceKey members of the
+// group that assignment names, with
 // PUT /v2/schema/{proj_id}/{env_id}/groups/{group_instance_key}/assign_group, and returns the
-// group of groupInstanceKey as the API returns it. The request holds the GroupInstanceKey of
+// group of groupInstanceKey as the API returns it. So the members of groupInstanceKey get the
+// roles of the group of assignment, and the members of the group of assignment get nothing from
+// groupInstanceKey: to give the members of backend the roles of engineering, call it with backend
+// as groupInstanceKey and engineering in assignment. The request holds the GroupInstanceKey of
 // assignment, as it is given, as [models.GroupAssignment] says: the plain key of the group's
-// instance, such as engineering, not group:engineering, which the API answers with 404. The
-// API's documentation says of the route: "Assign a group to a group - This group will inherit
-// the group's roles.", as it says "This user will inherit the group's roles." of the route of
-// [GroupsService.AssignUser]. The group of assignment becomes a child of the group of
-// groupInstanceKey: [GroupsService.ListChildren] of groupInstanceKey lists it, and
-// [GroupsService.ListParents] of it lists groupInstanceKey.
+// instance, such as engineering, not group:engineering, which the API answers with 404. The API
+// calls the group of assignment a child of the group of groupInstanceKey, although the roles go
+// from the child to the parent's members: [GroupsService.ListChildren] of groupInstanceKey lists
+// it, and [GroupsService.ListParents] of it lists groupInstanceKey.
 //
 // AssignGroup is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [GroupsService] says. What the API answers to the assignment of a group that
@@ -209,12 +210,10 @@ func (s *GroupsService) AssignGroup(ctx context.Context, groupInstanceKey string
 	return do[models.GroupRead](ctx, s.client, r)
 }
 
-// RemoveGroup removes the group that assignment names from the group of the instance key
-// groupInstanceKey, with
-// DELETE /v2/schema/{proj_id}/{env_id}/groups/{group_instance_key}/assign_group, whose body holds
-// the GroupInstanceKey of assignment, as [GroupsService.AssignGroup] sends it. The API's
-// documentation says of the route: "Remove a group from a group- This group will be removed from
-// the member role of the group, and will no longer inherit the group's roles." The body names the
+// RemoveGroup undoes [GroupsService.AssignGroup] with the same arguments: the members of the
+// group of the instance key groupInstanceKey no longer get the roles of the group that assignment
+// names. It sends DELETE /v2/schema/{proj_id}/{env_id}/groups/{group_instance_key}/assign_group,
+// whose body holds the GroupInstanceKey of assignment, as AssignGroup sends it. The body names the
 // group that the call removes, so a 404 can mean a mistyped key: RemoveGroup returns it as an
 // [Error] that matches [ErrNotFound], never nil.
 //
@@ -251,7 +250,8 @@ func (s *GroupsService) RemoveGroup(ctx context.Context, groupInstanceKey string
 // ListChildren returns one page of the child groups of the group of the instance key
 // groupInstanceKey, in the order of the API's reply, with
 // GET /v2/schema/{proj_id}/{env_id}/groups/{group_instance_key}/children, which the API's
-// documentation describes as "List group children of a specific group.". A nil opts, like the
+// documentation describes as "List group children of a specific group.": the groups whose roles
+// its members get, as [GroupsService.AssignGroup] says. A nil opts, like the
 // zero ListOptions, asks for the first page, with the API's default of 30 groups on it; the API
 // gives at most 100 on a page. The reply is the paginated object, and the page holds its counts:
 // the TotalCount of the children and the PageCount, each nil when the reply leaves it out.
@@ -317,7 +317,8 @@ func (s *GroupsService) AllChildren(ctx context.Context, groupInstanceKey string
 // ListParents returns one page of the parent groups of the group of the instance key
 // groupInstanceKey, in the order of the API's reply, with
 // GET /v2/schema/{proj_id}/{env_id}/groups/{group_instance_key}/parents, which the API's
-// documentation describes as "List group parents of a specific group.". A nil opts, like the
+// documentation describes as "List group parents of a specific group.": the groups whose members
+// get its roles, as [GroupsService.AssignGroup] says. A nil opts, like the
 // zero ListOptions, asks for the first page, with the API's default of 30 groups on it; the API
 // gives at most 100 on a page. The reply is the paginated object, and the page holds its counts:
 // the TotalCount of the parents and the PageCount, each nil when the reply leaves it out.

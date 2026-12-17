@@ -164,11 +164,11 @@ func runWatchdogCase(t *testing.T, changes map[string]string) (int, string) {
 		"-attestations", filepath.Join(dir, "attestations.json"))
 }
 
-// The ends of the failures of a v2 tag that release.yml did not create, and of any failure that a
+// The ends of the failures of a v2 tag without a run of release.yml, and of any failure that a
 // maintainer handles.
 const (
-	createdOutside = "release.yml is the one way to publish a v2 version, so the tag was " +
-		"created outside it; " + seeReleases
+	createdOutside = "a v2 version is published from the draft that release.yml makes, so the " +
+		"tag was created without it; " + seeReleases
 	seeReleases = "see Releases in CONTRIBUTING.md for what to do"
 )
 
@@ -252,7 +252,7 @@ func TestWatchdog(t *testing.T) {
 				"the commit it names\nreleasecheck: PASS\n",
 		},
 		{
-			name: "only release runs that cannot have published the tag",
+			name: "only release runs that cannot have drafted the release",
 			files: withRuns(
 				v2Run.with(func(r *fixtureRun) { r.id, r.commit = 12, otherSHA }),
 				v2Run.with(func(r *fixtureRun) { r.id, r.branch = 13, "fix" }),
@@ -277,8 +277,8 @@ func TestWatchdog(t *testing.T) {
 			files: withRuns(releaseRun(12, "release v2.0.0", v2Commit, "completed", "failure")),
 			fails: []string{
 				"v2.0.0 at " + v2Commit + ": " + unattested + "; the release run 12 for that " +
-					"commit concluded failure: re-run its failed jobs, or see Releases in " +
-					"CONTRIBUTING.md",
+					"commit concluded failure: re-run its failed jobs and publish the draft, or " +
+					"see Releases in CONTRIBUTING.md",
 			},
 		},
 		{
@@ -288,8 +288,8 @@ func TestWatchdog(t *testing.T) {
 			fails: []string{
 				"v2.0.0 at " + v2Commit + ": " + unattested + "; the release run 14 for that " +
 					"commit concluded cancelled; run 12 for that commit concluded failure: " +
-					"re-run the failed jobs of the one that published the tag, or see Releases " +
-					"in CONTRIBUTING.md",
+					"re-run the failed jobs of one of them and publish the draft, or see " +
+					"Releases in CONTRIBUTING.md",
 			},
 		},
 		{
@@ -298,8 +298,8 @@ func TestWatchdog(t *testing.T) {
 				releaseRun(12, "release v2.0.0", v2Commit, "completed", "success")),
 			fails: []string{
 				"v2.0.0 at " + v2Commit + ": " + unattested + ", although its release run 12 " +
-					"of release.yml succeeded: the release or its attestation changed after " +
-					"the run; " + seeReleases,
+					"of release.yml succeeded: its draft is not published, or the release or " +
+					"its attestation changed after the run; " + seeReleases,
 			},
 		},
 		{

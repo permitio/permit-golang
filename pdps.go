@@ -41,11 +41,10 @@ type PDPsService struct {
 // page are nil. The ID of a configuration is the pdpID that [PDPsService.RefreshPDP] takes.
 // [PDPsService.All] reads every page.
 //
-// The reply can hold the credentials of each PDP, its API key and its token for the OPAL
-// server, which [models.PDPConfig] has no field for, so the page never holds them. Those that it
-// holds join the client's set of credentials, so that an error or a log line of the client that
-// echoes them later holds a marker in their place. [EnvironmentsService.Stats] returns those of
-// its own reply, each in a [models.Secret].
+// The reply can hold the API key of each PDP, a credential, which [models.PDPConfig] has no field
+// for, so the page never holds it. A key that it holds joins the client's set of credentials, so
+// that an error or a log line of the client that echoes it later holds a marker in its place.
+// [EnvironmentsService.Stats] returns the keys of its own reply, each in a [models.Secret].
 //
 // List is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [PDPsService] says. The call changes nothing, so it sends its request again
@@ -84,8 +83,8 @@ func (s *PDPsService) List(ctx context.Context, opts *ListOptions,
 // reads opts when it is called: a later change to opts does not change the iterator. Each loop
 // over the iterator reads the configurations again, from the first page that opts asks for.
 //
-// As List does, All never holds the credentials of a PDP, which the reply of each page can hold,
-// and adds them to the client's set of credentials.
+// As List does, All never holds the API key of a PDP, which the reply of each page can hold, and
+// adds it to the client's set of credentials.
 //
 // All is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as List is; each loop gets the scope as List does before its first page. Each

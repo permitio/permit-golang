@@ -17,7 +17,7 @@ type RoleRead struct {
 	Description string `json:"description,omitzero"`
 
 	// Permissions are the permissions that the role grants, each <resource>:<action>, such as
-	// document:read, or nil when the reply holds none.
+	// document:read, or <resource>:<action group>, or nil when the reply holds none.
 	Permissions []string `json:"permissions,omitzero"`
 
 	// Attributes are the role's attributes, its metadata, with values of any JSON type, or nil
@@ -152,9 +152,10 @@ type RemoveRolePermissions struct {
 }
 
 // RoleCreateBulk is a role that a bulk replace of the roles of an environment creates, or
-// replaces when the environment has a role with its key. Key and Name are required, and the
-// request always holds them; each other field that is its zero value (nil for a slice, a map or a
-// pointer, empty for a string) is left out of the request.
+// replaces when the environment, or the resource that Resource names, has a role with its key. Key
+// and Name are required, and the request always holds them; each other field that is its zero
+// value (nil for a slice, a map or a pointer, empty for a string) is left out of the request. What
+// a role that exists keeps of a field that is left out differs by field, as each says.
 type RoleCreateBulk struct {
 	// Key is the role's key, a URL-friendly name of letters, digits, - and _, such as editor.
 	Key string `json:"key"`
@@ -162,27 +163,33 @@ type RoleCreateBulk struct {
 	// Name is the role's name.
 	Name string `json:"name"`
 
-	// Description is the role's description. Empty leaves it out.
+	// Description is the role's description. Empty leaves it out, which clears the description
+	// of a role that exists.
 	Description string `json:"description,omitzero"`
 
-	// Permissions are the permissions that the role grants, each <resource>:<action>, such as
-	// document:read. Nil leaves them out, and an empty slice that is not nil sends [].
+	// Permissions are the actions that the role grants: for a tenant role, each
+	// <resource>:<action>, such as document:read; for a role of a Resource, each the bare key of
+	// an action of it, such as read. The API takes no action group here, and a role that exists
+	// keeps the action groups that it has. Nil leaves them out, and an empty slice that is not nil
+	// sends []; each removes every action from the permissions of a role that exists.
 	Permissions []string `json:"permissions,omitzero"`
 
 	// Attributes are the role's attributes, its metadata, with values of any JSON type. Nil
-	// leaves them out, and an empty map that is not nil sends {}.
+	// leaves them out, which clears the attributes of a role that exists, and an empty map that is
+	// not nil sends {}.
 	Attributes Attributes `json:"attributes,omitzero"`
 
 	// Extends are the keys of the roles whose permissions the role inherits. Nil leaves them
-	// out, and an empty slice that is not nil sends [].
+	// out, and a role that exists keeps the roles that it extends; an empty slice that is not nil
+	// sends [], so that the role extends no role.
 	Extends []string `json:"extends,omitzero"`
 
 	// GrantedTo is how users get the role through the roles that they have on related
-	// resources. Nil leaves it out.
+	// resources. Nil leaves it out, and a role that exists keeps its own.
 	GrantedTo *DerivedRoleBlockEdit `json:"granted_to,omitzero"`
 
-	// Resource is sent in the field resource, a string that the API's documentation lists
-	// without describing it. Empty leaves it out.
+	// Resource is the key of the resource that the role belongs to. Empty, for a tenant role,
+	// leaves it out.
 	Resource string `json:"resource,omitzero"`
 }
 
@@ -195,7 +202,9 @@ type RoleCreateBulkOperation struct {
 }
 
 // RoleCreateBulkOperationResult is the reply of a bulk replace of the roles of an environment:
-// the roles that it created and those that it replaced, as the API lists them.
+// the roles that it created and those that it replaced. It names a tenant role by its key, such as
+// editor, and a role of a resource as <resource>#<role>, such as document#editor. The order of
+// each list is not that of the request.
 type RoleCreateBulkOperationResult struct {
 	// Created are the roles that the call created, as the reply names them, in its order.
 	Created []string `json:"created"`

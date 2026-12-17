@@ -302,7 +302,6 @@ func TestCheck(t *testing.T) {
 			"job in PULL_REQUEST_JOBS or E2E_JOBS, or one that needs CI, has one"
 		callCI = "    uses: ./.github/workflows/ci.yml\n    with:\n" +
 			"      mode: release\n" + passKey
-		target = "runs on pull_request_target, which runs with the base repository's"
 	)
 	checkRepositories(t, []checkCase{
 		{
@@ -613,19 +612,6 @@ func TestCheck(t *testing.T) {
 				{"    branches-ignore:", "pull_request has a branches-ignore filter"},
 				{"    paths:", "pull_request has a paths filter"},
 				{"    paths-ignore:", "pull_request has a paths-ignore filter"},
-			},
-		},
-		{
-			name: "pull_request_target as a key, in a list and alone",
-			changes: []change{
-				inCI("  pull_request:\n", "  pull_request_target:\n"),
-				{file: otherYML, to: "on: [push, pull_request_target]\njobs:\n  x:\n" + callCI},
-				{file: releaseYML, to: "on: pull_request_target\njobs:\n  x:\n" + callCI},
-			},
-			findings: []wantFinding{
-				{"  pull_request_target:", target},
-				{"on: [push", target},
-				{"on: pull", target},
 			},
 		},
 		{

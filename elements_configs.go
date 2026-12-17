@@ -235,10 +235,11 @@ func (s *ElementsConfigsService) Create(ctx context.Context, config models.Eleme
 // stores it. The request always holds the roles of each permission level of update, {} for nil
 // RolesToLevels, as the spec requires them; of the other fields, Update sends only the fields you
 // set, as [models.ElementsConfigUpdate] says. The API gives each role that RolesToLevels lists the
-// level that it lists it under, and keeps the level of each role that it does not list. A webhook
-// replaces the URL and the bearer token of the config's webhook together, and Update sends the
-// credential of its bearer token, as Create does. The route is in early access, as
-// [ElementsConfigsService] says.
+// level that it lists it under, and keeps the level of each role that it does not list. The
+// RolesToLevels of the config that Update returns may lack a role that had no level before, so
+// read the roles with [ElementsConfigsService.Get]. A webhook replaces the URL and the bearer
+// token of the config's webhook together, and Update sends the credential of its bearer token, as
+// Create does. The route is in early access, as [ElementsConfigsService] says.
 //
 // Update is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [ElementsConfigsService] says. Sending the same update twice leaves the config

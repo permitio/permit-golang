@@ -228,8 +228,9 @@ func (s *ElementsService) GetAccessRequest(ctx context.Context, session Elements
 //     the lookup of the scope comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrUnauthorized] when the token is not that of a login,
-//     [ErrForbidden] when the tenant of the details is not that of the login, or [ErrNotFound]
-//     for a config or a role that the environment does not have;
+//     [ErrForbidden] when the tenant of the details is not that of the login, [ErrConflict] when
+//     the user has the same request pending already, or [ErrNotFound] for a config or a role that
+//     the environment does not have;
 //   - for a reply in 200-299 that is not a JSON object of an access request: an Error that says
 //     so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.

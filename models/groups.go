@@ -6,8 +6,9 @@ package models
 // always holds them; a GroupResourceTypeKey that is empty is left out of the request, and the API
 // takes group, its default.
 type GroupCreate struct {
-	// GroupInstanceKey is the group's instance key, such as engineering, which the calls of a
-	// group take in their path.
+	// GroupInstanceKey is the group's instance key, such as engineering. The calls of a group take
+	// it in their path, after the key of its resource and a : when that is not group, such as
+	// team:engineering.
 	GroupInstanceKey string `json:"group_instance_key"`
 
 	// GroupResourceTypeKey is the key of the resource of the group's instance. Empty leaves it
@@ -21,8 +22,10 @@ type GroupCreate struct {
 // GroupRead is a group as the API returns it to a create and to the assignment of a user: its
 // instance key, its tenant, the roles assigned to it and the IDs of its users.
 type GroupRead struct {
-	// AssignedRoles are the roles assigned to the group, as the reply lists them: nil when the
-	// reply holds none, and an empty slice that is not nil when it holds [].
+	// AssignedRoles are the roles assigned to the group, as the reply lists them: in the reply to
+	// an assignment, each as <resource>:<instance>#<role>, such as document:doc-1#editor, with the
+	// group's own role member among them, which GroupsService.ListRoles of the root package leaves
+	// out. Nil when the reply holds none, and an empty slice that is not nil when it holds [].
 	AssignedRoles []string `json:"assigned_roles,omitzero"`
 
 	// GroupInstanceKey is the group's instance key, such as engineering.
@@ -53,15 +56,18 @@ type GroupReadSchema struct {
 	// GroupTenant is the key of the group's tenant.
 	GroupTenant string `json:"group_tenant"`
 
-	// ID is the group's ID, a UUID.
+	// ID is the group's ID, a UUID, in the reply to a get and in the list of the groups. In the
+	// lists of the children and of the parents of a group, do not use it as the ID of the group:
+	// GroupsService.Get of the root package returns that.
 	ID string `json:"id"`
 }
 
-// GroupAssignUser names the tenant of the membership of a user in a group, as the assignment of
-// the user to the group and its removal send it. Tenant is required, and the request always holds
-// it.
+// GroupAssignUser holds the tenant of a group, as the assignment of a user to the group and the
+// removal of the user send it. Tenant is required, and the request always holds it.
 type GroupAssignUser struct {
-	// Tenant is the key of the tenant, such as tenant-a.
+	// Tenant is the key or the ID of the group's tenant, such as tenant-a. The API requires it and
+	// does not use it: the user is assigned and removed in the tenant of the group, whatever
+	// Tenant says.
 	Tenant string `json:"tenant"`
 }
 
@@ -75,24 +81,27 @@ type GroupUserReadSchema struct {
 }
 
 // GroupAddRole is a role on a resource instance to assign to a group or to remove from it: the
-// key or the ID of the role, of its resource, of the resource instance and of the tenant. Each
-// field is required, and the request always holds it.
+// role, its resource, the resource instance and the tenant of the group. Each field is required,
+// and the request always holds it.
 type GroupAddRole struct {
 	// Role is the key or the ID of the role, such as editor.
 	Role string `json:"role"`
 
-	// Resource is the key or the ID of the resource that the role belongs to, such as document.
+	// Resource is the key of the resource that the role belongs to, such as document. Only the
+	// removal of a role takes its ID too.
 	Resource string `json:"resource"`
 
-	// ResourceInstance is the key or the ID of the resource instance that the role belongs to,
-	// such as doc-1.
+	// ResourceInstance is the key of the resource instance that the role belongs to, such as
+	// doc-1. Only the removal of a role takes its ID too.
 	ResourceInstance string `json:"resource_instance"`
 
-	// Tenant is the key or the ID of the tenant that the role belongs to, such as tenant-a.
+	// Tenant is the key or the ID of the group's tenant, such as tenant-a. The API requires it and
+	// does not use it: the role is assigned and removed in the tenant of the group, whatever
+	// Tenant says.
 	Tenant string `json:"tenant"`
 }
 
-// GroupAssignment names a group to assign to another group or to remove from it.
+// GroupAssignment names the group whose roles the members of another group get, or no longer get.
 // GroupInstanceKey is required, and the request always holds it.
 type GroupAssignment struct {
 	// GroupInstanceKey names the group by the plain key of its instance, such as engineering, or,

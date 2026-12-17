@@ -2,26 +2,31 @@
 
 v2 of the Go SDK for Permit.io is the module `github.com/permitio/permit-golang/v2`. It replaces
 v1, the module `github.com/permitio/permit-golang`, with a new client: the packages, the
-identifiers and some requests change. This guide lists each part of the API of v1.3.0, the latest
-v1 release, and what takes its place in v2.
+identifiers and some requests change. This guide lists each part of the API of v1.3.0, which the
+last v1 release, v1.4.0, has too, and what takes its place in v2.
 
 ## Staying on v1
 
-Until you move to v2, stay on the latest v1 release: pin v1.3.x now, and v1.4.x once v1.4.0 is
-released.
+Until you move to v2, stay on the last v1 release, v1.4.0. It behaves as v1.3.0 does, and marks
+each part of v1 as deprecated, with what to use in v2.
 
 ```sh
-go get github.com/permitio/permit-golang@v1.3
+go get github.com/permitio/permit-golang@v1.4.0
 ```
 
-v1.4.0 will be the last v1 release, and v1 gets no fixes after it, security fixes included. See
-[SECURITY.md](SECURITY.md).
+v1 gets no fixes after v1.4.0, security fixes included. See [SECURITY.md](SECURITY.md).
 
 If your application printed the SDK's configuration or a client, or logged the SDK's errors or
 its log output, with v1.2.8 or earlier, those logs may hold your Permit API key: rotate the API
 key and delete those logs. If it read proxy configs whose credential is a set of headers, and
 logged `PermitError.ResponseBody` or the debug output, rotate the values of those headers too. The
 first section of the [release notes of v1.3.0](CHANGELOG.md#v130-2026-10-13) says the same.
+
+## Migrating with an AI coding agent
+
+The skill in [skills/permit-golang-v2-migration](skills/permit-golang-v2-migration/SKILL.md) has a
+scanner that lists each use of v1 in a Go module with the entries of this guide that replace it, and
+tells an agent how to edit each use and check the result.
 
 ## How to read this guide
 
@@ -432,8 +437,10 @@ the other facts calls carry no wait. Without the option the client sends neither
 container waits its own default, 10 seconds unless its `PDP_LOCAL_FACTS_WAIT_TIMEOUT` sets another;
 `permit.WithWaitForSync(0)` makes it not wait. The copy that the `WaitForSync` method of a service
 returns replaces the wait of `permit.WithWaitForSync`: its timeout and, when it gives one, its
-policy. A timeout less than zero makes the container wait without a limit, until the call's
-timeout, `permit.WithAPITimeout`, ends it. `permit.WithWaitForSync` without
+policy. A timeout less than zero sets no limit on the wait: it ends when the write reaches the
+policy, or when the call's timeout, `permit.WithAPITimeout`, ends the call. Whatever the timeout of
+the wait, the container by default gives a facts call 60 seconds, and then answers it with status
+502, also when Permit has made the write. `permit.WithWaitForSync` without
 `permit.WithFactsViaPDP`, and a `permit.SyncOption` that is not valid, are errors that match
 `permit.ErrInvalidConfig` from `permit.New`. v2 has no getter and no constant: the client keeps its
 configuration to itself, as [M-client-3](#M-client-3) says.
@@ -617,7 +624,7 @@ that has no sentinel, such as 400 or 500, which v1 reported as `UnexpectedError`
 
 A request that the API or the PDP rejects with status 422 returns a `*permit.Error` that matches
 `permit.ErrValidation`: check it with `errors.Is` instead of comparing `ErrorCode` with
-`UnprocessableEntityError`. Its `Validation` lists each field that failed as a
+`UnprocessableEntityError`. Its `Validation` lists each field that the reply names as a
 `permit.ValidationError`, in place of the `models.ValidationError` items of v1's
 `models.HTTPValidationError`: `Loc`, the location of the field, such as `["body", "email"]`, as
 strings in place of `models.LocationInner` items, with the index of a list item as its text, such
@@ -786,7 +793,7 @@ failure:
 
 - a user without a key or a resource without a type: an error that matches
   `permit.ErrInvalidConfig`, and no request;
-- a reply with an error status, such as 400, 421 or 422, or 429 after the retries: a
+- a reply with an error status, such as 400, 403 or 422, or 429 after the retries: a
   `*permit.Error` with the status and the body;
 - a reply in 200-299 that is not a JSON object with one key `allow` whose value is `true` or
   `false`, such as `{}` or `{"allow": null}`: a `*permit.Error` that matches
@@ -1122,8 +1129,8 @@ It returns an error for every failure, and never tenants with it:
 Up to v1.2.8, v1's `AllTenantsCheck` also returned the tenants whose decision was
 `"allow": false`. v1.3.0 returns only the tenants in which the PDP allows the check, as v2 does.
 
-A later version of the PDP may drop the route. `Client.UserPermissions`, which every PDP serves,
-returns the permissions of a user in each tenant, under the key `__tenant:<tenant>`.
+`Client.UserPermissions`, which the PDP container and the cloud PDP both serve, returns the
+permissions of a user in each tenant, under the key `__tenant:<tenant>`.
 
 <a id="M-checks-24"></a>
 ### M-checks-24: AllTenantsCheckResponse has no counterpart
@@ -1512,9 +1519,10 @@ that its calls return out of its errors and its log lines, as it does its own AP
 with the API's default of 30 keys, in place of the `Page` and `PerPage` setters of the request,
 and returns a `*permit.Page[models.APIKeyRead]` with the counts of the reply, in place of a
 `*models.PaginatedResultAPIKeyRead`, as [M-lists-1](#M-lists-1) says. The options embed
-`permit.ListOptions`, and filter by the level of the key, `ObjectType`, and by its project,
-`Project`, neither of which v1 could send. `APIKeysService.All(ctx, opts)` returns an
-`iter.Seq2[models.APIKeyRead, error]` that reads every page, 100 keys at a time.
+`permit.ListOptions`, and filter by the level of the key, `ObjectType`, and by the ID of its
+project, `Project`, neither of which v1 could send. `APIKeysService.All(ctx, opts)` returns an
+`iter.Seq2[models.APIKeyRead, error]` that reads every page, 100 keys at a time. The keys of a list
+hold no credential: `APIKeysService.Get` returns that of one key.
 
 <a id="M-apikeys-3"></a>
 ### M-apikeys-3: GetApiKey becomes Get
@@ -1534,9 +1542,12 @@ A key that the organization does not have is a `*permit.Error` that matches
 - v1: `openapi.APIKeysApiService.CreateApiKey`
 - v2: `permit.APIKeysService.Create`
 
-Build the key as a struct literal, such as `models.APIKeyCreate{OrganizationID: orgID}`, in place
+Build the key as a struct literal, such as
+`models.APIKeyCreate{OrganizationID: orgID, ObjectType: models.MemberAccessObjOrg}`, in place
 of `models.NewAPIKeyCreate` and its setters; an optional field that is empty is left out of the
-request, in place of a nil pointer, and the API gives it its default. `ObjectType`, `AccessLevel`
+request, in place of a nil pointer, and the API gives it its default. Without an `ObjectType`, the
+API makes an environment-level key, which needs a `ProjectID` and an `EnvironmentID`; a
+project-level key needs a `ProjectID`. `ObjectType`, `AccessLevel`
 and `OwnerType` are open enums with a constant for each value, such as `models.MemberAccessObjEnv`,
 `models.MemberAccessLevelRead` and `models.APIKeyOwnerTypeMember`, and `models.APIKeyOwnerType`
 has the value `nats_pdp_config`, which v1 did not know. Create is sent again only after a 429, as
@@ -1653,19 +1664,20 @@ complete reply.
 
 `ResourcesService.Replace(ctx, resourceKey, resource)` sends the whole definition of the
 resource, a `models.ResourceReplace`, with PUT, in place of the generated `ReplaceResource` of
-`pkg/openapi` and its request builder. The API's documentation says that the call replaces the
-definition of the resource, or creates the resource when the environment has none with the key,
-and that the actions that the definition leaves out or renames lose their role and permission
-assignments. A replace is sent again after a 500, 502, 503 or 504 reply or a failed connection,
-as sending the same definition twice leaves the resource with it.
+`pkg/openapi` and its request builder. The API replaces the definition of the resource, or creates
+the resource when the environment has none with the key, and deletes each action that the
+definition does not name, with the permissions and the condition set rules that grant it. A
+replace is sent again after a 500, 502, 503 or 504 reply or a failed connection, as sending the
+same definition twice leaves the resource with it.
 
-A replace does not clear what the definition leaves out: the API keeps the description, the type
-attributes, the attributes, the roles and the relations that the resource has. The URN is the
-exception: the API replaces one that is left out with a URN that it generates, so send the URN of
-the resource to keep it. `Description` is a `models.Optional[string]` and `TypeAttributes` a
-`models.Optional[models.Attributes]`: `models.Null` sends null, which clears the field, and
-`models.Some` sends the value. A key that the environment does not have creates the resource, so
-check the key before a replace that must not create one.
+A replace does not clear a field that the definition leaves out: the API keeps the description, the
+type attributes, the attributes, the roles and the relations that the resource has. `Attributes`,
+`Roles` and `Relations` that are not nil are each the whole set, as in an update
+([M-resources-7](#M-resources-7)). The URN is the exception: the API replaces one that is left out
+with a URN that it generates, so send the URN of the resource to keep it. `Description` is a
+`models.Optional[string]` and `TypeAttributes` a `models.Optional[models.Attributes]`: `models.Null`
+sends null, which clears the field, and `models.Some` sends the value. A key that the environment
+does not have creates the resource, so check the key before a replace that must not create one.
 
 <a id="M-resources-7"></a>
 ### M-resources-7: Resources.Update takes models.ResourceUpdate, which can send a null description
@@ -1678,10 +1690,12 @@ Build the change as a struct literal of `models.ResourceUpdate`, in place of
 `Description` is a `models.Optional[string]` and `TypeAttributes` a
 `models.Optional[models.Attributes]`: unset leaves the field out, `models.Null` sends null, which
 clears it and which v1 could not send, and `models.Some` sends the value. `Actions`, `Attributes`,
-`Roles` and `Relations` are each sent as given, as a whole: nil leaves the map out, an empty map
-that is not nil sends `{}`, and a map with some entries sends those entries only; the SDK never
-sends null for it. An update is sent again after a 500, 502, 503 or 504 reply or a failed
-connection, as sending it twice sets the same fields.
+`Roles` and `Relations` are each sent as given, and replace the whole set that the resource has:
+nil leaves the map out, and the resource keeps its own; the API deletes each action, attribute,
+role or relation that a map with some entries does not name, with what depends on it; and an empty
+map that is not nil sends `{}`, which deletes them all. The SDK never sends null for it. An update
+is sent again after a 500, 502, 503 or 504 reply or a failed connection, as sending it twice sets
+the same fields.
 
 The entries of `Actions`, `Attributes` and `Roles` have `models.Optional` fields too, in a create
 and a replace as in an update: the `Description` of each, the `Attributes` of a
@@ -1879,8 +1893,8 @@ environment as arguments and sent
 `TenantsService.RemoveUser(ctx, tenantKey, userKey)` sends the same request in the environment of
 the client's scope, or, with `permit.WithFactsViaPDP()`, to the PDP container,
 `DELETE /facts/tenants/{tenant_id}/users/{user_id}`, which answers it without waiting for sync.
-The API deletes the user from the environment too: after the removal of a user with a role in the
-tenant, a get of the user answers 404. RemoveUser returns nil when the API answers 404, as the
+The API deletes a user who then has no role and no membership in any tenant from the environment
+too: a get of that user answers 404. RemoveUser returns nil when the API answers 404, as the
 user is not in the tenant, such as when a retry follows a removal that succeeded; a mistyped key
 returns nil too. Any other error status is a `*permit.Error` with the status and the body. It is
 sent again after a 500, 502, 503 or 504 reply or a failed connection, as after a 429, as removing
@@ -2057,9 +2071,8 @@ update of an action group. It takes a `models.ResourceActionGroupUpdate`, whose 
 only the fields that are set. Its `Description` is a `models.Optional[string]` and its `Attributes`
 are a `models.Optional[models.Attributes]`: unset leaves the field out, `models.Null` sends null,
 which clears it, and `models.Some` sends the value. Its `Actions` are a `[]string`: nil leaves them
-out, and an empty slice that is not nil sends `[]`, a group without actions. Set the actions in each
-update, to the keys of the actions that the group keeps: an update that leaves them out may remove
-them all.
+out, and the group keeps its actions; an empty slice that is not nil sends `[]`, a group without
+actions.
 
 <a id="M-action-groups-2"></a>
 ### M-action-groups-2: GetById and GetByKey become Get
@@ -2493,9 +2506,9 @@ status is a `*permit.Error` with the status and the body.
 `RolesService.AssignPermissions(ctx, roleKey, permissions)` takes the same arguments as v1's, and
 returns the role as the API stores it after the grant, a `*models.RoleRead`, with the error, in
 place of the error alone. A nil slice sends `[]`, as an empty one does. A 404 is a
-`*permit.Error` that matches `permit.ErrNotFound`, such as when the environment has no such role.
-It is sent again after a 500, 502, 503 or 504 reply or a failed connection, as v1's documentation
-says that the API skips a permission that the role has already.
+`*permit.Error` that matches `permit.ErrNotFound`, such as when the environment has no such role or
+no such permission. It is sent again after a 500, 502, 503 or 504 reply or a failed connection, as
+the API skips a permission that the role has already.
 
 <a id="M-roles-9"></a>
 ### M-roles-9: RemovePermissions returns the role
@@ -2508,8 +2521,8 @@ returns the role as the API stores it after the removal, a `*models.RoleRead`, w
 place of the error alone. A nil slice sends `[]`, as an empty one does. A 404 is a
 `*permit.Error` that matches `permit.ErrNotFound`, such as when the environment has no such role,
 and not a removal that happened already, as the body names what to remove. It is sent again after
-a 500, 502, 503 or 504 reply or a failed connection, as v1's documentation says that the API skips
-a permission that the role does not have.
+a 500, 502, 503 or 504 reply or a failed connection, as the API skips a permission that the role
+does not have.
 
 <a id="M-roles-10"></a>
 ### M-roles-10: AddParentRole and RemoveParentRole become Update with Extends
@@ -2612,10 +2625,11 @@ a request got no complete reply.
 
 The request holds only the fields of the `models.ResourceRoleUpdate` that are set. `Permissions`
 and `Extends` are plain slices, each sent as a whole in place of the role's list: nil leaves the
-list out of the request; an empty slice that is not nil sends `[]`; and a list replaces it.
-`Description` is a `models.Optional[string]`, `Attributes` a `models.Optional[models.Attributes]`
-and `GrantedTo` a `models.Optional[models.DerivedRoleBlockEdit]`: unset leaves the field out,
-`models.Null` sends null, and `models.Some` sends the value. An update is sent again after a 500,
+list out of the request, and the role keeps it; an empty slice that is not nil sends `[]`, which
+clears it; and a list replaces it. `Description` is a `models.Optional[string]`, `Attributes` a
+`models.Optional[models.Attributes]` and `GrantedTo` a
+`models.Optional[models.DerivedRoleBlockEdit]`: unset leaves the field out, `models.Null` sends
+null, which clears it, and `models.Some` sends the value. An update is sent again after a 500,
 502, 503 or 504 reply or a failed connection, as sending it twice sets the same fields.
 
 <a id="M-resource-roles-6"></a>
@@ -2641,8 +2655,8 @@ permissions as a `[]string`, in place of a `models.AddRolePermissions`, and retu
 the API stores it after the grant. Each permission is the bare key of an action of the resource,
 such as `read`: the API adds the resource, so `document:read` is a 404. A nil slice sends `[]`, as
 an empty one does. A 404 is a `*permit.Error` that matches `permit.ErrNotFound`. It is sent again
-after a 500, 502, 503 or 504 reply or a failed connection, as v1's documentation says that the API
-skips a permission that the role has already.
+after a 500, 502, 503 or 504 reply or a failed connection, as the API skips a permission that the
+role has already.
 
 <a id="M-resource-roles-8"></a>
 ### M-resource-roles-8: ResourceRoles.RemovePermissions takes the permissions as a slice
@@ -2656,9 +2670,8 @@ the API stores it after the removal. Each permission is the bare key of an actio
 resource, such as `read`: the API adds the resource, so `document:read` removes nothing, with a
 reply of 200. A nil slice sends `[]`, as an empty one does. A 404 is a `*permit.Error` that
 matches `permit.ErrNotFound`, and not a removal that happened already, as the body names what to
-remove. It is sent again after a 500, 502, 503 or 504 reply or a failed
-connection, as v1's documentation says that the API skips a permission that the role does not
-have.
+remove. It is sent again after a 500, 502, 503 or 504 reply or a failed connection, as the API
+skips a permission that the role does not have.
 
 <a id="M-resource-roles-9"></a>
 ### M-resource-roles-9: AddParent and RemoveParent become Update with Extends
@@ -2971,14 +2984,14 @@ set. A set that the environment does not have is a `*permit.Error` that matches
 - v1: `api.ConditionSets.List`
 - v2: `permit.ConditionSetsService.List`
 
-`ConditionSetsService.List(ctx, opts)` takes a `*permit.ConditionSetsListOptions`, nil for the
-first page of every set with the API's default of 30 sets, in place of the page and the number of
-sets as two ints, and returns a `*permit.Page[models.ConditionSetRead]`, as
-[M-lists-1](#M-lists-1) says. v1 failed for more than 100 sets on a page before any request; v2
-sends the number as given, and the API answers above 100 with an error. The `Type` and the
-`Search` of the options, which v1 did not send, are sent in the query parameters `type` and
-`search` only when they are set. `ConditionSetsService.All(ctx, opts)` returns an
-`iter.Seq2[models.ConditionSetRead, error]` that reads every page, 100 sets at a time.
+`ConditionSetsService.List(ctx, opts)` takes a `*permit.ConditionSetsListOptions`, nil for the first
+page of the sets with the API's default of 30 sets, in place of the page and the number of sets as
+two ints, and returns a `*permit.Page[models.ConditionSetRead]`, as [M-lists-1](#M-lists-1) says.
+The API leaves the autogenerated sets out of the list, as it did for v1. v1 failed for more than 100
+sets on a page before any request; v2 sends the number as given, and the API answers above 100 with
+an error. The `Type` and the `Search` of the options, which v1 did not send, are sent in the query
+parameters `type` and `search` only when they are set. `ConditionSetsService.All(ctx, opts)` returns
+an `iter.Seq2[models.ConditionSetRead, error]` that reads every page, 100 sets at a time.
 
 The API answers the list with a JSON array of sets or with the paginated object, and List reads
 both, as v1.3.0 does; the page holds the counts of the paginated object. v1.2.8 and earlier read
@@ -2993,18 +3006,18 @@ page for it.
 - v1: `api.ConditionSets.Create`
 - v2: `permit.ConditionSetsService.Create`
 
-`ConditionSetsService.Create(ctx, set)` sends the `models.ConditionSetCreate`: its key and its
-name always, and its other fields when they are set, empty conditions as `{}`. The API requires
-the conditions: it answers a create without them with 400. v1's constructor set the type to
-`userset` and the autogenerated flag to false, and v1 sent both; v2 leaves an empty type and a
-false flag out, and the API gives them the same defaults. A user set takes no
-resource, so Create refuses a user set with one before any request, where v1 sent its
-`resource_id`: v2 returns an error that matches `permit.ErrInvalidConfig`, with no request, for a
-set whose type is empty or `models.ConditionSetTypeUserSet` and whose `ResourceID` is not empty;
-give a resource set the type `models.ConditionSetTypeResourceSet`. A key that another set of the
-environment has is a `*permit.Error` that matches `permit.ErrConflict`. Create is sent again only
-after a 429, as [M-wire-5](#M-wire-5) says, as the API may have created the set when a request got
-no complete reply.
+`ConditionSetsService.Create(ctx, set)` sends the `models.ConditionSetCreate`: its key and its name
+always, and its other fields when they are set, empty conditions as `{}`. The API requires the
+conditions: it answers a create without them with 400. v1's constructor set the type to `userset`
+and the autogenerated flag to false, and v1 sent both; v2 leaves an empty type and a false flag out,
+and the API gives them the same defaults. A user set takes no resource, so Create refuses a user set
+with one before any request, where v1 sent its `resource_id`: v2 returns an error that matches
+`permit.ErrInvalidConfig`, with no request, for a set whose type is empty or
+`models.ConditionSetTypeUserSet` and whose `ResourceID` is not empty; give a resource set the type
+`models.ConditionSetTypeResourceSet`. A key or a name that another set of the environment has is a
+`*permit.Error` that matches `permit.ErrConflict`. Create is sent again only after a 429, as
+[M-wire-5](#M-wire-5) says, as the API may have created the set when a request got no complete
+reply.
 
 <a id="M-condition-sets-5"></a>
 ### M-condition-sets-5: ConditionSets.Update takes models.ConditionSetUpdate, which can send null
@@ -3051,8 +3064,8 @@ generated calls and their `Page` and `PerPage` setters, and each returns a
 `*permit.Page[models.ConditionSetRead]` in place of a `[]models.ConditionSetRead`, as
 [M-lists-1](#M-lists-1) says. `ConditionSetsService.AncestorsAll` and
 `ConditionSetsService.DescendantsAll` return an `iter.Seq2[models.ConditionSetRead, error]` that
-yields each set of the first page once: the API reads no page on these routes, and page 2 and
-page 50 hold the same sets as page 1. Each acts on the environment of the client's scope, as
+yields each set once: the API does not page these routes, and each reply holds every ancestor or
+every descendant, whatever the page. Each acts on the environment of the client's scope, as
 [M-condition-sets-1](#M-condition-sets-1) says, and returns a `*permit.Error` in place of the
 generated client's error and its `*http.Response`.
 
@@ -3094,8 +3107,8 @@ users of a user set a permission on the resources of a resource set, move to the
 `client.Api.ConditionSets`. Each takes a `context.Context` first, acts on the environment of the
 client's scope, as [M-condition-sets-1](#M-condition-sets-1) says, and returns a `*permit.Error`,
 or an error that wraps one, as [M-errors-1](#M-errors-1) says. Their routes start with
-`/v2/facts/`, but only the API serves them: a client with `permit.WithFactsViaPDP` sends them to
-the API too, as v1 did with `WithProxyFactsViaPDP(true)`, and none waits for sync.
+`/v2/facts/`, but v2 sends them to the API only: a client with `permit.WithFactsViaPDP` sends them
+to the API too, as v1 did with `WithProxyFactsViaPDP(true)`, and none waits for sync.
 
 `ConditionSetRulesService.Create(ctx, rule)` takes a `models.ConditionSetRuleCreate` as a struct
 literal, in place of the key of the user set, the permission and the key of the resource set as
@@ -3172,10 +3185,10 @@ environment-level API key may call each of them.
 `OrganizationId`, `ProjectId` and `EnvironmentId`; `Email`, `FirstName` and `LastName` are plain
 strings, empty when the reply has none, in place of pointers; and `Attributes` is a
 `models.Attributes`, whose numbers are `json.Number`, as [M-models-1](#M-models-1) says. It adds
-`CreatedAt` and `UpdatedAt`, as `models.Time`, and `AssociatedTenants`, each tenant in which the
-user has a role, with the keys of its roles in the tenant, its status there and its roles on the
-tenant's resource instances. It has no `Roles`, which the API's spec marks deprecated: read the
-roles of the user in each tenant from `AssociatedTenants`.
+`CreatedAt` and `UpdatedAt`, as `models.Time`, and `AssociatedTenants`, each tenant that the user
+is a member of, with the keys of its roles in the tenant and its status there. It has no `Roles`,
+which the API's spec marks deprecated: read the roles of the user in each tenant from
+`AssociatedTenants`, and those on resource instances with `RoleAssignmentsService.List`.
 
 `UsersService.BulkCreate`, `UsersService.BulkReplace` and `UsersService.BulkDelete` are new: v1
 had no bulk operation of the users, neither in `api.Users` nor in its generated client. Each sends
@@ -3209,8 +3222,8 @@ ints, and returns a `*permit.Page[models.UserRead]` with the counts of the reply
 [M-lists-1](#M-lists-1) says. v1 failed for a page below 1, and for a number of users below 1 or
 above 100, before any request; v2 sends a number that is not 0 as given, and the API answers above
 100 with an error. The options also filter the list: `Search` keeps the users that the API's text
-search for it matches, and `Role` the users that have the role, sent in the query parameters
-`search` and `role`; v1 could not send them. `UsersService.All(ctx, opts)` returns an
+search for it matches, and `Role` the users that have the role in a tenant, sent in the query
+parameters `search` and `role`; v1 could not send them. `UsersService.All(ctx, opts)` returns an
 `iter.Seq2[models.UserRead, error]` that reads every page, 100 users at a time.
 
 <a id="M-users-4"></a>
@@ -3518,8 +3531,8 @@ API's spec gives `fail` as its default. `models.MissingUserPolicy` is an open en
 `models.MissingUserPolicyFail`, `models.MissingUserPolicyIgnore` and
 `models.MissingUserPolicyCreate`; a value that the SDK does not know is sent as it is. A 409
 matches `permit.ErrConflict`, and a 404 `permit.ErrNotFound`. It is sent again only after a 429,
-as [M-wire-5](#M-wire-5) says, as the API may have assigned some of the roles when a request got
-no complete reply. v1 sent it to the Permit API also with `WithProxyFactsViaPDP(true)`; with
+as [M-wire-5](#M-wire-5) says, as the API may have assigned the roles when a request got no
+complete reply. v1 sent it to the Permit API also with `WithProxyFactsViaPDP(true)`; with
 `permit.WithFactsViaPDP()`, v2 sends it to the PDP container, `POST /facts/role_assignments/bulk`,
 which answers without waiting for sync, so a call through a copy of
 `RoleAssignmentsService.WaitForSync` is an error that matches `permit.ErrInvalidConfig`, as
@@ -3539,13 +3552,15 @@ a JSON array of the remove model, in order, as v1 did, and returns the
 the reply has none, in place of a `*int32`. Each role assignment holds its user, its role and its
 tenant, also when they are empty, and its `ResourceInstance` is a plain string, left out when
 empty, in place of a pointer, as [M-role-assignments-6](#M-role-assignments-6) says. v1 sent
-`null` for a nil slice and `[]` for an empty one; v2 sends `[]` for both. A 404 is a
-`*permit.Error` that matches `permit.ErrNotFound`, never a report, as the body names the role
-assignments to remove and a 404 can mean a mistyped key. It is sent again after a 500, 502, 503 or
-504 reply or a failed connection, as after a 429, as removing roles twice leaves them removed. v1
-sent it to the Permit API also with `WithProxyFactsViaPDP(true)`; with `permit.WithFactsViaPDP()`,
-v2 sends it to the PDP container, `DELETE /facts/role_assignments/bulk`, which answers without
-waiting for sync, as `BulkAssign` does.
+`null` for a nil slice and `[]` for an empty one; v2 sends `[]` for both. The API accepts a role
+that the user does not have, also for a mistyped key of a user, a role or a tenant, and does not
+count it in `AssignmentsRemoved`. A 404, such as for a resource instance that does not exist, is a
+`*permit.Error` that matches `permit.ErrNotFound`, never a report. It is sent again after a 500,
+502, 503 or 504 reply or a failed connection, as after a 429, as removing roles twice leaves them
+removed. v1 sent it to the Permit API also with `WithProxyFactsViaPDP(true)`; with
+`permit.WithFactsViaPDP()`, v2 sends it to the PDP container,
+`DELETE /facts/role_assignments/bulk`, which answers without waiting for sync, as `BulkAssign`
+does.
 
 <a id="M-resource-instances-1"></a>
 ### M-resource-instances-1: ResourceInstances becomes Client.ResourceInstances
@@ -3610,9 +3625,11 @@ field for the relationships: it never returned the details that it asked for. v2
 `GET /v2/facts/{proj_id}/{env_id}/resource_instances/detailed`, as
 [M-resource-instances-9](#M-resource-instances-9) says, and returns a
 `*permit.Page[models.ResourceInstanceDetailedRead]`, whose instances hold their `Relationships`.
-It takes the same `*permit.ResourceInstancesListOptions` as `List`, and
-`ResourceInstancesService.AllDetailed(ctx, opts)` reads every page. Code that called `ListDetailed`
-got the instances without their relationships, so check what it did without them.
+It takes the same `*permit.ResourceInstancesListOptions` as `List`, but its `Search` matches only
+the whole key or the ID of an instance, where that of `List`, and of v1's `ListDetailed`, also
+matches a key that holds the text. `ResourceInstancesService.AllDetailed(ctx, opts)` reads every
+page. Code that called `ListDetailed` got the instances without their relationships, so check what
+it did without them.
 
 <a id="M-resource-instances-4"></a>
 ### M-resource-instances-4: ResourceInstances.Get takes the instance as resource:key or its ID
@@ -3796,11 +3813,11 @@ can wait for sync, as [M-relationship-tuples-4](#M-relationship-tuples-4) says.
 body, as v1 did, and returns only an error, nil for a reply in 200-299. Build the body as a struct
 literal of `models.RelationshipTupleDelete`, whose subject, relation and object every request
 holds. The API answers 204 when the relationship tuple does not exist, so `Delete` returns nil
-for it. A 404 is a `*permit.Error` that matches `permit.ErrNotFound`, never nil, as the body names
-the relationship tuple to delete. It is sent again after a 500, 502, 503 or 504 reply or a failed
-connection, as after a 429, as deleting a relationship tuple twice leaves it deleted. v1 sent it
-to the Permit API also with `WithProxyFactsViaPDP(true)`; with `permit.WithFactsViaPDP()`, v2
-sends it to the PDP container, `DELETE /facts/relationship_tuples`,
+for it. A 404, for a subject, an object or a relation that does not exist, is a `*permit.Error`
+that matches `permit.ErrNotFound`, never nil. It is sent again after a 500, 502, 503 or 504 reply
+or a failed connection, as after a 429, as deleting a relationship tuple twice leaves it deleted.
+v1 sent it to the Permit API also with `WithProxyFactsViaPDP(true)`; with
+`permit.WithFactsViaPDP()`, v2 sends it to the PDP container, `DELETE /facts/relationship_tuples`,
 which answers without waiting for sync, so a call through a copy of
 `RelationshipTuplesService.WaitForSync` is an error that matches `permit.ErrInvalidConfig`, as
 [M-relationship-tuples-4](#M-relationship-tuples-4) says.
@@ -3964,14 +3981,15 @@ the config when a request got no complete reply.
 
 `ProxyConfigsService.Update(ctx, proxyConfigKey, update)` takes the key or the ID of the config
 and a `models.ProxyConfigUpdate` as a struct literal, in place of a value that
-`models.NewProxyConfigUpdate` built and its setters. The API answers an update without the
-credential with a 422, so v2 always sends it, in the form of its field, with the auth mechanism,
-as Create does, where v1 sent a mechanism only when it was set. A credential or an
+`models.NewProxyConfigUpdate` built and its setters. v2 always sends the credential, in the form
+of its field, with the auth mechanism, as Create does, where v1 sent each only when it was set:
+set it also in an update that changes only the name or the mapping rules. A credential or an
 `AuthMechanism` that Create rejects is an error that matches `permit.ErrInvalidConfig` for an
 update too, with no request at all; the name and the mapping rules are sent only when they are
-set. The API adds the mapping rules of an update to those that it stores, and removes a rule only
-when its `ShouldDelete` is set, so an update is sent again only after a 429, as a second request
-could add or remove a rule again.
+set. A mapping rule of an update takes the place of the stored rule with the same URL and HTTP
+method, or is added when there is none, and removes that rule when its `ShouldDelete` is set. An
+update is sent again only after a 429, as [M-wire-5](#M-wire-5) says, as the API may have changed
+the config when a request got no complete reply.
 
 <a id="M-proxy-configs-6"></a>
 ### M-proxy-configs-6: Delete of a config that is gone returns nil
@@ -4011,12 +4029,14 @@ escaped: a key in the shape of a UUID is sent as it is too. `Create` takes a `mo
 and returns a `*models.GroupRead`; `Get` returns a `*models.GroupReadSchema`; `List` takes a
 `*permit.GroupsListOptions` and returns a `*permit.Page[models.GroupReadSchema]`, and `All` reads
 every page; `AssignUser` and `RemoveUser` take the key or the ID of a user and a
-`models.GroupAssignUser`, which names the tenant of the membership; `ListUsers` returns a
-`*permit.Page[models.GroupUserReadSchema]`, and `AllUsers` reads every page. `Delete` returns nil
-when the API answers 404, as the group is gone already; `RemoveUser`, whose body names the tenant,
-returns an error that matches `permit.ErrNotFound` for a 404. The SDK lists and reads the groups
-under `/groups/direct`, and never sends the GET of `/groups` or of `/groups/{group_instance_key}`,
-which the API's spec marks deprecated.
+`models.GroupAssignUser`, whose `Tenant` the API requires and does not use: the membership is in
+the tenant of the group; `ListUsers` returns a `*permit.Page[models.GroupUserReadSchema]`, and
+`AllUsers` reads every page. `Delete` returns nil when the API answers 404, as the group is gone
+already; `RemoveUser` returns an error that matches `permit.ErrNotFound` for a 404, which means
+that the group or the user does not exist. The SDK lists and reads the groups under
+`/groups/direct`, and never sends the GET of `/groups` or of `/groups/{group_instance_key}`, which
+the API's spec marks deprecated. The spec marks the list of the users of a group as early access
+(EAP), so the API may change it before it is generally available.
 
 <a id="M-groups-2"></a>
 ### M-groups-2: The roles and the nesting of groups are new: v1 had no call of them
@@ -4028,15 +4048,18 @@ which the API's spec marks deprecated.
 v1.3.0 could neither assign a role to a group nor assign a group to another group. v2's
 `client.Groups` does both. `AssignRole` and `RemoveRole` take the instance key of the group and a
 `models.GroupAddRole`, which names the role, its resource, the resource instance and the tenant,
-each required. The API's documentation says that the assignment creates a "derivation from the
-member role to this role", so the role applies to the members of the group through the environment's
-ReBAC model; what a decision of the PDP then allows a member is not confirmed yet. `ListRoles`
-returns a `*permit.Page[models.GroupRoleReadSchema]`, and `AllRoles` reads every page. `AssignGroup`
-and `RemoveGroup` take the instance key of the group and a `models.GroupAssignment`, which names the
-other group by the plain key of its instance, such as `backend`; the API answers `group:backend`
-with 404. `ListChildren` and `ListParents` each return a `*permit.Page[models.GroupReadSchema]`,
-and `AllChildren` and `AllParents` read every page. `RemoveRole` and `RemoveGroup`, whose bodies
-name what they remove, return an error that matches `permit.ErrNotFound` for a 404.
+each required, although the API acts in the tenant of the group, whatever the `Tenant` says. The
+API's documentation says that the assignment creates a "derivation from the member role to this
+role", so the role applies to the members of the group through the environment's ReBAC model.
+`ListRoles` returns a `*permit.Page[models.GroupRoleReadSchema]`, and `AllRoles` reads every page.
+`AssignGroup` and `RemoveGroup` take the instance key of the group and a `models.GroupAssignment`,
+which names the other group by the plain key of its instance, such as `staff`; the API answers
+`group:staff` with 404. The members of the first group get the roles of the other, and not the other way round.
+`ListChildren` and `ListParents` each return a `*permit.Page[models.GroupReadSchema]`,
+and `AllChildren` and `AllParents` read every page. The API's spec marks the lists of the roles,
+the children and the parents of a group as early access (EAP), as that of its users. `RemoveRole`
+and `RemoveGroup`, whose bodies name what they remove, return an error that matches
+`permit.ErrNotFound` for a 404.
 
 <a id="M-pdps-1"></a>
 ### M-pdps-1: ListPdpConfigs of the generated client becomes PDPs.List
@@ -4051,10 +4074,10 @@ of the client's scope, as [M-scope-1](#M-scope-1) says, with an environment-leve
 `*permit.Page[models.PDPConfig]` in place of v1's list of `models.PDPConfigRead`: a
 `models.PDPConfig` has `ID`, `OrganizationID`, `ProjectID` and `EnvironmentID` in place of `Id`,
 `OrganizationId`, `ProjectId` and `EnvironmentId`, and the fields of the reply that v1 dropped,
-but no field for the PDP's key, which v1 returned, nor for its token for the OPAL server: v2
-never reads them from the list, and the client replaces them in its later errors and log lines.
-`permit.EnvironmentsService.Stats` returns them, in the `PDPConfigs` of the statistics of the
-environment, as [M-environments-9](#M-environments-9) says.
+but no field for the PDP's API key, which v1 returned: v2 never reads it from the list, and the
+client replaces it in its later errors and log lines. `permit.EnvironmentsService.Stats` returns
+the key, in the `PDPConfigs` of the statistics of the environment, as
+[M-environments-9](#M-environments-9) says.
 
 <a id="M-pdps-2"></a>
 ### M-pdps-2: The routes of whoever runs a PDP are not in v2
@@ -4198,11 +4221,11 @@ the resources and the actions that the policy allows, one page at a time with `S
 `SearchResources` and `SearchActions`, or every page with `SearchSubjectsAll`,
 `SearchResourcesAll` and `SearchActionsAll`; and reads the metadata of the API, `Metadata`. Each
 method takes a `context.Context` first, then its request, such as a
-`permit.AuthZENEvaluationRequest`, and needs an environment-level API key. The PDP container and
-the cloud PDP both serve each route. The SDK sends each request as it is given, without the
-client's default tenant: the tenant of a resource is its property `tenant`. What the two PDPs
-answer to the searches at the time of this release is in the README's section on the AuthZEN
-API.
+`permit.AuthZENEvaluationRequest`, and needs an environment-level API key, but for `Metadata` of
+the cloud PDP, which needs none. The PDP container and the cloud PDP both serve each route. The
+SDK sends each request as it is given, without the client's default tenant: the tenant of a
+resource is its property `tenant`. What the two PDPs answer to the searches at the time of this
+release is in the README's section on the AuthZEN API.
 
 <a id="M-user-invites-1"></a>
 ### M-user-invites-1: Client.UserInvites is new: v1 had no call of the user invites
@@ -4607,8 +4630,8 @@ A call through the copy that the `WaitForSync` method of a service returns sends
 the PDP container in `X-Wait-Timeout`, in seconds. v1.2.8 and earlier cut the timeout to whole
 seconds, so a timeout under one second was sent as `0`, and 1.5 seconds as `1`. v1.3.0 sends
 decimal seconds, and so does v2, with every digit of the `time.Duration`, such as `0.5`, `1.5` or
-`10`. v2 sends a timeout less than zero as `-1`, which makes the container wait without a limit,
-until the call's timeout, `permit.WithAPITimeout`, ends it; v1 sent it as a negative number of
+`10`. v2 sends a timeout less than zero as `-1`, which sets no limit on the wait, though the
+container limits the call, as [M-facts-5](#M-facts-5) says; v1 sent it as a negative number of
 seconds, such as `-1.5`, which the container reads the same way. `permit.WithWaitForSync` sends its
 timeout in the same form.
 

@@ -54,12 +54,12 @@ type UsersListOptions struct {
 	ListOptions
 
 	// Search keeps the users that the API's text search for it matches, sent in search, with
-	// the API's default search operator, contains: a part of the email, of the key or of the
-	// first name of a user matches. Empty keeps every user.
+	// the API's default search operator, contains: a part of the email, of the key, of the first
+	// name or of the last name of a user matches, in upper or lower case. Empty keeps every user.
 	Search string
 
-	// Role keeps the users that have the role of this key, sent in role; empty keeps every
-	// user.
+	// Role keeps the users that have this role in a tenant, by the key or the ID of the role,
+	// sent in role; a role on a resource instance does not count. Empty keeps every user.
 	Role string
 }
 
@@ -88,9 +88,8 @@ type UserSyncResult struct {
 	User models.UserRead
 
 	// Created is true when the reply's status is 201, as the API creates a user that the
-	// environment did not have, and false for a 200, as the API replaces a user that it has.
-	// With [WithFactsViaPDP], it is the status of the reply of the PDP container, whose spec
-	// lists 200 alone.
+	// environment did not have, and false for a 200, as the API updates a user that it has.
+	// With [WithFactsViaPDP], the PDP container passes on the status of the API's reply.
 	Created bool
 }
 
@@ -98,8 +97,8 @@ type UserSyncResult struct {
 // ask the PDP container to wait for sync: to hold its answer until the change reaches its policy,
 // for at most timeout, so that a check made after the call returns sees it. A call through the copy
 // sends the headers X-Wait-Timeout, the timeout in decimal seconds, such as 0 for a timeout of 0 or
-// 0.5 for 500 milliseconds, or -1 for a timeout less than zero, which makes the container wait
-// without a limit, as [WithWaitForSync] says; and X-Timeout-Policy when opts give a policy with
+// 0.5 for 500 milliseconds, or -1 for a timeout less than zero, which sets no limit on the
+// wait, as [WithWaitForSync] says; and X-Timeout-Policy when opts give a policy with
 // [WithSyncPolicy], or else the policy of WithWaitForSync, when it gives one. The copy's wait
 // replaces the wait of WithWaitForSync. The service that WaitForSync is called on, and its other
 // copies, keep their own waits: the copy shares no state with them.
@@ -108,11 +107,13 @@ type UserSyncResult struct {
 // and [UsersService.UnassignRole] wait for sync: of the routes that UsersService calls, the PDP
 // container waits on POST /facts/users, on PUT and PATCH /facts/users/{user_id} and on POST and
 // DELETE /facts/users/{user_id}/roles, and answers the reads, the delete of a user and the bulk
-// routes, under /facts/bulk/users, without waiting. A call through the copy returns an error that
-// matches [ErrInvalidConfig], and sends no request: from a client without [WithFactsViaPDP], as
-// only the PDP container waits; of any other method, such as Get, Delete or BulkCreate, which the
-// container answers without waiting; and for a [SyncOption] that is not valid, in any place among
-// opts.
+// routes, under /facts/bulk/users, without waiting. Create and Sync wait for the user, with its
+// attributes and its roles in tenants. A role on a resource instance among its RoleAssignments, and
+// the roles that relationships derive from any of them, can reach the policy later: assign a role
+// with AssignRole to wait for those too. A call through the copy returns an error that matches
+// [ErrInvalidConfig], and sends no request: from a client without [WithFactsViaPDP], as only the
+// PDP container waits; of any other method, such as Get, Delete or BulkCreate, which the container
+// answers without waiting; and for a [SyncOption] that is not valid, in any place among opts.
 func (s *UsersService) WaitForSync(timeout time.Duration, opts ...SyncOption) *UsersService {
 	return &UsersService{facts: s.facts.withWait(newSyncWait(timeout, opts))}
 }
@@ -121,9 +122,10 @@ func (s *UsersService) WaitForSync(timeout time.Duration, opts ...SyncOption) *U
 // those that match each filter of opts, with GET /v2/facts/{proj_id}/{env_id}/users. A nil
 // opts, like the zero UsersListOptions, asks for the first page of every user, with the API's
 // default of 30 users on it; the API gives at most 100 on a page. The page holds the counts that
-// the reply reports. [UsersService.All] reads every page. A list does not ask for the users'
-// roles on resource instances, so the ResourceInstanceRoles of each of their AssociatedTenants
-// may be empty; [UsersService.Get] returns them.
+// the reply reports. [UsersService.All] reads every page. Neither a list nor [UsersService.Get]
+// returns the users' roles on resource instances, so the ResourceInstanceRoles of each of their
+// AssociatedTenants are empty: [RoleAssignmentsService.List] returns those roles, for the users
+// that the Users of its options name.
 //
 // List needs an environment-level API key, or higher, and the scope of an environment, as
 // [UsersService] says. The call changes nothing, so it sends its request again after a 500,
@@ -164,8 +166,8 @@ func (s *UsersService) List(ctx context.Context, opts *UsersListOptions,
 // when it is called: a later change to opts does not change the iterator. Each loop over the
 // iterator reads the users again, from the first page that opts asks for. The pages are requests of
 // their own, so a user created or deleted during a loop can move the others from one page to the
-// next. Like List, All does not ask for the users' roles on resource instances, so they may be
-// empty; [UsersService.Get] returns them.
+// next. Like List, All does not return the users' roles on resource instances:
+// [RoleAssignmentsService.All] reads them.
 //
 // All needs an environment-level API key, or higher, and the scope of an environment, as List
 // does; each loop gets the scope before its first page. Each page is a call of its own, with its
@@ -180,7 +182,9 @@ func (s *UsersService) All(ctx context.Context, opts *UsersListOptions,
 }
 
 // Get returns the user whose key or ID is userKey, with
-// GET /v2/facts/{proj_id}/{env_id}/users/{user_id}.
+// GET /v2/facts/{proj_id}/{env_id}/users/{user_id}. The AssociatedTenants of the user hold its
+// roles in tenants, and not those on resource instances, which [RoleAssignmentsService.List]
+// returns.
 //
 // Get needs an environment-level API key, or higher, and the scope of an environment, as
 // [UsersService] says. The call changes nothing, so it sends its request again after a 500,
@@ -217,7 +221,7 @@ func (s *UsersService) Get(ctx context.Context, userKey string) (*models.UserRea
 // only after a 429, which the API did not act on: after a 500, 502, 503 or 504 reply or a failed
 // connection, the API may have created the user, so Create returns that error, and
 // [UsersService.Get] of the key tells whether the user exists. [UsersService.Sync] creates a user
-// that the environment does not have, and replaces one that it has.
+// that the environment does not have, and updates one that it has.
 //
 // Create returns an error, and no user:
 //
@@ -260,7 +264,7 @@ func (s *UsersService) Create(ctx context.Context, user models.UserCreate,
 // to the later one has the status 200, and Created is false. Two syncs of a user that the
 // environment does not have, sent at once, can both find no user: the API then creates the user for
 // one and answers the other with 409, without a change, so the call sends its request again after a
-// 409 too, which replaces the user that the other created, and its Created is false.
+// 409 too, which updates the user that the other created, and its Created is false.
 //
 // Sync returns an error, and no result:
 //
@@ -378,8 +382,9 @@ func (s *UsersService) Delete(ctx context.Context, userKey string) error {
 // answer until the new role reaches its policy, or the timeout of the wait passes. The API accepts
 // the assignment of a role that the user has already. The call is sent again only after a 429,
 // which the API did not act on: after a 500, 502, 503 or 504 reply or a failed connection, the API
-// may have assigned the role, so AssignRole returns that error, and the AssociatedTenants of
-// [UsersService.Get] of the user tell whether the user has the role.
+// may have assigned the role, so AssignRole returns that error, and [RoleAssignmentsService.List]
+// tells whether the user has the role, as the AssociatedTenants of [UsersService.Get] do for a role
+// in a tenant.
 //
 // AssignRole returns an error, and no role assignment:
 //
@@ -409,12 +414,13 @@ func (s *UsersService) AssignRole(ctx context.Context, userKey string, role mode
 // UnassignRole removes role from the user whose key or ID is userKey with
 // DELETE /v2/facts/{proj_id}/{env_id}/users/{user_id}/roles and a body that holds the Role and
 // the Tenant of role always, and its ResourceInstance when it is set, as [models.UserRoleRemove]
-// says. It reads no body from a reply in 200-299 and returns nil for it: the API's spec lists a
-// 204 without a body, and a 200 with the role assignment for the deprecated query parameter
-// return_deleted, which the SDK does not send. The body, not the path, names the role to remove,
-// so a 404 can mean a mistyped key: UnassignRole returns it as an [Error] that matches
-// [ErrNotFound], never nil, also when the user does not have the role, for which the API's
-// documentation says that it answers 404. With [WithFactsViaPDP], a 404 with an empty body,
+// says. When that was the user's last role in the tenant and on its resource instances, the user is
+// no longer a member of the tenant either. It reads no body from a reply in 200-299 and returns nil
+// for it: the API's spec lists a 204 without a body, and a 200 with the role assignment for the
+// deprecated query parameter return_deleted, which the SDK does not send. The body, not the path,
+// names the role to remove, so a 404 can mean a mistyped key: UnassignRole returns it as an [Error]
+// that matches [ErrNotFound], never nil, also when the user does not have the role, for which the
+// API's documentation says that it answers 404. With [WithFactsViaPDP], a 404 with an empty body,
 // which is how the cloud PDP answers every route under /facts, is an error that matches
 // [ErrContainerPDPOnly] instead.
 //

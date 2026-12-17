@@ -184,6 +184,11 @@ updates:
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5
+    ignore:
+      # The repository of typos also tags its other crates, such as varcon-core-v5.0.8, which
+      # Dependabot takes for a major release of typos 1; lifted when typos 2 is released.
+      - dependency-name: https://github.com/crate-ci/typos
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: deps-dev
     groups:

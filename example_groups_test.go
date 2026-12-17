@@ -80,9 +80,9 @@ func ExampleGroupsService() {
 }
 
 // Assign the role editor on the instance doc-1 of the resource document to the group
-// engineering, list the roles of the group, reading every page, assign the group backend to
-// engineering, list the children of engineering, and remove the group backend and the role from
-// engineering again.
+// engineering, list the roles of the group, reading every page, make the members of engineering
+// members of the group staff too, so that they get the roles of staff, list the children of
+// engineering, which are the groups whose roles its members get, and undo both assignments.
 func ExampleGroupsService_AssignRole() {
 	client, err := permit.New(
 		permit.WithAPIKey(exampleAPIKey),
@@ -105,7 +105,7 @@ func ExampleGroupsService_AssignRole() {
 		fmt.Println(err)
 		return
 	}
-	fmt.Println(group.GroupInstanceKey, "has the roles", group.AssignedRoles)
+	fmt.Println("assigned editor on document doc-1 to", group.GroupInstanceKey)
 	for r, err := range client.Groups.AllRoles(ctx, "engineering", nil) {
 		if err != nil {
 			fmt.Println(err)
@@ -114,8 +114,8 @@ func ExampleGroupsService_AssignRole() {
 		fmt.Println("role:", r.Key, "on", r.Resource.Key, r.ResourceInstance.Key)
 	}
 
-	backend := models.GroupAssignment{GroupInstanceKey: "backend"}
-	if _, err := client.Groups.AssignGroup(ctx, "engineering", backend); err != nil {
+	staff := models.GroupAssignment{GroupInstanceKey: "staff"}
+	if _, err := client.Groups.AssignGroup(ctx, "engineering", staff); err != nil {
 		fmt.Println(err)
 		return
 	}
@@ -126,7 +126,7 @@ func ExampleGroupsService_AssignRole() {
 		}
 		fmt.Println("child:", child.GroupInstanceKey)
 	}
-	if err := client.Groups.RemoveGroup(ctx, "engineering", backend); err != nil {
+	if err := client.Groups.RemoveGroup(ctx, "engineering", staff); err != nil {
 		fmt.Println(err)
 		return
 	}
@@ -134,12 +134,12 @@ func ExampleGroupsService_AssignRole() {
 		fmt.Println(err)
 		return
 	}
-	fmt.Println("removed backend and editor from engineering")
+	fmt.Println("engineering has neither staff nor editor any more")
 	// Output:
-	// engineering has the roles [editor]
+	// assigned editor on document doc-1 to engineering
 	// role: editor on document doc-1
 	// role: viewer on document doc-2
-	// child: backend
-	// child: frontend
-	// removed backend and editor from engineering
+	// child: staff
+	// child: on-call
+	// engineering has neither staff nor editor any more
 }

@@ -469,7 +469,7 @@ on a pull request, does a dry run of it or runs its tests:
 | The jobs that post to Slack | `slack-scripts`: each message, and the step that posts it |
 
 Of the other workflows, `release-dryrun` covers `release.yml`, and `test` runs the tests of the
-scripts and programs of `gitleaks-history.yml` and `scratch-env-sweep.yml`.
+scripts and programs of `gitleaks-history.yml`, `scratch-env-sweep.yml` and `outside-prs.yml`.
 
 When you add a job:
 
@@ -562,6 +562,23 @@ look at the messages, run `node .github/scripts/slack-previews.ts`: it writes th
 `.github/scripts/slack-previews`, which git ignores, and prints a link to each in Slack's Block Kit
 Builder. Never commit the previews: cicheck fails on them.
 
+When a script's post does not succeed, the last step of its job posts that the run failed, in bash.
+Keep that bash the same in every workflow: cicheck compares the copies.
+
+### Pull requests from outside the team
+
+`.github/workflows/outside-prs.yml` posts each pull request of an author without write access to the
+support channel. It runs on `pull_request_target`, so it gets its secret for a pull request from a
+fork too, and runs nothing of the pull request. cicheck refuses that event in any other workflow,
+and any change to this one that `tools/cmd/cicheck/outside-prs.yml` does not have. Before you change
+both, check that the job still uses nothing of the pull request but its number, title and author.
+
+GitHub blocks `pull_request_target` in a public repository unless an Actions policy allows it. The
+workflow needs an organization policy that allows the event for the path
+`.github/workflows/outside-prs.yml`. Without one, or after a rename of the file, no run starts its
+job, and the pull request does not show that. Keep the policy to this path: one that covers every
+workflow would stop their runs on the events that it does not allow.
+
 ### Leftover scratch environments
 
 Each end-to-end job deletes its scratch environment, `gosdk-ci-<run>-<attempt>-<leg>`, in its last
@@ -622,8 +639,8 @@ newer releases of the first three:
 
 A release of v2 is a version `v2.<minor>.<patch>` that follows the support policy of
 [README.md](README.md#support-policy). A release candidate, `v2.<minor>.<patch>-rc.<n>`, comes first
-when the release needs trying out. The release workflow, `.github/workflows/release.yml`, is the one
-way to publish a version.
+when the release needs trying out. An admin publishes a GitHub release, which starts the release
+workflow, `.github/workflows/release.yml`: it checks, signs and announces the version.
 
 Before a release, in a pull request:
 
@@ -632,6 +649,8 @@ Before a release, in a pull request:
   keep it. A release that raises the `go` line of `go.mod` is a minor release, and its entry says so
   in a compatibility note.
 - `tools/e2e/pending.txt` holds no entry.
+- `.github/accepted-tags.txt` holds the tag of the last release; see
+  [Tags created by hand](#tags-created-by-hand).
 - The version follows from the changes since the last release:
   `bin/apisurface -mode release -version v2.1.0 -gorelease bin/gorelease` passes.
 
@@ -641,42 +660,53 @@ the [tools](#for-what-you-change) and run
 
 ### Publishing a release
 
-Once `CI` of the push to `master` succeeded on the commit to release:
+Publishing the release creates its tag, and a Go version is public as soon as its tag exists:
+anyone can download it before a job of the release workflow has run. So publish a release only once
+`CI` of the push to `master` passed on its commit. The approval in step 3 signs and announces the
+version, it does not hold it back, and a version that fails is
+[withdrawn](#withdrawing-a-version).
 
-1. Run the workflow from `master` with the tag:
+1. Check `CI` of the commit to release, a commit of `master` whose `Version` is the new one:
 
    ```sh
-   gh workflow run release.yml --ref master -f version=v2.1.0
+   gh run list --workflow ci.yml --branch master --event push --commit "$sha"
    ```
 
-2. Approve the `draft` job in the `release` environment once the checks passed, and the `publish`
-   job once the draft's notes and assets are right. A member of the team that `.github/CODEOWNERS`
-   names approves each job, the one who ran the workflow included.
-3. Read the result in Slack. When the run failed before `publish`, it left at most a draft: delete
-   it, fix the cause in a pull request and run the workflow again. When the published version does
-   not verify, [withdraw it](#withdrawing-a-version). When `verify` could not check, as when the
-   checksum database did not answer, run that job again.
+2. As an admin, publish a GitHub release with the new tag on that commit, on the releases page or
+   with the command below. Its notes are the version's section of `CHANGELOG.md`. For a release
+   candidate, add `--prerelease`.
 
-Anyone can check a published version, as [Verify a release](README.md#verify-a-release) says.
+   ```sh
+   gh release create v2.1.0 --target "$sha" --title v2.1.0 --notes-file notes.md
+   ```
+
+3. Approve the `publish` job in the `release` environment once the checks passed. A member of the
+   team that `.github/CODEOWNERS` names approves it, the one who published the release included. The
+   job downloads the version from the module proxy, so that the proxy and pkg.go.dev list it, checks
+   that it is the zip built from the tag's commit, and signs its build provenance and SBOM.
+4. Read the result in Slack. When a job failed for a reason that is not in the version, such as a
+   check that could not reach a service, run the failed jobs of the same run again. Otherwise
+   [withdraw the version](#withdrawing-a-version).
+
+The run keeps the vulnerability report and the SBOM as its artifact `release-vulnerabilities` for 90
+days. Anyone can check a published version, as [Verify a release](README.md#verify-a-release) says.
 
 ### Tags created by hand
 
-The release workflow creates each v2 tag, and a GitHub release each v1 tag. An admin creates a
-version tag by hand, past the tag ruleset, only when a version must be published and the workflow
-cannot do it. The tag watchdog, `.github/workflows/tag-watchdog.yml`, checks every version tag twice
-a week and on each push of a tag, and reports one that the release rules did not publish to the
-security channel. Then:
+A tag ruleset lets only admins create a version tag, and an admin creates one by publishing a GitHub
+release. The tag watchdog, `.github/workflows/tag-watchdog.yml`, checks every version tag twice a
+week and on each push of a tag, and reports to the security channel a v1 or v2 tag that has no
+published GitHub release, or whose commit did not pass `CI` of a push to its branch, and a v2 tag
+that is not on `master`. Then:
 
-1. For a v2 tag, run the release workflow for the same tag. This works only while the tag's commit
-   is the head of `master`, the tag is lightweight and has no GitHub release, and the module proxy
-   does not list the version yet. For a v1 tag, publish its GitHub release once `CI` succeeded for a
-   push of its commit to `release/v1`.
+1. When the tag only lacks its release, publish a GitHub release for it. For a v2 tag this starts
+   the release workflow.
 2. When that cannot be done, or the version must not be used, [withdraw it](#withdrawing-a-version),
    and add the tag to `.github/accepted-tags.txt` with its commit and the reason, such as
    `retracted in v2.1.1`.
 
-Add each new v1 tag that passes to `.github/accepted-tags.txt` too: the watchdog checks it by its
-runs of CI, which GitHub deletes after at most 90 days.
+Add each new tag that passes to `.github/accepted-tags.txt` too: the watchdog checks it by its runs
+of CI, which GitHub deletes after at most 90 days.
 
 ### Withdrawing a version
 
@@ -713,10 +743,9 @@ One active ruleset protects the default branch, named as `~DEFAULT_BRANCH`, and 
 
 - A change lands only through a pull request. No one can delete the branch or force-push to it, and
   its history stays linear.
-- A pull request needs an approving review from a code owner that covers the latest push, and every
-  review thread resolved. After a push that follows an approval, someone other than the one who
-  pushed approves again. A pull request that Copilot opens on its own, not for a person, needs one
-  approval more.
+- A pull request needs an approving review from a code owner, and every review thread resolved. The
+  approval still counts after a later push. A pull request that Copilot opens on its own, not for a
+  person, needs one approval more.
 - The check `CI`, from GitHub Actions, passes on the pull request's head, which must be up to date
   with its base; see [CI](#ci).
 - CodeQL reports no new alert of high or critical security severity, or of the severity error, and
@@ -731,6 +760,7 @@ repository, as GitHub skips a team without it. People get write access through o
 and no outside collaborator has write access or more.
 
 Version tags have a ruleset of their own; see [Tags created by hand](#tags-created-by-hand).
+Releases are immutable: once one is published, its tag and its files cannot change.
 
 ### Security features and Actions
 
@@ -743,7 +773,8 @@ Version tags have a ruleset of their own; see [Tags created by hand](#tags-creat
   another one does not start. Install another tool from its release with
   `.github/scripts/fetch-tool.sh`, or have an admin allow the action first.
 - A pull request from a fork runs workflows only after a maintainer approves the run, for every
-  outside contributor, not only for a first contribution.
+  outside contributor, not only for a first contribution. Only `outside-prs.yml` needs no approval,
+  as GitHub asks for none on `pull_request_target`.
 
 ### Environments and secrets
 
@@ -753,15 +784,16 @@ rule.
 | Environment | Deploys from | Holds |
 | --- | --- | --- |
 | `security-scan` | `master` | The variable `DEPENDABOT_ALERTS_APP_CLIENT_ID` and the secret `DEPENDABOT_ALERTS_APP_PRIVATE_KEY` of a GitHub App that can only read this repository's Dependabot alerts, and the secret `GITLEAKS_HISTORY_ACCEPT_SHA256`; see [Security scan](#security-scan) |
-| `release` | `master` | The variable `RELEASE_APP_CLIENT_ID` and the secret `RELEASE_APP_PRIVATE_KEY` of the release GitHub App. The team of `.github/CODEOWNERS` approves its jobs, with no bypass for administrators |
+| `release` | Tags `v[0-9]*` | No variable or secret. The team of `.github/CODEOWNERS` approves its job, with no bypass for administrators |
 
-The organization shares three secrets with the repository. Set none of them in the repository or an
+The organization shares four secrets with the repository. Set none of them in the repository or an
 environment, where it would take the place of the organization's:
 
 - `PERMITIO_SDK_CI_PROJECT_API_KEY`, a project-level API key of the CI project that can create, read
   and delete its environments and read their API keys;
-- `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL`, the Slack webhook of the security channel, and
-  `PERMITIO_RND_SLACK_WEBHOOK_URL`, that of every other message.
+- `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL`, the Slack webhook of the security channel,
+  `PERMITIO_SUPPORT_GITHUB_SLACK_WEBHOOK_URL`, that of the support channel, which only
+  `outside-prs.yml` reads, and `PERMITIO_RND_SLACK_WEBHOOK_URL`, that of every other message.
 
 ## Public repository rules
 

@@ -22,6 +22,7 @@ import {
   RELEASE_JOBS,
   SECRET_NAME as RELEASE_SECRET,
 } from "./release-slack.ts";
+import { main as outsidePrsMain, SECRET_NAME as OUTSIDE_PRS_SECRET } from "./outside-prs-slack.ts";
 import { main as specDriftMain, SECRET_NAME as SPEC_DRIFT_SECRET } from "./spec-drift-slack.ts";
 import { type PostingJob, runFailedStep } from "./run-failed-step.ts";
 import { main as sweepMain, SECRET_NAME as SWEEP_SECRET } from "./scratch-env-sweep-slack.ts";
@@ -39,10 +40,11 @@ const PREVIEWS_DIR = join(import.meta.dirname, "slack-previews");
 const BLOCK_KIT_BUILDER = "https://app.slack.com/block-kit-builder#";
 
 /**
- * The channels the webhooks post to: R&D (PERMITIO_RND_SLACK_WEBHOOK_URL) and security
- * (PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL).
+ * The channels the webhooks post to: R&D (PERMITIO_RND_SLACK_WEBHOOK_URL), security
+ * (PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL) and support
+ * (PERMITIO_SUPPORT_GITHUB_SLACK_WEBHOOK_URL).
  */
-export type Channel = "rnd" | "security";
+export type Channel = "rnd" | "security" | "support";
 
 type CaseEnv = Readonly<Record<string, string | undefined>>;
 
@@ -278,22 +280,20 @@ const SCAN_ENV: CaseEnv = {
 
 // The step's environment for a release whose every job passed.
 const RELEASE_ENV: CaseEnv = {
-  GITHUB_EVENT_NAME: "workflow_dispatch",
-  TAG: "v2.1.0",
+  GITHUB_EVENT_NAME: "release",
+  GITHUB_REF_NAME: "v2.1.0",
   VALIDATE_RESULT: "success",
   GATES_RESULT: "success",
   COVERAGE_RESULT: "success",
-  DRAFT_RESULT: "success",
   PUBLISH_RESULT: "success",
-  VERIFY_RESULT: "success",
   VERIFY_EXIT: "0",
-  ATTEST_OUTCOME: "success",
+  LATEST_TAG: "v2.1.0",
 };
 
 /** A release whose job of `variable` ended `result`, so no job after it ran. */
 function releaseStopped(variable: string, result: string): CaseEnv {
   const variables: readonly string[] = RELEASE_JOBS.map((job) => job.variable);
-  const env: Record<string, string> = { [variable]: result, VERIFY_EXIT: "", ATTEST_OUTCOME: "" };
+  const env: Record<string, string> = { [variable]: result, VERIFY_EXIT: "" };
   for (const later of variables.slice(variables.indexOf(variable) + 1)) {
     env[later] = "skipped";
   }
@@ -751,18 +751,23 @@ export const MESSAGES: readonly PreviewMessage[] = [
     cases: [
       {
         case: "released",
-        when: "Every job passed, so the version is the Latest release.",
+        when: "Every job passed, and the version is the Latest release.",
       },
       {
         case: "release-candidate",
         when: "Every job passed for a release candidate, a pre-release.",
-        env: { TAG: "v2.1.0-rc.1" },
+        env: { GITHUB_REF_NAME: "v2.1.0-rc.1", LATEST_TAG: "v2.0.0" },
+      },
+      {
+        case: "latest-not-read",
+        when: "Every job passed, but the Latest release could not be read.",
+        env: { LATEST_TAG: "" },
       },
       {
         case: "gates-advisory-failed",
         when:
-          "An advisory job failed the called CI, and coverage let the release go on, so the " +
-          "release is announced.",
+          "An advisory job failed the called CI, and coverage let the release go on, so it is " +
+          "announced.",
         env: { GATES_RESULT: "failure" },
       },
       {
@@ -776,33 +781,23 @@ export const MESSAGES: readonly PreviewMessage[] = [
         env: { ...releaseStopped("COVERAGE_RESULT", "failure"), GATES_RESULT: "failure" },
       },
       {
-        case: "draft-failed",
-        when: "draft could not create the draft release, here because an attestation failed.",
-        env: releaseStopped("DRAFT_RESULT", "failure"),
-      },
-      {
-        case: "publish-failed",
-        when: "publish could not publish the draft, here because the release App's key is unset.",
-        env: releaseStopped("PUBLISH_RESULT", "failure"),
-      },
-      {
         case: "did-not-verify",
         when:
-          "The published version did not verify, release-verify.sh's exit 1, so it must be " +
+          "The version did not verify in publish, release-verify.sh's exit 1, so it must be " +
           "retracted.",
-        env: { VERIFY_RESULT: "failure", VERIFY_EXIT: "1", ATTEST_OUTCOME: "skipped" },
+        env: { PUBLISH_RESULT: "failure", VERIFY_EXIT: "1" },
       },
       {
-        case: "verify-did-not-run",
+        case: "check-did-not-run",
         when:
-          "The check of the published version did not run, exit 2, here because " +
-          "sum.golang.org did not answer.",
-        env: { VERIFY_RESULT: "failure", VERIFY_EXIT: "2", ATTEST_OUTCOME: "skipped" },
+          "The check of the version did not run, exit 2, here because sum.golang.org did not " +
+          "answer.",
+        env: { PUBLISH_RESULT: "failure", VERIFY_EXIT: "2" },
       },
       {
-        case: "attestations-failed",
-        when: "The published version verifies, but the attestations of its zip did not verify.",
-        env: { VERIFY_RESULT: "failure", ATTEST_OUTCOME: "failure" },
+        case: "not-signed",
+        when: "The version verified, but publish could not sign it.",
+        env: { PUBLISH_RESULT: "failure" },
       },
       {
         case: "cancelled",
@@ -812,20 +807,16 @@ export const MESSAGES: readonly PreviewMessage[] = [
       {
         case: "post-refused",
         when:
-          "Slack refuses the release announcement, here because the webhook was removed, so " +
-          "the job fails and its last step posts that the run failed.",
+          "Slack refuses the post of the release, here because the webhook was " +
+          "removed, so the job fails and its last step posts that the run failed.",
         slackAnswer: { status: 404, body: "no_service" },
       },
       {
         case: "worst-case",
         when:
-          "A test of the limits, not a real run: a tag that validate refused, with special " +
-          "characters, and a long branch name.",
-        env: {
-          ...releaseStopped("VALIDATE_RESULT", "failure"),
-          TAG: SPECIAL,
-          GITHUB_REF_NAME: LONG_BRANCH,
-        },
+          "A test of the limits, not a real run: a long tag with special characters, which " +
+          "validate refused.",
+        env: { ...releaseStopped("VALIDATE_RESULT", "failure"), GITHUB_REF_NAME: LONG_BRANCH },
       },
       {
         case: "fallback",
@@ -858,9 +849,7 @@ export const MESSAGES: readonly PreviewMessage[] = [
       },
       {
         case: "not-checked",
-        when:
-          "The watchdog could not read or check the tags, the releases, the runs or the " +
-          "attestations.",
+        when: "The watchdog could not read or check the tags, the releases or the runs.",
         env: { CHECK_EXIT: "2", TAGS: "" },
       },
       {
@@ -991,6 +980,69 @@ export const MESSAGES: readonly PreviewMessage[] = [
           "The sweep post did not succeed, here because Node could not be set up, so the job's " +
           "last step posts this with bash, jq and curl.",
         env: { SWEEP_RESULT: "failure" },
+        lastStep: true,
+      },
+    ],
+  },
+  {
+    message: "outside-prs",
+    job: { file: "outside-prs.yml", job: "notify" },
+    channel: "support",
+    secretName: OUTSIDE_PRS_SECRET,
+    main: outsidePrsMain,
+    env: {
+      GITHUB_EVENT_NAME: "pull_request_target",
+      PR_NUMBER: "193",
+      PR_TITLE: "fix: keep the tenant in a bulk check",
+      PR_AUTHOR: "octocat",
+      PR_AUTHOR_ASSOCIATION: "FIRST_TIME_CONTRIBUTOR",
+      PR_AUTHOR_PERMISSION: "read",
+    },
+    cases: [
+      { case: "posted", when: "Someone outside the team opened a pull request." },
+      {
+        case: "from-the-team",
+        when: "Someone with write, maintain or admin access opened it, so nothing is posted.",
+        env: { PR_AUTHOR_ASSOCIATION: "MEMBER", PR_AUTHOR_PERMISSION: "write" },
+      },
+      {
+        case: "access-not-read",
+        when:
+          "The author's access could not be read, and author_association does not put the author " +
+          "on the team.",
+        env: { PR_AUTHOR_PERMISSION: "" },
+      },
+      {
+        case: "access-not-read-member",
+        when:
+          "The author's access could not be read, and author_association says the author is a " +
+          "member, so nothing is posted.",
+        env: { PR_AUTHOR_ASSOCIATION: "MEMBER", PR_AUTHOR_PERMISSION: "" },
+      },
+      {
+        case: "post-refused",
+        when:
+          "Slack refuses the post, here because the webhook was removed, so the job fails and " +
+          "its last step posts that the run failed.",
+        slackAnswer: { status: 404, body: "no_service" },
+      },
+      {
+        case: "worst-case",
+        when:
+          "A test of the limits, not a real run: the longest title that GitHub takes, with " +
+          "special characters, from the longest login.",
+        env: {
+          PR_NUMBER: "1234567",
+          PR_TITLE: `${SPECIAL} ${"&".repeat(256)}`.slice(0, 256),
+          PR_AUTHOR: "a-login-of-39-characters-".padEnd(39, "x"),
+        },
+      },
+      {
+        case: "fallback",
+        when:
+          "The post of the pull request did not succeed, here because Node could not be set up, " +
+          "so the job's last step posts this with bash, jq and curl. The author may be on the " +
+          "team.",
         lastStep: true,
       },
     ],

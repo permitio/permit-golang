@@ -11,7 +11,7 @@
 // the whole repository from any directory in it, so go -C tools run ./cmd/zipcheck checks it too.
 // -version names the version to build the zip for, such as v2.1.0: a canonical semantic version
 // of the module path's major version. Without it the version is v<N>.0.0, as below. -out writes
-// the zip that zipcheck builds to a file, which the release workflow publishes. -zip checks a
+// the zip that zipcheck builds to a file, for the dry run of a release. -zip checks a
 // module zip that exists, such as the one the module proxy serves, instead of building one; its
 // module path and version are those of the prefix <module path>@<version>/ of its files.
 //

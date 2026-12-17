@@ -180,8 +180,8 @@ type EnvironmentStats struct {
 }
 
 // PDPConfigRead is the configuration of a PDP of an environment, as [EnvironmentStats] holds it.
-// ClientSecret and OPALServerAccessToken are credentials, each a [Secret], which prints a marker
-// in place of the credential: read it with [Secret.Value].
+// ClientSecret is a credential, a [Secret], which prints a marker in place of the credential: read
+// it with [Secret.Value].
 type PDPConfigRead struct {
 	// ID is the configuration's ID, a UUID.
 	ID string `json:"id"`
@@ -198,7 +198,8 @@ type PDPConfigRead struct {
 	// EnvironmentID is the ID of the configuration's environment.
 	EnvironmentID string `json:"environment_id"`
 
-	// ClientSecret is the client secret of the PDP, a credential.
+	// ClientSecret is the API key of the PDP, a credential, or the empty Secret when the key of
+	// the call may not read it, such as an admin-level key that was added to the environment.
 	ClientSecret Secret `json:"client_secret"`
 
 	// DebugAuditLogs is the debug_audit_logs flag of the configuration, or nil when the reply
@@ -212,8 +213,8 @@ type PDPConfigRead struct {
 	// NumShards is the num_shards of the configuration, or 0 when the reply holds none.
 	NumShards int `json:"num_shards,omitzero"`
 
-	// OPALServerAccessToken is the opal_server_access_token of the reply, a credential, which
-	// the API's documentation does not describe, or the empty Secret when the reply holds none.
+	// OPALServerAccessToken is the empty Secret, as the API's replies hold no
+	// opal_server_access_token.
 	OPALServerAccessToken Secret `json:"opal_server_access_token,omitzero"`
 }
 
@@ -221,25 +222,29 @@ type PDPConfigRead struct {
 // The reply also lists the members of the organization, which EnvironmentStatistics leaves out,
 // as the SDK covers no account administration of the members of the organization.
 type EnvironmentStatistics struct {
-	// Roles is the number of roles of the environment.
+	// Roles is the number of roles of the environment, without the internal one that Permit keeps
+	// for the users of the tenants.
 	Roles int `json:"roles"`
 
 	// Users is the number of users of the environment.
 	Users int `json:"users"`
 
-	// Policies is the number of policies of the environment.
+	// Policies is the number of actions of the resources of the environment, which the API
+	// reports as its policies.
 	Policies int `json:"policies"`
 
-	// Resources is the number of resources of the environment.
+	// Resources is the number of resources of the environment, without the built-in ones.
 	Resources int `json:"resources"`
 
 	// Tenants is the number of tenants of the environment.
 	Tenants int `json:"tenants"`
 
-	// HasDecisionLogs reports whether the environment has decision logs.
+	// HasDecisionLogs reports whether the environment has decision logs. It is false too when the
+	// key of the call may not read them.
 	HasDecisionLogs bool `json:"has_decision_logs"`
 
-	// MAU is the number of monthly active users of the environment.
+	// MAU is the number of monthly active users of the environment, in the current calendar
+	// month.
 	MAU int `json:"mau"`
 }
 
@@ -299,18 +304,24 @@ type EnvironmentCopyScope struct {
 	// ResourceSets filters the resource sets.
 	ResourceSets EnvironmentCopyScopeFilters `json:"resource_sets,omitzero"`
 
-	// CustomPolicies filters the custom policies.
+	// CustomPolicies filters the files of the custom policies, by their paths in the policy Git
+	// repository, in place of keys, in which ? and [...] are wildcards too, as in a shell. A copy
+	// into an existing environment copies custom policies only with
+	// [EnvironmentCopyConflictStrategyOverwrite], and the API may still be copying them when it
+	// answers.
 	CustomPolicies EnvironmentCopyScopeFilters `json:"custom_policies,omitzero"`
 }
 
 // EnvironmentCopyScopeFilters filter the objects of one kind that a copy copies, by their keys,
-// in which * is a wildcard. A nil list is left out of the request, and an empty list that is not
-// nil sends [].
+// in which * is a wildcard, and by the paths of their files for the custom policies, as
+// [EnvironmentCopyScope] says. A nil list is left out of the request, and an empty list that is
+// not nil sends [].
 type EnvironmentCopyScopeFilters struct {
-	// Include are the objects to copy, such as admin or doc-*.
+	// Include are the objects to copy, such as admin or doc-*: those that match any of the
+	// patterns, or every object when there is none.
 	Include []string `json:"include,omitzero"`
 
-	// Exclude are the objects not to copy.
+	// Exclude are the objects not to copy, also when a pattern of Include matches them.
 	Exclude []string `json:"exclude,omitzero"`
 }
 

@@ -213,13 +213,15 @@ func (s *ResourceAttributesService) Update(ctx context.Context, resourceKey, att
 	return do[models.ResourceAttributeRead](ctx, s.client, r)
 }
 
-// Delete deletes the attribute whose key or ID is attributeKey of the resource whose key or ID
-// is resourceKey, with
-// DELETE /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/attributes/{attribute_id}. It
-// sends no query, though the API's documentation lists page and per_page for the route. It
-// returns nil when the API answers 404, as the attribute is gone already, such as when an earlier
-// attempt of the call deleted it; so a mistyped key of the attribute or of the resource returns
-// nil too, and deletes nothing.
+// Delete deletes the attribute whose key or ID is attributeKey of the resource whose key or ID is
+// resourceKey, with
+// DELETE /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/attributes/{attribute_id}. The API
+// can also delete the condition sets of the resource whose conditions use the attribute, with their
+// descendants and the condition set rules of each, so before the call, take the attribute out of
+// the conditions of a set to keep. Delete sends no query, though the API's documentation lists page
+// and per_page for the route. It returns nil when the API answers 404, as the attribute is gone
+// already, such as when an earlier attempt of the call deleted it; so a mistyped key of the
+// attribute or of the resource returns nil too, and deletes nothing.
 //
 // Delete is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [ResourceAttributesService] says. Deleting an attribute twice leaves it

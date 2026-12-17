@@ -1,8 +1,8 @@
 # The version tags that the tag watchdog accepts without the release that the rules ask for, each
 # at the commit it names (tools/cmd/releasecheck watchdog, .github/workflows/tag-watchdog.yml).
 # These are the tags published before the release rules: v0, and v1 up to v1.2.8, which were
-# tagged by hand, without the checks that the watchdog reads. Then each v1 tag that the watchdog
-# passed, from v1.3.0 on: the watchdog checks a v1 tag by the runs of CI, which GitHub deletes
+# tagged by hand, without the checks that the watchdog reads. Then each tag that the watchdog
+# passed, from v1.3.0 on: the watchdog checks a tag by the runs of CI, which GitHub deletes
 # after the retention period, so a maintainer adds the tag here before then. And a tag created
 # by hand under the break-glass procedure of Releases in CONTRIBUTING.md, once a maintainer has
 # handled it, with the reason. The watchdog reports a tag listed here that names another
@@ -54,3 +54,4 @@ v1.2.6  9d29cffc9ad2c0524b3d296dfc39835a45188322 published before the release ru
 v1.2.7  553fd001d6d3b759a574c42848d51e3023f63dc4 published before the release rules
 v1.2.8  78500657b487c63cba5fde8247d53d3bbc83fee7 published before the release rules
 v1.3.0  47047d7ff66e00d162f4c5ba8352adff389f3683 release published after CI of its master push
+v2.0.0  401bf24c7c525ef4c034a1063ce0c280438d8506 release published after CI of its master push

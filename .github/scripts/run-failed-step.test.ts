@@ -11,10 +11,11 @@ import { blockTexts, RUNNER_ENV, runMain, type StepRun, WEBHOOK } from "./slack-
 
 const RND = "PERMITIO_RND_SLACK_WEBHOOK_URL";
 const SECURITY = "PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL";
+const SUPPORT = "PERMITIO_SUPPORT_GITHUB_SLACK_WEBHOOK_URL";
 const REPOSITORY = RUNNER_ENV.GITHUB_REPOSITORY;
 
-// Each job that posts to Slack: the secret of its webhook, what its run was of, and the job
-// whose result it gives, with the variable that stands for that result.
+// Each job that posts another job's result to Slack: the secret of its webhook, what its run
+// was of, and the job whose result it gives, with the variable that stands for that result.
 const POSTING_JOBS = [
   ["ci.yml", "notify-gate-failure", RND, REPOSITORY, "The CI job", "CI_RESULT"],
   [
@@ -41,7 +42,7 @@ const POSTING_JOBS = [
     "The security-scan job",
     "SCAN_RESULT",
   ],
-  ["release.yml", "notify", RND, "v2.1.0", "The publish job", "PUBLISH_RESULT"],
+  ["release.yml", "notify", RND, REPOSITORY, "The publish job", "PUBLISH_RESULT"],
   ["tag-watchdog.yml", "notify", SECURITY, REPOSITORY, "The watchdog job", "WATCHDOG_RESULT"],
   ["gitleaks-history.yml", "notify", SECURITY, REPOSITORY, "The history job", "HISTORY_RESULT"],
   ["scratch-env-sweep.yml", "notify", RND, REPOSITORY, "The sweep job", "SWEEP_RESULT"],
@@ -93,7 +94,6 @@ describe("the post that the run failed", () => {
       const run = await runMain(runFailedStep({ file, job }), {
         ...RUNNER_ENV,
         [secret]: WEBHOOK,
-        TAG: "v2.1.0",
         [result]: "failure",
       });
 
@@ -111,6 +111,26 @@ describe("the post that the run failed", () => {
       assert.deepEqual(run.lines, ["Posted that the run failed to Slack."]);
     });
   }
+
+  it("outside-prs.yml notify: names the pull request and links the run", async () => {
+    const run = await runMain(runFailedStep({ file: "outside-prs.yml", job: "notify" }), {
+      ...RUNNER_ENV,
+      GITHUB_EVENT_NAME: "pull_request_target",
+      [SUPPORT]: WEBHOOK,
+      PR_NUMBER: "193",
+    });
+
+    assert.equal(
+      detail(run),
+      "Pull request #193 of permitio/permit-golang was opened, and the workflow could not post " +
+        "it. It may come from outside the team.",
+    );
+    assert.deepEqual(blockTexts(run.payloads[0]!).toSpliced(1, 1), [
+      ":x: Outside PR alert: the outside-prs workflow failed",
+      "<https://github.com/permitio/permit-golang/actions/runs/42|View the run>",
+    ]);
+    assert.deepEqual(run.urls, [WEBHOOK]);
+  });
 
   it("says how the job ended, as ended() in slack.ts does, or that it has no result", async () => {
     for (const result of JOB_RESULTS) {
@@ -134,6 +154,12 @@ describe("the post that the run failed", () => {
     );
   });
 
+  it("joins every kind of line break in a branch into one space", async () => {
+    const branch = "a\u0085b\u2028c\u2029\u2028d\ve\ff";
+
+    assert.match(detail(await ciStep({ GITHUB_REF_NAME: branch })), / \(a b c d e f\) could not /);
+  });
+
   it("cuts a long branch within Slack's limits, wherever an entity is at the cut", async () => {
     for (const branch of [
       "\u{1F680}".repeat(3000),
@@ -150,6 +176,12 @@ describe("the post that the run failed", () => {
     ["fails upstream", {}, 1, "error"],
     ["logs a notice on a fork", { GITHUB_REPOSITORY: "someone/permit-golang" }, 0, "notice"],
     ["logs a notice on a pull request", { GITHUB_EVENT_NAME: "pull_request" }, 0, "notice"],
+    [
+      "logs a notice on a pull request of outside-prs.yml",
+      { GITHUB_EVENT_NAME: "pull_request_target" },
+      0,
+      "notice",
+    ],
   ] as const) {
     it(`${what} without its webhook, and posts nothing`, async () => {
       assert.deepEqual(await ciStep({ [RND]: "", ...env }), {

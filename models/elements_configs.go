@@ -187,7 +187,8 @@ type ElementsConfigRead struct {
 	// UpdatedAt is when the config was last changed.
 	UpdatedAt Time `json:"updated_at"`
 
-	// IsActive reports whether the config is active.
+	// IsActive reports whether the config is in use: it is false until a user first loads the
+	// component.
 	IsActive bool `json:"is_active"`
 
 	// Name is the config's name.
@@ -236,7 +237,8 @@ type WebhookCreateWithElements struct {
 	// uses https, names its host by a name of at most 253 characters, not by an IP address, and
 	// carries no user name or password, and whose host resolves to public internet addresses only
 	// when the API looks it up. It answers any other URL, also one whose host does not resolve,
-	// with status 400 and the error code INVALID_INPUT.
+	// with status 400 and the error code INVALID_INPUT, but takes an empty URL, which Permit
+	// sends no events to.
 	URL string `json:"url"`
 
 	// BearerToken is the token that Permit sends with each event, which the server of URL can

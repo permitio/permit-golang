@@ -8,11 +8,11 @@ import (
 	"github.com/permitio/permit-golang/v2/models"
 )
 
-// List the action groups of the resource document, reading every page, and rename one. The
-// update sends the actions that the group keeps, as an update that leaves them out may remove
-// them all. The calls of ResourceActionGroupsService act on the environment of the client's
-// scope: WithScope gives it here, and without it, the client looks up the scope of its
-// environment-level API key.
+// List the action groups of the resource document, reading every page, and then rename one and
+// change its actions. The actions that the update sends replace those of the group; an update
+// that leaves them out keeps them. The calls of ResourceActionGroupsService act on the
+// environment of the client's scope: WithScope gives it here, and without it, the client looks up
+// the scope of its environment-level API key.
 func ExampleResourceActionGroupsService() {
 	client, err := permit.New(
 		permit.WithAPIKey(exampleAPIKey),

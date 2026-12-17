@@ -9,11 +9,14 @@
 // - security-slack.ts: the security scan's results, in scheduled.yml's security-notify job; where
 //   the secrets are, from inside its security-scan job; and a scheduled scan of the history that
 //   did not pass, in gitleaks-history.yml's notify job.
-// - release-slack.ts: a release's announcement, or that it failed, in release.yml's notify job.
+// - release-slack.ts: a published release's announcement, or that its release failed, in
+//   release.yml's notify job.
 // - tag-watchdog-slack.ts: a tag that the release rules did not publish, or a check that did
 //   not complete, on a push of a tag, in tag-watchdog.yml's notify job.
 // - scratch-env-sweep-slack.ts: the leftover scratch environments that the daily sweep found or
 //   deleted, or a sweep that did not complete, in scratch-env-sweep.yml's notify job.
+// - outside-prs-slack.ts: a pull request that someone outside the team opened, in
+//   outside-prs.yml's notify job.
 // slack-previews.ts runs each of them over its cases. The one post not made here is the last
 // step of each job that posts, in bash, which says the run failed when the script's post did
 // not succeed; run-failed-step.ts runs it for the tests and the previews. Node 24 runs those

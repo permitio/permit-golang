@@ -31,12 +31,15 @@ const apiKeyScopeID = "scope"
 //
 // Its calls need no scope: they send no lookup of the scope of the API key, and fill in no
 // project and no environment from [WithScope]. Each method says the level of API key that it
-// needs. [APIKeysService.GetEnvironmentKey] also accepts a narrower key, as its documentation
-// says; otherwise the API answers a key of a narrower level with an error status, such as 403,
-// which the call returns as an [Error] that matches [ErrForbidden].
+// needs. A list of the keys needs a key with admin access to the organization; a method that acts
+// on one key also accepts a key with admin access to the project or the environment of that key,
+// and [APIKeysService.GetEnvironmentKey] a key with write access too, as its documentation says.
+// The API answers a key that may not make the call with an error status, such as 403, which the
+// call returns as an [Error] that matches [ErrForbidden].
 //
 // The secret of each key that a call returns is a [models.Secret], which prints a marker in
-// place of the credential: read it with its Value method. The client adds each secret that its
+// place of the credential: read it with its Value method. The keys of a list hold no secret:
+// [APIKeysService.Get] returns the secret of one. The client adds each secret that its
 // calls return to the credentials that it keeps out of its errors and its log lines, as it does
 // its own API key, so an error body or a log line of a later call of the client that holds the
 // secret shows the marker in its place.
@@ -58,8 +61,8 @@ type APIKeysListOptions struct {
 	// of environments. Its query parameter is object_type.
 	ObjectType models.MemberAccessObj
 
-	// Project names the project whose keys to keep. It is sent as it is given in the query
-	// parameter proj_id.
+	// Project is the ID, not the key, of the project whose keys to keep, a UUID. It is sent as it
+	// is given in the query parameter proj_id.
 	Project string
 }
 
@@ -109,10 +112,11 @@ func apiKeysRequest(opts *APIKeysListOptions) (request, ListOptions) {
 // [APIKeysService] says.
 //
 // GetEnvironmentKey needs a project-level API key of the project, or higher; the API also accepts
-// the environment-level API key of that environment. It needs no scope: it reads the project and
-// the environment from its parameters, not from [WithScope]. The call changes nothing, so it
-// sends its request again after a 500, 502, 503 or 504 reply or a failed connection, as after a
-// 429.
+// the environment-level API key of that environment. The access of the calling key must be at
+// least that of the environment's key, write or admin: the API answers a key with read access with
+// a 403. It needs no scope: it reads the project and the environment from its parameters, not from
+// [WithScope]. The call changes nothing, so it sends its request again after a 500, 502, 503 or
+// 504 reply or a failed connection, as after a 429.
 //
 // GetEnvironmentKey returns an error, and no key:
 //
@@ -120,7 +124,8 @@ func apiKeysRequest(opts *APIKeysListOptions) (request, ListOptions) {
 //     backslash or an ASCII control character: an error that matches [ErrInvalidConfig], and no
 //     request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     such as one that matches [ErrNotFound] when the project has no such environment;
+//     such as one that matches [ErrNotFound] when the project has no such environment, or
+//     [ErrForbidden] for a key with read access;
 //   - for a reply in 200-299 that is not a JSON object of an API key: an Error that says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
 //
@@ -137,11 +142,13 @@ func (s *APIKeysService) GetEnvironmentKey(ctx context.Context, projectKey,
 // List returns one page of the API keys of the organization, in the order of the API's reply,
 // those that match each filter of opts, with GET /v2/api-key. A nil opts, like the zero
 // APIKeysListOptions, asks for the first page of every key, with the API's default of 30 keys on
-// it; the API gives at most 100 on a page. The page holds the counts that the reply reports.
+// it; the API gives at most 100 on a page. The page holds the counts that the reply reports. The
+// Secret of each key is empty: [APIKeysService.Get] returns the secret of one key.
 // [APIKeysService.All] reads every page.
 //
-// List needs an organization-level API key, and no scope. The call changes nothing, so it sends
-// its request again after a 500, 502, 503 or 504 reply or a failed connection, as after a 429.
+// List needs an organization-level API key with admin access, and no scope. The call changes
+// nothing, so it sends its request again after a 500, 502, 503 or 504 reply or a failed
+// connection, as after a 429.
 //
 // List returns every failure as an error, and never a page with it:
 //
@@ -172,21 +179,24 @@ func (s *APIKeysService) List(ctx context.Context, opts *APIKeysListOptions,
 // when it is called: a later change to opts does not change the iterator. Each loop over the
 // iterator reads the keys again, from the first page that opts asks for. The pages are requests of
 // their own, so a key created or deleted during a loop can move the others from one page to the
-// next.
+// next. Like List, All returns the keys without their secrets.
 //
-// All needs an organization-level API key, and no scope, as List does. Each page is a call of
-// its own, with its own timeout and retries. When a page fails, with one of the errors that List
-// returns, the iterator yields its error once, with the zero APIKeyRead, and stops.
+// All needs an organization-level API key with admin access, and no scope, as List does. Each page
+// is a call of its own, with its own timeout and retries. When a page fails, with one of the errors
+// that List returns, the iterator yields its error once, with the zero APIKeyRead, and stops.
 func (s *APIKeysService) All(ctx context.Context, opts *APIKeysListOptions,
 ) iter.Seq2[models.APIKeyRead, error] {
 	r, page := apiKeysRequest(opts)
 	return all[models.APIKeyRead](ctx, s.client, r, pageShape, page)
 }
 
-// Get returns the API key whose ID is apiKeyID, with GET /v2/api-key/{api_key_id}.
+// Get returns the API key whose ID is apiKeyID, with its secret, with
+// GET /v2/api-key/{api_key_id}.
 //
-// Get needs an organization-level API key, and no scope. The call changes nothing, so it sends
-// its request again after a 500, 502, 503 or 504 reply or a failed connection, as after a 429.
+// Get needs an organization-level API key with admin access, or a key with admin access to the
+// project or the environment of the key that it reads, and no scope. The call changes nothing, so
+// it sends its request again after a 500, 502, 503 or 504 reply or a failed connection, as after a
+// 429.
 //
 // Get returns an error, and no key:
 //
@@ -213,15 +223,17 @@ func (s *APIKeysService) Get(ctx context.Context, apiKeyID string) (*models.APIK
 // [models.APIKeyCreate] says. The client adds the secret to the credentials that it keeps out of
 // its errors and log lines, as [APIKeysService] says.
 //
-// Create needs an organization-level API key, and no scope. It is sent again only after a 429,
-// which the API did not act on: after a 500, 502, 503 or 504 reply or a failed connection, the
-// API may have created the key, so Create returns that error.
+// Create needs an organization-level API key with admin access, or a key with admin access to the
+// project or the environment of the key that it creates, and no scope. It is sent again only after
+// a 429, which the API did not act on: after a 500, 502, 503 or 504 reply or a failed connection,
+// the API may have created the key, so Create returns that error.
 //
 // Create returns an error, and no key:
 //
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     whose Detail names each field that the API rejects for a 422, such as an ID that is not a
-//     UUID;
+//     UUID, or the ProjectID or the EnvironmentID that an environment-level key needs and key
+//     leaves out;
 //   - for a reply in 200-299 that is not a JSON object of an API key: an Error that says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
 //
@@ -234,10 +246,14 @@ func (s *APIKeysService) Create(ctx context.Context, key models.APIKeyCreate,
 
 // Delete deletes the API key whose ID is apiKeyID, with DELETE /v2/api-key/{api_key_id}. It
 // returns nil when the API answers 404, as the key is gone already, such as when an earlier
-// attempt of the call deleted it; so a mistyped ID returns nil too, and deletes nothing.
+// attempt of the call deleted it; so a mistyped ID returns nil too, and deletes nothing. The API
+// deletes only the keys whose OwnerType is [models.APIKeyOwnerTypeMember], as that of a key that
+// Create makes is: it answers another one with a 403, such as the key of an environment that
+// [APIKeysService.GetEnvironmentKey] returns.
 //
-// Delete needs an organization-level API key, and no scope. Deleting a key twice leaves it
-// deleted, so the call sends its request again after a 500, 502, 503 or 504 reply or a failed
+// Delete needs an organization-level API key with admin access, or a key with admin access to the
+// project or the environment of the key that it deletes, and no scope. Deleting a key twice leaves
+// it deleted, so the call sends its request again after a 500, 502, 503 or 504 reply or a failed
 // connection, as after a 429.
 //
 // Delete returns an error:
@@ -247,7 +263,8 @@ func (s *APIKeysService) Create(ctx context.Context, key models.APIKeyCreate,
 //   - for the apiKeyID scope, which names the route of the scope of the API key, not a key: an
 //     error that matches ErrInvalidConfig and says so, and no request;
 //   - for a reply with an error status other than 404: an [Error] with the status and the body
-//     of the reply, such as one that matches [ErrForbidden] for a key that may not delete keys;
+//     of the reply, such as one that matches [ErrForbidden] for a key that may not delete keys, or
+//     for a key to delete that does not belong to a member;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
 //
 // After [Client.Close], it returns an error that matches [ErrClosed] and sends no request.
@@ -266,12 +283,13 @@ func (s *APIKeysService) Delete(ctx context.Context, apiKeyID string) error {
 // own key is rotated keeps sending the secret that [WithAPIKey] gave it, so build a new client
 // with the new secret.
 //
-// RotateSecret needs an organization-level API key, and no scope. It is sent once: the call
-// never sends its request again. After a 500, 502, 503 or 504 reply or a failed connection, the
-// API may have rotated the secret, and a second rotation would replace the secret that the first
-// returned, so the call returns the error, and cannot tell whether the key has a new secret.
-// After a 429, which the API did not act on, the call also returns the error, and leaves the
-// retry to the caller.
+// RotateSecret needs an organization-level API key with admin access, or a key with admin access to
+// the project or the environment of the key that it rotates, and no scope. It is sent once: the
+// call never sends its request again. After a 500, 502, 503 or 504 reply or a failed connection,
+// the API may have rotated the secret, and a second rotation would replace the secret that the
+// first returned, so the call returns the error, and cannot tell whether the key has a new secret.
+// After a 429, which the API did not act on, the call also returns the error, and leaves the retry
+// to the caller.
 //
 // RotateSecret returns an error, and no key:
 //

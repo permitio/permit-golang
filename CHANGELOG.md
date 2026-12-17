@@ -1,5 +1,36 @@
 # Changelog
 
+## v2.0.1 (unreleased)
+
+- The documentation of `GroupsService.AssignGroup` says which way the roles go: the members of the
+  group in `groupInstanceKey` get the roles of the group in the `models.GroupAssignment`, and not
+  the other way round. The example of `GroupsService.AssignRole` shows it.
+- The hint of a 501 of the cloud PDP, `Error.Hint`, no longer says that the cloud PDP does not
+  decide on ReBAC policies: it does, and only ABAC policies need the PDP container.
+- The documentation of `ResourceActionGroupsService.Update` no longer asks for the `Actions` of the
+  group in each update: the API keeps the actions that an update leaves out.
+- The documentation says where the API's limits of the bulk calls are listed, that `Tenants.Delete`
+  and `Tenants.BulkDelete` delete the related data of a tenant, and when `Tenants.RemoveUser`
+  deletes the user from the environment.
+- The documentation of every service is checked against what the API and the PDP do, and says it
+  where it was wrong, left out or not confirmed. The SDK itself does not change. The corrections to
+  know of:
+  - `Resources.Update` and `Resources.Replace` delete each action, attribute, role and relation that
+    a map of the request does not name, with what depends on it; a nil map leaves them as they are.
+  - The cloud PDP evaluates no attribute-based rules: it denies what only such a rule allows, and
+    leaves it out of a list, with no error.
+  - `Users.Get` and the lists of users do not return the roles on resource instances:
+    `RoleAssignments.List` does.
+  - The lists of API keys hold no secrets, and the methods that act on one key also take a key with
+    admin access to its project or its environment.
+  - `Groups.ListUsers`, `ListRoles`, `ListChildren` and `ListParents` call routes that the API marks
+    as early access.
+  - The PDP container gives a facts call 60 seconds by default, whatever the timeout of
+    `WithWaitForSync`.
+- The release workflow signs the zip that the module proxy serves, after the version is tagged.
+  The GitHub release no longer holds a module zip and an SBOM:
+  [Verify a release](README.md#verify-a-release) says how to check the zip of the proxy.
+
 ## v2.0.0 (2026-12-17)
 
 v2 is the module `github.com/permitio/permit-golang/v2`, with a new client: the packages, the

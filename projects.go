@@ -25,8 +25,8 @@ const (
 // Its calls need no scope: they send no lookup of the scope of the API key, and fill in no
 // project and no environment from [WithScope], so they work with an organization-level API key,
 // whose scope has neither. Each method says the level of API key that it needs.
-// [ProjectsService.Get] and [ProjectsService.List] also accept a narrower key, as their
-// documentation says; otherwise the API answers a key of a narrower level with an error status,
+// [ProjectsService.Get] and [ProjectsService.List] also accept a narrower key, and then read only
+// its project; otherwise the API answers a key of a narrower level with an error status,
 // such as 403, which the call returns as an [Error] that matches [ErrForbidden].
 type ProjectsService struct {
 	client *Client
@@ -38,18 +38,19 @@ type ProjectsService struct {
 // counts, so the TotalCount and the PageCount of the page are nil. [ProjectsService.All] reads
 // every page.
 //
-// List needs an organization-level API key to list the projects of the organization; the API
-// also accepts a project-level API key. It needs no scope, as [ProjectsService] says, so an
-// organization-level key, whose scope has no project and no environment, lists the projects
-// without WithScope. The call changes nothing, so it sends its request again after a 500, 502,
-// 503 or 504 reply or a failed connection, as after a 429.
+// List needs an organization-level API key to list the projects of the organization: with a key
+// of a project or of an environment, the page holds only the project of the key, and the call
+// returns no error. It needs no scope, as [ProjectsService] says, so an organization-level key,
+// whose scope has no project and no environment, lists the projects without WithScope. The call
+// changes nothing, so it sends its request again after a 500, 502, 503 or 504 reply or a failed
+// connection, as after a 429.
 //
 // List returns every failure as an error, and never a page with it:
 //
 //   - a Page or a PerPage less than zero: an error that matches [ErrInvalidConfig], and no
 //     request;
-//   - a reply with an error status, such as 403 for a key that may not list the projects, or 422
-//     for a PerPage above 100: an [Error] with the status and the body of the reply;
+//   - a reply with an error status, such as 422 for a PerPage above 100: an [Error] with the
+//     status and the body of the reply;
 //   - a reply in 200-299 that is not a JSON array of projects: an Error that says so;
 //   - a request that got no reply: an Error whose Err wraps the cause.
 //
@@ -72,9 +73,10 @@ func (s *ProjectsService) List(ctx context.Context, opts *ListOptions,
 // the first page that opts asks for. The pages are requests of their own, so a project created or
 // deleted during a loop can move the others from one page to the next.
 //
-// All needs an organization-level API key, and no scope, as List does. Each page is a call of
-// its own, with its own timeout and retries. When a page fails, with one of the errors that
-// List returns, the iterator yields its error once, with the zero ProjectRead, and stops.
+// All needs an organization-level API key, and no scope, as List does: with a narrower key, it
+// yields only the project of the key. Each page is a call of its own, with its own timeout and
+// retries. When a page fails, with one of the errors that List returns, the iterator yields its
+// error once, with the zero ProjectRead, and stops.
 func (s *ProjectsService) All(ctx context.Context, opts *ListOptions,
 ) iter.Seq2[models.ProjectRead, error] {
 	r := request{op: opListProjects, target: apiTarget}

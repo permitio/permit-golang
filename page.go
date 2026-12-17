@@ -31,10 +31,11 @@ type ListOptions struct {
 
 // AttributeFilter keeps the items of a list whose attribute has a value, such as the tenants
 // whose tier is gold. A list sends it as the query parameter attr_<name>, with the value as
-// text, and the API keeps the items whose attribute matches it; the API's spec does not list
-// these parameters. Build one with [AttributeEquals]. The zero AttributeFilter is not valid, nor
-// is a filter that names the attribute of an earlier filter of the same list: a call that gets
-// one returns an error that matches [ErrInvalidConfig] and sends no request.
+// text, and the API keeps the items whose attribute has exactly that text, with the same case, so
+// a filter for true also keeps an item whose attribute is the string true; the API's spec does not
+// list these parameters. Build one with [AttributeEquals]. The zero AttributeFilter is not valid,
+// nor is a filter that names the attribute of an earlier filter of the same list: a call that
+// gets one returns an error that matches [ErrInvalidConfig] and sends no request.
 type AttributeFilter struct {
 	// name is the name of the attribute, which the parameter's name holds after attr_.
 	name string
@@ -51,7 +52,9 @@ type AttributeFilter struct {
 // string, a bool, an int, an int64 or a float64, such as AttributeEquals("tier", "gold") or
 // AttributeEquals("seats", 10). The query sends a string as it is, a bool as true or false, an
 // integer as its decimal digits, and a float64 as encoding/json writes it, such as 0.5, 1000000,
-// 1e-7 or 1e+21. An empty name, and a float64 that is NaN or an infinity, make a filter that is
+// 1e-7 or 1e+21. The API has the text of a number in digits, without an exponent, so a float64
+// that is sent with one keeps no item: give such a value as a string of its digits, such as
+// "0.0000001". An empty name, and a float64 that is NaN or an infinity, make a filter that is
 // not valid, as does a name that an earlier filter of the same list has, whatever the values: a
 // call that gets it returns an error that matches [ErrInvalidConfig] and sends no request.
 func AttributeEquals[T string | bool | int | int64 | float64](name string, value T,

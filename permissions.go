@@ -166,7 +166,9 @@ type ObjectPermissions struct {
 	// instance. It is nil when the reply holds none.
 	Tenant *TenantDetails `json:"tenant,omitzero"`
 
-	// Resource is the resource instance, or nil for the permissions in a tenant.
+	// Resource is the resource instance, or nil for the permissions in a tenant, and for an
+	// instance on which only attribute-based rules grant the permissions: the key of the object
+	// names the instance then too.
 	Resource *ResourceDetails `json:"resource,omitzero"`
 
 	// Permissions are the permissions of the user on the object, each as <type>:<action>, such
@@ -197,8 +199,9 @@ type ResourceDetails struct {
 	// Key is the key of the resource instance, such as 2026-report.
 	Key string `json:"key"`
 
-	// Attributes are the attributes of the resource instance, as the PDP knows them, or nil when
-	// the reply holds none. A number is a json.Number.
+	// Attributes are the attributes of the resource instance, as the PDP container knows them, or
+	// nil when the reply holds none. At the time of this release, the cloud PDP gives none. A
+	// number is a json.Number.
 	Attributes map[string]any `json:"attributes,omitzero"`
 }
 
@@ -212,6 +215,11 @@ const permissionsKey = "permissions"
 // document:2026-report. [WithTenants], [WithResources] and [WithResourceTypes] ask for those of
 // some tenants, resource instances or resource types only, and with [WithDecisionContext] the
 // call carries a context that the policy reads. A user without permissions gets an empty map.
+//
+// At the time of this release, the PDP container returns what only an attribute-based rule grants
+// only when that context holds the key enable_abac_user_permissions with the value true, and only
+// for the resource types that [WithResourceTypes] names. The cloud PDP does not evaluate
+// attribute-based rules, and leaves out what they grant.
 //
 // UserPermissions sends one request, POST /user-permissions, to the PDP at the PDP URL,
 // [WithPDPURL]: the PDP container and the cloud PDP both serve it. It needs an environment-level
@@ -360,18 +368,20 @@ type AuthorizedUserAssignment struct {
 	// User is the key of the user.
 	User string `json:"user"`
 
-	// Tenant is the key of the tenant of the role assignment.
+	// Tenant is the key of the tenant that the request asked about.
 	Tenant string `json:"tenant"`
 
 	// Resource is where the role is assigned, as the PDP names it: <type>:<key> for a resource
 	// instance, such as document:2026-report, and __tenant:<tenant> for a role in a tenant,
-	// such as __tenant:tenant-a.
+	// such as __tenant:tenant-a. For a user whom an attribute-based rule allows, it is the key of
+	// the resource set of the rule.
 	Resource string `json:"resource"`
 
 	// Role is the role, as the PDP names it: <type>#<role> for a role of a resource on one of
 	// its instances, such as document#editor, and for a role in a tenant, the key of the role,
 	// such as editor, from the PDP container, and __tenant#<role>, such as __tenant#editor, from
-	// the cloud PDP.
+	// the cloud PDP. For a user whom an attribute-based rule allows, it is the key of the user
+	// set of the rule.
 	Role string `json:"role"`
 }
 
@@ -387,12 +397,14 @@ const (
 // users that may read the document 2026-report, each with the role assignments that allow it. A
 // resource with a Key asks about that instance of its type, and one without about the type; a
 // resource without a Tenant is asked about in the client's default tenant, as [Client.Check]
-// does: default unless [WithDefaultTenant] or [WithoutDefaultTenant] changes it. With
+// does: default unless [WithDefaultTenant] or [WithoutDefaultTenant] changes it. At the time of
+// this release, both PDPs answer a request without a tenant with no users, and no error. With
 // [WithDecisionContext], the call carries a context that the policy reads.
 //
 // At the time of this release, the PDP container lists a user whom only an attribute-based rule
 // allows only when that context holds the key enable_abac_authorized_users with the value true.
-// Permit leaves the key off by default, as it makes the PDP do much more work.
+// Permit leaves the key off by default, as it makes the PDP do much more work. The cloud PDP does
+// not evaluate attribute-based rules, and never lists such a user.
 //
 // AuthorizedUsers sends one request, POST /authorized_users, to the PDP at the PDP URL,
 // [WithPDPURL]: the PDP container and the cloud PDP both serve it. It needs an environment-level

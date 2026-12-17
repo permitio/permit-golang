@@ -38,7 +38,7 @@ func ExampleAccessRequestsService() {
 		Reason:  "I edit the docs",
 	})
 	if errors.Is(err, permit.ErrUnauthorized) {
-		fmt.Println("alice has no role in the tenant acme")
+		fmt.Println("alice is not in the tenant acme")
 		return
 	}
 	if err != nil {

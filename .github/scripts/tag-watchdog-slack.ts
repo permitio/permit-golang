@@ -7,8 +7,8 @@
 // - Tags that the release rules did not publish: releasecheck exited 1. An alert that names
 //   them and links what to do.
 // - The check did not complete: releasecheck exited 2, as when it could not read or check the
-//   tags, the releases, the runs or the attestations, or the job stopped before releasecheck
-//   ended. An alert that says the tags were not checked, and why.
+//   tags, the releases or the runs, or the job stopped before releasecheck ended. An alert that
+//   says the tags were not checked, and why.
 // - The watchdog passed: nothing is posted. The job's if: does not run the script then; this
 //   keeps a run that does from posting a false alarm.
 // Each message ends with the tag that was pushed, the commit and a link to the run.
@@ -67,10 +67,7 @@ export interface WatchdogRun {
 /** Why the tags were not checked. */
 function notChecked(run: WatchdogRun): string {
   if (run.exit === 2) {
-    return (
-      "releasecheck could not read or check the tags, the releases, the runs or the " +
-      "attestations"
-    );
+    return "releasecheck could not read or check the tags, the releases or the runs";
   }
   if (run.job === "skipped") {
     return "the watchdog job did not run";

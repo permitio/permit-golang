@@ -8,10 +8,10 @@ import (
 // ciGoStub is a stand-in for go, for the scripts of the CI steps that run it. It records its
 // arguments, without -C, in the file STUB_LOG names. For go env GOVERSION it prints STUB_GOVERSION.
 // For go build it writes to the -o file, relative to the -C directory, a program that records its
-// name, prints STUB_BUILT_OUTPUT and exits with STUB_BUILT_EXIT. For go test with -json it prints
-// the line that go test prints for the tests of tools/scripts, with STUB_SCRIPTS_SECONDS as the
-// time when that is set. A go test whose arguments, with -C, match the pattern STUB_TESTS exits
-// with STUB_TEST_EXIT, and any other with 0.
+// name and exits with STUB_BUILT_EXIT. For go test with -json it prints the line that go test
+// prints for the tests of tools/scripts, with STUB_SCRIPTS_SECONDS as the time when that is set. A
+// go test whose arguments, with -C, match the pattern STUB_TESTS exits with STUB_TEST_EXIT, and any
+// other with 0.
 const ciGoStub = `#!/bin/sh
 args=$*
 dir=.
@@ -32,7 +32,6 @@ build)
 	cat >"$out" <<'PROGRAM'
 #!/bin/sh
 echo "built $(basename "$0")" >>"$STUB_LOG"
-printf '%s\n' "$STUB_BUILT_OUTPUT"
 exit "$STUB_BUILT_EXIT"
 PROGRAM
 	chmod +x "$out"
@@ -95,7 +94,6 @@ func runCIScript(t *testing.T, name string, files, stubs, vars map[string]string
 		"OFFLINE_PROXY":        "http://127.0.0.1:9",
 		"STUB_GOVERSION":       "go1.27.2",
 		"STUB_BUILT_EXIT":      "0",
-		"STUB_BUILT_OUTPUT":    "",
 		"STUB_TESTS":           "*",
 		"STUB_TEST_EXIT":       "0",
 		"STUB_SCRIPTS_SECONDS": "12.5",

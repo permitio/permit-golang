@@ -57,8 +57,8 @@ type ResourceActionGroupsService struct {
 //   - a Page or a PerPage less than zero: an error that matches ErrInvalidConfig, and no request
 //     for the list;
 //   - a reply with an error status, such as 422 for a PerPage above 100: an [Error] with the
-//     status and the body of the reply, which matches [ErrNotFound] when the environment has no
-//     such resource;
+//     status and the body of the reply; a resource that the environment does not have is not an
+//     error, but an empty page;
 //   - a reply in 200-299 that is not a JSON array of action groups: an Error that says so;
 //   - a request that got no reply: an Error whose Err wraps the cause.
 //
@@ -158,9 +158,10 @@ func (s *ResourceActionGroupsService) Get(ctx context.Context,
 //   - for a field of group that cannot be JSON, such as an attribute whose value is a channel:
 //     an error that matches ErrInvalidConfig, and no request for the action group;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     which matches [ErrNotFound] when the environment has no such resource and [ErrConflict]
-//     when the resource has an action group with the key already, and whose Detail names each
-//     field that the API rejects for a 422, such as a key that is not URL-friendly;
+//     which matches [ErrNotFound] when the environment has no such resource, or the resource no
+//     action that the Actions of group name, and [ErrConflict] when the resource has an action
+//     group or an action with the key already, and whose Detail names each field that the API
+//     rejects for a 422, such as a key that is not URL-friendly;
 //   - for a reply in 200-299 that is not a JSON object of an action group: an Error that says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
 //
@@ -183,11 +184,8 @@ func (s *ResourceActionGroupsService) Create(ctx context.Context, resourceKey st
 // PATCH /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/action_groups/{action_group_id},
 // and returns it as the API stores it. The request holds only the fields of update that are set,
 // as [models.ResourceActionGroupUpdate] says: an update whose Actions are nil sends no actions,
-// and one whose Actions are an empty slice that is not nil sends [].
-//
-// Set the Actions of update to the keys of the actions that the group keeps, also when the update
-// changes only another field, such as its name: the API has been seen to remove every action of
-// a group when an update leaves its actions out.
+// which leaves the group its actions, and one whose Actions are an empty slice that is not nil
+// sends [].
 //
 // Update is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [ResourceActionGroupsService] says. Sending the same update twice sets the
@@ -204,7 +202,8 @@ func (s *ResourceActionGroupsService) Create(ctx context.Context, resourceKey st
 //     an error that matches ErrInvalidConfig, and no request for the action group;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     which matches [ErrNotFound] when the environment has no such resource, or the resource no
-//     such action group, and whose Detail names each field that the API rejects for a 422;
+//     such action group or no action that the Actions of update name, and whose Detail names each
+//     field that the API rejects for a 422;
 //   - for a reply in 200-299 that is not a JSON object of an action group: an Error that says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
 //

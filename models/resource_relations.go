@@ -8,8 +8,8 @@ type RelationRead struct {
 	// Description is the relation's description, or empty when it has none.
 	Description string `json:"description,omitzero"`
 
-	// SubjectResource names the subject, the related resource, such as folder: the API's
-	// documentation calls it the key or the ID of the resource. SubjectResourceID is its ID.
+	// SubjectResource is the key of the subject, the related resource, such as folder.
+	// SubjectResourceID is its ID.
 	SubjectResource string `json:"subject_resource"`
 
 	// Key is the relation's key, a URL-friendly name such as parent, which a call may give in
@@ -59,7 +59,8 @@ type RelationCreate struct {
 	// Name is the relation's name.
 	Name string `json:"name"`
 
-	// Description is the relation's description. Empty leaves it out.
+	// Description is the relation's description. Empty leaves it out, and the API writes one that
+	// names the relation and the two resources.
 	Description string `json:"description,omitzero"`
 
 	// SubjectResource is the key or the ID of the subject, the related resource, such as folder.

@@ -5,6 +5,10 @@
 # with workflow commands stopped, so a commit message cannot issue one. CI checks out the full
 # history (fetch-depth: 0) before it runs this.
 #
+# It skips the commit in accepted, whose message was public before this check existed: the first
+# commit of the branch that added outside-prs.yml. The squash merge leaves it out of master, so the
+# next change to this script can remove it.
+#
 # Exit codes: 0 when every message passes; 1 when a message has text that must not reach the
 # public history; 2 when the check did not run: the arguments are not two commit SHAs,
 # check-commit-msg.sh is missing, a commit is not in the repository, git fails, the range holds
@@ -19,6 +23,7 @@ fail() {
 [[ $# -eq 2 ]] || fail "usage: commits-check.sh <base> <head>"
 base=$1
 head=$2
+accepted=e1bac3e3222770fff99c0e47bd25d4f5de080212
 sha_re='^[0-9a-f]{40}$'
 [[ $base =~ $sha_re && $head =~ $sha_re ]] ||
   fail "want two 40-character commit SHAs, got \"$base\" and \"$head\""
@@ -53,6 +58,10 @@ stopped=true
 checked=0
 rejected=0
 while read -r commit <&3; do
+  if [[ $commit == "$accepted" ]]; then
+    echo "commits-check: ${commit:0:12} is accepted as it is"
+    continue
+  fi
   git -C "$root" log -1 --format=%B "$commit" >"$tmp/message" ||
     fail "reading the message of $commit failed"
   subject=$(head -n 1 "$tmp/message")

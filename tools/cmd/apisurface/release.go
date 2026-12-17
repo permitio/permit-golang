@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"golang.org/x/mod/module"
@@ -33,8 +35,9 @@ type releaseResult struct {
 // -base=none when no earlier tag of the module's major version exists; with -base=<tag> and no
 // -version when the newest earlier tag is a prerelease, which allows incompatible changes; and
 // otherwise with -base=<tag> -version=<version>, which fails on an incompatible change and on a
-// version that does not follow from the changes. It returns an error, for exit 2, when the
-// version or the tags cannot be read or gorelease does not complete.
+// version that does not follow from the changes. The version's own tag may exist, and the module
+// proxy list it: gorelease sees only the versions before it (proxyBefore). It returns an error,
+// for exit 2, when the version or the tags cannot be read or gorelease does not complete.
 func checkRelease(ctx context.Context, opts options, sys system, modulePath string,
 ) (releaseResult, error) {
 	_, pathMajor, _ := module.SplitPathVersion(modulePath)
@@ -53,11 +56,14 @@ func checkRelease(ctx context.Context, opts options, sys system, modulePath stri
 		return releaseResult{}, err
 	}
 	res := releaseResult{base: "none"}
+	var before []string
 	for tag := range strings.FieldsSeq(string(tags)) {
 		if semver.Canonical(tag) == tag && module.CheckPathMajor(tag, pathMajor) == nil &&
-			semver.Compare(tag, opts.version) < 0 &&
-			(res.base == "none" || semver.Compare(tag, res.base) > 0) {
-			res.base = tag
+			semver.Compare(tag, opts.version) < 0 {
+			before = append(before, tag)
+			if res.base == "none" || semver.Compare(tag, res.base) > 0 {
+				res.base = tag
+			}
 		}
 	}
 	res.args = []string{"-base=" + res.base, "-version=" + opts.version}
@@ -65,7 +71,17 @@ func checkRelease(ctx context.Context, opts options, sys system, modulePath stri
 		res.allowed = true
 		res.args = res.args[:1]
 	}
-	out, stderr, err := sys.runIn(ctx, opts.root, sys.environ(), opts.gorelease, res.args...)
+	dir, err := os.MkdirTemp("", "apisurface")
+	if err != nil {
+		return releaseResult{}, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }() // It holds only a list of versions.
+	proxy, err := sys.proxyBefore(ctx, opts.root, dir, modulePath, before)
+	if err != nil {
+		return releaseResult{}, err
+	}
+	env := append(sys.environ(), "GOPROXY="+proxy)
+	out, stderr, err := sys.runIn(ctx, opts.root, env, opts.gorelease, res.args...)
 	code := 0
 	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 		code = exitErr.ExitCode()
@@ -82,6 +98,31 @@ func checkRelease(ctx context.Context, opts options, sys system, modulePath stri
 			strings.Join(res.args, " "), code, strings.TrimSpace(string(out)+"\n"+string(stderr)))
 	}
 	return res, nil
+}
+
+// proxyBefore returns a GOPROXY that lists versions as the only versions of the module: a file
+// proxy in dir that holds the list and no version, then the GOPROXY of the environment, which
+// serves them. gorelease rejects a version that the module proxy lists, as the one under check may
+// be.
+func (s system) proxyBefore(ctx context.Context, root, dir, modulePath string, versions []string,
+) (string, error) {
+	escaped, err := module.EscapePath(modulePath)
+	if err != nil {
+		return "", err
+	}
+	at := filepath.Join(dir, filepath.FromSlash(escaped), "@v")
+	if err = os.MkdirAll(at, 0o700); err != nil {
+		return "", err
+	}
+	list := strings.Join(append(versions, ""), "\n")
+	if err = os.WriteFile(filepath.Join(at, "list"), []byte(list), 0o600); err != nil {
+		return "", err
+	}
+	out, stderr, err := s.runIn(ctx, root, s.environ(), "go", "env", "GOPROXY")
+	if err != nil {
+		return "", fmt.Errorf("go env GOPROXY: %w: %s", err, strings.TrimSpace(string(stderr)))
+	}
+	return "file://" + filepath.ToSlash(dir) + "," + strings.TrimSpace(string(out)), nil
 }
 
 // parseGorelease returns the incompatible changes in gorelease's output, the lines under each

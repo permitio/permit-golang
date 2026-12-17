@@ -45,9 +45,8 @@ type ResourcesListOptions struct {
 	// 100, the most that the API gives.
 	ListOptions
 
-	// Search is sent as it is given in the query parameter search, which the API's
-	// documentation describes as a text search of the name or the key of a resource. Empty
-	// leaves it out.
+	// Search keeps the resources whose name or key contains it, in upper or lower case, sent as
+	// it is given in the query parameter search. Empty leaves it out.
 	Search string
 }
 
@@ -69,8 +68,9 @@ func resourcesRequest(opts *ResourcesListOptions) (request, ListOptions) {
 
 // List returns one page of the resources of the environment, in the order of the API's reply,
 // with GET /v2/schema/{proj_id}/{env_id}/resources. A nil opts, like the zero
-// ResourcesListOptions, asks for the first page of every resource, with the API's default of 30
-// resources on it; the API gives at most 100 on a page. A Search of opts is sent in the query, as
+// ResourcesListOptions, asks for the first page of the resources, with the API's default of 30
+// resources on it; the API gives at most 100 on a page, and leaves out the resources that are built
+// in, rather than created by a call. A Search of opts is sent in the query, as
 // [ResourcesListOptions] says. The page holds the counts that the reply reports, and none when
 // the reply is a JSON array. [ResourcesService.All] reads every page.
 //
@@ -160,7 +160,7 @@ func (s *ResourcesService) Get(ctx context.Context, resourceKey string,
 // POST /v2/schema/{proj_id}/{env_id}/resources, and returns it as the API stores it, with its
 // ID. The request holds the fields of resource that are set, as [models.ResourceCreate] says,
 // and always its actions: give a resource without actions an empty map, which sends {}, as a nil
-// map sends null, which the API's documentation does not allow for the required actions.
+// map sends null, which the API answers with 422.
 //
 // Create is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [ResourcesService] says. It is sent again only after a 429, which the API did
@@ -196,19 +196,19 @@ func (s *ResourcesService) Create(ctx context.Context, resource models.ResourceC
 // Replace sends the whole definition of the resource whose key or ID is resourceKey, with
 // PUT /v2/schema/{proj_id}/{env_id}/resources/{resource_id}, and returns the resource as the API
 // stores it. The request holds every field of resource that is set, as [models.ResourceReplace]
-// says, and always its name and its actions. The API's documentation says that the call
-// "Replaces the resource definition, or creates it if it doesn't exist", and that "If some
-// actions are removed or renamed from the resource definition, role and permissions assignments
-// for these actions will be revoked": the actions of resource are the whole set of actions of
-// the resource. Give a resource without actions an empty map, which sends {}, as a nil map sends
-// null, which the API's documentation does not allow for the required actions.
+// says, and always its name and its actions, the whole set of actions of the resource: the API
+// deletes an action that they do not name, as [ResourceActionsService.Delete] does, so an action
+// under a new key loses the permissions of the old one. Give a resource without actions an empty
+// map, which sends {}, as a nil map sends null, which the API answers with 422.
 //
-// A replace does not clear what it leaves out: the API keeps the description, the type
-// attributes, the attributes, the roles and the relations that the resource has, and the
-// description of an action or an attribute whose entry leaves it out. The URN is the exception:
-// the API replaces one that is left out with a URN that it generates, so send the URN of the
-// resource to keep it. To clear the description or the type attributes of the resource, or a
-// field of an action, an attribute or a role, give the field [models.Null]. A key that the
+// Attributes, Roles and Relations that are not nil are each the whole set too, and the API deletes
+// each attribute, role or relation that they do not name, with what depends on it, as
+// [ResourcesService.Update] says. A replace does not clear a field that it leaves out: the API
+// keeps the description, the type attributes, the attributes, the roles and the relations that the
+// resource has, and the description of an action or an attribute whose entry leaves it out. The URN
+// is the exception: the API replaces one that is left out with a URN that it generates, so send the
+// URN of the resource to keep it. To clear the description or the type attributes of the resource,
+// or a field of an action, an attribute or a role, give the field [models.Null]. A key that the
 // environment does not have creates the resource, so a mistyped key creates one too.
 //
 // Replace is sent with an environment-level API key, or with a key of a wider level and
@@ -247,10 +247,15 @@ func (s *ResourcesService) Replace(ctx context.Context, resourceKey string,
 // it. The request holds only the fields of update that are set, as [models.ResourceUpdate] says:
 // null for a Description or TypeAttributes of [models.Null], which clears it, and the actions, the
 // attributes, the roles and the relations each as given, as a whole; nil leaves the map out, an
-// empty map that is not nil sends {}, and the SDK never sends null for it. The API's documentation
-// says that "Fields that will be provided will be completely overwritten". To clear a field of an
-// action, an attribute or a role of the resource, such as its description, give the field
-// [models.Null] in its entry, in a map with an entry for each action, attribute or role to keep.
+// empty map that is not nil sends {}, and the SDK never sends null for it.
+//
+// A map that is not nil replaces the whole set: the API deletes each action, attribute, role or
+// relation of the resource that the map does not name, with what depends on it, as the Delete of
+// [ResourceActionsService], [ResourceAttributesService], [ResourceRolesService] or
+// [ResourceRelationsService] does. To add or change one of them, give the map an entry for each
+// one to keep, or use the methods of its own service. To clear a field of an action, an attribute
+// or a role of the resource, such as its description, give the field [models.Null] in its entry,
+// in a map with an entry for each action, attribute or role to keep.
 //
 // Update is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [ResourcesService] says. Sending the same update twice sets the same fields,

@@ -37,10 +37,10 @@ func repoFiles() map[string]string {
 	}
 }
 
-// runOf is a run of ci.yml in its attempt, as the GitHub API lists it.
+// runOf is a run of ci.yml on master in its attempt, as the GitHub API lists it.
 func runOf(id, attempt int, sha, event, status, conclusion string) string {
-	return fmt.Sprintf(`{"id": %d, "run_attempt": %d, "head_sha": %q, "event": %q, `+
-		`"status": %q, "conclusion": %q}`, id, attempt, sha, event, status, conclusion)
+	return fmt.Sprintf(`{"id": %d, "run_attempt": %d, "head_sha": %q, "head_branch": "master", `+
+		`"event": %q, "status": %q, "conclusion": %q}`, id, attempt, sha, event, status, conclusion)
 }
 
 // runsOf is the list of the runs of ci.yml, as the GitHub API returns it.
@@ -54,6 +54,9 @@ var ciRuns = runsOf(
 	runOf(102, 2, releaseSHA, "push", "completed", "success"),
 	runOf(101, 1, releaseSHA, "push", "completed", "failure"),
 )
+
+// masterCommits are the commits of master: the release commit and one that came after it.
+const masterCommits = otherSHA + "\n" + releaseSHA + "\n"
 
 // writeTree writes files, a map from a slash path relative to dir to the content, under dir.
 func writeTree(t *testing.T, dir string, files map[string]string) {
@@ -132,9 +135,10 @@ func runValidateCase(t *testing.T, tc validateCase) (int, string) {
 		}
 	}
 	files["ci-runs.json"] = cmp.Or(tc.ciRuns, ciRuns)
+	files["master.txt"] = cmp.Or(tc.master, masterCommits)
 	writeTree(t, dir, files)
 	return runCheck("validate", "-root", dir, "-tag", cmp.Or(tc.tag, "v2.1.0"),
-		"-sha", cmp.Or(tc.sha, releaseSHA), "-master", cmp.Or(tc.master, releaseSHA),
+		"-sha", cmp.Or(tc.sha, releaseSHA), "-master", filepath.Join(dir, "master.txt"),
 		"-ci-runs", filepath.Join(dir, "ci-runs.json"))
 }
 
@@ -158,7 +162,7 @@ func TestValidate(t *testing.T) {
 			want: []string{
 				"releasecheck: ok: the tag v2.1.0 is a v2 release tag of the Version of " +
 					"version.go, 2.1.0\n",
-				"releasecheck: ok: " + releaseSHA + " is the head of master\n",
+				"releasecheck: ok: " + releaseSHA + " is on master\n",
 				"releasecheck: ok: CI succeeded for " + releaseSHA + " on its push to master, " +
 					"in run 102, attempt 2\n",
 				"releasecheck: ok: CHANGELOG.md has the section \"## v2.1.0 (2026-11-02)\"\n",
@@ -178,17 +182,17 @@ func TestValidate(t *testing.T) {
 			want: []string{"releasecheck: ok: tools/e2e/pending.txt has no method left\n"},
 		},
 		{
-			name: "a release that breaks every rule", tag: "v2.2.0-rc.1", master: otherSHA,
+			name: "a release that breaks every rule", tag: "v2.2.0-rc.1",
+			master: otherSHA + "\n",
 			ciRuns: runsOf(),
 			files:  map[string]string{changelogFile: "# Changelog\n", pendingFile: "A.B x y\n"},
 			fails: []string{
 				"the tag v2.2.0-rc.1 is not v2.1.0, the Version of version.go, or a release " +
-					"candidate of it, v2.1.0-rc.<n>: change Version in a pull request, or " +
-					"release that version",
-				"the workflow runs on " + releaseSHA + ", which is not the head of master, " +
-					otherSHA + ": dispatch the release on master, and again when master has moved",
+					"candidate of it, v2.1.0-rc.<n>: release it from a commit whose Version it is",
+				"the tag v2.2.0-rc.1 names " + releaseSHA + ", which is not on master: a v2 " +
+					"version is released from a commit of master",
 				"CI did not succeed for " + releaseSHA + ": ci.yml has no run for a push of it " +
-					"(its other runs: none); wait for CI of the push to master",
+					"to master (its other runs: none); a version is released once that CI passed",
 				"CHANGELOG.md has no section for the release, a heading \"## v2.1.0\"; write " +
 					"its entry",
 				"tools/e2e/pending.txt still lists 1 method, such as A.B: a release needs an " +
@@ -209,8 +213,7 @@ func TestValidate(t *testing.T) {
 			files: map[string]string{changelogFile: unreleased},
 			fails: []string{
 				"the tag v2.2.0 is not v2.1.0, the Version of version.go, or a release " +
-					"candidate of it, v2.1.0-rc.<n>: change Version in a pull request, or " +
-					"release that version",
+					"candidate of it, v2.1.0-rc.<n>: release it from a commit whose Version it is",
 			},
 		},
 		{
@@ -229,8 +232,8 @@ func TestValidate(t *testing.T) {
 				runOf(101, 3, releaseSHA, "push", "completed", "success")),
 			fails: []string{
 				"CI did not succeed for " + releaseSHA + ": the latest run of ci.yml for a " +
-					"push of it, run 105, attempt 2, is completed with the conclusion " +
-					"\"failure\", not completed with success; wait for it, or fix it",
+					"push of it to master, run 105, attempt 2, is completed with the conclusion " +
+					"\"failure\", not completed with success; once it passes, run this check again",
 			},
 		},
 		{
@@ -238,21 +241,24 @@ func TestValidate(t *testing.T) {
 			ciRuns: runsOf(runOf(101, 1, releaseSHA, "push", "in_progress", "")),
 			fails: []string{
 				"CI did not succeed for " + releaseSHA + ": the latest run of ci.yml for a " +
-					"push of it, run 101, attempt 1, is in_progress with the conclusion \"\", " +
-					"not completed with success; wait for it, or fix it",
+					"push of it to master, run 101, attempt 1, is in_progress with the " +
+					"conclusion \"\", not completed with success; once it passes, run this " +
+					"check again",
 			},
 		},
 		{
-			name: "only CI of other events and of another commit",
+			name: "only CI of other events, of another commit and of another branch",
 			ciRuns: runsOf(runOf(103, 1, releaseSHA, "schedule", "completed", "success"),
 				runOf(104, 1, releaseSHA, "workflow_dispatch", "completed", "success"),
-				runOf(105, 1, otherSHA, "push", "completed", "success")),
+				runOf(105, 1, otherSHA, "push", "completed", "success"),
+				ciRun(106, releaseSHA, "release/v1", "in_progress", "")),
 			fails: []string{
 				"CI did not succeed for " + releaseSHA + ": ci.yml has no run for a push of it " +
-					"(its other runs: schedule run 103 for " + releaseSHA + ", completed " +
-					"success; workflow_dispatch run 104 for " + releaseSHA + ", completed " +
-					"success; push run 105 for " + otherSHA + ", completed success); wait for " +
-					"CI of the push to master",
+					"to master (its other runs: schedule run 103 for " + releaseSHA +
+					" on master, completed success; workflow_dispatch run 104 for " + releaseSHA +
+					" on master, completed success; push run 105 for " + otherSHA + " on master, " +
+					"completed success; push run 106 for " + releaseSHA + " on release/v1, " +
+					"in_progress); a version is released once that CI passed",
 			},
 		},
 		{
@@ -278,11 +284,27 @@ func TestValidate(t *testing.T) {
 	}
 }
 
+// TestReadCommitsOfAnEmptyFile checks that no commits are an error, not a master that holds none.
+func TestReadCommitsOfAnEmptyFile(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{"master.txt": ""})
+	file := filepath.Join(dir, "master.txt")
+	if _, err := readCommits(file); err == nil || err.Error() != file+
+		" is empty: it is not a list of commits" {
+		t.Errorf("readCommits returned the error %v", err)
+	}
+}
+
 func TestValidateDidNotRun(t *testing.T) {
 	tests := []validateCase{
 		{
 			name: "a commit that is not a hash", sha: "HEAD",
 			want: []string{"releasecheck: DID NOT RUN: -sha \"HEAD\" is not a full commit hash\n"},
+		},
+		{
+			name:   "a log in place of the commits of master",
+			master: releaseSHA + "\n" + releaseSHA[:8] + " A change\n",
+			want:   []string{"master.txt: \"11111111 A change\" is not a full commit hash\n"},
 		},
 		{
 			name: "CI runs that are not a list", ciRuns: `{"total_count": 0}`,
@@ -342,7 +364,7 @@ func TestRunDidNotRun(t *testing.T) {
 		want string
 	}{
 		{"no subcommand", nil, "releasecheck: DID NOT RUN: usage: releasecheck " +
-			"validate|e2e|notes|watchdog [flags];"},
+			"validate|e2e|watchdog [flags];"},
 		{"an unknown subcommand", []string{"publish"}, "unknown subcommand \"publish\"; usage:"},
 		{"validate without flags", []string{"validate"}, "releasecheck: DID NOT RUN: " +
 			"releasecheck validate needs -ci-runs, -master, -sha, -tag\n"},
@@ -351,9 +373,8 @@ func TestRunDidNotRun(t *testing.T) {
 			[]string{"e2e", "-jobs", "j", "-ci-job", "c", "-e2e-job", "e"},
 			"releasecheck e2e needs -record\n",
 		},
-		{"notes without -tag", []string{"notes"}, "releasecheck notes needs -tag\n"},
 		{"watchdog without flags", []string{"watchdog"}, "releasecheck watchdog needs " +
-			"-attestations, -ci-runs, -release-runs, -releases, -repo, -tags\n"},
+			"-ci-runs, -master, -releases, -tags\n"},
 		{"an unknown flag", []string{"e2e", "-unknown"}, "flag provided but not defined: " +
 			"-unknown\n"},
 	}
@@ -504,91 +525,6 @@ func TestE2E(t *testing.T) {
 			assertResult(t, exit, tt.wantExit, stdout, tt.want...)
 			if tt.wantExit == exitFailed {
 				assertFailures(t, stdout, tt.want...)
-			}
-		})
-	}
-}
-
-func TestNotes(t *testing.T) {
-	changelog := "# Changelog\n\n## v2.1.0 (unreleased)\n\n### Client\n\n- A change.\n\n\n" +
-		"## v2.0.0 (2026-10-30)\n\n- The first release.\n"
-	surface := "apisurface: release\ngorelease -base=v2.1.0-rc.1\n" +
-		"  incompatible: UsersService.Sync: removed\n" +
-		"  incompatible: models.User.Email: changed from string to *string\n" +
-		"  # summary\nPASS: v2.1.0: 2 incompatible changes since the prerelease v2.1.0-rc.1\n"
-	tests := []struct {
-		name, tag, changelog string
-		// surface is the output of apisurface; "-" names a file that does not exist.
-		surface string
-		// want is the whole output, or wantErr the end of the reason why notes did not run.
-		want, wantErr string
-	}{
-		{
-			name: "a release candidate", tag: "v2.1.0-rc.2", changelog: changelog,
-			want: "### Client\n\n- A change.\n",
-		},
-		{
-			name: "a section that is the whole changelog", tag: "v2.1.0",
-			changelog: "## v2.1.0\n- A change.\n", want: "- A change.\n",
-		},
-		{
-			name: "incompatible changes after a release candidate", tag: "v2.1.0",
-			changelog: changelog, surface: surface,
-			want: "### Client\n\n- A change.\n\n### Incompatible changes since v2.1.0-rc.1\n\n" +
-				"- UsersService.Sync: removed\n" +
-				"- models.User.Email: changed from string to *string\n",
-		},
-		{
-			name: "no incompatible change", tag: "v2.1.0", changelog: changelog,
-			surface: "gorelease -base=none -version=v2.1.0\n# summary\n",
-			want:    "### Client\n\n- A change.\n",
-		},
-		{
-			name: "no section", tag: "v2.2.0", changelog: changelog,
-			wantErr: "releasecheck: DID NOT RUN: CHANGELOG.md has no section \"## v2.2.0\"\n",
-		},
-		{
-			name: "an empty section", tag: "v2.1.0", changelog: "## v2.1.0\n\n## v2.0.0\n",
-			wantErr: "the section \"## v2.1.0\" of CHANGELOG.md is empty\n",
-		},
-		{
-			name: "a tag that is not a release tag", tag: "2.1.0", changelog: changelog,
-			wantErr: "the tag \"2.1.0\" is not a v2 release tag, such as v2.1.0\n",
-		},
-		{
-			name: "no changelog", tag: "v2.1.0",
-			wantErr: "CHANGELOG.md: no such file or directory\n",
-		},
-		{
-			name: "no surface output", tag: "v2.1.0", changelog: changelog, surface: "-",
-			wantErr: "surface.txt: no such file or directory\n",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			dir := t.TempDir()
-			files := map[string]string{}
-			if tt.changelog != "" {
-				files[changelogFile] = tt.changelog
-			}
-			args := []string{"notes", "-root", dir, "-tag", tt.tag}
-			if tt.surface != "" {
-				args = append(args, "-surface", filepath.Join(dir, "surface.txt"))
-				if tt.surface != "-" {
-					files["surface.txt"] = tt.surface
-				}
-			}
-			writeTree(t, dir, files)
-
-			exit, stdout := runCheck(args...)
-
-			if tt.wantErr != "" {
-				assertResult(t, exit, exitDidNotRun, stdout, tt.wantErr)
-				return
-			}
-			if exit != exitPassed || stdout != tt.want {
-				t.Errorf("notes exited %d and printed\n%s\nwant %d and\n%s", exit, stdout,
-					exitPassed, tt.want)
 			}
 		})
 	}

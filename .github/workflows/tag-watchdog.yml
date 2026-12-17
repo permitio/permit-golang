@@ -1,10 +1,9 @@
 # Reports a version tag that the release rules did not publish, such as one pushed by hand by an
-# admin who bypasses or disables a tag ruleset. release.yml is the one way to publish a v2
-# version, and a v1 version is published with a GitHub release once CI succeeded on its commit;
-# tools/cmd/releasecheck watchdog checks every tag of the repository against these rules and
-# .github/accepted-tags.txt, as Releases in CONTRIBUTING.md says. A v2 tag passes on the build
-# provenance attestation that release.yml's draft job made of the module zip of its release,
-# which GitHub keeps, as it deletes workflow runs after the retention period.
+# admin who bypasses or disables a tag ruleset. A v1 or v2 version is published with a GitHub
+# release, once CI succeeded for a push of its commit to its branch, and a v2 version from a commit
+# of master; tools/cmd/releasecheck watchdog checks every tag of the repository against these rules
+# and .github/accepted-tags.txt, as Releases in CONTRIBUTING.md says. A tag passes as soon as its
+# release is published: whether the version verifies is what release.yml checks at the same time.
 #
 # scheduled.yml calls it twice a week, in the mode security (SECURITY_CRON), from master, and checks
 # every tag whatever its commit: that is the run to rely on. It also runs on a push of a tag v*,
@@ -35,33 +34,29 @@ defaults:
     shell: bash --noprofile --norc -euo pipefail {0}
 
 jobs:
-  # The first step reads the tags, the releases and the runs with the job's token, and runs
-  # nothing of the repository; the next builds and runs releasecheck without it. The runs of
-  # ci.yml are those of a push of each v1 tag's commit, which the v1 tags need. For each
-  # published v2 release, the first step downloads its module zip, permit-golang-<tag>.zip, and
-  # records the zip's SHA-256 and the attestations that gh attestation verify finds signed by
-  # release.yml from master, or why the download or the verification failed, which releasecheck
-  # then reports for that tag.
+  # .github/scripts/watchdog-read.sh reads the tags, the releases and the runs of ci.yml for a push
+  # of the commit of each v1 and v2 tag, with the job's token, and the commits of master, which
+  # fetch-depth: 0 fetches; the next step builds and runs releasecheck without the token.
   watchdog:
     name: tag-watchdog
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
-      contents: read  # the tags, the releases and their assets
-      actions: read  # the runs of release.yml and of ci.yml
-      attestations: read  # the attestations of the module zips of the v2 releases
+      contents: read  # the tags and the releases
+      actions: read  # the runs of ci.yml
     outputs:
       code: ${{ steps.check.outputs.code }}
       tags: ${{ steps.check.outputs.tags }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
-      - name: Read the tags, the releases, the runs and the attestations
+      - name: Read the tags, the releases and the runs
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
@@ -75,9 +70,8 @@ jobs:
           go -C tools build -o ../bin/releasecheck ./cmd/releasecheck
           dir=$RUNNER_TEMP/watchdog
           code=0
-          bin/releasecheck watchdog -repo "$GITHUB_REPOSITORY" -tags "$dir/tags.json" \
-            -release-runs "$dir/release-runs.json" -releases "$dir/releases.json" \
-            -ci-runs "$dir/ci-runs.json" -attestations "$dir/attestations.json" |
+          bin/releasecheck watchdog -tags "$dir/tags.json" -releases "$dir/releases.json" \
+            -master "$dir/master.txt" -ci-runs "$dir/ci-runs.json" |
             tee "$dir/watchdog.txt" || code=$?
           tags=$(sed -n 's/^releasecheck: FAIL: \([^ ]*\) .*/\1/p' "$dir/watchdog.txt" \
             | sort -u | paste -sd ' ' -)
@@ -182,7 +176,8 @@ jobs:
           # counts as two.
           jq -n --arg title "${TITLE}" --arg detail "${detail}" --arg run "${run_url}" '
             def inert:
-              gsub("[\t\n\r\u000b\u000c]+"; " ") | gsub("[[:cntrl:]]|\\p{Cf}"; "")
+              gsub("[\t\n\r\u000b\u000c\u0085\u2028\u2029]+"; " ")
+              | gsub("[[:cntrl:]]|\\p{Cf}"; "")
               | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;")
               | gsub("@(?<m>channel|here|everyone)"; "@" + ([8203] | implode) + .m; "i")
               | gsub("`"; [8217] | implode) | gsub("\\*"; [8727] | implode)
@@ -202,9 +197,12 @@ jobs:
               unfurl_links: false,
               unfurl_media: false
             }' >"${payload}"
+          # The webhook reaches curl in a config that it reads from a pipe, not on its
+          # command line, which every process on the runner can read. The check above leaves
+          # it no quote or backslash, which the config would read as its own syntax.
           if ! curl --silent --show-error --fail --proto '=https' --max-time 10 --retry 2 \
             --header 'Content-Type: application/json' --data-binary "@${payload}" \
-            "${webhook}" >/dev/null; then
+            --config <(printf 'url = "%s"\n' "${webhook}") >/dev/null; then
             refused="Slack did not take the message that this run failed."
             echo "::error title=Slack post failed::${refused} Check the ${SECRET_NAME} secret."
             exit 1

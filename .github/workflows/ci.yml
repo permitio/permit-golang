@@ -36,8 +36,8 @@ permissions: {}
 
 # One run per pull request: a new push cancels the older run, whose steps under always() still
 # remove its PDP and delete its scratch environments. Other runs wait for each other per commit and
-# kind. The group starts with a literal prefix because a called run has its caller's
-# github.workflow, and a group shared with the caller would deadlock; release.yml uses release-.
+# kind. The group starts with a literal prefix, not with github.workflow, which in a called run is
+# the name of its caller's workflow.
 concurrency:
   group: >-
     ci-${{ inputs.mode || github.event_name }}-${{
@@ -626,12 +626,12 @@ jobs:
 
   # On a pull request only: the checks of a release that need no release, on the pull request's
   # head, through .github/scripts/release-dryrun.sh: releasecheck validate, as release.yml runs
-  # it, with a release candidate of the committed version, and with a run of CI that it makes up
-  # to pass, so that the tree decides; apisurface -mode migration; zipcheck, which builds the
-  # module zip for the version v<Version>-dryrun; and release-verify.sh, which downloads that
-  # version from a module proxy in a directory, GOPROXY=file://, with GOSUMDB=off. It never tags,
-  # creates a release or reads a secret. The tools are built first, and the dry run then runs
-  # offline.
+  # it, with a release candidate of the committed version, and with a master and a run of CI that
+  # it makes up to pass, so that the tree decides; apisurface -mode migration; zipcheck, which
+  # builds the module zip for the version v<Version>-dryrun; and release-verify.sh, which
+  # downloads that version from a module proxy in a directory, GOPROXY=file://, with GOSUMDB=off.
+  # It never tags, creates a release or reads a secret. The tools are built first, and the dry run
+  # then runs offline.
   release-dryrun:
     name: release dry run
     needs: [prek, slack-lint, secrets]
@@ -1191,7 +1191,8 @@ jobs:
           # counts as two.
           jq -n --arg title "${TITLE}" --arg detail "${detail}" --arg run "${run_url}" '
             def inert:
-              gsub("[\t\n\r\u000b\u000c]+"; " ") | gsub("[[:cntrl:]]|\\p{Cf}"; "")
+              gsub("[\t\n\r\u000b\u000c\u0085\u2028\u2029]+"; " ")
+              | gsub("[[:cntrl:]]|\\p{Cf}"; "")
               | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;")
               | gsub("@(?<m>channel|here|everyone)"; "@" + ([8203] | implode) + .m; "i")
               | gsub("`"; [8217] | implode) | gsub("\\*"; [8727] | implode)
@@ -1211,9 +1212,12 @@ jobs:
               unfurl_links: false,
               unfurl_media: false
             }' >"${payload}"
+          # The webhook reaches curl in a config that it reads from a pipe, not on its
+          # command line, which every process on the runner can read. The check above leaves
+          # it no quote or backslash, which the config would read as its own syntax.
           if ! curl --silent --show-error --fail --proto '=https' --max-time 10 --retry 2 \
             --header 'Content-Type: application/json' --data-binary "@${payload}" \
-            "${webhook}" >/dev/null; then
+            --config <(printf 'url = "%s"\n' "${webhook}") >/dev/null; then
             refused="Slack did not take the message that this run failed."
             echo "::error title=Slack post failed::${refused} Check the ${SECRET_NAME} secret."
             exit 1

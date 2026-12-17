@@ -59,6 +59,11 @@ describe("text", () => {
     assert.equal(escapeMrkdwn("a\nb\r\n\tc d‮e​f"), "a b c def");
   });
 
+  it("joins every kind of line break into one space", () => {
+    assert.equal(escapeMrkdwn("a\u0085b\u2028c\u2029\u2028d\ve\ff"), "a b c d e f");
+    assert.equal(codeSpan("a\u2029b\u0085c"), "`a b c`");
+  });
+
   it("cuts untrusted text before escaping it", () => {
     assert.equal(escapeMrkdwn("&&&&", 2), "&amp;&amp;…");
   });

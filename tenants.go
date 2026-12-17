@@ -83,13 +83,14 @@ type TenantUsersListOptions struct {
 	// asks for 100, the most that the API gives.
 	ListOptions
 
-	// Search keeps the users that the API's text search for it matches, sent in search, which
-	// the API's documentation describes as a text search of the email of a user. Empty keeps
-	// every user in the tenant.
+	// Search keeps the users that the API's text search for it matches, sent in search: a part of
+	// the email, of the key, of the first name or of the last name of a user matches, in upper or
+	// lower case. Empty keeps every user in the tenant.
 	Search string
 
-	// Role keeps the users that have the role of this key, sent in role; empty keeps every user
-	// in the tenant.
+	// Role keeps the users that have this role in the tenant, by the key or the ID of the role,
+	// sent in role; a role on a resource instance does not count. Empty keeps every user in the
+	// tenant.
 	Role string
 }
 
@@ -117,8 +118,8 @@ func tenantUsersRequest(tenantKey string, opts *TenantUsersListOptions) (request
 // to hold its answer to the create until the new tenant reaches its policy, for at most timeout, so
 // that a check made after the create returns sees the tenant. A call through the copy sends the
 // headers X-Wait-Timeout, the timeout in decimal seconds, such as 0 for a timeout of 0 or 0.5 for
-// 500 milliseconds, or -1 for a timeout less than zero, which makes the container wait without a
-// limit, as [WithWaitForSync] says; and X-Timeout-Policy when opts give a policy with
+// 500 milliseconds, or -1 for a timeout less than zero, which sets no limit on the wait, as
+// [WithWaitForSync] says; and X-Timeout-Policy when opts give a policy with
 // [WithSyncPolicy], or else the policy of WithWaitForSync, when it gives one. The copy's wait
 // replaces the wait of WithWaitForSync. The service that WaitForSync is called on, and its other
 // copies, keep their own waits: the copy shares no state with them.
@@ -301,7 +302,8 @@ func (s *TenantsService) Update(ctx context.Context, tenantKey string,
 	return do[models.TenantRead](ctx, s.facts.client, r)
 }
 
-// Delete deletes the tenant whose key or ID is tenantKey with
+// Delete deletes the tenant whose key or ID is tenantKey, and all its related data, such as its
+// resource instances and the role assignments in it, with
 // DELETE /v2/facts/{proj_id}/{env_id}/tenants/{tenant_id}. It returns nil when the API answers
 // 404, as the tenant is gone already, such as when an earlier attempt of the call deleted it; so
 // a mistyped key returns nil too, and deletes nothing. With [WithFactsViaPDP], a 404 with an
@@ -337,9 +339,9 @@ func (s *TenantsService) Delete(ctx context.Context, tenantKey string) error {
 // GET /v2/facts/{proj_id}/{env_id}/tenants/{tenant_id}/users. A nil opts, like the zero
 // TenantUsersListOptions, asks for the first page of every user in the tenant, with the API's
 // default of 30 users on it; the API gives at most 100 on a page. The page holds the counts that
-// the reply reports. [TenantsService.AllUsers] reads every page. A list does not ask for the
-// users' roles on resource instances, so the ResourceInstanceRoles of each of their
-// AssociatedTenants may be empty; [UsersService.Get] returns them.
+// the reply reports. [TenantsService.AllUsers] reads every page. The AssociatedTenants of each user
+// hold this tenant alone, without the user's roles on its resource instances, which
+// [RoleAssignmentsService.List] returns.
 //
 // ListUsers needs an environment-level API key, or higher, and the scope of an environment, as
 // [TenantsService] says. The call changes nothing, so it sends its request again after a 500,
@@ -383,8 +385,8 @@ func (s *TenantsService) ListUsers(ctx context.Context, tenantKey string,
 // opts does not change the iterator. Each loop over the iterator reads the users again, from the
 // first page that opts asks for. The pages are requests of their own, so a user added to the tenant
 // or removed from it during a loop can move the others from one page to the next. Like ListUsers,
-// AllUsers does not ask for the users' roles on resource instances, so they may be empty;
-// [UsersService.Get] returns them.
+// AllUsers does not return the users' roles on resource instances: [RoleAssignmentsService.All]
+// reads them.
 //
 // AllUsers needs an environment-level API key, or higher, and the scope of an environment, as
 // ListUsers does; each loop gets the scope before its first page. Each page is a call of its own,
@@ -441,11 +443,11 @@ func (s *TenantsService) AddUser(ctx context.Context, tenantKey string, user mod
 }
 
 // RemoveUser removes the user whose key or ID is userKey from the tenant whose key or ID is
-// tenantKey with DELETE /v2/facts/{proj_id}/{env_id}/tenants/{tenant_id}/users/{user_id}, which
-// the API's documentation describes as the delete of a user under a tenant. The API deletes the
-// user from the environment too: after the removal of a user with a role in the tenant, a get of
-// the user answers 404; what it does to a user that is in other tenants too is not confirmed
-// yet. It returns nil when the API answers 404, as the path names a user that is not in the
+// tenantKey with DELETE /v2/facts/{proj_id}/{env_id}/tenants/{tenant_id}/users/{user_id}: the
+// user loses the roles on the tenant and on its resource instances, and the membership in it. A
+// user who then has no role and no membership in any tenant is deleted from the environment too,
+// as the API's documentation says. It returns nil when the API answers 404, as the path names a
+// user that is not in the
 // tenant, such as when an earlier attempt of the call removed it; so a mistyped key returns nil
 // too, and removes nothing. With [WithFactsViaPDP], a 404 with an empty body, which is how the
 // cloud PDP answers every route under /facts, is an error that matches [ErrContainerPDPOnly]

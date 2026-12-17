@@ -125,7 +125,9 @@ func (s *ImplicitGrantsService) Delete(ctx context.Context, resourceKey, roleKey
 // /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/roles/{role_id}/implicit_grants/conditions
 // and returns them as the API stores them. The request always holds NoDirectRolesOnObject, as
 // [models.DerivationSettings] says: {"no_direct_roles_on_object":true} when it is true, and
-// {"no_direct_roles_on_object":false} when it is false, as the PUT replaces the conditions.
+// {"no_direct_roles_on_object":false} when it is false, as the PUT replaces the conditions. The
+// conditions are those of the grants that the role has: call it for a role that has an implicit
+// grant, which [ImplicitGrantsService.Create] gives it.
 //
 // UpdateConditions is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [ImplicitGrantsService] says. Sending the same conditions twice sets the same

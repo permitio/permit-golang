@@ -47,11 +47,9 @@ type ResourceActionsListOptions struct {
 
 	// Attributes keep the actions whose attributes match each filter, each sent in the query
 	// parameter attr_<name>, as [AttributeFilter] says, such as
-	// permit.AttributeEquals("risk", "low"). The API's documentation of the attributes of an
-	// action says that they can filter the actions with query parameters that start with attr_,
-	// and its documentation of the list names no such parameter. Nil or empty keeps every
-	// action. A filter without a name, one whose float64 is NaN or an infinity, and one whose
-	// name an earlier filter has, are not valid.
+	// permit.AttributeEquals("risk", "low"). Nil or empty keeps every action. A filter without a
+	// name, one whose float64 is NaN or an infinity, and one whose name an earlier filter has, are
+	// not valid.
 	Attributes []AttributeFilter
 }
 
@@ -203,9 +201,9 @@ func (s *ResourceActionsService) Get(ctx context.Context, resourceKey, actionKey
 //   - for an attribute of action that cannot be JSON, such as a value that is a channel: an
 //     error that matches ErrInvalidConfig, and no request for the action;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     such as one that matches [ErrConflict] when the resource has an action with the key
-//     already, or one whose Detail names each field that the API rejects for a 422, such as a
-//     key that is not URL-friendly;
+//     such as one that matches [ErrConflict] when the resource has an action or an action group
+//     with the key already, or one whose Detail names each field that the API rejects for a 422,
+//     such as a key that is not URL-friendly;
 //   - for a reply in 200-299 that is not a JSON object of an action: an Error that says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
 //
@@ -265,10 +263,11 @@ func (s *ResourceActionsService) Update(ctx context.Context, resourceKey, action
 
 // Delete deletes the action whose key or ID is actionKey of the resource whose key or ID is
 // resourceKey, with
-// DELETE /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/actions/{action_id}. It returns
-// nil when the API answers 404, as the action is gone already, such as when an earlier attempt
-// of the call deleted it; so a mistyped key of the action or of the resource returns nil too,
-// and deletes nothing.
+// DELETE /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/actions/{action_id}. The API also
+// removes the action from the permissions of each role, and deletes the condition set rules that
+// grant it. Delete returns nil when the API answers 404, as the action is gone already, such as
+// when an earlier attempt of the call deleted it; so a mistyped key of the action or of the
+// resource returns nil too, and deletes nothing.
 //
 // Delete is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [ResourceActionsService] says. Deleting an action twice leaves it deleted, so

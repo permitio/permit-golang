@@ -55,9 +55,10 @@ func WithDefaultTenant(tenant string) Option {
 // tenant out of the body, and the PDP decides the resource as its policy decides one without a
 // tenant. The PDPs differ there: with the policy that Permit generates, the PDP container gives
 // the user no role of a tenant for such a resource, and the cloud PDP decides it in the tenant
-// default, as without the option. The request of [Client.CheckURL] needs a tenant, so a call of
-// it with an empty tenant then returns an error that matches [ErrInvalidConfig], and sends no
-// request.
+// default, as without the option. [Client.AuthorizedUsers] needs the tenant of the resource: at
+// the time of this release, both PDPs answer a request without one with no users, and no error.
+// The request of [Client.CheckURL] needs a tenant too, so a call of it with an empty tenant then
+// returns an error that matches [ErrInvalidConfig], and sends no request.
 func WithoutDefaultTenant() Option {
 	return Option{name: "WithoutDefaultTenant", apply: func(s *settings) error {
 		s.defaultTenant = new("")
@@ -116,8 +117,9 @@ type Resource struct {
 	Attributes map[string]any `json:"attributes,omitzero"`
 
 	// Context is the context of the resource for the check: any JSON values, which reach the PDP
-	// as they are. Nil or empty sends none. The PDP container reads it; the spec of the cloud PDP
-	// has no context in a resource, so give the context that the cloud PDP reads with
+	// as they are. Nil or empty sends none. Only a policy of your own in the PDP container reads
+	// it: the policies that Permit generates read the context of the check, and the cloud PDP
+	// ignores the context of a resource. Give the context that attribute-based rules read with
 	// [WithDecisionContext] or [CheckRequest.Context].
 	//
 	// The SDK sends the tenant only in Tenant: unlike some other SDKs of Permit, it does not copy
@@ -247,6 +249,9 @@ func resourceError(setting string, resource Resource) error {
 // [WithDefaultTenant] or [WithoutDefaultTenant] changes it. With [WithDecisionContext], the check
 // carries a context that the policy reads.
 //
+// At the time of this release, the cloud PDP does not evaluate attribute-based rules: it denies a
+// check that only such a rule allows, without an error. The PDP container evaluates them.
+//
 // Check sends one request, POST /allowed, to the PDP at the PDP URL, [WithPDPURL]: the PDP
 // container and the cloud PDP both serve it. It needs an environment-level API key, the key of
 // the environment whose policy the PDP decides on. The PDP's decisions change nothing, so a call
@@ -257,7 +262,7 @@ func resourceError(setting string, resource Resource) error {
 //
 //   - a user without a key, a resource without a type, or the zero CheckOption: an error that
 //     matches [ErrInvalidConfig], and no request;
-//   - a reply with an error status, such as 400, 421 or 422, or 429 after the retries: an
+//   - a reply with an error status, such as 400, 403 or 422, or 429 after the retries: an
 //     [Error] with the status and the body of the reply;
 //   - a reply in 200-299 that is not a decision, such as {}, {"allow": null},
 //     {"allow": "true"} or {"Allow": true}, which is not a JSON object with one key allow, spelled

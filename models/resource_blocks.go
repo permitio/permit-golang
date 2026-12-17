@@ -75,9 +75,11 @@ type AttributeBlockEditable struct {
 }
 
 // RelationBlockRead is a relation of a resource to another resource, as the API returns it in
-// the relations of a [ResourceRead].
+// the relations of a [ResourceRead]. The API leaves the description and the name of the relation
+// out of a resource; ResourceRelationsService.Get and ResourceRelationsService.List of the root
+// package return them.
 type RelationBlockRead struct {
-	// Description is the relation's description, or empty when it has none.
+	// Description is the relation's description, or empty when the reply holds none.
 	Description string `json:"description,omitzero"`
 
 	// ResourceID is the ID of the related resource.
@@ -100,8 +102,8 @@ type ResourceRoleRead struct {
 	// Description is the role's description, or empty when it has none.
 	Description string `json:"description,omitzero"`
 
-	// Permissions are the keys of the actions of the resource that the role grants, or nil when
-	// the reply holds none.
+	// Permissions are the keys of the actions and of the action groups of the resource that the
+	// role grants, or nil when the reply holds none.
 	Permissions []string `json:"permissions,omitzero"`
 
 	// Attributes are the role's attributes, its metadata, or nil when the reply holds none.
@@ -250,7 +252,8 @@ type DerivedRoleRuleCreate struct {
 // related resources, or of one rule of it, and the conditions of the implicit grants of a role,
 // which ImplicitGrantsService.UpdateConditions of the root package sends and returns.
 type DerivationSettings struct {
-	// NoDirectRolesOnObject, when true, says that the derivation, or the rule, does not apply to
-	// an instance that has a role assigned on it directly. A request always holds it, false too.
+	// NoDirectRolesOnObject, when true, says that the derivation, or the rule, gives no role on an
+	// instance to a user who has a role assigned on it directly; it still applies to the users who
+	// have none. A request always holds it, false too.
 	NoDirectRolesOnObject bool `json:"no_direct_roles_on_object"`
 }

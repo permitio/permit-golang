@@ -44,8 +44,8 @@ const (
 //
 // The Key, the FirstName, the LastName and the ResourceInstanceID of [ElementsUserInviteCreate]
 // and of [ElementsUserInviteUpdate] are each an Optional because the API takes null there, but
-// the spec requires each field and what the API does when one is left out is not confirmed yet,
-// so set each with [Some] or [Null]. The Audience, the Issuer and the UserKeyClaim of
+// it requires each field, in an update as in a create: it answers a request that leaves one out
+// with 422, so set each with [Some] or [Null]. The Audience, the Issuer and the UserKeyClaim of
 // [JwksConfig] are each an Optional in each model that holds a JwksConfig, as an update of an
 // environment sends null there to clear one. The Optional fields of [ActionBlockEditable],
 // [AttributeBlockEditable] and [RoleBlockEditable] are the ones that an update of a resource

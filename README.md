@@ -8,9 +8,11 @@ users, tenants, roles and resources, through the Permit API.
 
 This is v2 of the SDK, the module `github.com/permitio/permit-golang/v2`.
 
-If you use v1, the module `github.com/permitio/permit-golang`, stay on v1.3.x until you move to
-v2. v1.4.0 will be the last v1 release, and v1 gets no fixes after it. See
-[SECURITY.md](SECURITY.md), and [MIGRATION.md](MIGRATION.md) for the move to v2.
+If you use v1, the module `github.com/permitio/permit-golang`, stay on v1.4.0 until you move to
+v2. It is the last v1 release, and v1 gets no fixes after it. See
+[SECURITY.md](SECURITY.md), and [MIGRATION.md](MIGRATION.md) for the move to v2. An AI coding agent
+can do most of that move with the skill in
+[skills/permit-golang-v2-migration](skills/permit-golang-v2-migration/SKILL.md).
 
 ## Quick start
 
@@ -22,7 +24,7 @@ asks a PDP container at `http://localhost:7766`, as
 go get github.com/permitio/permit-golang/v2
 ```
 
-This program creates the user alice in the environment of the API key, or replaces her when she
+This program creates the user alice in the environment of the API key, or updates her when she
 exists, asks the PDP whether she may read the document doc-1 in the tenant tenant-a, and closes
 the client:
 
@@ -285,6 +287,11 @@ matches `permit.ErrContainerPDPOnly`, not `permit.ErrNotFound`:
 With `WithFactsViaPDP`, the calls of the facts API go to the PDP too, and only the PDP container
 serves them.
 
+At the time of this release, the cloud PDP does not evaluate attribute-based rules, those of user
+sets and resource sets: it denies a check that only such a rule allows, and leaves what only such a
+rule grants out of `client.UserPermissions` and `client.AuthorizedUsers`, without an error. Use the
+PDP container for a policy with such rules.
+
 ## The default tenant
 
 A decision about a `permit.Resource` without a `Tenant` is sent with the client's default
@@ -299,21 +306,22 @@ tenant; a resource with a `Tenant` keeps its own.
 - `permit.WithoutDefaultTenant()` sends such a resource without a tenant, and the PDP decides it
   as its policy decides a resource without a tenant. The PDPs differ there: with the policy that
   Permit generates, the PDP container gives the user no role of a tenant for such a resource, and
-  the cloud PDP decides it in the tenant default, as without the option. `client.CheckURL` needs
-  a tenant then: an empty one is an error that matches `permit.ErrInvalidConfig`, and sends no
-  request.
+  the cloud PDP decides it in the tenant default, as without the option. Give
+  `client.AuthorizedUsers` a resource with a `Tenant` then: at the time of this release, both PDPs
+  answer it without one with no users, and no error. `client.CheckURL` needs a tenant too: an empty
+  one is an error that matches `permit.ErrInvalidConfig`, and sends no request.
 
 The SDK sends the tenant only as the tenant of the resource. Some other SDKs of Permit copy it
 into the resource's context too; the PDPs and the policies that Permit generates read the tenant
-of a resource and not its context, so this SDK leaves the copy out. A policy of your own that
-reads the tenant from the context gets it when you set it in `Resource.Context`.
+of a resource and not its context, so this SDK leaves the copy out. A policy of your own in the
+PDP container that reads the tenant from the context gets it when you set it in `Resource.Context`.
 
 ## The AuthZEN API
 
 `client.AuthZEN` asks the PDP for decisions in the AuthZEN API, the Authorization API 1.0 of the
 OpenID AuthZEN working group, for an application that already speaks AuthZEN. It asks the same
 policy as `client.Check`. The PDP container and the cloud PDP both serve it, at the PDP URL, and
-each call needs an environment-level API key.
+each call needs an environment-level API key, but for `Metadata` of the cloud PDP, which needs none.
 
 | Method | Route | Returns |
 | --- | --- | --- |
@@ -330,16 +338,18 @@ attributes. The ID of a resource is the key of the resource instance, its proper
 the key of its tenant, and its other properties are its attributes. The SDK sends each request as
 it is given: it adds no tenant, and `permit.WithDefaultTenant` does not apply, so give the tenant
 in the resource's property `tenant`. A resource without it is decided as
-`permit.WithoutDefaultTenant` says, and the two PDPs differ there.
+`permit.WithoutDefaultTenant` says, and the two PDPs differ there; a search of subjects finds none
+for it in either.
 
 An evaluation of `Evaluations` without a subject, a resource or an action takes that of the
-batch. The batch's `Options` are sent as they are given; AuthZEN defines `evaluations_semantic`,
-whose values are the constants of `permit.AuthZENSemantic`. With `deny_on_first_deny` or
-`permit_on_first_permit`, a PDP may stop at the first decision that settles the batch, so the
-reply may hold fewer decisions than the batch has evaluations. A reply with fewer decisions ends
-with the decision that stopped the batch, or the call returns an error that matches
-`permit.ErrMalformedDecision`. At the time of this release, the PDP container and the cloud PDP
-read no option, and decide every evaluation.
+batch. At the time of this release, both PDPs merge the context of an evaluation over that of the
+batch, key by key. The batch's `Options` are sent as they are given; AuthZEN defines
+`evaluations_semantic`, whose values are the constants of `permit.AuthZENSemantic`. With
+`deny_on_first_deny` or `permit_on_first_permit`, a PDP may stop at the first decision that
+settles the batch, so the reply may hold fewer decisions than the batch has evaluations. A reply
+with fewer decisions ends with the decision that stopped the batch, or the call returns an error
+that matches `permit.ErrMalformedDecision`. At the time of this release, the PDP container and the
+cloud PDP read no option, and decide every evaluation.
 
 A search returns a page, a `*permit.AuthZENPage`: its results in `Results`, and in `NextToken`
 the token of the next page, or the empty string after the last one. The request's `Page`, a
@@ -352,16 +362,18 @@ without a next token, and read neither the token nor the number of results of th
 At the time of this release, a search of subjects in the PDP container finds the users whom a role
 allows. It finds a user whom only an attribute-based rule allows only when the request's `Context`
 holds the key `enable_abac_authorized_users` with the value `true`. Permit leaves the key off by
-default, as it makes the PDP do much more work.
+default, as it makes the PDP do much more work. The cloud PDP never finds such a user. Both PDPs
+find users, whatever the type of the request's subject.
 
 At the time of this release, both PDPs answer the searches of resources and of actions from the
 roles of the subject on resource instances. A search of resources returns every instance of the
 type on which the subject has a role, whatever the action of the request, so ask `Evaluation` or
 `Evaluations` about a result before the application acts on it. A search of actions returns the
 permissions that those roles grant, each named `<type>:<action>`, such as `document:read`; the
-text after the colon is the action's key. Neither finds what a role of the subject in a tenant
-grants. For the PDP container, leave the property `tenant` and the ID out of the resource of these
-two searches: with them it does not find what the cloud PDP finds.
+text after the colon is the action's key. With an ID in its resource, it returns those of the
+roles on that instance. Neither search finds what a role of the subject in a tenant grants. For the
+PDP container, leave the property `tenant` out of the resource of these two searches: with it, the
+container does not find what the cloud PDP finds.
 
 The handlers of the AuthZEN API answer an error with a text body rather than JSON: the
 `*permit.Error` holds the text in `Body`, and its `Detail` is empty. A reply that a PDP gives
@@ -472,8 +484,10 @@ its own default, 10 seconds unless its `PDP_LOCAL_FACTS_WAIT_TIMEOUT` sets anoth
 `WithWaitForSync(0)` makes it not wait. The wait of a `WaitForSync` copy replaces the client's: its
 timeout, and its policy when it gives one, as a copy without a policy sends the client's. A timeout
 of 0 makes the container answer without waiting for the policy, and a timeout less than zero, sent
-as `-1`, makes it wait without a limit, until the write reaches its policy or the call's timeout,
-`WithAPITimeout`, or the deadline of its context ends the call. `New` returns an error that matches
+as `-1`, sets no limit on the wait: it ends when the write reaches its policy, or when the call's
+timeout, `WithAPITimeout`, or the deadline of its context ends the call. Whatever the timeout of
+the wait, the container by default gives a facts call 60 seconds, and then answers it with status
+502, also when Permit has made the write. `New` returns an error that matches
 `permit.ErrInvalidConfig` for `WithWaitForSync` without `WithFactsViaPDP`.
 
 ```go
@@ -535,10 +549,11 @@ A Permit API key belongs to an environment, to a project or to the organization.
 documentation of each method names the level of key that it needs: an environment-level,
 project-level or organization-level API key. A key of a wider level may make most calls too, but
 `ElementsService.LoginAs` needs an environment-level key. A few calls also accept a narrower key,
-as their documentation says: `APIKeysService.GetEnvironmentKey`, `ProjectsService.Get` and
-`ProjectsService.List`. Otherwise a key of a narrower level gets the API's error, such as status
-403, which matches `permit.ErrForbidden`; `PolicyGuardsService.ListScopes` and `AllScopes` give it
-no scopes and no error instead.
+for the project or the environment of the key: `APIKeysService.GetEnvironmentKey`, and `Get` and
+`List` of `ProjectsService` and of `EnvironmentsService`, whose `List` then gives only what the key
+may read. Otherwise a key of a narrower level gets the API's error, such as status 403, which
+matches `permit.ErrForbidden`; `PolicyGuardsService.ListScopes` and `AllScopes` give it no scopes
+and no error instead.
 
 A call that acts on a project or an environment, such as one of `client.Users`, fills in the
 project and the environment from the client's scope: those of `WithScope(project, environment)`,
@@ -739,7 +754,7 @@ any wrapping, or an error that is or wraps a `*permit.Error`:
 | `permit.ErrUnauthorized` | The API or the PDP did not accept the API key, or, in a call that acts as a user, such as those of `client.AccessRequests`, the API did not accept that user, or, in a call of `client.Elements` that acts as a login of Permit Elements, the token of the login: status 401. |
 | `permit.ErrForbidden` | The API key, or the user that a call acts as, may not do what the request asks: status 403. |
 | `permit.ErrRateLimited` | Too many requests: status 429, after the retries. |
-| `permit.ErrValidation` | A field of the request is not valid: status 422. The error lists the fields in `Validation`. |
+| `permit.ErrValidation` | A field of the request is not valid: status 422. The error lists the fields in `Validation`, when the reply lists them. |
 | `permit.ErrContainerPDPOnly` | Only the PDP container serves the route, and the PDP that the client calls, such as the cloud PDP, answered 404 with an empty body. |
 | `permit.ErrInvalidConfig` | An option or an argument is not one the SDK can use. The call sends no request. |
 | `permit.ErrMalformedDecision` | The PDP answered with a reply that is not a valid decision. |
@@ -754,9 +769,8 @@ the body itself, and the cause of a request that got no reply. Its text never ho
 
 For some failures of the PDP, `Hint` says what to check, and the text of the error ends with it:
 a 401 or a 403 of a PDP other than the cloud PDP, which a PDP container started with another API
-key answers; a 501 of the cloud PDP, which does not decide on ABAC or ReBAC policies; and a bulk
-check that the PDP answers with no decisions, as a PDP container older than 0.9.0 does before its
-policy has loaded.
+key answers; and a bulk check that the PDP answers with no decisions, as a PDP container older than
+0.9.0 does before its policy has loaded.
 
 ```go
 package main
@@ -930,6 +944,8 @@ that it is in early access.
 - `client.PolicyGuards`: the policy guard scopes of the organization, the projects that each
   scope guards, and its rules, which set a permission in every environment of those projects and
   lock it there.
+- The lists of one group in `client.Groups`: `ListUsers`, `ListRoles`, `ListChildren` and
+  `ListParents`, and their `All` forms. The rest of the service is generally available.
 
 ## Support policy
 
@@ -950,28 +966,28 @@ with `Deprecated:` and names what to use instead, and is listed here.
 
 ## Verify a release
 
-The GitHub release of each v2 version holds its module zip, `permit-golang-<tag>.zip`, with the
-files and the `h1:` hash of the zip that `go get` downloads from the module proxy, and its
-CycloneDX SBOM, `permit-golang-<tag>.cdx.json`. Before it publishes the release, the release
-workflow attests the build provenance of the zip and the SBOM, and the SBOM of the zip, signed for
-`.github/workflows/release.yml` of this repository run from `master`. Check both attestations of
-the zip with the [GitHub CLI](https://cli.github.com), signed in with `gh auth login`; set
-`version` to the version you use:
+The release workflow signs two attestations of the module zip of each v2 version, the zip that
+`go get` downloads from the module proxy: its build provenance, which names the workflow, the tag
+and the commit that it is from, and its CycloneDX SBOM. Download the zip from the proxy and check
+both with the [GitHub CLI](https://cli.github.com), signed in with `gh auth login`. Set `version`
+to the version you use, and for v2.0.0, which was signed before it was tagged, set `ref` to
+`refs/heads/master`:
 
 ```sh
-version=v2.0.0
-gh release download "$version" --repo permitio/permit-golang \
-  --pattern "permit-golang-$version.zip"
-gh attestation verify "permit-golang-$version.zip" --repo permitio/permit-golang \
+version=v2.0.1
+ref=refs/tags/$version
+curl -fO "https://proxy.golang.org/github.com/permitio/permit-golang/v2/@v/$version.zip"
+gh attestation verify "$version.zip" --repo permitio/permit-golang \
   --signer-workflow permitio/permit-golang/.github/workflows/release.yml \
-  --source-ref refs/heads/master
-gh attestation verify "permit-golang-$version.zip" --repo permitio/permit-golang \
+  --source-ref "$ref"
+gh attestation verify "$version.zip" --repo permitio/permit-golang \
   --signer-workflow permitio/permit-golang/.github/workflows/release.yml \
-  --source-ref refs/heads/master --predicate-type https://cyclonedx.org/bom
+  --source-ref "$ref" --predicate-type https://cyclonedx.org/bom
 ```
 
 The first checks the build provenance, the second the SBOM; each exits with a status other than
-0 when the zip has no such attestation.
+0 when the zip has no such attestation. To print the SBOM, add
+`--format json --jq '.[0].verificationResult.statement.predicate'` to the second.
 
 ## More documentation
 

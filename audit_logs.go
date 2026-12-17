@@ -50,8 +50,9 @@ type AuditLogsListOptions struct {
 	// is given in the query parameter pdp_id. Empty keeps those of every PDP.
 	PDPID string
 
-	// Users keeps the audit logs of the users with these keys, emails or names: the API keeps an
-	// audit log whose user key, email or name matches a value. Each is sent as it is given, the
+	// Users keeps the audit logs of the users with these keys, emails or names. Give each in full:
+	// the API can also keep an audit log whose user key, email or name only holds a value, so
+	// compare the UserKey of each log when the user must be exact. Each is sent as it is given, the
 	// empty string too, in the query parameter users, which the request repeats for each, in
 	// order: users=alice&users=bob@example.com. Nil or empty keeps the audit logs of every user.
 	// The API's spec takes at most 500 characters in each.

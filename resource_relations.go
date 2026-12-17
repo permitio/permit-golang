@@ -19,8 +19,9 @@ const (
 // environment; [Client.ResourceRelations] holds it. A relation of a resource, the object, to
 // another resource, the subject, such as parent from document to folder, lets a relationship
 // tuple relate an instance of the subject to an instance of the object, such as
-// folder:reports parent document:q3. The API has no update of a relation: delete it and create
-// it again to change it.
+// folder:reports parent document:q3. The service has no update of a relation, as the API has no
+// route for one: delete the relation and create it again to change it, which also deletes what
+// [ResourceRelationsService.Delete] names.
 //
 // Each method takes the key or the ID of the object first, such as document, and a method that acts
 // on one relation takes the relation's key or its ID next, such as parent. Each key is sent as one
@@ -60,8 +61,8 @@ type ResourceRelationsService struct {
 //   - a Page or a PerPage less than zero: an error that matches ErrInvalidConfig, and no request
 //     for the list;
 //   - a reply with an error status, such as 422 for a PerPage above 100: an [Error] with the
-//     status and the body of the reply, which matches [ErrNotFound] when the environment has no
-//     such resource;
+//     status and the body of the reply; a resource that the environment does not have is not an
+//     error, but an empty page;
 //   - a reply in 200-299 that is not the paginated JSON object of relations, such as a JSON
 //     array: an Error that says so;
 //   - a request that got no reply: an Error whose Err wraps the cause.
@@ -178,10 +179,12 @@ func (s *ResourceRelationsService) Create(ctx context.Context, resourceKey strin
 
 // Delete deletes the relation whose key or ID is relationKey, of the resource whose key or ID is
 // resourceKey, its object, with
-// DELETE /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/relations/{relation_id}. Delete
-// returns nil when the API answers 404, as the relation is gone already, such as when an earlier
-// attempt of the call deleted it; so a mistyped key returns nil too, and deletes nothing, as does
-// a resource, a project or an environment that does not exist, when the API answers it with 404.
+// DELETE /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/relations/{relation_id}. The API
+// also deletes the relationship tuples of the relation, and the rules by which users get a role
+// through it. Delete returns nil when the API answers 404, as the relation is gone already, such
+// as when an earlier attempt of the call deleted it; so a mistyped key returns nil too, and
+// deletes nothing, as does a resource, a project or an environment that does not exist, when the
+// API answers it with 404.
 //
 // Delete is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [ResourceRelationsService] says. Deleting a relation twice leaves it deleted,

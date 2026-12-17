@@ -136,23 +136,28 @@ type ResourceReplace struct {
 	// null as the field left out.
 	TypeAttributes Optional[Attributes] `json:"type_attributes,omitzero"`
 
-	// Attributes are the attributes that each instance of the resource has, by their keys. Nil
+	// Attributes are the attributes that each instance of the resource has, by their keys, which
+	// replace the whole set of its attributes: the API deletes one that the map does not name. Nil
 	// leaves them out, and the resource keeps its own.
 	Attributes map[string]AttributeBlockEditable `json:"attributes,omitzero"`
 
-	// Roles are the roles of the resource, by their keys. Nil leaves them out, and the resource
+	// Roles are the roles of the resource, by their keys, which replace the whole set of its
+	// roles: the API deletes one that the map does not name. Nil leaves them out, and the resource
 	// keeps its own.
 	Roles map[string]RoleBlockEditable `json:"roles,omitzero"`
 
 	// Relations are the relations of the resource, each the key of the related resource, by the
-	// keys of the relations. Nil leaves them out, and the resource keeps its own.
+	// keys of the relations, which replace the whole set of its relations: the API deletes one
+	// that the map does not name. Nil leaves them out, and the resource keeps its own.
 	Relations map[string]string `json:"relations,omitzero"`
 }
 
 // ResourceUpdate is a change to a resource: the request holds only the fields that it sets, and
 // the zero ResourceUpdate sends {}. Actions, Attributes, Roles and Relations are each sent as
-// given, as a whole: nil leaves the field out, an empty map that is not nil sends {}, and a map
-// with some entries sends those entries only. The SDK never sends null for them.
+// given, and replace the whole set that the resource has: nil leaves the field out, and the
+// resource keeps its own; a map with some entries changes or creates those, and the API deletes
+// each one that the map does not name; and an empty map that is not nil sends {}, which deletes
+// them all. The SDK never sends null for them.
 type ResourceUpdate struct {
 	// Name is the resource's new name. Empty leaves it out.
 	Name string `json:"name,omitzero"`
@@ -165,7 +170,8 @@ type ResourceUpdate struct {
 	// the value.
 	Description Optional[string] `json:"description,omitzero"`
 
-	// Actions are the actions of the resource, by their keys. Nil leaves them out.
+	// Actions are the actions of the resource, by their keys, the ones to keep among them. Nil
+	// leaves them out.
 	Actions map[string]ActionBlockEditable `json:"actions,omitzero"`
 
 	// TypeAttributes are the resource's own attributes, its metadata, as a whole: unset leaves

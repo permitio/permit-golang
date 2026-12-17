@@ -223,9 +223,9 @@ func addFilters(query *wire.Query, filters ...param) {
 // and ErrorCode say that the login failed is returned as it is, with no error. The API sets the
 // Token, the ElementBearerToken and the RedirectURL of a login that succeeds, which logs the user
 // in by its keys or by its IDs, and an empty Error and a zero ErrorCode. For a login that fails,
-// such as one of a user or a tenant that the environment does not have, or of a user without a
-// role in the tenant, it sets the Error, such as User not found, the ErrorCode, such as 404, and
-// a RedirectURL to an error page, and no token.
+// such as one of a user or a tenant that the environment does not have, or of a user who is not in
+// the tenant, it sets the Error, such as User not found, the ErrorCode, such as 404, and a
+// RedirectURL to an error page, and no token.
 //
 // The client keeps no login's credentials: they are the user's, not the client's, so the set of
 // credentials that the client keeps out of its errors and log lines, such as its API key, does not

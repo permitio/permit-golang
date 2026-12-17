@@ -2,7 +2,6 @@ package permit_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/permitio/permit-golang/v2"
@@ -38,10 +37,6 @@ func ExampleUserInvitesService() {
 		TenantID:           "00000000-0000-4000-8000-000000000412",
 		ResourceInstanceID: models.Some("00000000-0000-4000-8000-000000000413"),
 	})
-	if errors.Is(err, permit.ErrConflict) {
-		fmt.Println("the environment has an invite of alice@example.com already")
-		return
-	}
 	if err != nil {
 		fmt.Println(err)
 		return

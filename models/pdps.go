@@ -26,11 +26,10 @@ type PDPDataRefreshResponse struct {
 }
 
 // PDPConfig is the configuration of a PDP of an environment, as PDPsService.List and
-// PDPsService.All of the root package return it. The reply can also hold the PDP's credentials,
-// its API key under client_secret and its token for the OPAL server under
-// opal_server_access_token, which PDPConfig has no field for: the SDK never reads them from this
-// list, so no value of it holds them, and printing, logging or encoding one cannot show them.
-// EnvironmentsService.Stats returns those of its own reply, each in a [Secret], in the
+// PDPsService.All of the root package return it. The reply can also hold the PDP's API key, a
+// credential, under client_secret, which PDPConfig has no field for: the SDK never reads it from
+// this list, so no value of it holds the key, and printing, logging or encoding one cannot show
+// it. EnvironmentsService.Stats returns the keys of its own reply, each in a [Secret], in the
 // [PDPConfigRead] of each PDP.
 type PDPConfig struct {
 	// ID is the configuration's ID, a UUID, which PDPsService.RefreshPDP takes.

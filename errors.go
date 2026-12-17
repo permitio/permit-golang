@@ -44,7 +44,8 @@ var (
 
 	// ErrValidation means that the API or the PDP did not accept a field of the request, such as
 	// a missing field or a key with a character that a key may not hold. An Error with status 422
-	// matches it, and lists the fields in [Error.Validation].
+	// matches it, and lists the fields in [Error.Validation] when the reply lists them, as the
+	// API's does; a PDP can answer a 422 with a text instead, which is in [Error.Body].
 	ErrValidation = errors.New("permit: validation failed")
 
 	// ErrContainerPDPOnly means that only the PDP container serves the request's route, and the
@@ -130,7 +131,8 @@ type Error struct {
 
 	// Hint says what to check, for a failure whose likely cause the SDK knows, or is empty: for a
 	// 401 or 403 of a PDP other than the cloud PDP, that the PDP may run with another API key;
-	// for a 501 of the cloud PDP, that it does not decide on ABAC policies; and for a
+	// for a 501 of the cloud PDP, that it does not decide on ABAC policies, though at the time of
+	// this release it denies a check that only such a policy allows, and answers no 501; and for a
 	// bulk check that the PDP answers with no decisions, that a PDP container older than 0.9.0
 	// does so until its policy has loaded. It is text of the SDK, never of the reply.
 	Hint string

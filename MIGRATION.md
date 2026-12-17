@@ -625,7 +625,7 @@ that has no sentinel, such as 400 or 500, which v1 reported as `UnexpectedError`
 
 A request that the API or the PDP rejects with status 422 returns a `*permit.Error` that matches
 `permit.ErrValidation`: check it with `errors.Is` instead of comparing `ErrorCode` with
-`UnprocessableEntityError`. Its `Validation` lists each field that failed as a
+`UnprocessableEntityError`. Its `Validation` lists each field that the reply names as a
 `permit.ValidationError`, in place of the `models.ValidationError` items of v1's
 `models.HTTPValidationError`: `Loc`, the location of the field, such as `["body", "email"]`, as
 strings in place of `models.LocationInner` items, with the index of a list item as its text, such
@@ -794,7 +794,7 @@ failure:
 
 - a user without a key or a resource without a type: an error that matches
   `permit.ErrInvalidConfig`, and no request;
-- a reply with an error status, such as 400, 421 or 422, or 429 after the retries: a
+- a reply with an error status, such as 400, 403 or 422, or 429 after the retries: a
   `*permit.Error` with the status and the body;
 - a reply in 200-299 that is not a JSON object with one key `allow` whose value is `true` or
   `false`, such as `{}` or `{"allow": null}`: a `*permit.Error` that matches
@@ -1130,8 +1130,8 @@ It returns an error for every failure, and never tenants with it:
 Up to v1.2.8, v1's `AllTenantsCheck` also returned the tenants whose decision was
 `"allow": false`. v1.3.0 returns only the tenants in which the PDP allows the check, as v2 does.
 
-A later version of the PDP may drop the route. `Client.UserPermissions`, which every PDP serves,
-returns the permissions of a user in each tenant, under the key `__tenant:<tenant>`.
+`Client.UserPermissions`, which the PDP container and the cloud PDP both serve, returns the
+permissions of a user in each tenant, under the key `__tenant:<tenant>`.
 
 <a id="M-checks-24"></a>
 ### M-checks-24: AllTenantsCheckResponse has no counterpart
@@ -4221,11 +4221,11 @@ the resources and the actions that the policy allows, one page at a time with `S
 `SearchResources` and `SearchActions`, or every page with `SearchSubjectsAll`,
 `SearchResourcesAll` and `SearchActionsAll`; and reads the metadata of the API, `Metadata`. Each
 method takes a `context.Context` first, then its request, such as a
-`permit.AuthZENEvaluationRequest`, and needs an environment-level API key. The PDP container and
-the cloud PDP both serve each route. The SDK sends each request as it is given, without the
-client's default tenant: the tenant of a resource is its property `tenant`. What the two PDPs
-answer to the searches at the time of this release is in the README's section on the AuthZEN
-API.
+`permit.AuthZENEvaluationRequest`, and needs an environment-level API key, but for `Metadata` of
+the cloud PDP, which needs none. The PDP container and the cloud PDP both serve each route. The
+SDK sends each request as it is given, without the client's default tenant: the tenant of a
+resource is its property `tenant`. What the two PDPs answer to the searches at the time of this
+release is in the README's section on the AuthZEN API.
 
 <a id="M-user-invites-1"></a>
 ### M-user-invites-1: Client.UserInvites is new: v1 had no call of the user invites

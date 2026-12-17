@@ -39,10 +39,10 @@ const (
 // AllTenantsCheck is container PDP only: it sends one request, POST /allowed/all-tenants, to the
 // PDP at the PDP URL, [WithPDPURL], which only the PDP container serves. The cloud PDP answers it
 // with 404 and an empty body, which the call returns, after that one request, as an [Error] that
-// matches [ErrContainerPDPOnly] and names the route. A later version of the PDP may drop the
-// route: [Client.UserPermissions] returns the permissions of a user in each tenant, and every PDP
-// serves it. AllTenantsCheck needs an environment-level API key. The call changes nothing, so it
-// sends its request again as Check does.
+// matches [ErrContainerPDPOnly] and names the route. [Client.UserPermissions], which both PDPs
+// serve, returns the permissions of a user in each tenant. AllTenantsCheck needs an
+// environment-level API key. The call changes nothing, so it sends its request again as Check
+// does.
 //
 // AllTenantsCheck returns every failure as an error, and never a list of tenants with it:
 //

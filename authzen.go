@@ -34,8 +34,8 @@ const (
 //
 // Each method sends its requests to the PDP at the PDP URL, [WithPDPURL], and the PDP container
 // and the cloud PDP both serve each route. Each call needs an environment-level API key, the key
-// of the environment whose policy the PDP decides on. A call changes nothing, so it sends its
-// request again as [Client.Check] does.
+// of the environment whose policy the PDP decides on; only Metadata of the cloud PDP needs none. A
+// call changes nothing, so it sends its request again as [Client.Check] does.
 //
 // The PDP decides for the user whose key is the ID of the subject: the properties first_name,
 // last_name and email of the subject are those of the user, and its other properties are the
@@ -43,7 +43,8 @@ const (
 // tenant is the key of its tenant, and its other properties are its attributes. The SDK sends
 // each request as it is given: unlike [Client.Check], it adds no tenant, and [WithDefaultTenant]
 // does not apply, so give the tenant of a resource in its property tenant. The PDP decides a
-// resource without that property as [WithoutDefaultTenant] says of a resource without a tenant.
+// resource without that property as [WithoutDefaultTenant] says of a resource without a tenant,
+// and [AuthZENService.SearchSubjects] finds no subject for it.
 //
 // The handlers of the AuthZEN API answer an error with a text body, not with JSON: the [Error] of
 // such a reply has the text in its Body, and no Detail. A reply that a PDP gives before the
@@ -81,7 +82,8 @@ func (s AuthZENSubject) zero() bool {
 }
 
 // AuthZENSearchSubject is the subject of a search of subjects: the type of the subjects to find.
-// It has no ID, as the search finds the subjects.
+// It has no ID, as the search finds the subjects. At the time of this release, the PDP container
+// and the cloud PDP find users, of the type user, whatever its Type and its Properties hold.
 type AuthZENSearchSubject struct {
 	// Type is the type of the subjects, such as user.
 	Type string `json:"type"`
@@ -169,7 +171,10 @@ func (r AuthZENEvaluationRequest) sent() AuthZENEvaluationRequest {
 // AuthZENEvaluationsRequest is the request of [AuthZENService.Evaluations]: a batch of
 // evaluations, each of which asks what an [AuthZENEvaluationRequest] asks. Subject, Resource,
 // Action and Context are the defaults of the batch: an evaluation that leaves one out, as its
-// zero value, takes the default, and one that gives it overrides the default.
+// zero value, takes the default. A subject, a resource or an action of an evaluation replaces the
+// default. At the time of this release, the PDP container and the cloud PDP merge the Context of
+// an evaluation over the default: the merged context holds the keys of both, and where both hold
+// a key, the value of the evaluation.
 type AuthZENEvaluationsRequest struct {
 	// Subject is the subject of each evaluation without one, or the zero value for none.
 	Subject AuthZENSubject `json:"subject,omitzero"`
@@ -180,8 +185,8 @@ type AuthZENEvaluationsRequest struct {
 	// Action is the action of each evaluation without one, or the zero value for none.
 	Action AuthZENAction `json:"action,omitzero"`
 
-	// Context is the context of each evaluation without one, any JSON values. Nil or empty sends
-	// none.
+	// Context is the context of the batch, any JSON values, over which the PDP merges the Context
+	// of each evaluation. Nil or empty sends none.
 	Context map[string]any `json:"context,omitzero"`
 
 	// Evaluations are the evaluations of the batch, at least one. Each has a subject with an ID, a
@@ -223,8 +228,8 @@ type AuthZENEvaluationItem struct {
 	// Action is the action of the evaluation, or the zero value for the default.
 	Action AuthZENAction `json:"action,omitzero"`
 
-	// Context is the context of the evaluation, any JSON values, or nil or empty for the
-	// default.
+	// Context is the context of the evaluation, any JSON values, which the PDP merges over the
+	// default, or nil or empty for the default alone.
 	Context map[string]any `json:"context,omitzero"`
 }
 
@@ -287,7 +292,8 @@ type AuthZENSubjectSearchRequest struct {
 	// Subject is the type of the subjects to find.
 	Subject AuthZENSearchSubject `json:"subject"`
 
-	// Resource is the resource. Its Type must not be empty.
+	// Resource is the resource. Its Type must not be empty. Give its tenant in its property
+	// tenant: without it, the PDP finds no subjects.
 	Resource AuthZENResource `json:"resource"`
 
 	// Action is the action. Its Name must not be empty.
@@ -369,8 +375,10 @@ type AuthZENPage[T any] struct {
 // each request to its route under the PDP URL.
 //
 // Metadata sends one request, GET /.well-known/authzen-configuration, to the PDP at the PDP URL,
-// [WithPDPURL]: the PDP container and the cloud PDP both serve it. It needs an environment-level
-// API key. The call changes nothing, so it sends its request again as [Client.Check] does.
+// [WithPDPURL]: the PDP container and the cloud PDP both serve it. The PDP container needs an
+// environment-level API key for it, and the cloud PDP needs none, so its reply does not show that
+// the cloud PDP accepts the client's key. The call changes nothing, so it sends its request again
+// as [Client.Check] does.
 //
 // Metadata returns every failure as an error, and never metadata with it:
 //
@@ -428,7 +436,7 @@ func (s *AuthZENService) Evaluation(ctx context.Context, r AuthZENEvaluationRequ
 
 // Evaluations asks the PDP for the decision of each evaluation of r, in one request, and returns
 // the decisions in the order of the evaluations. An evaluation without a subject, a resource, an
-// action or a context of its own takes the default of r.
+// action or a context of its own takes the default of r, as [AuthZENEvaluationsRequest] says.
 //
 // With the semantic execute_all of AuthZEN, as without options, the reply holds a decision for
 // each evaluation. With deny_on_first_deny or permit_on_first_permit, a PDP may stop at the first
@@ -487,10 +495,12 @@ func (s *AuthZENService) Evaluations(ctx context.Context, r AuthZENEvaluationsRe
 // nil asks for the first, and the NextToken of a page asks for the page after it.
 // [AuthZENService.SearchSubjectsAll] reads every page.
 //
-// At the time of this release, the PDP container finds the users whom a role allows, and a user
-// whom only an attribute-based rule allows only when the Context of r holds the key
-// enable_abac_authorized_users with the value true. Permit leaves the key off by default, as it
-// makes the PDP do much more work.
+// At the time of this release, the PDP container and the cloud PDP find users only, whatever the
+// type of the subject of r, and find none for a resource without the property tenant. The PDP
+// container finds the users whom a role allows, and a user whom only an attribute-based rule
+// allows only when the Context of r holds the key enable_abac_authorized_users with the value
+// true. Permit leaves the key off by default, as it makes the PDP do much more work. The cloud PDP
+// does not evaluate attribute-based rules, and never finds such a user.
 //
 // SearchSubjects sends one request, POST /access/v1/search/subject, to the PDP at the PDP URL,
 // [WithPDPURL]: the PDP container and the cloud PDP both serve it. It needs an environment-level
@@ -574,10 +584,10 @@ func (s *AuthZENService) SearchResourcesAll(ctx context.Context, r AuthZENResour
 // as a permission, <type>:<action>, such as document:read, as the Permissions of an
 // [ObjectPermissions] hold it, and SearchActions returns each name as the reply holds it: the
 // text after the colon is the key of the action, the Name that an evaluation takes. Each answers
-// from the roles of the subject on the instances of the type, the cloud PDP from those on the
-// instance of the ID when the resource has one, and with nothing of what a role of the subject in
-// a tenant grants. Leave the property tenant and the ID out of the resource of a search that the
-// PDP container answers: with them, the container does not find what the cloud PDP finds.
+// from the roles of the subject on the instances of the type, or on the instance of the ID when
+// the resource has one, and with nothing of what a role of the subject in a tenant grants. Leave
+// the property tenant out of the resource of a search that the PDP container answers: with it, the
+// container does not find what the cloud PDP finds.
 //
 // SearchActions sends one request, POST /access/v1/search/action, to the PDP at the PDP URL,
 // [WithPDPURL]: the PDP container and the cloud PDP both serve it. It needs an environment-level

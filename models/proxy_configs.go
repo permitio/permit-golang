@@ -78,13 +78,19 @@ func (m Methods) Known() bool {
 	}
 }
 
-// URLType is how a mapping rule matches the URL of a request with its own URL: as a regular
-// expression with URLTypeRegex, or, empty, as the API matches a URL that has no type.
+// URLType is how a mapping rule matches the URL of a request with its own URL in the PDP
+// container's check of a URL. Empty compares the two URLs segment by segment, with the scheme and
+// the host: a segment of the rule in braces, such as {id}, matches any one segment, whose value
+// the check gives to the resource as the attribute id, and the URL of the request must also hold
+// each parameter of the query of the rule's URL. URLTypeRegex reads the URL of the rule as a
+// regular expression.
 type URLType string
 
 // The values of URLType that this version of the SDK knows.
 const (
-	// URLTypeRegex reads the URL of the rule as a regular expression.
+	// URLTypeRegex reads the URL of the rule as a regular expression, which matches from the
+	// start of the URL of the request, and need not match its end without a $. The check gives
+	// the value of each named group to the resource as an attribute.
 	URLTypeRegex URLType = "regex"
 )
 
@@ -102,8 +108,8 @@ type MappingRule struct {
 	// https://api.example.com/documents/{id}.
 	URL string `json:"url"`
 
-	// URLType is how the rule matches URL, such as a regular expression, or empty when the reply
-	// holds none. Empty leaves it out of a request.
+	// URLType is how the rule matches URL, such as a regular expression, or empty for a URL that
+	// is compared by its segments, as [URLType] says. Empty leaves it out of a request.
 	URLType URLType `json:"url_type,omitzero"`
 
 	// HTTPMethod is the HTTP method that the rule matches.
@@ -112,26 +118,30 @@ type MappingRule struct {
 	// Resource is the key of the resource that a matched request acts on.
 	Resource string `json:"resource"`
 
-	// Headers are the headers that the rule matches the headers of a request with, by name. Nil
-	// leaves them out of a request, and an empty map that is not nil sends {}.
+	// Headers are the headers of the rule, by name, which the PDP container's check of a URL does
+	// not compare. Nil leaves them out of a request, and an empty map that is not nil sends {}.
 	Headers map[string]string `json:"headers,omitzero"`
 
 	// Action is the action that a matched request does on the resource, or empty when the reply
-	// holds none. Empty leaves it out of a request.
+	// holds none. Set it in each rule, as the PDP container's check of a URL needs it: empty
+	// leaves it out of a request.
 	Action string `json:"action,omitzero"`
 
 	// Priority is the priority of the rule: the higher it is, the more the rule takes
-	// precedence. Nil leaves it out of a request, or says that the reply holds none.
+	// precedence. Nil leaves it out of a request, or says that the reply holds none, and counts
+	// as 0.
 	Priority *int `json:"priority,omitzero"`
 }
 
-// MappingRuleUpdate is a mapping rule of an update of a proxy config: a rule to add or to change,
-// or with ShouldDelete, the rule to remove.
+// MappingRuleUpdate is a mapping rule of an update of a proxy config. The API finds the stored
+// rule by its URL and its HTTPMethod: the rule takes the place of the stored one as a whole, or is
+// added when the config has none with the two, or with ShouldDelete, is the rule to remove.
 type MappingRuleUpdate struct {
 	// URL is the URL that the rule matches the URL of a request with.
 	URL string `json:"url"`
 
-	// URLType is how the rule matches URL, such as a regular expression. Empty leaves it out.
+	// URLType is how the rule matches URL, such as a regular expression, as [URLType] says. Empty
+	// leaves it out, and the rule then has none.
 	URLType URLType `json:"url_type,omitzero"`
 
 	// HTTPMethod is the HTTP method that the rule matches.
@@ -140,19 +150,21 @@ type MappingRuleUpdate struct {
 	// Resource is the key of the resource that a matched request acts on.
 	Resource string `json:"resource"`
 
-	// Headers are the headers that the rule matches the headers of a request with, by name. Nil
-	// leaves them out, and an empty map that is not nil sends {}.
+	// Headers are the headers of the rule, by name, which the PDP container's check of a URL does
+	// not compare. Nil leaves them out, and an empty map that is not nil sends {}.
 	Headers map[string]string `json:"headers,omitzero"`
 
-	// Action is the action that a matched request does on the resource. Empty leaves it out.
+	// Action is the action that a matched request does on the resource. Set it in each rule, as
+	// the PDP container's check of a URL needs it: empty leaves it out.
 	Action string `json:"action,omitzero"`
 
 	// Priority is the priority of the rule: the higher it is, the more the rule takes
-	// precedence. Nil leaves it out.
+	// precedence. Nil leaves it out, and counts as 0.
 	Priority *int `json:"priority,omitzero"`
 
-	// ShouldDelete removes the rule from the proxy config, when it is true: the only way that an
-	// update removes a rule. False leaves it out, as the API's default is false.
+	// ShouldDelete removes the stored rule with this URL and this HTTPMethod from the proxy
+	// config, when it is true: the only way that an update removes a rule. False leaves it out,
+	// as the API's default is false.
 	ShouldDelete bool `json:"should_delete,omitzero"`
 }
 
@@ -197,8 +209,9 @@ var (
 // such as a region eu-west-1, is replaced in each of those too, also inside a request ID or a
 // path.
 //
-// The API sends the secret back as it stores it: a JSON object for Headers, and a JSON string
-// for Basic and Bearer, which the auth mechanism of the config tells apart.
+// The API sends the secret back as it stores it, to a key that may change the proxy configs: a
+// JSON object for Headers, and a JSON string for Basic and Bearer, which the auth mechanism of the
+// config tells apart. To any other key it sends a mask, as [ProxyConfigRead] says.
 // [ProxySecret.UnmarshalJSON] reads a JSON string as Bearer, and [ProxyConfigRead] reads it as
 // Basic when its AuthMechanism is Basic.
 type ProxySecret struct {
@@ -329,9 +342,9 @@ type ProxyConfigCreate struct {
 	MappingRules []MappingRule `json:"mapping_rules,omitzero"`
 }
 
-// ProxyConfigUpdate is a change to a proxy config. The API answers 422 to an update without the
-// secret, so Secret is always sent, with the auth mechanism of its branch, and must set exactly
-// one branch; Name and MappingRules are left out when they are their zero values.
+// ProxyConfigUpdate is a change to a proxy config. Secret is always sent, with the auth mechanism
+// of its branch, and must set exactly one branch, also in an update that changes only the name or
+// the mapping rules; Name and MappingRules are left out when they are their zero values.
 type ProxyConfigUpdate struct {
 	// Name is the config's new name. Empty leaves it out.
 	Name string `json:"name,omitzero"`
@@ -343,18 +356,23 @@ type ProxyConfigUpdate struct {
 	AuthMechanism AuthMechanism `json:"auth_mechanism,omitzero"`
 
 	// Secret is the credential, which sets exactly one branch, with a credential that is not
-	// empty, as [ProxySecret] says: a request whose secret does not is not sent.
+	// empty, as [ProxySecret] says: a request whose secret does not is not sent. A Basic or a
+	// Bearer of ********, the mask of [ProxyConfigRead], keeps the stored credential of a config
+	// with that mechanism.
 	Secret ProxySecret `json:"secret"`
 
-	// MappingRules are the rules to add, to change or, with ShouldDelete, to remove. The API
-	// keeps each rule that it stores and that no rule here removes. Nil leaves them out, and an
-	// empty slice that is not nil sends [].
+	// MappingRules are the rules to add, to replace or, with ShouldDelete, to remove, as
+	// [MappingRuleUpdate] says. The API keeps each other rule that it stores. Nil leaves them
+	// out, and an empty slice that is not nil sends [], which changes no rule.
 	MappingRules []MappingRuleUpdate `json:"mapping_rules,omitzero"`
 }
 
-// ProxyConfigRead is a proxy config of an environment, as the API returns it, with its secret:
-// each reply holds the credentials of the secret. Its Secret prints the marker in place of each
-// credential; read a credential with [Secret.Value].
+// ProxyConfigRead is a proxy config of an environment, as the API returns it, with its secret. Its
+// Secret prints the marker in place of each credential; read a credential with [Secret.Value]. The
+// API sends the credentials only to a key that may change the proxy configs. To any other key,
+// such as a read-only one, it sends the mask ******** in place of the whole secret, which Secret
+// holds as Basic when AuthMechanism is Basic, and as Bearer otherwise, also for a secret of
+// headers.
 type ProxyConfigRead struct {
 	// Key is the config's key, a URL-friendly name such as payments, which a call may give in place
 	// of its ID.
@@ -381,8 +399,8 @@ type ProxyConfigRead struct {
 	// Name is the config's name.
 	Name string `json:"name"`
 
-	// AuthMechanism is how the proxy sends Secret, or empty when the reply holds none, which the
-	// API's documentation gives as Bearer.
+	// AuthMechanism is how the proxy sends Secret, or empty when the reply holds none, as for a
+	// config without a secret.
 	AuthMechanism AuthMechanism `json:"auth_mechanism,omitzero"`
 
 	// Secret is the config's credential, as [ProxyConfigRead.UnmarshalJSON] reads it.

@@ -23,9 +23,9 @@ const (
 // PolicyGuardsService lists, reads, creates and deletes the policy guard scopes of the
 // organization of the client's API key, associates projects with them, and lists, creates and
 // deletes their rules; [Client.PolicyGuards] holds it. A scope guards the projects associated
-// with it: each rule of the scope sets whether a role may do an action on a resource in every
-// environment of those projects, and the API applies the rules to the environments in a task
-// that runs in the background.
+// with it: each rule of the scope sets whether a role or a user set may do an action on a resource
+// in every environment of those projects, and the API applies the rules to the environments in a
+// task that runs in the background.
 //
 // Policy guards are in early access: the API marks their routes as early access (EAP), and may
 // change them before they are generally available, as the Early access section of the README
@@ -185,8 +185,8 @@ func (s *PolicyGuardsService) DeleteScope(ctx context.Context, policyGuardScopeK
 // [PolicyGuardsService] says. The API then applies the rules of the scope to the environments of
 // the project in a task that runs in the background, and AssociateProject returns the task: its
 // ID and its status, and the scope, or the error that ended the task, when the reply holds them.
-// A nil opts, like the zero [TaskOptions], sends no wait, and the Wait of opts sends one, as
-// TaskOptions says.
+// The scope of a task lists no projects: [PolicyGuardsService.GetScope] returns them. A nil opts,
+// like the zero [TaskOptions], sends no wait, and the Wait of opts sends one, as TaskOptions says.
 //
 // AssociateProject needs an organization-level API key, and no scope. It is sent again only
 // after a 429, which the API did not act on: after a 500, 502, 503 or 504 reply or a failed
@@ -200,7 +200,7 @@ func (s *PolicyGuardsService) DeleteScope(ctx context.Context, policyGuardScopeK
 //   - for a Wait of opts less than zero: an error that matches ErrInvalidConfig, and no request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     which matches [ErrNotFound] for a 404, such as for a scope or a project that the
-//     organization does not have;
+//     organization does not have, and [ErrConflict] when a scope guards the project already;
 //   - for a reply in 200-299 that is not a JSON object of a task: an Error that says so;
 //   - for a request that got no reply, such as one whose wait outlasts the timeout of the call:
 //     an Error whose Err wraps the cause.
@@ -316,9 +316,9 @@ func (s *PolicyGuardsService) AllRules(ctx context.Context, policyGuardScopeKey 
 // [PolicyGuardsService] says. The request holds the fields of rule, as
 // [models.PolicyGuardRuleCreate] says. The API then applies the rule to every environment that
 // the scope guards in a task that runs in the background, and CreateRule returns the task: its ID
-// and its status, and the scope, or the error that ended the task, when the reply holds them. A
-// nil opts, like the zero [TaskOptions], sends no wait, and the Wait of opts sends one, as
-// TaskOptions says.
+// and its status, and the scope, without its projects, or the error that ended the task, when the
+// reply holds them. A nil opts, like the zero [TaskOptions], sends no wait, and the Wait of opts
+// sends one, as TaskOptions says.
 //
 // CreateRule needs an organization-level API key, and no scope. It is sent again only after a
 // 429, which the API did not act on: after a 500, 502, 503 or 504 reply or a failed connection,
@@ -332,8 +332,10 @@ func (s *PolicyGuardsService) AllRules(ctx context.Context, policyGuardScopeKey 
 //   - for a Wait of opts less than zero: an error that matches ErrInvalidConfig, and no request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrNotFound] for a scope that the organization does not have,
-//     one that matches [ErrConflict] for a rule that the scope holds already, or one whose
-//     Detail names each field that the API rejects for a 422;
+//     one that matches [ErrConflict] for a rule that the scope holds already, also when its
+//     IsAllowed differs, so delete that rule first, one with the status 400 for a rule with
+//     neither a role nor a user set, or with both, or one whose Detail names each field that the
+//     API rejects for a 422;
 //   - for a reply in 200-299 that is not a JSON object of a task: an Error that says so;
 //   - for a request that got no reply, such as one whose wait outlasts the timeout of the call:
 //     an Error whose Err wraps the cause.

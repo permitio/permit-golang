@@ -67,19 +67,23 @@ type PolicyGuardConditionSet struct {
 	Value string `json:"value"`
 }
 
-// PolicyGuardRuleCreate is a policy guard rule to create: whether a role may do an action on a
-// resource in every environment that the scope guards. IsAllowed, ResourceKey and ActionKey are
-// required, and the request always holds them, IsAllowed also when it is false; each other field
-// that is its zero value (empty for a string, nil for a pointer) is left out of the request.
+// PolicyGuardRuleCreate is a policy guard rule to create: whether a role or a user set may do an
+// action on a resource in every environment that the scope guards. IsAllowed, ResourceKey and
+// ActionKey are required, and the request always holds them, IsAllowed also when it is false. A
+// rule also needs either RoleKey or UserSet, and not both. Each other field that is its zero value
+// (empty for a string, nil for a pointer) is left out of the request.
 type PolicyGuardRuleCreate struct {
-	// IsAllowed says whether the rule allows the permission: true allows it for the role in each
-	// environment that the scope guards, and locks it there against further changes.
+	// IsAllowed says whether the rule allows the permission: true gives it to the role or to the
+	// user set in each environment that the scope guards, and false, in a rule of a role without
+	// a ResourceSet, takes it from the role there. Each rule locks its permission in those
+	// environments against further changes.
 	IsAllowed bool `json:"is_allowed"`
 
 	// ResourceKey is the key of the resource, such as document.
 	ResourceKey string `json:"resource_key"`
 
-	// RoleKey is the key of the role, such as viewer. Empty leaves it out.
+	// RoleKey is the key of the role, such as viewer. Empty leaves it out, for a rule of a user
+	// set.
 	RoleKey string `json:"role_key,omitzero"`
 
 	// ActionKey is the key of the action, such as read.
@@ -88,7 +92,8 @@ type PolicyGuardRuleCreate struct {
 	// ResourceSet is the resource set that the permission applies to. Nil leaves it out.
 	ResourceSet *PolicyGuardConditionSet `json:"resource_set,omitzero"`
 
-	// UserSet is the user set that the permission applies to. Nil leaves it out.
+	// UserSet is the user set that the permission applies to, in place of a role. Nil leaves it
+	// out, for a rule of a role.
 	UserSet *PolicyGuardConditionSet `json:"user_set,omitzero"`
 }
 
@@ -154,7 +159,8 @@ type TaskResultPolicyGuardScopeRead struct {
 	// Status is the task's status, such as [TaskStatusProcessing] or [TaskStatusSuccess].
 	Status TaskStatus `json:"status"`
 
-	// Result is the scope, or nil when the reply holds none, such as before the task ends.
+	// Result is the scope, without its Details, or nil when the reply holds none, such as before
+	// the task ends. PolicyGuardsService.GetScope returns the projects that the scope guards.
 	Result *PolicyGuardScopeRead `json:"result,omitzero"`
 
 	// Error is the error that ended the task, or nil when the reply holds none.

@@ -31,7 +31,8 @@ const (
 // project and no environment from [WithScope], so they act on the project that they name, also
 // with an organization-level API key, whose scope has neither. Each method says the level of API
 // key that it is sent with; the API answers a key that may not act on the project with an error
-// status, which the call returns as an [Error], such as one that matches [ErrForbidden].
+// status, which the call returns as an [Error], such as one that matches [ErrForbidden], except
+// that [EnvironmentsService.List] returns only the environments that the key may read.
 type EnvironmentsService struct {
 	client *Client
 }
@@ -44,8 +45,11 @@ type EnvironmentsService struct {
 // of its email configuration. [EnvironmentsService.All] reads every page.
 //
 // List is sent with a project-level API key of the project, or an organization-level key, and
-// needs no scope. The call changes nothing, so it sends its request again after a 500, 502, 503
-// or 504 reply or a failed connection, as after a 429.
+// needs no scope. The page holds only the environments that the key may read, such as its own for
+// an environment-level key, and a project that the organization does not have gives a page without
+// environments, not an error: [ProjectsService.Get] tells whether the project exists. The call
+// changes nothing, so it sends its request again after a 500, 502, 503 or 504 reply or a failed
+// connection, as after a 429.
 //
 // List returns every failure as an error, and never a page with it:
 //
@@ -214,14 +218,15 @@ func (s *EnvironmentsService) Delete(ctx context.Context, projectKey, environmen
 
 // Stats returns the environment whose key or ID is environmentKey, of the project whose key or ID
 // is projectKey, with its statistics and the configurations of its PDPs, with
-// GET /v2/projects/{proj_id}/envs/{env_id}/stats. The credentials of each PDP are each a
-// [models.Secret], which prints a marker in place of the credential, and the client adds them to
-// the credentials that it replaces in its later errors and log lines, as it does with its API
+// GET /v2/projects/{proj_id}/envs/{env_id}/stats. The API key of each PDP is a
+// [models.Secret], which prints a marker in place of the credential, and the client adds it to
+// the credentials that it replaces in its later errors and log lines, as it does with its own API
 // key.
 //
 // Stats is sent with a project-level API key of the project, or an organization-level key, and
-// needs no scope. The call changes nothing, so it sends its request again after a 500, 502, 503
-// or 504 reply or a failed connection, as after a 429.
+// needs no scope. As the reply holds API keys, the API answers a key that may only read the
+// environment with 403. The call changes nothing, so it sends its request again after a 500, 502,
+// 503 or 504 reply or a failed connection, as after a 429.
 //
 // Stats returns an error, and no statistics:
 //
@@ -263,8 +268,10 @@ func (s *EnvironmentsService) Stats(ctx context.Context, projectKey, environment
 //     backslash or an ASCII control character: an error that matches [ErrInvalidConfig], and no
 //     request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     which matches [ErrNotFound] when the project has no such environment, and whose Detail
-//     names each field that the API rejects for a 422;
+//     which matches [ErrNotFound] when the project has no such environment, the source or the
+//     existing target, and [ErrConflict] when the existing target has an object of the copy
+//     already and the conflict strategy is fail, and whose Detail names each field that the API
+//     rejects for a 422;
 //   - for a reply in 200-299 that is not a JSON object of an environment: an Error that says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
 //
@@ -330,7 +337,7 @@ func (s *EnvironmentsService) CopyAsync(ctx context.Context, projectKey, environ
 // environment that it copied into, or the error that ended it, when the reply holds them. A nil
 // opts, like the zero [TaskOptions], sends no wait, and the Wait of opts sends one, as TaskOptions
 // says. It sends one request, and does not poll the task until it ends: call it again to read the
-// task again.
+// task again. Read the result within a day of the copy, as the API does not keep a task forever.
 //
 // CopyResult is sent with a project-level API key of the project, or an organization-level key,
 // and needs no scope. Reading the task changes nothing, so the call sends its request again
@@ -343,7 +350,8 @@ func (s *EnvironmentsService) CopyAsync(ctx context.Context, projectKey, environ
 //     and no request;
 //   - for a Wait of opts less than zero: an error that matches ErrInvalidConfig, and no request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     which matches [ErrNotFound] for a 404;
+//     which matches [ErrNotFound] when the project has no such environment, or when the API knows
+//     no copy of that environment, the source of the copy, with the task's ID;
 //   - for a reply in 200-299 that is not a JSON object of a task: an Error that says so;
 //   - for a request that got no reply, such as one whose wait outlasts the timeout of the call:
 //     an Error whose Err wraps the cause.

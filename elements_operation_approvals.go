@@ -212,8 +212,9 @@ func (s *ElementsService) GetOperationApproval(ctx context.Context, session Elem
 //     that matches ErrInvalidConfig, and no request for the approval; without WithScope, the
 //     lookup of the scope comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     such as one that matches [ErrUnauthorized] when the token is not that of a login, or
-//     [ErrNotFound] for a config, a resource or a tenant that the environment does not have;
+//     such as one that matches [ErrUnauthorized] when the token is not that of a login,
+//     [ErrConflict] when the user has the same approval pending already, or [ErrNotFound] for a
+//     config, a resource or a tenant that the environment does not have;
 //   - for a reply in 200-299 that is not a JSON object of an operation approval: an Error that
 //     says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
@@ -254,7 +255,7 @@ func (s *ElementsService) CreateOperationApproval(ctx context.Context, session E
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrUnauthorized] when the token is not that of a login,
 //     [ErrForbidden] when the user may not approve the approval, filed it, or the approval is no
-//     longer pending, or when the user who filed it has no role in its tenant, or [ErrNotFound]
+//     longer pending, or when the user who filed it is not in its tenant, or [ErrNotFound]
 //     when the environment has no such config or approval;
 //   - for a reply in 200-299 that is not a JSON object of an operation approval: an Error that
 //     says so;

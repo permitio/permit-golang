@@ -3982,14 +3982,15 @@ the config when a request got no complete reply.
 
 `ProxyConfigsService.Update(ctx, proxyConfigKey, update)` takes the key or the ID of the config
 and a `models.ProxyConfigUpdate` as a struct literal, in place of a value that
-`models.NewProxyConfigUpdate` built and its setters. The API answers an update without the
-credential with a 422, so v2 always sends it, in the form of its field, with the auth mechanism,
-as Create does, where v1 sent a mechanism only when it was set. A credential or an
+`models.NewProxyConfigUpdate` built and its setters. v2 always sends the credential, in the form
+of its field, with the auth mechanism, as Create does, where v1 sent each only when it was set:
+set it also in an update that changes only the name or the mapping rules. A credential or an
 `AuthMechanism` that Create rejects is an error that matches `permit.ErrInvalidConfig` for an
 update too, with no request at all; the name and the mapping rules are sent only when they are
-set. The API adds the mapping rules of an update to those that it stores, and removes a rule only
-when its `ShouldDelete` is set, so an update is sent again only after a 429, as a second request
-could add or remove a rule again.
+set. A mapping rule of an update takes the place of the stored rule with the same URL and HTTP
+method, or is added when there is none, and removes that rule when its `ShouldDelete` is set. An
+update is sent again only after a 429, as [M-wire-5](#M-wire-5) says, as the API may have changed
+the config when a request got no complete reply.
 
 <a id="M-proxy-configs-6"></a>
 ### M-proxy-configs-6: Delete of a config that is gone returns nil
@@ -4074,10 +4075,10 @@ of the client's scope, as [M-scope-1](#M-scope-1) says, with an environment-leve
 `*permit.Page[models.PDPConfig]` in place of v1's list of `models.PDPConfigRead`: a
 `models.PDPConfig` has `ID`, `OrganizationID`, `ProjectID` and `EnvironmentID` in place of `Id`,
 `OrganizationId`, `ProjectId` and `EnvironmentId`, and the fields of the reply that v1 dropped,
-but no field for the PDP's key, which v1 returned, nor for its token for the OPAL server: v2
-never reads them from the list, and the client replaces them in its later errors and log lines.
-`permit.EnvironmentsService.Stats` returns them, in the `PDPConfigs` of the statistics of the
-environment, as [M-environments-9](#M-environments-9) says.
+but no field for the PDP's API key, which v1 returned: v2 never reads it from the list, and the
+client replaces it in its later errors and log lines. `permit.EnvironmentsService.Stats` returns
+the key, in the `PDPConfigs` of the statistics of the environment, as
+[M-environments-9](#M-environments-9) says.
 
 <a id="M-pdps-2"></a>
 ### M-pdps-2: The routes of whoever runs a PDP are not in v2

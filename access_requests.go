@@ -23,10 +23,10 @@ const (
 
 // ElementsUser names the user that a call of [AccessRequestsService] acts as: the user, the
 // tenant that the user acts in, and the config of Permit Elements that the access requests are
-// filed through, each by its key or its ID. The API decides what the call may do from the user's
-// roles in the tenant and the permission levels that the config gives those roles, as the
-// component of the config would for that user: who may file a request, who sees which requests,
-// and who may review one.
+// filed through, each by its key or its ID. Any user in the tenant may file a request. The API
+// decides who sees which requests, and who may review one, from the user's roles in the tenant and
+// the permission levels that the config gives those roles, as the component of the config would
+// for that user.
 //
 // Each field is a UUID, or a key made only of ASCII letters, digits and the characters | @ + - .
 // and _, other than . and ..; the call sends it as one segment of the path. A value with any other
@@ -41,8 +41,8 @@ type ElementsUser struct {
 	// UserKey is the key or the ID of the user that the call acts as.
 	UserKey string
 
-	// TenantKey is the key or the ID of the tenant that the user acts in. The user must have a
-	// role in it.
+	// TenantKey is the key or the ID of the tenant that the user acts in. The user must be in the
+	// tenant, with a role or without one, as [TenantsService.AddUser] adds it.
 	TenantKey string
 }
 
@@ -79,8 +79,9 @@ type AccessRequestsListOptions struct {
 // a user of a tenant, with the client's API key; [Client.AccessRequests] holds it. An access
 // request asks for a role in a tenant, or, through a config of Permit Elements of resource
 // instances, a role on one resource instance. A user files it through a config of Permit
-// Elements. While it is pending, the user who filed it can cancel it, and a reviewer can deny it
-// or approve it; an approval assigns the role to the user who filed it.
+// Elements. While it is pending, the user who filed it can cancel it, as
+// [AccessRequestsService.Cancel] says, and a reviewer can deny it or approve it; an approval
+// assigns the role to the user who filed it.
 //
 // Early access: the API's spec marks the routes of the access requests as early access (EAP), so
 // the API may change them before they are generally available, and a call that the API no longer
@@ -88,7 +89,7 @@ type AccessRequestsListOptions struct {
 //
 // Each method takes the [ElementsUser] that it acts as, and the API answers as the component of
 // the config would for that user: 401 when the environment has no such user or tenant, or the
-// user has no role in the tenant; that 401 is about the user of the path, not the API key; 403
+// user is not in the tenant; that 401 is about the user of the path, not the API key; 403
 // when the permission level of the user's roles in the config does not let the user do what the
 // call asks; and 404 when the environment has no such config. Each value of the ElementsUser, and
 // the ID of an access request, is a key or an ID that the method checks, as ElementsUser says,
@@ -226,7 +227,7 @@ func accessRequestsListRequest(user ElementsUser, opts *AccessRequestsListOption
 //     list; without WithScope, the lookup of the scope comes first;
 //   - a reply with an error status, such as 404 for a config, a role or a resource that the
 //     environment does not have, 422 for a PerPage above 100, or 401 when the environment has no
-//     such user or tenant, or the user has no role in the tenant, a 401 that is about the user of
+//     such user or tenant, or the user is not in the tenant, a 401 that is about the user of
 //     the path, not the API key: an [Error] with the status and the body of the reply;
 //   - a reply in 200-299 that is not the paginated JSON object of access requests: an Error that
 //     says so;
@@ -304,7 +305,7 @@ func (s *AccessRequestsService) All(ctx context.Context, user ElementsUser,
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrForbidden] when the user may not review the request,
 //     [ErrNotFound] when the environment has no such config or request, or [ErrUnauthorized]
-//     when the environment has no such user or tenant, or the user has no role in the tenant, a
+//     when the environment has no such user or tenant, or the user is not in the tenant, a
 //     401 that is about the user of the path, not the API key;
 //   - for a reply in 200-299 that is not a JSON object of an access request: an Error that says
 //     so;
@@ -339,7 +340,8 @@ func (s *AccessRequestsService) Get(ctx context.Context, user ElementsUser,
 //     the lookup of the scope comes first;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
 //     such as one that matches [ErrForbidden] when the tenant of the details is not that of user,
-//     or [ErrNotFound] for a config or a role that the environment does not have;
+//     [ErrConflict] when the user has the same request pending already, or [ErrNotFound] for a
+//     config or a role that the environment does not have;
 //   - for a reply in 200-299 that is not a JSON object of an access request: an Error that says
 //     so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.
@@ -428,6 +430,10 @@ func (s *AccessRequestsService) Deny(ctx context.Context, user ElementsUser,
 // filed it, with PUT {requests}/{access_request_id}/cancel, and returns it as the API stores it,
 // canceled. The request has no body. The route is in early access, as [AccessRequestsService] says.
 //
+// At the time of this release, the API takes the call only for a user at LEVEL_1 or LEVEL_2 of the
+// config: it answers 403 to any other user, also for a request that the user filed. A user at
+// LEVEL_3 can cancel a request with [ElementsService.CancelAccessRequest], after a login.
+//
 // Cancel is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [AccessRequestsService] says. Canceling a request twice leaves it canceled, so
 // the call sends its request again after a 500, 502, 503 or 504 reply or a failed connection, as
@@ -437,8 +443,8 @@ func (s *AccessRequestsService) Deny(ctx context.Context, user ElementsUser,
 // the user who filed it may not be able to get it.
 //
 // Cancel returns an error, and no access request, as [AccessRequestsService.Deny] does, such as
-// one that matches [ErrForbidden] when user did not file the request or the request is no longer
-// pending.
+// one that matches [ErrForbidden] when user did not file the request, the permission level of user
+// does not let user cancel it, or the request is no longer pending.
 //
 // After [Client.Close], it returns an error that matches [ErrClosed] and sends no request.
 func (s *AccessRequestsService) Cancel(ctx context.Context, user ElementsUser,

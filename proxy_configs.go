@@ -30,13 +30,14 @@ const (
 // The secret is a [models.ProxySecret]: a Basic credential, a Bearer token or a set of headers,
 // as the config's [models.AuthMechanism] says. Create and Update send its credentials, which
 // [models.Secret.Value] returns, with the auth mechanism of the branch that it sets when the
-// call's AuthMechanism is empty, and each reply holds the credentials of the secret. The SDK
-// keeps them out of what it prints and logs: a ProxySecret prints the marker in place of each
-// credential, and the client adds each credential of at least 8 bytes that a call sends or reads,
-// the value of each header of a secret of headers too, to the credentials that its errors and its
-// log lines replace with the marker, wherever they appear, for as long as the client lives, as it
-// does its API key. A shorter value, such as a version 2, is left as it is, as it would turn up
-// in unrelated text. So a secret of headers should hold only credentials, as
+// call's AuthMechanism is empty, and each reply holds the credentials of the secret when the API
+// key of the client may change the proxy configs, or else a mask, as [models.ProxyConfigRead]
+// says. The SDK keeps them out of what it prints and logs: a ProxySecret prints the marker in
+// place of each credential, and the client adds each credential of at least 8 bytes that a call
+// sends or reads, the value of each header of a secret of headers too, to the credentials that its
+// errors and its log lines replace with the marker, wherever they appear, for as long as the
+// client lives, as it does its API key. A shorter value, such as a version 2, is left as it is, as
+// it would turn up in unrelated text. So a secret of headers should hold only credentials, as
 // [models.ProxySecret] says.
 //
 // The routes of the configs start with /v2/facts/, as those of the facts API do, but only the API
@@ -162,8 +163,9 @@ func (s *ProxyConfigsService) call(ctx context.Context, r request,
 // ListOptions, asks for the first page, with the API's default of 30 configs on it; the API gives
 // at most 100 on a page. The request's query holds page and per_page when opts sets them, and
 // nothing else. The reply reports no counts, so the TotalCount and the PageCount of the page are
-// nil. Each config holds its secret, which prints the marker in place of each credential.
-// [ProxyConfigsService.All] reads every page.
+// nil. Each config holds its secret, which prints the marker in place of each credential, or the
+// mask that the API sends to a key that may only read the configs, as [models.ProxyConfigRead]
+// says. [ProxyConfigsService.All] reads every page.
 //
 // List is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [ProxyConfigsService] says. The call changes nothing, so it sends its request
@@ -217,7 +219,8 @@ func (s *ProxyConfigsService) All(ctx context.Context, opts *ListOptions,
 // Get returns the proxy config whose key or ID is proxyConfigKey, with its secret, with
 // GET /v2/facts/{proj_id}/{env_id}/proxy_configs/{proxy_config_id}. The secret is read as
 // [models.ProxyConfigRead.UnmarshalJSON] says: Headers for a JSON object, and Basic or Bearer for
-// a JSON string, as the config's auth mechanism names it.
+// a JSON string, as the config's auth mechanism names it. For an API key that may only read the
+// configs, the API sends a mask in place of the secret, as [models.ProxyConfigRead] says.
 //
 // Get is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [ProxyConfigsService] says. The call changes nothing, so it sends its request
@@ -296,17 +299,18 @@ func (s *ProxyConfigsService) Create(ctx context.Context, config models.ProxyCon
 
 // Update changes the proxy config whose key or ID is proxyConfigKey with
 // PATCH /v2/facts/{proj_id}/{env_id}/proxy_configs/{proxy_config_id}, and returns it as the API
-// stores it. The request always holds the secret of update, as the API answers 422 to an update
-// without it, and the auth mechanism, as Create does; it holds the name and the mapping rules of
-// update only when they are set, as [models.ProxyConfigUpdate] says. It sends the secret's
-// credentials, as Create does. The API adds the mapping rules of update to those that it stores,
-// and removes a rule only when its ShouldDelete is set.
+// stores it. The request always holds the secret of update and the auth mechanism, as Create
+// does, so set the secret also to change only the name or the mapping rules; it holds the name and
+// the mapping rules of update only when they are set, as [models.ProxyConfigUpdate] says. It sends
+// the secret's credentials, as Create does. A mapping rule of update takes the place of the stored
+// rule with the same URL and HTTP method, or is added when the config has none, and removes that
+// rule when its ShouldDelete is set; the API keeps the other rules that it stores.
 //
 // Update is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [ProxyConfigsService] says. It is sent again only after a 429, which the API
 // did not act on: after a 500, 502, 503 or 504 reply or a failed connection, the API may have
-// changed the config, and a second request could add or remove a mapping rule again, so Update
-// returns that error, and [ProxyConfigsService.Get] tells what the config holds.
+// changed the config, so Update returns that error, and [ProxyConfigsService.Get] tells what the
+// config holds.
 //
 // Update returns an error, and no config:
 //

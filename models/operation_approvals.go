@@ -36,7 +36,9 @@ type OperationApprovalUserCreate struct {
 // UpdateOperationApprovalReviewer methods of ElementsService of the root package send it. Its
 // field is left out when it is empty, so the zero OperationApprovalReview sends {}.
 type OperationApprovalReview struct {
-	// ReviewerComment is the reviewer's comment, which the requester sees. Empty leaves it out.
+	// ReviewerComment is the reviewer's comment, which the requester sees. Give it in each review:
+	// empty leaves it out, and the approval then has no comment, also when an earlier review gave
+	// one.
 	ReviewerComment string `json:"reviewer_comment,omitzero"`
 }
 

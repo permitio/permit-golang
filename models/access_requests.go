@@ -64,15 +64,17 @@ type AccessRequestCreateDetails struct {
 	// Tenant is the key or the ID of the tenant, which must be the tenant that the call acts in.
 	Tenant string `json:"tenant"`
 
-	// Role is the key or the ID of the role that the user asks for, such as editor.
+	// Role is the key or the ID of the role that the user asks for, such as editor. Ask for a role
+	// that the config lists under one of LEVEL_1 to LEVEL_4, as no user may review a request for
+	// another.
 	Role string `json:"role"`
 
 	// Resource is the key or the ID of the resource of the role, such as document, for a config
 	// of resource instances; the API ignores it for a config of tenants. Empty leaves it out.
 	Resource string `json:"resource,omitzero"`
 
-	// ResourceInstance is the key or the ID of the resource instance that the role is on, for a
-	// config of resource instances. Empty leaves it out.
+	// ResourceInstance is the key or the ID of the resource instance that the role is on, which a
+	// config of resource instances needs, with Resource. Empty leaves it out.
 	ResourceInstance string `json:"resource_instance,omitzero"`
 }
 
@@ -93,7 +95,9 @@ type AccessRequestUserCreate struct {
 // package send it. Each field is left out when it is empty, so the zero AccessRequestReview sends
 // {}.
 type AccessRequestReview struct {
-	// ReviewerComment is the reviewer's comment, which the requester sees. Empty leaves it out.
+	// ReviewerComment is the reviewer's comment, which the requester sees. Give it in each review:
+	// empty leaves it out, and the request then has no comment, also when an earlier review gave
+	// one.
 	ReviewerComment string `json:"reviewer_comment,omitzero"`
 
 	// Role is the key or the ID of a role for the request to ask for in place of its role, which
@@ -105,7 +109,9 @@ type AccessRequestReview struct {
 // AccessRequestsService.Deny of the root package sends it. Its field is left out when it is empty,
 // so the zero AccessRequestReviewDeny sends {}.
 type AccessRequestReviewDeny struct {
-	// ReviewerComment is the reviewer's comment, which the requester sees. Empty leaves it out.
+	// ReviewerComment is the reviewer's comment, which the requester sees. Give it in each review:
+	// empty leaves it out, and the request then has no comment, also when an earlier review gave
+	// one.
 	ReviewerComment string `json:"reviewer_comment,omitzero"`
 }
 

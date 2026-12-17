@@ -10,10 +10,15 @@ import (
 	"go.uber.org/zap"
 )
 
+// Deprecated: use permit.ResourceRelationsService of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-relations-1.
 type ResourceRelations struct {
 	permitBaseApi
 }
 
+// Deprecated: v2 has no constructor for it: permit.New of v2 builds
+// permit.ResourceRelationsService. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-relations-1.
 func NewResourceRelationsApi(client *openapi.APIClient, config *config.PermitConfig) *ResourceRelations {
 	return &ResourceRelations{
 		permitBaseApi{
@@ -24,6 +29,8 @@ func NewResourceRelationsApi(client *openapi.APIClient, config *config.PermitCon
 	}
 }
 
+// Deprecated: use permit.ResourceRelationsService.Create of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-relations-4.
 func (r *ResourceRelations) Create(
 	ctx context.Context,
 	resourceId string,
@@ -53,6 +60,8 @@ func (r *ResourceRelations) Create(
 	return created, nil
 }
 
+// Deprecated: use permit.ResourceRelationsService.Delete of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-relations-5.
 func (r *ResourceRelations) Delete(
 	ctx context.Context,
 	resourceId string,
@@ -82,6 +91,8 @@ func (r *ResourceRelations) Delete(
 	return nil
 }
 
+// Deprecated: use permit.ResourceRelationsService.Get of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-relations-3.
 func (r *ResourceRelations) Get(
 	ctx context.Context,
 	resourceId string,
@@ -111,6 +122,8 @@ func (r *ResourceRelations) Get(
 	return retrieved, nil
 }
 
+// Deprecated: use permit.ResourceRelationsService.List of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-relations-2.
 func (r *ResourceRelations) List(
 	ctx context.Context,
 	page int,

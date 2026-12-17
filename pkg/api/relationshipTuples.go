@@ -12,10 +12,15 @@ import (
 	"go.uber.org/zap"
 )
 
+// Deprecated: use permit.RelationshipTuplesService of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-relationship-tuples-1.
 type RelationshipTuples struct {
 	PermitBaseFactsApi
 }
 
+// Deprecated: v2 has no constructor for it: permit.New of v2 builds
+// permit.RelationshipTuplesService. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-relationship-tuples-1.
 func NewRelationshipTuplesApi(client *openapi.APIClient, config *config.PermitConfig) *RelationshipTuples {
 	return &RelationshipTuples{
 		PermitBaseFactsApi{
@@ -33,10 +38,15 @@ func NewRelationshipTuplesApi(client *openapi.APIClient, config *config.PermitCo
 // Parameters:
 //   - timeout: Optional duration to wait for synchronization.
 //   - options: Additional configuration options for facts synchronization
+//
+// Deprecated: use permit.RelationshipTuplesService.WaitForSync of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-relationship-tuples-4.
 func (u *RelationshipTuples) WaitForSync(timeout *time.Duration, options WaitForSyncOptions) *RelationshipTuples {
 	return NewRelationshipTuplesApi(u.PermitBaseFactsApi.WaitForSync(timeout, options).client, u.config)
 }
 
+// Deprecated: use permit.RelationshipTuplesService.Create of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-relationship-tuples-5.
 func (r *RelationshipTuples) Create(
 	ctx context.Context,
 	relationshipTupleCreate models.RelationshipTupleCreate,
@@ -63,6 +73,8 @@ func (r *RelationshipTuples) Create(
 	return relTuple, nil
 }
 
+// Deprecated: use permit.RelationshipTuplesService.Delete of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-relationship-tuples-6.
 func (r *RelationshipTuples) Delete(
 	ctx context.Context,
 	relationshipTupleDelete models.RelationshipTupleDelete,
@@ -89,6 +101,8 @@ func (r *RelationshipTuples) Delete(
 	return nil
 }
 
+// Deprecated: use permit.RelationshipTuplesService.List of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-relationship-tuples-2.
 func (r *RelationshipTuples) List(
 	ctx context.Context,
 	page int,
@@ -101,6 +115,8 @@ func (r *RelationshipTuples) List(
 	return r.list(ctx, page, perPage, tenantFilter, subjectFilter, relationFilter, objectFilter, false)
 }
 
+// Deprecated: use permit.RelationshipTuplesService.ListDetailed of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-relationship-tuples-3.
 func (r *RelationshipTuples) ListDetailed(
 	ctx context.Context,
 	page int,
@@ -174,6 +190,8 @@ func (r *RelationshipTuples) list(ctx context.Context,
 	return &relTuples, nil
 }
 
+// Deprecated: use permit.RelationshipTuplesService.BulkCreate of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-relationship-tuples-8.
 func (r *RelationshipTuples) BulkCreate(
 	ctx context.Context,
 	bulkCreateOperation models.RelationshipTupleCreateBulkOperation,
@@ -200,6 +218,8 @@ func (r *RelationshipTuples) BulkCreate(
 	return nil
 }
 
+// Deprecated: use permit.RelationshipTuplesService.BulkDelete of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-relationship-tuples-9.
 func (r *RelationshipTuples) BulkDelete(
 	ctx context.Context,
 	bulkDeleteOperation models.RelationshipTupleDeleteBulkOperation,

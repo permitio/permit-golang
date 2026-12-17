@@ -10,10 +10,14 @@ import (
 	"go.uber.org/zap"
 )
 
+// Deprecated: use permit.ResourceRolesService of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-roles-1.
 type ResourceRoles struct {
 	permitBaseApi
 }
 
+// Deprecated: v2 has no constructor for it: permit.New of v2 builds permit.ResourceRolesService.
+// See https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-roles-1.
 func NewResourceRolesApi(client *openapi.APIClient, config *config.PermitConfig) *ResourceRoles {
 	return &ResourceRoles{
 		permitBaseApi{
@@ -24,6 +28,8 @@ func NewResourceRolesApi(client *openapi.APIClient, config *config.PermitConfig)
 	}
 }
 
+// Deprecated: use permit.ResourceRolesService.Create of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-roles-4.
 func (r *ResourceRoles) Create(
 	ctx context.Context,
 	resourceId string,
@@ -52,6 +58,8 @@ func (r *ResourceRoles) Create(
 	return created, nil
 }
 
+// Deprecated: use permit.ResourceRolesService.Delete of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-roles-6.
 func (r *ResourceRoles) Delete(
 	ctx context.Context,
 	resourceId string,
@@ -81,6 +89,8 @@ func (r *ResourceRoles) Delete(
 	return nil
 }
 
+// Deprecated: use permit.ResourceRolesService.Get of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-roles-3.
 func (r *ResourceRoles) Get(
 	ctx context.Context,
 	resourceId string,
@@ -110,6 +120,8 @@ func (r *ResourceRoles) Get(
 	return retrieved, nil
 }
 
+// Deprecated: use permit.ResourceRolesService.List of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-roles-2.
 func (r *ResourceRoles) List(
 	ctx context.Context,
 	page int,
@@ -149,6 +161,8 @@ func (r *ResourceRoles) List(
 	return &retrieved, nil
 }
 
+// Deprecated: use permit.ResourceRolesService.Update of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-roles-5.
 func (r *ResourceRoles) Update(
 	ctx context.Context,
 	resourceId string,
@@ -180,6 +194,9 @@ func (r *ResourceRoles) Update(
 	return updated, nil
 }
 
+// Deprecated: replaced by permit.ResourceRolesService.Update of v2, with the parents of the role in
+// Extends. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-roles-9.
 func (r *ResourceRoles) AddParent(
 	ctx context.Context,
 	resourceId string,
@@ -211,6 +228,9 @@ func (r *ResourceRoles) AddParent(
 	return updated, nil
 }
 
+// Deprecated: replaced by permit.ResourceRolesService.Update of v2, with the parents of the role in
+// Extends. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-roles-9.
 func (r *ResourceRoles) RemoveParent(
 	ctx context.Context,
 	resourceId string,
@@ -242,6 +262,8 @@ func (r *ResourceRoles) RemoveParent(
 	return updated, nil
 }
 
+// Deprecated: use permit.ResourceRolesService.AssignPermissions of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-roles-7.
 func (r *ResourceRoles) AssignPermissions(
 	ctx context.Context,
 	resourceId string,
@@ -273,6 +295,8 @@ func (r *ResourceRoles) AssignPermissions(
 	return updated, nil
 }
 
+// Deprecated: use permit.ResourceRolesService.RemovePermissions of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-roles-8.
 func (r *ResourceRoles) RemovePermissions(
 	ctx context.Context,
 	resourceId string,
@@ -304,6 +328,8 @@ func (r *ResourceRoles) RemovePermissions(
 	return updated, nil
 }
 
+// Deprecated: use permit.ResourceRolesService.Ancestors of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-roles-10.
 func (r *ResourceRoles) GetAncestors(
 	ctx context.Context,
 	resourceId string,
@@ -334,6 +360,8 @@ func (r *ResourceRoles) GetAncestors(
 	return resourceRoleListData(retrieved), nil
 }
 
+// Deprecated: use permit.ResourceRolesService.Descendants of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-resource-roles-11.
 func (r *ResourceRoles) GetDescendants(
 	ctx context.Context,
 	resourceId string,

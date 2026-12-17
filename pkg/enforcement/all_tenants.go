@@ -9,11 +9,16 @@ import (
 	"net/http"
 )
 
+// Deprecated: use permit.TenantDetails of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-checks-19.
 type TenantDetails struct {
 	Key        string                 `json:"key"`
 	Attributes map[string]interface{} `json:"attributes"`
 }
 
+// Deprecated: not exposed in v2, whose permit.Client.AllTenantsCheck returns the tenants that the
+// PDP allows as a []permit.TenantDetails. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-checks-24.
 type AllTenantsCheckResponse struct {
 	CheckResponse
 	Tenant TenantDetails `json:"tenant"`
@@ -69,6 +74,8 @@ func (e *PermitEnforcer) parseAllTenantsResponse(res *http.Response) ([]AllTenan
 	return result, nil
 }
 
+// Deprecated: use permit.Client.AllTenantsCheck of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-checks-23.
 func (e *PermitEnforcer) AllTenantsCheck(user User, action Action, resource Resource, additionalContext ...map[string]string) ([]TenantDetails, error) {
 	reqAuthValue := "Bearer " + e.config.GetToken()
 

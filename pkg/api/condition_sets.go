@@ -11,10 +11,14 @@ import (
 	"go.uber.org/zap"
 )
 
+// Deprecated: use permit.ConditionSetsService of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-condition-sets-1.
 type ConditionSets struct {
 	permitBaseApi
 }
 
+// Deprecated: v2 has no constructor for it: permit.New of v2 builds permit.ConditionSetsService.
+// See https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-condition-sets-1.
 func NewConditionSetsApi(client *openapi.APIClient, config *config.PermitConfig) *ConditionSets {
 	return &ConditionSets{
 		permitBaseApi{
@@ -28,6 +32,9 @@ func NewConditionSetsApi(client *openapi.APIClient, config *config.PermitConfig)
 // List all condition sets in the current environment.
 // Usage Example:
 // `condition_sets, err := PermitClient.Api.ConditionSets.List(ctx,1, 10)`
+//
+// Deprecated: use permit.ConditionSetsService.List of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-condition-sets-3.
 func (c *ConditionSets) List(ctx context.Context, page int, perPage int) ([]models.ConditionSetRead, error) {
 	perPageLimit := int32(DefaultPerPageLimit)
 
@@ -84,6 +91,9 @@ func conditionSetListData(
 // Get a condition set by key.
 // Usage Example:
 // `conditionSet, err := PermitClient.Api.ConditionSets.Get(ctx, "cs-key")`
+//
+// Deprecated: use permit.ConditionSetsService.Get of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-condition-sets-2.
 func (c *ConditionSets) Get(ctx context.Context, conditionSetKey string) (*models.ConditionSetRead, error) {
 	err := c.lazyLoadPermitContext(ctx)
 
@@ -112,6 +122,9 @@ func (c *ConditionSets) Get(ctx context.Context, conditionSetKey string) (*model
 // Usage Example:
 //
 //	`cs, err := PermitClient.Api.ConditionSets.GetByKey(ctx, "cs-key")`
+//
+// Deprecated: use permit.ConditionSetsService.Get of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-condition-sets-2.
 func (c *ConditionSets) GetByKey(ctx context.Context, conditionSetKey string) (*models.ConditionSetRead, error) {
 	return c.Get(ctx, conditionSetKey)
 }
@@ -120,6 +133,9 @@ func (c *ConditionSets) GetByKey(ctx context.Context, conditionSetKey string) (*
 // Usage Example:
 //
 //	`cs, err := PermitClient.Api.ConditionSets.GetById(ctx, uuid.New())`
+//
+// Deprecated: use permit.ConditionSetsService.Get of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-condition-sets-2.
 func (c *ConditionSets) GetById(ctx context.Context, conditionSetId uuid.UUID) (*models.ConditionSetRead, error) {
 	return c.Get(ctx, conditionSetId.String())
 }
@@ -132,6 +148,9 @@ func (c *ConditionSets) GetById(ctx context.Context, conditionSetId uuid.UUID) (
 //	cs, err := PermitClient.Api.ConditionSets.Create(ctx, *csCreate)
 //
 // ```
+//
+// Deprecated: use permit.ConditionSetsService.Create of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-condition-sets-4.
 func (c *ConditionSets) Create(ctx context.Context, csCreate models.ConditionSetCreate) (*models.ConditionSetRead, error) {
 	err := c.lazyLoadPermitContext(ctx)
 
@@ -156,6 +175,9 @@ func (c *ConditionSets) Create(ctx context.Context, csCreate models.ConditionSet
 }
 
 // Update a condition set.
+//
+// Deprecated: use permit.ConditionSetsService.Update of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-condition-sets-5.
 func (c *ConditionSets) Update(ctx context.Context, conditionSetKey string, conditionSetUpdate models.ConditionSetUpdate) (*models.ConditionSetRead, error) {
 	err := c.lazyLoadPermitContext(ctx)
 
@@ -179,6 +201,9 @@ func (c *ConditionSets) Update(ctx context.Context, conditionSetKey string, cond
 }
 
 // Delete a condition set.
+//
+// Deprecated: use permit.ConditionSetsService.Delete of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-condition-sets-6.
 func (c *ConditionSets) Delete(ctx context.Context, conditionSetKey string) error {
 	err := c.lazyLoadPermitContext(ctx)
 
@@ -204,6 +229,8 @@ func (c *ConditionSets) Delete(ctx context.Context, conditionSetKey string) erro
 	return nil
 }
 
+// Deprecated: use permit.ConditionSetRulesService.Create of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-condition-set-rules-1.
 func (c *ConditionSets) AssignSetPermissions(ctx context.Context, userSetKey string, permission string, resourceSetKey string) ([]models.ConditionSetRuleRead, error) {
 	err := c.lazyLoadPermitContext(ctx)
 
@@ -229,6 +256,8 @@ func (c *ConditionSets) AssignSetPermissions(ctx context.Context, userSetKey str
 	return rule, nil
 }
 
+// Deprecated: use permit.ConditionSetRulesService.Delete of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-condition-set-rules-2.
 func (c *ConditionSets) UnassignSetPermissions(ctx context.Context, userSetKey string, permission string, resourceSetKey string) error {
 	err := c.lazyLoadPermitContext(ctx)
 
@@ -254,6 +283,8 @@ func (c *ConditionSets) UnassignSetPermissions(ctx context.Context, userSetKey s
 	return nil
 }
 
+// Deprecated: use permit.ConditionSetRulesService.List of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-condition-set-rules-3.
 func (c *ConditionSets) ListSetPermissions(ctx context.Context, userSetKey string, permission string, resourceSetKey string) ([]models.ConditionSetRuleRead, error) {
 	err := c.lazyLoadPermitContext(ctx)
 

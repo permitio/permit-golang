@@ -10,12 +10,16 @@ import (
 	"go.uber.org/zap"
 )
 
+// Deprecated: use permit.ResourceDetails of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-checks-20.
 type ResourceDetails struct {
 	Type       string                 `json:"type,omitempty"`
 	Key        string                 `json:"key,omitempty"`
 	Attributes map[string]interface{} `json:"attributes,omitempty"`
 }
 
+// Deprecated: use permit.ObjectPermissions of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-checks-18.
 type TenantUserPermissions struct {
 	Tenant      TenantDetails    `json:"tenant"`
 	Resource    *ResourceDetails `json:"resource,omitempty"`
@@ -23,6 +27,9 @@ type TenantUserPermissions struct {
 	Roles       []string         `json:"roles"`
 }
 
+// Deprecated: v2 has no type for it: its permit.Client.UserPermissions returns a
+// map[string]permit.ObjectPermissions. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-checks-18.
 type UserPermissions map[string]TenantUserPermissions
 
 type userPermissionsResponse struct {
@@ -75,6 +82,8 @@ func (e *PermitEnforcer) parseUserPermissionsResponse(res *http.Response) (UserP
 	return result, nil
 }
 
+// Deprecated: use permit.UserPermissionsRequest of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-checks-21.
 type GetUserPermissionsRequest struct {
 	User          User                   `json:"user"`
 	Tenants       []string               `json:"tenants,omitempty"`
@@ -83,32 +92,44 @@ type GetUserPermissionsRequest struct {
 	Context       map[string]interface{} `json:"context,omitempty"`
 }
 
+// Deprecated: use permit.PermissionsOption of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-checks-16.
 type UserPermissionsOption func(*GetUserPermissionsRequest)
 
+// Deprecated: use permit.WithTenants of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-checks-16.
 func WithTenants(tenants []string) UserPermissionsOption {
 	return func(req *GetUserPermissionsRequest) {
 		req.Tenants = tenants
 	}
 }
 
+// Deprecated: use permit.WithResources of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-checks-16.
 func WithResources(resources []string) UserPermissionsOption {
 	return func(req *GetUserPermissionsRequest) {
 		req.Resources = resources
 	}
 }
 
+// Deprecated: use permit.WithResourceTypes of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-checks-16.
 func WithResourceTypes(resourceTypes []string) UserPermissionsOption {
 	return func(req *GetUserPermissionsRequest) {
 		req.ResourceTypes = resourceTypes
 	}
 }
 
+// Deprecated: use permit.WithDecisionContext of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-checks-17.
 func WithContext(context map[string]interface{}) UserPermissionsOption {
 	return func(req *GetUserPermissionsRequest) {
 		req.Context = context
 	}
 }
 
+// Deprecated: use permit.UserPermissionsRequest of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-checks-21.
 func NewGetUserPermissionsRequest(user User, tenants []string) *GetUserPermissionsRequest {
 	return &GetUserPermissionsRequest{
 		User:    user,
@@ -132,6 +153,8 @@ func newJsonGetUserPermissionsRequest(opaUrl string, user User, tenants []string
 	return jsonCheckReq, nil
 }
 
+// Deprecated: use permit.Client.UserPermissions of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-checks-15.
 func (e *PermitEnforcer) GetUserPermissions(user User, tenants ...string) (UserPermissions, error) {
 	reqAuthValue := "Bearer " + e.config.GetToken()
 
@@ -163,6 +186,8 @@ func (e *PermitEnforcer) GetUserPermissions(user User, tenants ...string) (UserP
 	return result, nil
 }
 
+// Deprecated: use permit.Client.UserPermissions of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-checks-15.
 func (e *PermitEnforcer) GetUserPermissionsWithOptions(user User, opts ...UserPermissionsOption) (UserPermissions, error) {
 	// Create base request with just the required user
 	req := &GetUserPermissionsRequest{

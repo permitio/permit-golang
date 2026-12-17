@@ -12,10 +12,14 @@ import (
 	"go.uber.org/zap"
 )
 
+// Deprecated: use permit.EnvironmentsService of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-environments-1.
 type Environments struct {
 	permitBaseApi
 }
 
+// Deprecated: v2 has no constructor for it: permit.New of v2 builds permit.EnvironmentsService. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-environments-1.
 func NewEnvironmentsApi(client *openapi.APIClient, config *config.PermitConfig) *Environments {
 	return &Environments{
 		permitBaseApi{
@@ -30,6 +34,9 @@ func NewEnvironmentsApi(client *openapi.APIClient, config *config.PermitConfig) 
 // Usage Example:
 //
 //	`environments, err := PermitClient.Api.Environments.List(ctx, 1, 10)`
+//
+// Deprecated: use permit.EnvironmentsService.List of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-environments-3.
 func (e *Environments) List(ctx context.Context, page int, perPage int) ([]models.EnvironmentRead, error) {
 	perPageLimit := int32(DefaultPerPageLimit)
 	if !isPaginationInLimit(int32(page), int32(perPage), perPageLimit) {
@@ -55,6 +62,9 @@ func (e *Environments) List(ctx context.Context, page int, perPage int) ([]model
 // Usage Example:
 //
 //	`environment, err := PermitClient.Api.Environments.Get(ctx, "production")`
+//
+// Deprecated: use permit.EnvironmentsService.Get of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-environments-2.
 func (e *Environments) Get(ctx context.Context, environmentKey string) (*models.EnvironmentRead, error) {
 	err := e.lazyLoadPermitContext(ctx)
 	if err != nil {
@@ -75,6 +85,9 @@ func (e *Environments) Get(ctx context.Context, environmentKey string) (*models.
 // Usage Example:
 //
 //	`environment, err := PermitClient.Api.Environments.GetByKey(ctx, "production")`
+//
+// Deprecated: use permit.EnvironmentsService.Get of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-environments-2.
 func (e *Environments) GetByKey(ctx context.Context, environmentKey string) (*models.EnvironmentRead, error) {
 	return e.Get(ctx, environmentKey)
 }
@@ -83,6 +96,9 @@ func (e *Environments) GetByKey(ctx context.Context, environmentKey string) (*mo
 // Usage Example:
 //
 //	`environment, err := PermitClient.Api.Environments.GetById(ctx, uuid.New())`
+//
+// Deprecated: use permit.EnvironmentsService.Get of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-environments-2.
 func (e *Environments) GetById(ctx context.Context, environmentId uuid.UUID) (*models.EnvironmentRead, error) {
 	return e.Get(ctx, environmentId.String())
 }
@@ -94,6 +110,9 @@ func (e *Environments) GetById(ctx context.Context, environmentId uuid.UUID) (*m
 //	 environmentCreate := models.NewEnvironmentCreate("production", "Production")
 //		environment, err := PermitClient.Api.Environments.Create(ctx, *environmentCreate)
 //	 ```
+//
+// Deprecated: use permit.EnvironmentsService.Create of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-environments-4.
 func (e *Environments) Create(ctx context.Context, environmentCreate models.EnvironmentCreate) (*models.EnvironmentRead, error) {
 	err := e.lazyLoadPermitContext(ctx)
 	if err != nil {
@@ -119,6 +138,9 @@ func (e *Environments) Create(ctx context.Context, environmentCreate models.Envi
 //	environment, err := PermitClient.Api.Environments.Update(ctx, "production", *environmentUpdate)
 //
 // ```
+//
+// Deprecated: use permit.EnvironmentsService.Update of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-environments-5.
 func (e *Environments) Update(ctx context.Context, environmentKey string, environmentUpdate models.EnvironmentUpdate) (*models.EnvironmentRead, error) {
 	err := e.lazyLoadPermitContext(ctx)
 	if err != nil {
@@ -139,6 +161,9 @@ func (e *Environments) Update(ctx context.Context, environmentKey string, enviro
 // Usage Example:
 //
 //	`err := PermitClient.Api.Environments.Delete(ctx, "production")`
+//
+// Deprecated: use permit.EnvironmentsService.Delete of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-environments-6.
 func (e *Environments) Delete(ctx context.Context, environmentKey string) error {
 	err := e.lazyLoadPermitContext(ctx)
 	if err != nil {

@@ -9,10 +9,14 @@ import (
 	"go.uber.org/zap"
 )
 
+// Deprecated: use permit.ImplicitGrantsService of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-implicit-grants-1.
 type ImplicitGrants struct {
 	permitBaseApi
 }
 
+// Deprecated: v2 has no constructor for it: permit.New of v2 builds permit.ImplicitGrantsService.
+// See https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-implicit-grants-1.
 func NewImplicitGrantsApi(client *openapi.APIClient, config *config.PermitConfig) *ImplicitGrants {
 	return &ImplicitGrants{
 		permitBaseApi{
@@ -23,6 +27,8 @@ func NewImplicitGrantsApi(client *openapi.APIClient, config *config.PermitConfig
 	}
 }
 
+// Deprecated: use permit.ImplicitGrantsService.Create of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-implicit-grants-2.
 func (r *ImplicitGrants) Create(
 	ctx context.Context,
 	resourceId string,
@@ -53,6 +59,8 @@ func (r *ImplicitGrants) Create(
 	return derivedRoleRead, nil
 }
 
+// Deprecated: use permit.ImplicitGrantsService.Delete of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-implicit-grants-3.
 func (r *ImplicitGrants) Delete(
 	ctx context.Context,
 	roleId string,
@@ -83,6 +91,8 @@ func (r *ImplicitGrants) Delete(
 	return nil
 }
 
+// Deprecated: use permit.ImplicitGrantsService.UpdateConditions of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-implicit-grants-4.
 func (r *ImplicitGrants) UpdateConditions(
 	ctx context.Context,
 	resourceId string,

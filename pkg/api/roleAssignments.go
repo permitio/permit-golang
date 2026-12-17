@@ -12,10 +12,14 @@ import (
 	"go.uber.org/zap"
 )
 
+// Deprecated: use permit.RoleAssignmentsService of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-role-assignments-1.
 type RoleAssignments struct {
 	PermitBaseFactsApi
 }
 
+// Deprecated: v2 has no constructor for it: permit.New of v2 builds permit.RoleAssignmentsService.
+// See https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-role-assignments-1.
 func NewRoleAssignmentsApi(client *openapi.APIClient, config *config.PermitConfig) *RoleAssignments {
 	return &RoleAssignments{
 		PermitBaseFactsApi{
@@ -33,10 +37,15 @@ func NewRoleAssignmentsApi(client *openapi.APIClient, config *config.PermitConfi
 // Parameters:
 //   - timeout: Optional duration to wait for synchronization.
 //   - options: Additional configuration options for facts synchronization
+//
+// Deprecated: use permit.RoleAssignmentsService.WaitForSync of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-role-assignments-4.
 func (r *RoleAssignments) WaitForSync(timeout *time.Duration, options WaitForSyncOptions) *RoleAssignments {
 	return NewRoleAssignmentsApi(r.PermitBaseFactsApi.WaitForSync(timeout, options).client, r.config)
 }
 
+// Deprecated: use permit.RoleAssignmentsService.List of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-role-assignments-2.
 func (r *RoleAssignments) List(ctx context.Context, page int, perPage int, userFilter, roleFilter, tenantFilter string) (*[]models.RoleAssignmentRead, error) {
 	response, err := r.list(ctx, page, perPage, userFilter, roleFilter, tenantFilter, false)
 	if err != nil {
@@ -50,6 +59,8 @@ func (r *RoleAssignments) List(ctx context.Context, page int, perPage int, userF
 	return response.RoleAssignmentRead, nil
 }
 
+// Deprecated: use permit.RoleAssignmentsService.ListDetailed of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-role-assignments-3.
 func (r *RoleAssignments) ListDetailed(ctx context.Context, page int, perPage int, userFilter, roleFilter, tenantFilter string) (*[]models.RoleAssignmentDetailedRead, error) {
 	response, err := r.list(ctx, page, perPage, userFilter, roleFilter, tenantFilter, true)
 	if err != nil {

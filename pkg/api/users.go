@@ -14,10 +14,14 @@ import (
 	"go.uber.org/zap"
 )
 
+// Deprecated: use permit.UsersService of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-users-1.
 type Users struct {
 	PermitBaseFactsApi
 }
 
+// Deprecated: v2 has no constructor for it: permit.New of v2 builds permit.UsersService. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-users-1.
 func NewUsersApi(client *openapi.APIClient, config *config.PermitConfig) *Users {
 	return &Users{
 		PermitBaseFactsApi{
@@ -35,6 +39,9 @@ func NewUsersApi(client *openapi.APIClient, config *config.PermitConfig) *Users 
 // Parameters:
 //   - timeout: Optional duration to wait for synchronization.
 //   - options: Additional configuration options for facts synchronization
+//
+// Deprecated: use permit.UsersService.WaitForSync of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-users-8.
 func (u *Users) WaitForSync(timeout *time.Duration, options WaitForSyncOptions) *Users {
 	return NewUsersApi(u.PermitBaseFactsApi.WaitForSync(timeout, options).client, u.config)
 }
@@ -43,6 +50,9 @@ func (u *Users) WaitForSync(timeout *time.Duration, options WaitForSyncOptions) 
 // Usage Example:
 //
 //	`users, err := PermitClient.Api.Users.List(ctx, 1, 10)`
+//
+// Deprecated: use permit.UsersService.List of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-users-3.
 func (u *Users) List(ctx context.Context, page int, perPage int) ([]models.UserRead, error) {
 	perPageLimit := int32(DefaultPerPageLimit)
 	if !isPaginationInLimit(int32(page), int32(perPage), perPageLimit) {
@@ -68,6 +78,9 @@ func (u *Users) List(ctx context.Context, page int, perPage int) ([]models.UserR
 // Usage Example:
 //
 //	`user, err := PermitClient.Api.Users.Get(ctx, "user-key")`
+//
+// Deprecated: use permit.UsersService.Get of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-users-2.
 func (u *Users) Get(ctx context.Context, userKey string) (*models.UserRead, error) {
 	err := u.lazyLoadPermitContext(ctx)
 	if err != nil {
@@ -87,6 +100,9 @@ func (u *Users) Get(ctx context.Context, userKey string) (*models.UserRead, erro
 // Usage Example:
 //
 //	`user, err := PermitClient.Api.Users.GetByKey(ctx, "user-key")`
+//
+// Deprecated: use permit.UsersService.Get of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-users-2.
 func (u *Users) GetByKey(ctx context.Context, userKey string) (*models.UserRead, error) {
 	return u.Get(ctx, userKey)
 }
@@ -95,6 +111,9 @@ func (u *Users) GetByKey(ctx context.Context, userKey string) (*models.UserRead,
 // Usage Example:
 //
 //	`user, err := PermitClient.Api.Users.GetById(ctx, uuid.New())`
+//
+// Deprecated: use permit.UsersService.Get of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-users-2.
 func (u *Users) GetById(ctx context.Context, userId uuid.UUID) (*models.UserRead, error) {
 	return u.Get(ctx, userId.String())
 }
@@ -110,6 +129,9 @@ func (u *Users) GetById(ctx context.Context, userId uuid.UUID) (*models.UserRead
 //	user, err := PermitClient.Api.Users.Create(ctx, *userCreate)
 //
 // ```
+//
+// Deprecated: use permit.UsersService.Create of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-users-4.
 func (u *Users) Create(ctx context.Context, userCreate models.UserCreate) (*models.UserRead, error) {
 	err := u.lazyLoadPermitContext(ctx)
 
@@ -151,6 +173,9 @@ func (u *Users) Create(ctx context.Context, userCreate models.UserCreate) (*mode
 //	user, err := PermitClient.Api.Users.Update(ctx, "user-key", *userUpdate)
 //
 // ```
+//
+// Deprecated: use permit.UsersService.Update of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-users-6.
 func (u *Users) Update(ctx context.Context, userKey string, userUpdate models.UserUpdate) (*models.UserRead, error) {
 	err := u.lazyLoadPermitContext(ctx)
 	if err != nil {
@@ -170,6 +195,9 @@ func (u *Users) Update(ctx context.Context, userKey string, userUpdate models.Us
 // Usage Example:
 //
 //	`err := PermitClient.Api.Users.Delete(ctx, "user-key")`
+//
+// Deprecated: use permit.UsersService.Delete of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-users-7.
 func (u *Users) Delete(ctx context.Context, userKey string) error {
 	err := u.lazyLoadPermitContext(ctx)
 	if err != nil {
@@ -188,6 +216,9 @@ func (u *Users) Delete(ctx context.Context, userKey string) error {
 // AssignRole assigns a role to a user in your context's environment, by user key, role key and tenant key.
 // Usage Example:
 // `roleAssignment, err := PermitClient.Api.Users.AssignRole(ctx, "user-key", "role-key", "default")`
+//
+// Deprecated: use permit.UsersService.AssignRole of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-users-10.
 func (u *Users) AssignRole(ctx context.Context, userKey string, roleKey string, tenantKey string) (*models.RoleAssignmentRead, error) {
 	err := u.lazyLoadPermitContext(ctx)
 	if err != nil {
@@ -208,6 +239,9 @@ func (u *Users) AssignRole(ctx context.Context, userKey string, roleKey string, 
 // Usage Example:
 //
 //	`roleAssignment, err := PermitClient.Api.Users.AssignResourceRole(ctx, "user-key", "role-key", "default", "document:mydoc")`
+//
+// Deprecated: use permit.UsersService.AssignRole of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-users-10.
 func (u *Users) AssignResourceRole(ctx context.Context, userKey string, roleKey string, tenantKey string, resourceInstance string) (*models.RoleAssignmentRead, error) {
 	err := u.lazyLoadPermitContext(ctx)
 	if err != nil {
@@ -229,6 +263,9 @@ func (u *Users) AssignResourceRole(ctx context.Context, userKey string, roleKey 
 // Usage Example:
 //
 //	`user, err := PermitClient.Api.Users.UnassignResourceRole(ctx, "user-key", "role-key", "default", "document:mydoc")`
+//
+// Deprecated: use permit.UsersService.UnassignRole of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-users-11.
 func (u *Users) UnassignResourceRole(ctx context.Context, userKey string, roleKey string, tenantKey string, resourceInstance string) (*models.UserRead, error) {
 	err := u.lazyLoadPermitContext(ctx)
 	if err != nil {
@@ -250,6 +287,9 @@ func (u *Users) UnassignResourceRole(ctx context.Context, userKey string, roleKe
 // Usage Example:
 //
 //	`user, err := PermitClient.Api.Users.UnassignRole(ctx, "user-key", "role-key", "default")`
+//
+// Deprecated: use permit.UsersService.UnassignRole of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-users-11.
 func (u *Users) UnassignRole(ctx context.Context, userKey string, roleKey string, tenantKey string) (*models.UserRead, error) {
 	err := u.lazyLoadPermitContext(ctx)
 	if err != nil {
@@ -270,6 +310,10 @@ func (u *Users) UnassignRole(ctx context.Context, userKey string, roleKey string
 // Usage Example:
 //
 //	`roleAssignmentList, err := PermitClient.Api.Users.GetAssignedRoles(ctx, "user-key", "default", 1, 10)`
+//
+// Deprecated: use permit.RoleAssignmentsService.List of v2 instead, with Users and Tenants of
+// permit.RoleAssignmentsListOptions. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-role-assignments-7.
 func (u *Users) GetAssignedRoles(ctx context.Context, userKey string, tenantKey string, page int, perPage int) ([]models.RoleAssignmentRead, error) {
 	perPageLimit := int32(DefaultPerPageLimit)
 	if !isPaginationInLimit(int32(page), int32(perPage), perPageLimit) {
@@ -307,6 +351,9 @@ func (u *Users) GetAssignedRoles(ctx context.Context, userKey string, tenantKey 
 // userCreate.SetLastName("user-last-name")
 // user, err := PermitClient.Api.Users.SyncUser(ctx, userCreate)
 // ```
+//
+// Deprecated: use permit.UsersService.Sync of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-users-5.
 func (u *Users) SyncUser(ctx context.Context, user models.UserCreate) (*models.UserRead, error) {
 	err := u.lazyLoadPermitContext(ctx)
 	if err != nil {

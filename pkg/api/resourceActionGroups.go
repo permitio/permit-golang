@@ -11,10 +11,15 @@ import (
 	"go.uber.org/zap"
 )
 
+// Deprecated: use permit.ResourceActionGroupsService of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-action-groups-1.
 type ResourceActionGroups struct {
 	permitBaseApi
 }
 
+// Deprecated: v2 has no constructor for it: permit.New of v2 builds
+// permit.ResourceActionGroupsService. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-action-groups-1.
 func NewResourceActionGroupsApi(client *openapi.APIClient, config *config.PermitConfig) *ResourceActionGroups {
 	return &ResourceActionGroups{
 		permitBaseApi{
@@ -29,6 +34,9 @@ func NewResourceActionGroupsApi(client *openapi.APIClient, config *config.Permit
 // Usage Example:
 //
 //	`actionGroups, err := PermitClient.Api.ResourceActionGroups.List(ctx, "resource-key", 1, 10)`
+//
+// Deprecated: use permit.ResourceActionGroupsService.List of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-action-groups-3.
 func (a *ResourceActionGroups) List(ctx context.Context, resourceKey string, page int, perPage int) ([]models.ResourceActionGroupRead, error) {
 	perPageLimit := int32(DefaultPerPageLimit)
 	if !isPaginationInLimit(int32(page), int32(perPage), perPageLimit) {
@@ -50,6 +58,10 @@ func (a *ResourceActionGroups) List(ctx context.Context, resourceKey string, pag
 }
 
 // ListByAttributes lists all action groups in the current environment by attributes filter
+//
+// Deprecated: use permit.ResourceActionGroupsService.List of v2 instead, which has no attribute
+// filter either: this method never sent its filter. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-action-groups-4.
 func (a *ResourceActionGroups) ListByAttributes(ctx context.Context, resourceKey string, page int, perPage int, attributesFilter map[string]interface{}) ([]models.ResourceActionGroupRead, error) {
 	perPageLimit := int32(DefaultPerPageLimit)
 	if !isPaginationInLimit(int32(page), int32(perPage), perPageLimit) {
@@ -81,6 +93,9 @@ func (a *ResourceActionGroups) ListByAttributes(ctx context.Context, resourceKey
 // Usage Example:
 //
 //	`actionGroup, err := PermitClient.Api.ResourceActionGroups.Get(ctx, "resource-key", "action-group-key")`
+//
+// Deprecated: use permit.ResourceActionGroupsService.Get of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-action-groups-2.
 func (a *ResourceActionGroups) Get(ctx context.Context, resourceKey string, actionKey string) (*models.ResourceActionGroupRead, error) {
 	err := a.lazyLoadPermitContext(ctx)
 	if err != nil {
@@ -98,6 +113,9 @@ func (a *ResourceActionGroups) Get(ctx context.Context, resourceKey string, acti
 // Usage Example:
 //
 //	`actionGroup, err := PermitClient.Api.ResourceActionGroups.GetByKey(ctx, "resource-key", "action-group-key")`
+//
+// Deprecated: use permit.ResourceActionGroupsService.Get of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-action-groups-2.
 func (a *ResourceActionGroups) GetByKey(ctx context.Context, resourceKey string, actionKey string) (*models.ResourceActionGroupRead, error) {
 	return a.Get(ctx, resourceKey, actionKey)
 }
@@ -106,6 +124,9 @@ func (a *ResourceActionGroups) GetByKey(ctx context.Context, resourceKey string,
 // Usage Example:
 //
 //	`actionGroup, err := PermitClient.Api.ResourceActionGroups.GetById(ctx, uuid.New(), uuid.New())`
+//
+// Deprecated: use permit.ResourceActionGroupsService.Get of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-action-groups-2.
 func (a *ResourceActionGroups) GetById(ctx context.Context, resourceKey uuid.UUID, actionKey uuid.UUID) (*models.ResourceActionGroupRead, error) {
 	return a.Get(ctx, resourceKey.String(), actionKey.String())
 }
@@ -118,6 +139,9 @@ func (a *ResourceActionGroups) GetById(ctx context.Context, resourceKey uuid.UUI
 //	actionGroup, err := PermitClient.Api.ResourceActionGroups.Create(ctx, "resource-key", *actionGroupCreate)
 //
 // ```
+//
+// Deprecated: use permit.ResourceActionGroupsService.Create of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-action-groups-5.
 func (a *ResourceActionGroups) Create(ctx context.Context, resourceKey string, resourceActionCreate models.ResourceActionGroupCreate) (*models.ResourceActionGroupRead, error) {
 	err := a.lazyLoadPermitContext(ctx)
 	if err != nil {
@@ -158,6 +182,9 @@ func (a *ResourceActionGroups) Create(ctx context.Context, resourceKey string, r
 // Usage Example:
 //
 //	`err := PermitClient.Api.ResourceActionGroups.Delete(ctx, "resource-key", "action-group-key")`
+//
+// Deprecated: use permit.ResourceActionGroupsService.Delete of v2 instead. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-action-groups-6.
 func (a *ResourceActionGroups) Delete(ctx context.Context, resourceKey string, actionKey string) error {
 	err := a.lazyLoadPermitContext(ctx)
 	if err != nil {

@@ -10,6 +10,10 @@ import (
 // unchanged. Statuses 401, 403, 404, 409 and 422 map to their own error codes, and any other status
 // outside 200-299 maps to UnexpectedError, also when err is nil. For a status in 200-299 it returns
 // nil when err is nil, and UnexpectedError otherwise.
+//
+// Deprecated: not exposed in v2, where only the SDK creates its errors: a test that needs one
+// builds a permit.Error literal. See
+// https://github.com/permitio/permit-golang/blob/master/MIGRATION.md#M-errors-12.
 func HttpErrorHandle(err error, response *http.Response) error {
 	if response == nil {
 		return err

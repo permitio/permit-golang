@@ -104,6 +104,25 @@ func TestAPIDiff(t *testing.T) {
 				"FAIL: 1 problem\n",
 			},
 		},
+		"another version": {
+			diffCase: diffCase{
+				base: map[string]string{"version.go": versionGo("v2.0.0")},
+				head: map[string]string{"version.go": versionGo("v2.0.1")},
+			},
+			code: exitPassed,
+			want: []string{"PASS: "},
+		},
+		"a version that is no longer a constant": {
+			diffCase: diffCase{
+				base: map[string]string{"version.go": versionGo("v2.0.0")},
+				head: map[string]string{
+					"version.go": "package sdk\n\n// Version is the version.\n" +
+						"var Version = \"2.0.1\"\n",
+				},
+			},
+			code: exitFailed,
+			want: []string{"  apidiff: Version: changed from const to var\n", "FAIL: 1 problem\n"},
+		},
 		"compatible additions": {
 			diffCase: diffCase{head: map[string]string{
 				"doc.go": fixtureSDK()["doc.go"] + "\n// G does nothing.\nfunc G() {}\n",

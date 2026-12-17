@@ -35,9 +35,10 @@ type releaseResult struct {
 // -base=none when no earlier tag of the module's major version exists; with -base=<tag> and no
 // -version when the newest earlier tag is a prerelease, which allows incompatible changes; and
 // otherwise with -base=<tag> -version=<version>, which fails on an incompatible change and on a
-// version that does not follow from the changes. The version's own tag may exist, and the module
-// proxy list it: gorelease sees only the versions before it (proxyBefore). It returns an error,
-// for exit 2, when the version or the tags cannot be read or gorelease does not complete.
+// version that does not follow from the changes. It runs on the files of HEAD, with the Version of
+// the base (releaseTree). The version's own tag may exist, and the module proxy list it: gorelease
+// sees only the versions before it (proxyBefore). It returns an error, for exit 2, when the
+// version or the tags cannot be read or gorelease does not complete.
 func checkRelease(ctx context.Context, opts options, sys system, modulePath string,
 ) (releaseResult, error) {
 	_, pathMajor, _ := module.SplitPathVersion(modulePath)
@@ -71,17 +72,26 @@ func checkRelease(ctx context.Context, opts options, sys system, modulePath stri
 		res.allowed = true
 		res.args = res.args[:1]
 	}
+	gorelease, err := filepath.Abs(opts.gorelease)
+	if err != nil {
+		return releaseResult{}, err
+	}
 	dir, err := os.MkdirTemp("", "apisurface")
 	if err != nil {
 		return releaseResult{}, err
 	}
-	defer func() { _ = os.RemoveAll(dir) }() // It holds only a list of versions.
-	proxy, err := sys.proxyBefore(ctx, opts.root, dir, modulePath, before)
+	// It holds only a list of versions and a copy of HEAD.
+	defer func() { _ = os.RemoveAll(dir) }()
+	proxy, err := sys.proxyBefore(ctx, opts.root, filepath.Join(dir, "proxy"), modulePath, before)
 	if err != nil {
 		return releaseResult{}, err
 	}
+	tree := filepath.Join(dir, "tree")
+	if err = sys.releaseTree(ctx, opts.root, tree, res.base); err != nil {
+		return releaseResult{}, err
+	}
 	env := append(sys.environ(), "GOPROXY="+proxy)
-	out, stderr, err := sys.runIn(ctx, opts.root, env, opts.gorelease, res.args...)
+	out, stderr, err := sys.runIn(ctx, tree, env, gorelease, res.args...)
 	code := 0
 	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 		code = exitErr.ExitCode()
@@ -98,6 +108,19 @@ func checkRelease(ctx context.Context, opts options, sys system, modulePath stri
 			strings.Join(res.args, " "), code, strings.TrimSpace(string(out)+"\n"+string(stderr)))
 	}
 	return res, nil
+}
+
+// releaseTree writes the files of HEAD into dir, with the Version of the release base, its tag
+// without the v and the prerelease. With the base "none" the Version stays.
+func (s system) releaseTree(ctx context.Context, root, dir, base string) error {
+	if err := s.extractCommit(ctx, root, "HEAD", dir); err != nil {
+		return err
+	}
+	if base == "none" {
+		return nil
+	}
+	return setVersion(dir, strings.TrimSuffix(strings.TrimPrefix(base, "v"),
+		semver.Prerelease(base)))
 }
 
 // proxyBefore returns a GOPROXY that lists versions as the only versions of the module: a file

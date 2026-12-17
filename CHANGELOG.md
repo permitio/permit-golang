@@ -1,6 +1,6 @@
 # Changelog
 
-## v2.0.1 (unreleased)
+## v2.0.1 (2026-12-17)
 
 - The documentation of `GroupsService.AssignGroup` says which way the roles go: the members of the
   group in `groupInstanceKey` get the roles of the group in the `models.GroupAssignment`, and not

@@ -961,7 +961,7 @@ that it is in early access.
 
 ## Deprecations
 
-None in v2.0.0. A deprecated identifier says so in its documentation, in a paragraph that starts
+None so far. A deprecated identifier says so in its documentation, in a paragraph that starts
 with `Deprecated:` and names what to use instead, and is listed here.
 
 ## Verify a release

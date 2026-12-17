@@ -67,10 +67,15 @@ func WithFactsViaPDP() Option {
 // WithWaitForSync(0) makes it not wait.
 //
 // A timeout of 0 makes the container answer as soon as it has sent the write on, without waiting
-// for the write to reach its policy. A timeout less than zero, sent as -1, makes it wait without
-// a limit: until the write reaches its policy, or until the timeout of the call,
+// for the write to reach its policy. A timeout less than zero, sent as -1, sets no limit on the
+// wait: it ends when the write reaches its policy, or when the timeout of the call,
 // [WithAPITimeout], or the deadline of its context ends the call, which then returns an error
 // that matches [context.DeadlineExceeded] whether or not the container sent the write on.
+//
+// Whatever the timeout of the wait, the container by default gives a facts call 60 seconds, and
+// then answers it with status 502, also when Permit has made the write. So a wait longer than
+// that, or one without a limit, can end with an [Error] of that status when the timeout of the
+// call is longer than 60 seconds too.
 //
 // The wait of a copy of WaitForSync replaces the client's: its timeout, 0 and less than zero
 // too, and its policy when it gives one. A copy whose options give no policy sends the policy of

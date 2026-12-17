@@ -438,8 +438,10 @@ the other facts calls carry no wait. Without the option the client sends neither
 container waits its own default, 10 seconds unless its `PDP_LOCAL_FACTS_WAIT_TIMEOUT` sets another;
 `permit.WithWaitForSync(0)` makes it not wait. The copy that the `WaitForSync` method of a service
 returns replaces the wait of `permit.WithWaitForSync`: its timeout and, when it gives one, its
-policy. A timeout less than zero makes the container wait without a limit, until the call's
-timeout, `permit.WithAPITimeout`, ends it. `permit.WithWaitForSync` without
+policy. A timeout less than zero sets no limit on the wait: it ends when the write reaches the
+policy, or when the call's timeout, `permit.WithAPITimeout`, ends the call. Whatever the timeout of
+the wait, the container by default gives a facts call 60 seconds, and then answers it with status
+502, also when Permit has made the write. `permit.WithWaitForSync` without
 `permit.WithFactsViaPDP`, and a `permit.SyncOption` that is not valid, are errors that match
 `permit.ErrInvalidConfig` from `permit.New`. v2 has no getter and no constant: the client keeps its
 configuration to itself, as [M-client-3](#M-client-3) says.
@@ -4625,8 +4627,8 @@ A call through the copy that the `WaitForSync` method of a service returns sends
 the PDP container in `X-Wait-Timeout`, in seconds. v1.2.8 and earlier cut the timeout to whole
 seconds, so a timeout under one second was sent as `0`, and 1.5 seconds as `1`. v1.3.0 sends
 decimal seconds, and so does v2, with every digit of the `time.Duration`, such as `0.5`, `1.5` or
-`10`. v2 sends a timeout less than zero as `-1`, which makes the container wait without a limit,
-until the call's timeout, `permit.WithAPITimeout`, ends it; v1 sent it as a negative number of
+`10`. v2 sends a timeout less than zero as `-1`, which sets no limit on the wait, though the
+container limits the call, as [M-facts-5](#M-facts-5) says; v1 sent it as a negative number of
 seconds, such as `-1.5`, which the container reads the same way. `permit.WithWaitForSync` sends its
 timeout in the same form.
 

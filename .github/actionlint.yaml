@@ -1,0 +1,7 @@
+# actionlint 1.7.12 does not know the permission vulnerability-alerts, which lets a job's
+# GITHUB_TOKEN read the Dependabot alerts. The rule covers one file and one message, so a
+# misspelled permission still fails. Delete this file once actionlint knows the permission.
+paths:
+  .github/workflows/scheduled.yml:
+    ignore:
+      - 'unknown permission scope "vulnerability-alerts"'

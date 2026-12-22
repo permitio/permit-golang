@@ -102,6 +102,10 @@
 // Locally, pass a -memory-mib below any memory watchdog on the machine, so that the
 // gate's limit, not the watchdog, stops a runaway test process.
 //
+// A run that a signal ends, such as Ctrl-C, leaves its work directory, mutationgate-*, in
+// the temporary directory. The copy of the repository in it is read-only: make it writable
+// with chmod -R u+w to remove it.
+//
 // The report has a section for each module. It goes to stdout and, with -summary,
 // to that file as Markdown. The last line mutationgate prints is its verdict:
 // PASS, FAIL or DID NOT RUN.

@@ -45,6 +45,7 @@ const (
 	opAssignUserRole   = "assign_role_to_user" //nolint:gosec // G101: an operation ID
 	opUnassignUserRole = "unassign_role_from_user"
 
+	opAssignRole                  = "assign_role"
 	opListRoleAssignments         = "list_role_assignments"
 	opListRoleAssignmentsDetailed = "list_role_assignments_detailed"
 	opBulkAssignRole              = "bulk_assign_role"
@@ -52,6 +53,7 @@ const (
 
 	opDetailedInstances = "list_resource_instances_detailed"
 
+	opCreateRelationshipTuple        = "create_relationship_tuple"
 	opDeleteRelationshipTuple        = "delete_relationship_tuple"
 	opListRelationshipTuples         = "list_relationship_tuples"
 	opListRelationshipTuplesDetailed = "list_relationship_tuples_detailed"
@@ -436,6 +438,14 @@ var bodyIdentities = map[string][]string{
 	},
 }
 
+// createIdentities are the fields that tell whether a collection holds the object of a create
+// already, by the operation of a create that the API accepts a second time: the assignment of a
+// role and the create of a relationship tuple, by the fields that name the object of its DELETE.
+var createIdentities = map[string][]string{
+	opAssignRole:              bodyIdentities["unassign_role"],
+	opCreateRelationshipTuple: bodyIdentities[opDeleteRelationshipTuple],
+}
+
 // falseByDefault are the fields of an identity that the API reads as false when a body leaves
 // them out.
 var falseByDefault = []string{"is_role", "is_resource"}
@@ -498,13 +508,22 @@ func holds(o, fields object) bool {
 // create adds an object with fields to the collection of a POST to rt, whose path has segments,
 // with a new ID and the IDs of the organization, the project and the environment of the path,
 // and records its origin: f.request, the request that created it, and the environment of the
-// path. An object of the collection with the identifier of fields is a conflict. The caller holds
-// f.mu.
+// path. An object of the collection with the identifier of fields is a conflict, and a role
+// assignment or a relationship tuple that the collection holds already, as createIdentities says,
+// is the answer, as the API accepts it a second time. The caller holds f.mu.
 func (f *Fake) create(rt route, segments []string, fields object) (int, any) {
 	path := collectionOf(segments)
 	if n, ok := identOf(fields); ok {
 		if _, taken := find(f.store[path], n); taken {
 			return http.StatusConflict, errorBody("CONFLICT", "an object has the key "+n)
+		}
+	}
+	if identity, ok := createIdentities[rt.Op]; ok {
+		i := slices.IndexFunc(f.store[path], func(o object) bool {
+			return names(o, fields, identity)
+		})
+		if i >= 0 {
+			return http.StatusOK, f.store[path][i]
 		}
 	}
 	o := maps.Clone(fields)
@@ -635,11 +654,11 @@ func (f *Fake) createUser(rt route, segments []string, fields object) (int, any)
 // lists them: an entry for each tenant, with the keys of the user's roles in it. The role and the
 // tenant are those of the environment, by their keys or IDs, or the request gets 404. An
 // assignment adds the role to the tenant's entry, which it adds when the user has none, and
-// answers the role assignment; an unassignment removes the role from the entry, and answers 204,
-// or 404 when the user does not have the role in the tenant, as the API's documentation says. A
-// role on a resource instance and a role without a tenant, whose replies are not confirmed, and
-// the assignment of a role that the user has already, which the API accepts, are requests that
-// the fake does not implement. The caller holds f.mu.
+// answers the role assignment, also for a role that the user has already, as the API accepts it,
+// but with a new ID each time, as the fake does not keep it; an unassignment removes the role
+// from the entry, and answers 204, or 404 when the user does not have the role in the tenant, as
+// the API's documentation says. A role on a resource instance and a role without a tenant, whose
+// replies are not confirmed, are requests that the fake does not implement. The caller holds f.mu.
 func (f *Fake) userRole(rt route, segments []string, fields object) (int, any) {
 	if _, onInstance := fields["resource_instance"]; onInstance || text(fields, "tenant") == "" {
 		return f.unsupported(rt)
@@ -676,10 +695,9 @@ func (f *Fake) userRole(rt route, segments []string, fields object) (int, any) {
 			return r == role["key"]
 		})
 		return http.StatusNoContent, nil
-	case has:
-		return f.unsupported(rt)
+	case !has:
+		entry["roles"] = append(held, role["key"])
 	}
-	entry["roles"] = append(held, role["key"])
 	if i < 0 {
 		user["associated_tenants"] = append(entries, entry)
 	}
@@ -741,7 +759,7 @@ func (f *Fake) assignedRole(s scope, a object) object {
 var assignRole = route{
 	Route: Route{
 		Method: http.MethodPost, Template: "/v2/facts/{proj_id}/{env_id}/role_assignments",
-		Op: "assign_role",
+		Op: opAssignRole,
 	},
 	segments: []string{"", "v2", "facts", "{proj_id}", "{env_id}", "role_assignments"},
 }
@@ -749,22 +767,23 @@ var assignRole = route{
 // bulkRoleAssignments answers POST and DELETE
 // /v2/facts/{proj_id}/{env_id}/role_assignments/bulk, whose path has segments, with IDs in place
 // of keys, and whose body holds items, the role assignments: a POST creates each, in order, as an
-// assignment of one does, and answers the report of the number that it created; a DELETE removes
+// assignment of one does, and answers the report of the number that it created, to which a role
+// assignment that the environment holds already adds nothing, as at the API; a DELETE removes
 // the role assignment that each item names, as an unassignment of one does, and answers the
 // report of the number that it removed, to which an item that names no role assignment adds
 // nothing, as the Permit API accepts such an item. The fake reads no missing_user_policy. The
 // caller holds f.mu.
 func (f *Fake) bulkRoleAssignments(rt route, segments []string, items []object) (int, any) {
 	assignments := segments[:len(segments)-1]
+	path := collectionOf(assignments)
+	before := len(f.store[path])
 	switch rt.Method {
 	case http.MethodPost:
 		for _, item := range items {
 			f.create(assignRole, assignments, item) // A role assignment has no key to conflict.
 		}
-		return http.StatusOK, object{"assignments_created": len(items)}
+		return http.StatusOK, object{"assignments_created": len(f.store[path]) - before}
 	case http.MethodDelete:
-		path := collectionOf(assignments)
-		before := len(f.store[path])
 		for _, item := range items {
 			f.store[path] = slices.DeleteFunc(f.store[path], func(o object) bool {
 				return names(o, item, bodyIdentities["unassign_role"])
@@ -780,6 +799,7 @@ func (f *Fake) bulkRoleAssignments(rt route, segments []string, items []object) 
 var createRelationshipTuple = route{
 	Route: Route{
 		Method: http.MethodPost, Template: "/v2/facts/{proj_id}/{env_id}/relationship_tuples",
+		Op: opCreateRelationshipTuple,
 	},
 	segments: []string{"", "v2", "facts", "{proj_id}", "{env_id}", "relationship_tuples"},
 }

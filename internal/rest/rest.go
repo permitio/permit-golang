@@ -67,8 +67,9 @@ type Op struct {
 
 	// Idempotent says that sending the request twice does what sending it once does, so that a
 	// retry may send it again after a 500, 502, 503 or 504 reply or a request without a complete
-	// reply: the GET, PUT and DELETE operations, and the PDP's decisions and lists, which change
-	// nothing.
+	// reply: the GET, PUT and DELETE operations, the PDP's decisions and lists, which change
+	// nothing, and the writes that the API accepts again once they are done, such as the
+	// assignment of a role.
 	Idempotent bool
 
 	// Facts says that the operation is one of the facts API, /v2/facts/{proj_id}/{env_id}/...,

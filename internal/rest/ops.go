@@ -320,15 +320,13 @@ var defaultOps = []Op{
 	// the PUT and the PATCH of a user and on the assignment and the unassignment of its roles, and
 	// not on its delete. The list is the paginated object of at most 100 users. A PUT sets the
 	// fields of the user that it sends and keeps the others, a PATCH sets the fields that it names
-	// to the values that it gives, and an unassignment of a role leaves the role removed, so each
-	// does the same when sent twice; a create does not. Two PUTs of a user that the environment
-	// does not have, sent at once, can both find no user: the API creates the user for one and
-	// answers the other with 409 DUPLICATE_ENTITY without a change, so the PUT is sent again after
-	// a 409, which replaces the user. The API accepts the assignment of a role that the user has
-	// already; the assignment is not Idempotent all the same, like the create, so the SDK sends
-	// neither again after a 500, 502, 503 or 504 reply or a failed connection. An unassignment
-	// names the role in its body, not in its path, so it is not DeleteSelf: a 404 can mean a
-	// mistyped key.
+	// to the values that it gives, the API accepts the assignment of a role that the user has
+	// already and answers the same role assignment, and an unassignment of a role leaves the role
+	// removed, so each does the same when sent twice; a create does not. Two PUTs of a user that
+	// the environment does not have, sent at once, can both find no user: the API creates the user
+	// for one and answers the other with 409 DUPLICATE_ENTITY without a change, so the PUT is sent
+	// again after a 409, which replaces the user. An unassignment names the role in its body, not
+	// in its path, so it is not DeleteSelf: a 404 can mean a mistyped key.
 	{
 		ID: "list_users", Method: http.MethodGet, Route: "/v2/facts/{proj_id}/{env_id}/users",
 		Idempotent: true, Facts: true, KeyLevel: EnvironmentLevel, MaxPerPage: 100,
@@ -363,9 +361,9 @@ var defaultOps = []Op{
 	},
 	{
 		ID: "assign_role_to_user", Method: http.MethodPost,
-		Route: "/v2/facts/{proj_id}/{env_id}/users/{user_id}/roles", Facts: true,
-		WaitsForSync: true, KeyLevel: EnvironmentLevel, RequestModel: "UserRoleCreate",
-		ResponseModel: "RoleAssignmentRead",
+		Route:      "/v2/facts/{proj_id}/{env_id}/users/{user_id}/roles",
+		Idempotent: true, Facts: true, WaitsForSync: true, KeyLevel: EnvironmentLevel,
+		RequestModel: "UserRoleCreate", ResponseModel: "RoleAssignmentRead",
 	},
 	{
 		ID: "unassign_role_from_user", Method: http.MethodDelete,
@@ -384,12 +382,14 @@ var defaultOps = []Op{
 	// unassignment, and not on the lists or the bulk routes. The list is a JSON array or a
 	// paginated object, and the detailed list a paginated object, of at most 1000 role
 	// assignments. The bulk routes take a JSON array of the role assignments, and answer a report
-	// that counts those that they created or removed. An unassignment, one or in bulk, leaves the
-	// roles removed, so it does the same when sent twice. The API accepts the assignment of a role
-	// that the user has already, but its spec lists a 409 for an assignment, one or in bulk, so
-	// neither is Idempotent. An unassignment names the roles in its body, not in its path, so it
-	// is not DeleteSelf: a 404 can mean a mistyped key. The SDK never sends the deprecated query
-	// parameters of these routes, detailed, include_total_count and return_deleted.
+	// that counts those that they created or removed. The API accepts the assignment of a role
+	// that the user has already, one or in bulk, and an unassignment leaves the roles removed, so
+	// each does the same when sent twice, but for the count of a report. The 409 that the spec
+	// lists for an assignment is that of a resource instance in another tenant, or of a role that
+	// another request assigns at the same time, so the SDK does not send it again after one. An
+	// unassignment names the roles in its body, not in its path, so it is not DeleteSelf: a 404
+	// can mean a mistyped key. The SDK never sends the deprecated query parameters of these
+	// routes, detailed, include_total_count and return_deleted.
 	{
 		ID: "list_role_assignments", Method: http.MethodGet,
 		Route: "/v2/facts/{proj_id}/{env_id}/role_assignments", Idempotent: true, Facts: true,
@@ -403,8 +403,8 @@ var defaultOps = []Op{
 	},
 	{
 		ID: "assign_role", Method: http.MethodPost,
-		Route: "/v2/facts/{proj_id}/{env_id}/role_assignments", Facts: true, WaitsForSync: true,
-		KeyLevel: EnvironmentLevel, RequestModel: "RoleAssignmentCreate",
+		Route: "/v2/facts/{proj_id}/{env_id}/role_assignments", Idempotent: true, Facts: true,
+		WaitsForSync: true, KeyLevel: EnvironmentLevel, RequestModel: "RoleAssignmentCreate",
 		ResponseModel: "RoleAssignmentRead",
 	},
 	{
@@ -414,8 +414,8 @@ var defaultOps = []Op{
 	},
 	{
 		ID: "bulk_assign_role", Method: http.MethodPost,
-		Route: "/v2/facts/{proj_id}/{env_id}/role_assignments/bulk", Facts: true,
-		KeyLevel: EnvironmentLevel, RequestModel: "[]RoleAssignmentCreate",
+		Route: "/v2/facts/{proj_id}/{env_id}/role_assignments/bulk", Idempotent: true,
+		Facts: true, KeyLevel: EnvironmentLevel, RequestModel: "[]RoleAssignmentCreate",
 		ResponseModel: "BulkRoleAssignmentReport",
 	},
 	{
@@ -479,9 +479,8 @@ var defaultOps = []Op{
 	// the delete, the lists or the bulk routes. The list is a JSON array or a paginated object,
 	// and the detailed list a paginated object, of at most 100 relationship tuples. The bulk
 	// routes take a JSON object that holds at most 1000 tuples, and the spec gives their replies
-	// no field, so the SDK reads none. A delete, one or in bulk, leaves the tuples deleted, so it
-	// does the same when sent twice. The API accepts the create of tuples that exist, one or in
-	// bulk; neither create is Idempotent all the same, so each is sent again only after a 429. A
+	// no field, so the SDK reads none. The API accepts the create of tuples that exist, and a
+	// delete leaves the tuples deleted, so each, one or in bulk, does the same when sent twice. A
 	// delete names the tuples in its body, not in its path, so it is not DeleteSelf: a 404 can
 	// mean a mistyped key. The SDK never sends the deprecated query parameters of the list,
 	// detailed and include_total_count.
@@ -498,7 +497,7 @@ var defaultOps = []Op{
 	},
 	{
 		ID: "create_relationship_tuple", Method: http.MethodPost,
-		Route: "/v2/facts/{proj_id}/{env_id}/relationship_tuples", Facts: true,
+		Route: "/v2/facts/{proj_id}/{env_id}/relationship_tuples", Idempotent: true, Facts: true,
 		WaitsForSync: true, KeyLevel: EnvironmentLevel, RequestModel: "RelationshipTupleCreate",
 		ResponseModel: "RelationshipTupleRead",
 	},
@@ -509,8 +508,9 @@ var defaultOps = []Op{
 	},
 	{
 		ID: "bulk_create_relationship_tuples", Method: http.MethodPost,
-		Route: "/v2/facts/{proj_id}/{env_id}/relationship_tuples/bulk", Facts: true,
-		KeyLevel: EnvironmentLevel, RequestModel: "RelationshipTupleCreateBulkOperation",
+		Route: "/v2/facts/{proj_id}/{env_id}/relationship_tuples/bulk", Idempotent: true,
+		Facts: true, KeyLevel: EnvironmentLevel,
+		RequestModel: "RelationshipTupleCreateBulkOperation",
 	},
 	{
 		ID: "bulk_delete_relationship_tuples", Method: http.MethodDelete,
@@ -1012,10 +1012,8 @@ var defaultOps = []Op{
 	// the path of the delete names the group, so it is DeleteSelf. A removal of a user leaves the
 	// user out of the group, so it does the same when sent twice, and the API accepts the removal
 	// of a user that is not in the group; its body names the tenant of the membership, so it is
-	// not DeleteSelf: a 404 can mean a mistyped tenant. A create does not do the same when sent
-	// twice. The API accepts the assignment of a user that the group has already; the assignment
-	// is not Idempotent all the same, like the create, so the SDK sends neither again after a 500,
-	// 502, 503 or 504 reply or a failed connection.
+	// not DeleteSelf: a 404 can mean a mistyped tenant. The API accepts the assignment of a user
+	// that the group has already, so it does the same when sent twice too; a create does not.
 	{
 		ID: "create_group", Method: http.MethodPost, Route: "/v2/schema/{proj_id}/{env_id}/groups",
 		KeyLevel: EnvironmentLevel, RequestModel: "GroupCreate", ResponseModel: "GroupRead",
@@ -1043,8 +1041,9 @@ var defaultOps = []Op{
 	},
 	{
 		ID: "assign_user_to_group", Method: http.MethodPut,
-		Route:    "/v2/schema/{proj_id}/{env_id}/groups/{group_instance_key}/users/{user_id}",
-		KeyLevel: EnvironmentLevel, RequestModel: "GroupAssignUser", ResponseModel: "GroupRead",
+		Route:      "/v2/schema/{proj_id}/{env_id}/groups/{group_instance_key}/users/{user_id}",
+		Idempotent: true, KeyLevel: EnvironmentLevel, RequestModel: "GroupAssignUser",
+		ResponseModel: "GroupRead",
 	},
 	{
 		ID: "remove_user_from_group", Method: http.MethodDelete,
@@ -1060,12 +1059,13 @@ var defaultOps = []Op{
 	// sent twice; the API answers the removal of a role that the group no longer has with 404, and
 	// accepts the removal of a group that is no longer a child. Its body names what it removes, so
 	// it is not DeleteSelf: a 404 can mean a mistyped key. The API accepts the assignment of a role
-	// that the group has already, and answers that of a group that it has already with 409; neither
-	// assignment is Idempotent.
+	// that the group has already, so it is Idempotent, and answers that of a group that it has
+	// already with 409, so that one is not.
 	{
 		ID: "assign_role_to_group", Method: http.MethodPost,
-		Route:    "/v2/schema/{proj_id}/{env_id}/groups/{group_instance_key}/roles",
-		KeyLevel: EnvironmentLevel, RequestModel: "GroupAddRole", ResponseModel: "GroupRead",
+		Route:      "/v2/schema/{proj_id}/{env_id}/groups/{group_instance_key}/roles",
+		Idempotent: true, KeyLevel: EnvironmentLevel, RequestModel: "GroupAddRole",
+		ResponseModel: "GroupRead",
 	},
 	{
 		ID: "remove_role_from_group", Method: http.MethodDelete,

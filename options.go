@@ -253,9 +253,9 @@ type RetryPolicy struct {
 //     act on the request, except an operation whose documentation says that it is sent once;
 //   - after a reply with status 500, 502, 503 or 504, or when the request got no complete reply,
 //     such as when the connection failed, only to an operation that does the same when it is
-//     sent twice, such as a GET, a PUT or a DELETE. A request that the server may have acted on
-//     and that would repeat what it did, such as a POST that creates an object, is not sent
-//     again after these replies; only a 429 makes the client send it again;
+//     sent twice, such as a GET, a DELETE or the assignment of a role. The server may have acted
+//     on the request, so another operation, such as the create of a user, is not sent again after
+//     these replies; only a 429 makes the client send it again, as its documentation says;
 //   - after a reply with status 409 Conflict, only to an operation whose documentation says so,
 //     [UsersService.Sync]: the API answers it when a concurrent request created the user first,
 //     and changes nothing, and the request sent again replaces that user.

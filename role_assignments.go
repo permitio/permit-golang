@@ -281,10 +281,11 @@ func (s *RoleAssignmentsService) AllDetailed(ctx context.Context,
 // client with [WithWaitForSync], and with [WithFactsViaPDP], it waits for sync: the PDP container
 // holds its answer until the new role assignment reaches its policy, or the timeout of the wait
 // passes, so that a check made after Assign returns sees the role. The API accepts the assignment
-// of a role that the user has already. The call is sent again only after a 429, which the API did
-// not act on: after a 500, 502, 503 or 504 reply or a failed connection, the API may have assigned
-// the role, so Assign returns that error, and a List of the user's role assignments tells whether
-// the user has the role.
+// of a role that the user has already, and returns it, so the call sends its request again after a
+// 500, 502, 503 or 504 reply or a failed connection, as after a 429. When the last attempt fails
+// too, the API may have assigned the role, also after a 409, which it can answer while it is still
+// at work on an earlier attempt: a List of the user's role assignments tells whether the user has
+// the role.
 //
 // Assign returns an error, and no role assignment:
 //
@@ -361,7 +362,7 @@ type RoleAssignmentsBulkAssignOptions struct {
 
 // BulkAssign assigns roles to users in one request, with
 // POST /v2/facts/{proj_id}/{env_id}/role_assignments/bulk, and returns the report of the reply,
-// which counts the role assignments that the call created, not the roles that the users have
+// which counts the role assignments that its request created, not the roles that the users have
 // already, which the API accepts. The API assigns all of the roles or none of them, apart from
 // those of missing users that [models.MissingUserPolicyIgnore] skips. The body is a JSON array of
 // assignments, in order, each as [RoleAssignmentsService.Assign] sends one: with the User and the
@@ -376,9 +377,12 @@ type RoleAssignmentsBulkAssignOptions struct {
 // BulkAssign needs an environment-level API key, or higher, and the scope of an environment, as
 // [RoleAssignmentsService] says. With [WithFactsViaPDP], it goes to the PDP container, under
 // /facts/role_assignments/bulk, which sends it on to the API and answers without waiting for its
-// policy. It is sent again only after a 429, which the API did not act on: after a 500, 502, 503 or
-// 504 reply or a failed connection, the API may have assigned the roles, so BulkAssign returns that
-// error, and a List of the users' role assignments tells which roles they have.
+// policy. Assigning roles twice leaves them assigned, so the call sends its request again after a
+// 500, 502, 503 or 504 reply or a failed connection, as after a 429. BulkAssign returns the report
+// of the last attempt, which does not count the roles that an earlier attempt assigned, so its
+// AssignmentsCreated can be 0 for a call that assigned every role. When the last attempt fails too,
+// the API may have assigned the roles: a List of the users' role assignments tells which roles they
+// have.
 //
 // BulkAssign returns an error, and no report:
 //

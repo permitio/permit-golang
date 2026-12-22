@@ -725,8 +725,8 @@ A call sends its request again after an attempt that failed, up to 3 times by de
   except an operation whose documentation says that it is sent once, such as rotating an API key;
 - after status 500, 502, 503 or 504, or when the request got no complete reply, such as when the
   connection failed, only to an operation that does the same when it is sent twice, such as a
-  read or a decision of the PDP. An operation that would repeat what it did, such as a create, is
-  sent again only after a 429, and its documentation says so;
+  read, a decision of the PDP or the assignment of a role. Another operation, such as the create of
+  a user, is sent again only after a 429, and its documentation says so;
 - after status 409 Conflict, only to `client.Users.Sync`: the API answers it when a concurrent
   sync created the user first, and changes nothing, and the request sent again replaces that user.
 

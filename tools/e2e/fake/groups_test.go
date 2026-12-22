@@ -61,7 +61,7 @@ func TestGroups(t *testing.T) {
 			"GET $groups/g1/users?per_page=1&page=2", "",
 			`200 = {"data": [{"id": "$bob", "key": "bob"}], "total_count": 2` + ofGroup,
 		},
-		{"PUT $groups/g1/users/alice", inT1, "501"},
+		{"PUT $groups/g1/users/alice", inT1, `200 {"users": ["$alice", "$bob"]}`},
 		{"PUT $groups/g1/users/carol", inT1, "404 no user carol"},
 		{"PUT $groups/g3/users/bob", inT1, "404 no group g3"},
 		{"DELETE $groups/g1/users/carol", inT1, "404 no user carol"},
@@ -105,7 +105,7 @@ func TestGroupRoles(t *testing.T) {
 				`"key": "document"}, "resource_instance": {"id": "$d1", "key": "doc-1"}}], ` +
 				`"total_count": 1, "page_count": 1}`,
 		},
-		{"POST $roles", byIDs, "501"},
+		{"POST $roles", byIDs, `200 {"assigned_roles": ["editor"]}`},
 		{"POST $roles", body("viewer", "document", "doc-1", "t1"), "404 no role viewer" + of},
 		{"POST $roles", body("editor", "folder", "doc-1", "t1"), "404 no resource folder"},
 		{

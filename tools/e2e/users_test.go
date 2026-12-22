@@ -103,24 +103,26 @@ func listUser(ctx context.Context, t *testing.T, c *permit.Client, opts *permit.
 }
 
 // assignAndUnassign assigns the role of assignment in its tenant to the user key with AssignRole,
-// checks the role assignment that it returns, and that a get of the user lists the role among
-// its roles in the tenant; then removes the role with UnassignRole, and checks that a get of the
-// user no longer lists it there.
+// twice, as the API accepts a role that the user has already, checks the role assignment that each
+// returns, and that a get of the user lists the role among its roles in the tenant; then removes
+// the role with UnassignRole, and checks that a get of the user no longer lists it there.
 func assignAndUnassign(ctx context.Context, t *testing.T, c *permit.Client, key string,
 	assignment models.UserRoleCreate,
 ) {
 	t.Helper()
-	got, err := c.Users.AssignRole(ctx, key, assignment)
-	if err != nil || got.User != key || got.Role != assignment.Role ||
-		got.Tenant != assignment.Tenant || got.ID == "" {
-		t.Fatalf("AssignRole of the role %s in the tenant %s to the user %s returned %+v, %v; "+
-			"want the role assignment", assignment.Role, assignment.Tenant, key, got, err)
+	for range 2 {
+		got, err := c.Users.AssignRole(ctx, key, assignment)
+		if err != nil || got.User != key || got.Role != assignment.Role ||
+			got.Tenant != assignment.Tenant || got.ID == "" {
+			t.Fatalf("AssignRole of the role %s in the tenant %s to the user %s returned %+v, "+
+				"%v; want the role assignment", assignment.Role, assignment.Tenant, key, got, err)
+		}
 	}
 	if !hasRole(ctx, t, c, key, assignment) {
 		t.Errorf("Get of the user %s after AssignRole lists no role %s in the tenant %s", key,
 			assignment.Role, assignment.Tenant)
 	}
-	err = c.Users.UnassignRole(ctx, key,
+	err := c.Users.UnassignRole(ctx, key,
 		models.UserRoleRemove{Role: assignment.Role, Tenant: assignment.Tenant})
 	if err != nil {
 		t.Fatalf("UnassignRole of the role %s in the tenant %s from the user %s: %v",

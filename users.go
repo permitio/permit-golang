@@ -380,11 +380,11 @@ func (s *UsersService) Delete(ctx context.Context, userKey string) error {
 // [UsersService] says. Through a copy of [UsersService.WaitForSync], or from a client with
 // [WithWaitForSync], and with [WithFactsViaPDP], it waits for sync: the PDP container holds its
 // answer until the new role reaches its policy, or the timeout of the wait passes. The API accepts
-// the assignment of a role that the user has already. The call is sent again only after a 429,
-// which the API did not act on: after a 500, 502, 503 or 504 reply or a failed connection, the API
-// may have assigned the role, so AssignRole returns that error, and [RoleAssignmentsService.List]
-// tells whether the user has the role, as the AssociatedTenants of [UsersService.Get] do for a role
-// in a tenant.
+// the assignment of a role that the user has already, and returns it, so the call sends its request
+// again after a 500, 502, 503 or 504 reply or a failed connection, as after a 429. When the last
+// attempt fails too, the API may have assigned the role, also after a 409, which it can answer
+// while it is still at work on an earlier attempt: [RoleAssignmentsService.List] tells whether the
+// user has the role, as the AssociatedTenants of [UsersService.Get] do for a role in a tenant.
 //
 // AssignRole returns an error, and no role assignment:
 //

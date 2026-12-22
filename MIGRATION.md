@@ -3329,9 +3329,9 @@ a role in a tenant, and `ResourceInstance` set too, such as `document:doc-1`, fo
 resource instance. v1's `AssignRole` and `AssignResourceRole` sent the tenant in every request,
 also when it was empty, and `AssignResourceRole` sent the resource instance even when it was
 empty; v2 sends the role always, and leaves the tenant and the resource instance out when they
-are empty. It returns a `*models.RoleAssignmentRead`, as v1's methods did. It is sent again only
-after a 429, as [M-wire-5](#M-wire-5) says, as the API may have assigned the role when a request got
-no complete reply. With `permit.WithFactsViaPDP()`, it goes to the PDP container,
+are empty. It returns a `*models.RoleAssignmentRead`, as v1's methods did. It is sent again after a
+500, 502, 503 or 504 reply or a failed connection, as after a 429, as the API accepts the assignment
+of a role that the user has already. With `permit.WithFactsViaPDP()`, it goes to the PDP container,
 `POST /facts/users/{user_id}/roles`, which can wait for sync, as [M-users-8](#M-users-8) says.
 
 `models.RoleAssignmentRead` has `ID`, `ResourceInstanceID`, `UserID`, `RoleID`, `TenantID`,
@@ -3470,9 +3470,9 @@ container waits; v1 logged a warning and made the calls without the wait.
 `ResourceInstance`, such as `document:doc-1`, for a role on a resource instance. v1's model sent the
 tenant in every request, also when it was empty; v2 leaves an empty `Tenant` out, and
 `ResourceInstance` is a plain string, left out when empty, in place of a pointer. A 409, which the
-API's spec lists for an assignment, matches `permit.ErrConflict`. It is sent again only after a
-429, as [M-wire-5](#M-wire-5) says, as the API may have assigned the role when a request got no
-complete reply. With `permit.WithFactsViaPDP()`, it goes to the PDP container,
+API's spec lists for an assignment, matches `permit.ErrConflict`. It is sent again after a 500, 502,
+503 or 504 reply or a failed connection, as after a 429, as the API accepts the assignment of a role
+that the user has already. With `permit.WithFactsViaPDP()`, it goes to the PDP container,
 `POST /facts/role_assignments`, which can wait for sync, as
 [M-role-assignments-4](#M-role-assignments-4) says.
 
@@ -3530,9 +3530,10 @@ empty one; v2 sends `[]` for both. The `MissingUserPolicy` of the options, a
 API's spec gives `fail` as its default. `models.MissingUserPolicy` is an open enum, with
 `models.MissingUserPolicyFail`, `models.MissingUserPolicyIgnore` and
 `models.MissingUserPolicyCreate`; a value that the SDK does not know is sent as it is. A 409
-matches `permit.ErrConflict`, and a 404 `permit.ErrNotFound`. It is sent again only after a 429,
-as [M-wire-5](#M-wire-5) says, as the API may have assigned the roles when a request got no
-complete reply. v1 sent it to the Permit API also with `WithProxyFactsViaPDP(true)`; with
+matches `permit.ErrConflict`, and a 404 `permit.ErrNotFound`. It is sent again after a 500, 502, 503
+or 504 reply or a failed connection, as after a 429, as the API accepts the assignment of a role
+that a user has already; the report is that of the last attempt, which does not count the roles that
+an earlier one assigned. v1 sent it to the Permit API also with `WithProxyFactsViaPDP(true)`; with
 `permit.WithFactsViaPDP()`, v2 sends it to the PDP container, `POST /facts/role_assignments/bulk`,
 which answers without waiting for sync, so a call through a copy of
 `RoleAssignmentsService.WaitForSync` is an error that matches `permit.ErrInvalidConfig`, as
@@ -3797,8 +3798,8 @@ warning and made the calls without the wait.
 `models.RelationshipTupleCreate`, in place of `models.NewRelationshipTupleCreate` and its setters,
 such as `models.RelationshipTupleCreate{Subject: "folder:f1", Relation: "parent", Object:
 "document:doc-1", Tenant: "tenant-a"}`. Its `Tenant` is a plain string, left out when empty, in
-place of a pointer. It is sent again only after a 429, as [M-wire-5](#M-wire-5) says, as the API
-may have created the relationship tuple when a request got no complete reply. With
+place of a pointer. It is sent again after a 500, 502, 503 or 504 reply or a failed connection, as
+after a 429, as the API accepts the create of a relationship tuple that exists already. With
 `permit.WithFactsViaPDP()`, it goes to the PDP container, `POST /facts/relationship_tuples`, which
 can wait for sync, as [M-relationship-tuples-4](#M-relationship-tuples-4) says.
 
@@ -3841,13 +3842,13 @@ API's spec gives the reply no field. v1 returned nil for an empty body, and an e
 body that was neither a JSON object nor `null`, such as a JSON array, or that came without a JSON
 `Content-Type`. A 400, which the API's documentation says rejects the whole request and creates
 none of the tuples, is a `*permit.Error` with the status and the body of the reply, and a 404
-matches `permit.ErrNotFound`. It is sent again only after a 429, as [M-wire-5](#M-wire-5) says, as
-the API may have created the relationship tuples when a request got no complete reply. v1 sent it
-to the Permit API also with `WithProxyFactsViaPDP(true)`; with `permit.WithFactsViaPDP()`, v2
-sends it to the PDP container, `POST /facts/relationship_tuples/bulk`, which answers without
-waiting for sync, so a call through a copy of `RelationshipTuplesService.WaitForSync` is an error
-that matches `permit.ErrInvalidConfig`, as [M-relationship-tuples-4](#M-relationship-tuples-4)
-says.
+matches `permit.ErrNotFound`. It is sent again after a 500, 502, 503 or 504 reply or a failed
+connection, as after a 429, as the API accepts the create of relationship tuples that exist already.
+v1 sent it to the Permit API also with `WithProxyFactsViaPDP(true)`; with
+`permit.WithFactsViaPDP()`, v2 sends it to the PDP container,
+`POST /facts/relationship_tuples/bulk`, which answers without waiting for sync, so a call through a
+copy of `RelationshipTuplesService.WaitForSync` is an error that matches `permit.ErrInvalidConfig`,
+as [M-relationship-tuples-4](#M-relationship-tuples-4) says.
 
 <a id="M-relationship-tuples-9"></a>
 ### M-relationship-tuples-9: RelationshipTuples.BulkDelete takes a slice of models.RelationshipTupleDelete
@@ -4558,9 +4559,9 @@ v1 sent each request once. v2 sends a request again, up to 3 times by default:
   seconds, or one that would pass the call's deadline, ends the call at once with the 429, which
   matches `permit.ErrRateLimited`;
 - after a reply with status 500, 502, 503 or 504, or a request that got no complete reply, only
-  to an operation that does the same when it is sent twice, such as a GET, a PUT or a DELETE. A
-  POST that creates an object is not sent again after these replies; only a 429 makes the client
-  send it again;
+  to an operation that does the same when it is sent twice, such as a GET, a DELETE or the
+  assignment of a role. Another operation, such as the create of a user, is not sent again after
+  these replies; only a 429 makes the client send it again;
 - after a reply with status 409, only to `Users.Sync`, which the API answers so when a concurrent
   sync created the user first, without a change.
 

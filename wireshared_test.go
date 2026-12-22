@@ -107,12 +107,17 @@ var resendExceptions = map[string]bool{
 	// These set a state that a second request leaves as it is, or ask for a refresh.
 	"assign_permissions_to_role":          true,
 	"assign_permissions_to_resource_role": true,
+	"assign_role":                         true,
+	"assign_role_to_group":                true,
+	"assign_role_to_user":                 true,
+	"bulk_assign_role":                    true,
+	"bulk_create_relationship_tuples":     true,
+	"create_relationship_tuple":           true,
 	"refresh_environment_pdp_data":        true,
 	"refresh_pdp_data":                    true,
 
-	// The API does not say that a second request does the same.
+	// The API does not say that a second request does the same, or answers it with a 409.
 	"update_proxy_config":   false,
-	"assign_user_to_group":  false,
 	"assign_group_to_group": false,
 }
 
@@ -667,8 +672,9 @@ func jsonName(field reflect.StructField) string {
 // once: after a 429, which the API did not act on, always but for the rotation of an API key;
 // after a 503, only a request that does the same when sent twice, as its HTTP method or
 // resendExceptions says; and after a 409, only the PUT of a user. The second request is the same
-// as the first, and the method returns the result of its reply. A method that does not send it
-// again returns the error of the one reply.
+// as the first, with the wait for sync of a write through the PDP container, and the method
+// returns the result of its reply. A method that does not send it again returns the error of the
+// one reply.
 func TestEveryMethodRetries(t *testing.T) {
 	ops := make(map[string]bool)
 	for c, mode := range wireCaseModes(t) {
@@ -691,8 +697,12 @@ func TestEveryMethodRetries(t *testing.T) {
 					replies = append(replies, c.Reply)
 				}
 				s := serveCase(t, c, mode, replies...)
-				retry := permit.WithRetry(permit.RetryPolicy{MaxRetries: 1})
-				client := s.client(t, mode, append(wireScope(c.Route), retry)...)
+				opts := append(wireScope(c.Route),
+					permit.WithRetry(permit.RetryPolicy{MaxRetries: 1}))
+				if mode == factsViaPDPMode {
+					opts = append(opts, permit.WithWaitForSync(factsWait))
+				}
+				client := s.client(t, mode, opts...)
 				got, err := c.Call(t.Context(), client)
 				requests := s.to.Requests()
 				if len(requests) != len(replies) {

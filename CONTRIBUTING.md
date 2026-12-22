@@ -287,8 +287,10 @@ that acts on the environment of the client's scope, and those of the tenants one
    - `models.Attributes` for a map of JSON values, `models.Time` for a timestamp,
      `models.StringOrList` for a string or a list of strings, and `models.Secret` for a credential.
 3. Add the `rest.Op` to `defaultOps` in `internal/rest/ops.go`. Set `Idempotent` when sending it
-   twice does what sending it once does, `NoRetry` when it must never be sent twice, such as
-   rotating an API key, and neither for a create, which is sent again after a 429 only.
+   twice does what sending it once does, also for a POST, such as the assignment of a role,
+   `NoRetry` when it must never be sent twice, such as rotating an API key, and neither when the
+   API creates another object or answers a 409 the second time: it is then sent again after a 429
+   only.
 4. Write the method on the service of what it acts on, `<Area>Service` in `<area>.go`, a field of
    `Client` that `New` sets. It takes a `context.Context`, then the keys of the route in the route's
    order, then the body as a value of its model:

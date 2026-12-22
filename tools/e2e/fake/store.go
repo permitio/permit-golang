@@ -441,6 +441,9 @@ var bodyIdentities = map[string][]string{
 // createIdentities are the fields that tell whether a collection holds the object of a create
 // already, by the operation of a create that the API accepts a second time: the assignment of a
 // role and the create of a relationship tuple, by the fields that name the object of its DELETE.
+// The fake compares the text of the fields: a body that names the same objects in another way, such
+// as a user by its ID and not its key, or a role on an instance without the tenant, creates another
+// object in the fake, and none at the API.
 var createIdentities = map[string][]string{
 	opAssignRole:              bodyIdentities["unassign_role"],
 	opCreateRelationshipTuple: bodyIdentities[opDeleteRelationshipTuple],

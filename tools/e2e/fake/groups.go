@@ -217,12 +217,12 @@ func (f *Fake) groupRole(rt route, segments []string, g, fields object, query ur
 }
 
 // groupRoleOf returns the role of fields, the body of an assignment or a removal of a role, as
-// the store of a group holds it: the key of the role, the ID and the key of its resource and of
-// its resource instance, and the ID of its tenant. The body names each by its key or its ID, and
-// the resource instance also as <resource>:<key>, an assumption that is not confirmed yet, which
-// no scenario relies on. It returns nil and a message when the environment of s does not have
-// one of them, or when the role or the resource instance is not one of the resource. The caller
-// holds f.mu.
+// the store of a group holds it: the key of the role, and the ID and the key of its resource and
+// of its resource instance, but not the tenant of the body, as the API gives the group the same
+// role whatever that tenant is. The body names each by its key or its ID, and the resource instance
+// also as <resource>:<key>, an assumption that is not confirmed yet, which no scenario relies on.
+// It returns nil and a message when the environment of s does not have one of them, the tenant too,
+// or when the role or the resource instance is not one of the resource. The caller holds f.mu.
 func (f *Fake) groupRoleOf(s scope, fields object) (object, string) {
 	resource, ok := find(f.objectsOf(s, "schema", "resources"), text(fields, "resource"))
 	if !ok {
@@ -244,15 +244,13 @@ func (f *Fake) groupRoleOf(s scope, fields object) (object, string) {
 		return nil, "no resource instance " + text(fields, "resource_instance") + " of the " +
 			"resource " + text(resource, "key")
 	}
-	tenant, ok := find(f.objectsOf(s, "facts", "tenants"), text(fields, "tenant"))
-	if !ok {
+	if _, ok := find(f.objectsOf(s, "facts", "tenants"), text(fields, "tenant")); !ok {
 		return nil, "no tenant " + text(fields, "tenant")
 	}
 	return object{
 		"key":               role["key"],
 		"resource":          object{"id": resource["id"], "key": resource["key"]},
 		"resource_instance": object{"id": instance["id"], "key": instance["key"]},
-		"tenant":            tenant["id"],
 	}, ""
 }
 

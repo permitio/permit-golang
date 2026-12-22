@@ -79,7 +79,8 @@ func TestGroups(t *testing.T) {
 }
 
 // TestGroupRoles checks the roles of a group: each is one of a resource on an instance of it in a
-// tenant, which the body names by their keys or IDs, and that the environment must have.
+// tenant, which the body names by their keys or IDs, and that the environment must have. The same
+// role with another tenant in the body is the same one.
 func TestGroupRoles(t *testing.T) {
 	h := newEnvironment(t)
 	h.names["roles"] = "/v2/schema/proj/dev/groups/g1/roles"
@@ -88,13 +89,14 @@ func TestGroupRoles(t *testing.T) {
 			instance + `", "tenant": "` + tenant + `"}`
 	}
 	editor := body("editor", "document", "doc-1", "t1")
-	byIDs := body("editor", "$doc", "document:doc-1", "t1")
+	byIDs := body("editor", "$doc", "document:doc-1", "$t2")
 	const of = " of the resource document"
 	h.run(steps{
 		{"POST $schema/resources as doc", `{"key": "document"}`, "200"},
 		{"POST $schema/resources", `{"key": "photo"}`, "200"},
 		{"POST $schema/resources/document/roles", `{"key": "editor"}`, "200"},
 		{"POST $facts/tenants", `{"key": "t1"}`, "200"},
+		{"POST $facts/tenants as t2", `{"key": "t2"}`, "200"},
 		{"POST $facts/resource_instances as d1", `{"resource": "document", "key": "doc-1"}`, "200"},
 		{"POST $facts/resource_instances as p1", `{"resource": "photo", "key": "p1"}`, "200"},
 		{"POST $schema/groups", `{"group_instance_key": "g1", "group_tenant": "t1"}`, "200"},
@@ -116,7 +118,7 @@ func TestGroupRoles(t *testing.T) {
 			"POST $roles", body("editor", "document", "$p1", "t1"),
 			"404 no resource instance $p1" + of,
 		},
-		{"POST $roles", body("editor", "document", "doc-1", "t2"), "404 no tenant t2"},
+		{"POST $roles", body("editor", "document", "doc-1", "t3"), "404 no tenant t3"},
 		{"DELETE $roles", byIDs, "204"},
 		{"DELETE $roles", editor, "404 the group g1 does not hold the role editor"},
 		{"GET $roles", "", page()},

@@ -75,7 +75,8 @@ func WithFactsViaPDP() Option {
 // Whatever the timeout of the wait, the container by default gives a facts call 60 seconds, and
 // then answers it with status 502, also when Permit has made the write. So a wait longer than
 // that, or one without a limit, can end with an [Error] of that status when the timeout of the
-// call is longer than 60 seconds too.
+// call is longer than 60 seconds too. A write that is sent again after a 502, as [WithRetry]
+// describes, waits again on each attempt, up to the timeout of the call.
 //
 // The wait of a copy of WaitForSync replaces the client's: its timeout, 0 and less than zero
 // too, and its policy when it gives one. A copy whose options give no policy sends the policy of

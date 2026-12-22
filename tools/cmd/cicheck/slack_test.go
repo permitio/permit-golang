@@ -138,9 +138,7 @@ func TestCheckSlackPosts(t *testing.T) {
 			findings: []wantFinding{
 				{"- name: Post that", runFailed + "reads .github/ or uses an action"},
 				{"- name: Post that", runFailed + "sets SECRET_NAME to \"OTHER_WEBHOOK\"; name " +
-					"one of PERMITIO_RND_SLACK_WEBHOOK_URL, " +
-					"PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL, " +
-					"PERMITIO_SUPPORT_GITHUB_SLACK_WEBHOOK_URL"},
+					"PERMITIO_RND_SLACK_WEBHOOK_URL or PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL"},
 			},
 		},
 		{

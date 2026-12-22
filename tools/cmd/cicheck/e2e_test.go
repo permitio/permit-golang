@@ -118,8 +118,7 @@ func TestCheckCalls(t *testing.T) {
 // TestCheckSecrets checks which secrets and variables the workflows read: the key of the CI
 // project, an organization secret that reaches every job of the repository, only in the env: of a
 // step of an end-to-end job, and in a call of the CI workflow that runs them, passed there by
-// name; only the two Slack webhooks of the organization that every workflow may read; and none
-// of the retired settings.
+// name; only the two Slack webhooks of the organization; and none of the retired settings.
 func TestCheckSecrets(t *testing.T) {
 	t.Parallel()
 	const (
@@ -127,9 +126,7 @@ func TestCheckSecrets(t *testing.T) {
 		notE2E    = " reads the secret " + keyName + ", but it is not an end-to-end job, one that "
 		noWebhook = "; the only Slack and webhook secrets that a workflow reads are " +
 			"PERMITIO_RND_SLACK_WEBHOOK_URL, of the R&D channel, and " +
-			"PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL, of the security channel, and in " +
-			outsidePRsYAML + " alone PERMITIO_SUPPORT_GITHUB_SLACK_WEBHOOK_URL, of the " +
-			"support channel"
+			"PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL, of the security channel"
 		readKey    = "the end-to-end jobs read the organization secret " + keyName
 		withoutKey = "without the secret " + keyName
 	)

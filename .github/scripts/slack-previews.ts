@@ -22,7 +22,6 @@ import {
   RELEASE_JOBS,
   SECRET_NAME as RELEASE_SECRET,
 } from "./release-slack.ts";
-import { main as outsidePrsMain, SECRET_NAME as OUTSIDE_PRS_SECRET } from "./outside-prs-slack.ts";
 import { main as specDriftMain, SECRET_NAME as SPEC_DRIFT_SECRET } from "./spec-drift-slack.ts";
 import { type PostingJob, runFailedStep } from "./run-failed-step.ts";
 import { main as sweepMain, SECRET_NAME as SWEEP_SECRET } from "./scratch-env-sweep-slack.ts";
@@ -40,11 +39,10 @@ const PREVIEWS_DIR = join(import.meta.dirname, "slack-previews");
 const BLOCK_KIT_BUILDER = "https://app.slack.com/block-kit-builder#";
 
 /**
- * The channels the webhooks post to: R&D (PERMITIO_RND_SLACK_WEBHOOK_URL), security
- * (PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL) and support
- * (PERMITIO_SUPPORT_GITHUB_SLACK_WEBHOOK_URL).
+ * The channels the webhooks post to: R&D (PERMITIO_RND_SLACK_WEBHOOK_URL) and security
+ * (PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL).
  */
-export type Channel = "rnd" | "security" | "support";
+export type Channel = "rnd" | "security";
 
 type CaseEnv = Readonly<Record<string, string | undefined>>;
 
@@ -980,69 +978,6 @@ export const MESSAGES: readonly PreviewMessage[] = [
           "The sweep post did not succeed, here because Node could not be set up, so the job's " +
           "last step posts this with bash, jq and curl.",
         env: { SWEEP_RESULT: "failure" },
-        lastStep: true,
-      },
-    ],
-  },
-  {
-    message: "outside-prs",
-    job: { file: "outside-prs.yml", job: "notify" },
-    channel: "support",
-    secretName: OUTSIDE_PRS_SECRET,
-    main: outsidePrsMain,
-    env: {
-      GITHUB_EVENT_NAME: "pull_request_target",
-      PR_NUMBER: "193",
-      PR_TITLE: "fix: keep the tenant in a bulk check",
-      PR_AUTHOR: "octocat",
-      PR_AUTHOR_ASSOCIATION: "FIRST_TIME_CONTRIBUTOR",
-      PR_AUTHOR_PERMISSION: "read",
-    },
-    cases: [
-      { case: "posted", when: "Someone outside the team opened a pull request." },
-      {
-        case: "from-the-team",
-        when: "Someone with write, maintain or admin access opened it, so nothing is posted.",
-        env: { PR_AUTHOR_ASSOCIATION: "MEMBER", PR_AUTHOR_PERMISSION: "write" },
-      },
-      {
-        case: "access-not-read",
-        when:
-          "The author's access could not be read, and author_association does not put the author " +
-          "on the team.",
-        env: { PR_AUTHOR_PERMISSION: "" },
-      },
-      {
-        case: "access-not-read-member",
-        when:
-          "The author's access could not be read, and author_association says the author is a " +
-          "member, so nothing is posted.",
-        env: { PR_AUTHOR_ASSOCIATION: "MEMBER", PR_AUTHOR_PERMISSION: "" },
-      },
-      {
-        case: "post-refused",
-        when:
-          "Slack refuses the post, here because the webhook was removed, so the job fails and " +
-          "its last step posts that the run failed.",
-        slackAnswer: { status: 404, body: "no_service" },
-      },
-      {
-        case: "worst-case",
-        when:
-          "A test of the limits, not a real run: the longest title that GitHub takes, with " +
-          "special characters, from the longest login.",
-        env: {
-          PR_NUMBER: "1234567",
-          PR_TITLE: `${SPECIAL} ${"&".repeat(256)}`.slice(0, 256),
-          PR_AUTHOR: "a-login-of-39-characters-".padEnd(39, "x"),
-        },
-      },
-      {
-        case: "fallback",
-        when:
-          "The post of the pull request did not succeed, here because Node could not be set up, " +
-          "so the job's last step posts this with bash, jq and curl. The author may be on the " +
-          "team.",
         lastStep: true,
       },
     ],

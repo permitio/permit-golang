@@ -11,7 +11,6 @@ import { blockTexts, RUNNER_ENV, runMain, type StepRun, WEBHOOK } from "./slack-
 
 const RND = "PERMITIO_RND_SLACK_WEBHOOK_URL";
 const SECURITY = "PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL";
-const SUPPORT = "PERMITIO_SUPPORT_GITHUB_SLACK_WEBHOOK_URL";
 const REPOSITORY = RUNNER_ENV.GITHUB_REPOSITORY;
 
 // Each job that posts another job's result to Slack: the secret of its webhook, what its run
@@ -112,26 +111,6 @@ describe("the post that the run failed", () => {
     });
   }
 
-  it("outside-prs.yml notify: names the pull request and links the run", async () => {
-    const run = await runMain(runFailedStep({ file: "outside-prs.yml", job: "notify" }), {
-      ...RUNNER_ENV,
-      GITHUB_EVENT_NAME: "pull_request_target",
-      [SUPPORT]: WEBHOOK,
-      PR_NUMBER: "193",
-    });
-
-    assert.equal(
-      detail(run),
-      "Pull request #193 of permitio/permit-golang was opened, and the workflow could not post " +
-        "it. It may come from outside the team.",
-    );
-    assert.deepEqual(blockTexts(run.payloads[0]!).toSpliced(1, 1), [
-      ":x: Outside PR alert: the outside-prs workflow failed",
-      "<https://github.com/permitio/permit-golang/actions/runs/42|View the run>",
-    ]);
-    assert.deepEqual(run.urls, [WEBHOOK]);
-  });
-
   it("says how the job ended, as ended() in slack.ts does, or that it has no result", async () => {
     for (const result of JOB_RESULTS) {
       const text = detail(await ciStep({ CI_RESULT: result }));
@@ -176,12 +155,6 @@ describe("the post that the run failed", () => {
     ["fails upstream", {}, 1, "error"],
     ["logs a notice on a fork", { GITHUB_REPOSITORY: "someone/permit-golang" }, 0, "notice"],
     ["logs a notice on a pull request", { GITHUB_EVENT_NAME: "pull_request" }, 0, "notice"],
-    [
-      "logs a notice on a pull request of outside-prs.yml",
-      { GITHUB_EVENT_NAME: "pull_request_target" },
-      0,
-      "notice",
-    ],
   ] as const) {
     it(`${what} without its webhook, and posts nothing`, async () => {
       assert.deepEqual(await ciStep({ [RND]: "", ...env }), {

@@ -1153,3 +1153,31 @@ func pullRequestJobs(jobs []pair) []string {
 	}
 	return nil
 }
+
+// TestCheckSecretEvents checks that no workflow runs on an event that gives a run the secrets for
+// what anyone can open, whatever the form of its on:.
+func TestCheckSecretEvents(t *testing.T) {
+	t.Parallel()
+	const (
+		gives = ", which gives the repository's secrets to a run that anyone can start"
+		// jobX is a job x that runs wrapScript.
+		jobX = "  x:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n" +
+			"      - run: " + wrapScript + "\n"
+		job = "permissions: {}\njobs:\n" + jobX
+	)
+	checkRepositories(t, []checkCase{
+		{
+			name: "every such event, as a key, in a list and alone",
+			changes: []change{
+				inCI("  pull_request:\n", "  pull_request_target:\n"),
+				{file: otherYML, to: "on: [push, workflow_run]\n" + job},
+				{file: releaseYML, to: "on: issue_comment\n" + job},
+			},
+			findings: []wantFinding{
+				{"  pull_request_target:", "runs on pull_request_target" + gives},
+				{"on: [push", "runs on workflow_run" + gives},
+				{"on: issue", "runs on issue_comment" + gives},
+			},
+		},
+	})
+}

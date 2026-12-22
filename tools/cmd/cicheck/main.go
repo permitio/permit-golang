@@ -94,11 +94,9 @@
 //     the env: of a step, so that only the steps that call the Permit API get it; such a job
 //     reads no other secret: an organization secret reaches every job of the repository. The
 //     only Slack and webhook secrets that a workflow reads are the organization's
-//     PERMITIO_RND_SLACK_WEBHOOK_URL and PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL, and in
-//     .github/workflows/outside-prs.yml alone PERMITIO_SUPPORT_GITHUB_SLACK_WEBHOOK_URL.
-//     No workflow reads a setting of retiredSettings, as a secret or a variable. A workflow's
-//     top-level env and on: read none of these and not the key, as every job of the workflow
-//     would see them.
+//     PERMITIO_RND_SLACK_WEBHOOK_URL and PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL. No workflow
+//     reads a setting of retiredSettings, as a secret or a variable. A workflow's top-level env
+//     and on: read none of these and not the key, as every job of the workflow would see them.
 //     GitHub matches the names of secrets and variables in any case, so these rules do too.
 //   - A job that calls a workflow passes no secrets: inherit. A call of the CI workflow passes
 //     mode: release, the one mode that it takes, and of the secrets only
@@ -137,11 +135,7 @@
 //   - pull_request has no branches, branches-ignore, paths or paths-ignore filter, so every pull
 //     request runs CI.
 //   - No workflow runs on pull_request_target, workflow_run or issue_comment, which give the
-//     repository's secrets to a run that anyone can start, but .github/workflows/outside-prs.yml
-//     on pull_request_target. That workflow is the one that tools/cmd/cicheck/outside-prs.yml
-//     holds, in all but its comments, the commits of its actions and the bash of its last step:
-//     it runs once, when a pull request is opened, its checkout names no ref or repository, its
-//     token only reads, and it has no step and no expression that the list does not have.
+//     repository's secrets to a run that anyone can start.
 //   - Every uses: outside this repository is pinned to a 40-character commit SHA with a comment
 //     that names its version, such as # v7.0.1.
 //   - Every actions/checkout step sets persist-credentials: false.
@@ -454,16 +448,11 @@ var retiredSettings = map[string]string{
 }
 
 // The organization secrets of the Slack webhooks, the only Slack and webhook secrets that a
-// workflow reads: those of the R&D channel, of the security channel, and of the support channel,
-// which only outsidePRsYAML reads.
+// workflow reads: those of the R&D channel and of the security channel.
 const (
 	rndWebhook      = "PERMITIO_RND_SLACK_WEBHOOK_URL"
 	securityWebhook = "PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL"
-	supportWebhook  = "PERMITIO_SUPPORT_GITHUB_SLACK_WEBHOOK_URL"
 )
-
-// slackWebhooks are the secrets that the last step of a job that posts to Slack may name.
-var slackWebhooks = []string{rndWebhook, securityWebhook, supportWebhook}
 
 // e2eLegs are the legs of the end-to-end jobs, one job each.
 var e2eLegs = []string{pinnedLeg, latestLeg, cloudPDPLeg}
@@ -1238,8 +1227,7 @@ func settingRefs(n *yaml.Node) []setting {
 }
 
 // checkSettingName checks the name of a secret or a variable that reader, such as job test,
-// reads: not one of retiredSettings, and no Slack or webhook secret but slackWebhooks,
-// supportWebhook in outsidePRsYAML alone.
+// reads: not one of retiredSettings, and no Slack or webhook secret but the organization's two.
 // It reports whether it found a rule that does not hold.
 func (c *checker) checkSettingName(path, reader string, ref setting) bool {
 	if instead, retired := retiredSettings[ref.name]; retired {
@@ -1248,13 +1236,11 @@ func (c *checker) checkSettingName(path, reader string, ref setting) bool {
 		return true
 	}
 	webhook := strings.Contains(ref.name, "SLACK") || strings.Contains(ref.name, "WEBHOOK")
-	allowed := slices.Contains(slackWebhooks, ref.name) &&
-		(ref.name != supportWebhook || path == outsidePRsYAML)
-	if ref.context == "secrets" && webhook && !allowed {
+	if ref.context == "secrets" && webhook && ref.name != rndWebhook &&
+		ref.name != securityWebhook {
 		c.add(path, ref.line, "%s reads the secret %s; the only Slack and webhook secrets that a "+
-			"workflow reads are %s, of the R&D channel, and %s, of the security channel, and in "+
-			"%s alone %s, of the support channel", reader, ref.name, rndWebhook, securityWebhook,
-			outsidePRsYAML, supportWebhook)
+			"workflow reads are %s, of the R&D channel, and %s, of the security channel", reader,
+			ref.name, rndWebhook, securityWebhook)
 		return true
 	}
 	return false
@@ -1350,13 +1336,24 @@ func (c *checker) checkWorkflowSettings(w workflow) {
 	}
 }
 
-// checkTriggers checks the events that give a run the secrets (checkSecretEvents), the
-// pull_request filters, and that on.schedule and the env's crons match.
+// triggers returns the events that a workflow runs on, whatever the form of its on:.
+func triggers(w workflow) []pair {
+	on := field(w.doc, "on")
+	events := pairs(on)
+	for _, event := range items(on) {
+		events = append(events, pair{key: event.Value, line: event.Line})
+	}
+	return events
+}
+
+// checkTriggers checks privileged events, pull_request filters and the schedule.
 func (c *checker) checkTriggers(w workflow, env map[string]envVar) {
-	c.checkSecretEvents(w)
 	var schedule *yaml.Node
 	for _, p := range triggers(w) {
 		switch p.key {
+		case "pull_request_target", "workflow_run", "issue_comment":
+			c.add(w.path, p.line, "runs on %s, which gives the repository's secrets to a run "+
+				"that anyone can start", p.key)
 		case "pull_request":
 			for _, filter := range pairs(p.value) {
 				switch filter.key {
@@ -2507,9 +2504,9 @@ func (c *checker) checkRunFailedStep(path string, job pair, step, post *yaml.Nod
 	}
 	env := field(step, "env")
 	secret, _ := scalar(field(env, "SECRET_NAME"))
-	if !slices.Contains(slackWebhooks, secret) {
-		c.add(path, step.Line, "%s sets SECRET_NAME to %q; name one of %s", name, secret,
-			strings.Join(slackWebhooks, ", "))
+	if secret != rndWebhook && secret != securityWebhook {
+		c.add(path, step.Line, "%s sets SECRET_NAME to %q; name %s or %s", name, secret,
+			rndWebhook, securityWebhook)
 		return
 	}
 	want := "${{ secrets." + secret + " }}"

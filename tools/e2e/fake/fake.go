@@ -165,7 +165,13 @@ type Fake struct {
 
 	// gotLogs are the IDs of the audit logs that a get has asked for, as getAuditLog says.
 	gotLogs map[string]bool
+
+	// userRoles are the IDs of the role assignments of the users' roles, as userRole says.
+	userRoles map[heldRole]string
 }
+
+// heldRole is a role that a user has in a tenant, as the IDs of the three.
+type heldRole struct{ user, role, tenant string }
 
 // createLatency is how long the PUT of a new user takes between finding no user and creating it,
 // in which a PUT of the same user loses the race to create it, as at the Permit API.
@@ -235,7 +241,7 @@ func New(tb testing.TB, cfg Config) *Fake {
 		logins: map[string]login{}, store: map[string][]object{}, pdps: map[string]string{},
 		origins: map[string]origin{},
 		creates: map[string]*pendingCreate{}, beforeCreate: func() { time.Sleep(createLatency) },
-		gotLogs: map[string]bool{},
+		gotLogs: map[string]bool{}, userRoles: map[heldRole]string{},
 	}
 	for _, r := range cfg.Routes {
 		f.routes = append(f.routes, route{Route: r, segments: strings.Split(r.Template, "/")})

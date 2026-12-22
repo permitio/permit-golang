@@ -108,8 +108,9 @@ func TestReplaceUserRace(t *testing.T) {
 
 // TestUserRoles checks the roles of a user in a tenant, which the fake keeps in the
 // associated_tenants of the user: the assignment and the unassignment of one, by keys or IDs, and
-// their errors, and that the assignment of a role that the user has already changes nothing. A
-// role on an instance and one without a tenant are requests that the fake does not implement.
+// their errors, and that the assignment of a role that the user has already changes nothing and
+// answers the same role assignment, while one after an unassignment answers a new one. A role on
+// an instance and one without a tenant are requests that the fake does not implement.
 func TestUserRoles(t *testing.T) {
 	h := newEnvironment(t)
 	const roles = "$facts/users/alice/roles"
@@ -129,7 +130,7 @@ func TestUserRoles(t *testing.T) {
 				`"role_id": "$editor", "tenant_id": "$t1", "organization_id": "$org", ` +
 				`"project_id": "$project", "environment_id": "$dev"}`,
 		},
-		{"POST " + roles, `{"role": "$viewer", "tenant": "$t1"}`, "200"},
+		{"POST " + roles + " as held", `{"role": "$viewer", "tenant": "$t1"}`, "200"},
 		{"GET $facts/users/alice", "", holds(`["editor", "viewer"]`)},
 		{"DELETE " + roles, `{"role": "editor", "tenant": "t1"}`, "204"},
 		{"GET $facts/users/$alice", "", holds(`["viewer"]`)},
@@ -143,14 +144,18 @@ func TestUserRoles(t *testing.T) {
 		},
 		{"DELETE " + roles, `{"role": "admin", "tenant": "t1"}`, "404 no role admin"},
 		{"POST " + roles, `{"role": "viewer", "tenant": "t3"}`, "404 no tenant t3"},
-		{"POST " + roles, `{"role": "viewer", "tenant": "t1"}`, `200 {"role_id": "$viewer"}`},
+		{"POST " + roles, `{"role": "viewer", "tenant": "t1"}`, `200 {"id": "$held"}`},
 		{"POST " + roles, `{"role": "editor"}`, "501"},
 		{"POST " + roles, instanceRole, "501"},
 		{"DELETE " + roles, instanceRole, "501"},
 		{"GET $facts/users/alice", "", holds(`["viewer"]`)},
+		{"POST " + roles + " as again", `{"role": "editor", "tenant": "t1"}`, "200"},
 	})
 	if h.names["assigned"] == h.names["alice"] {
 		t.Error("the assignment of a role has the ID of its user")
+	}
+	if h.names["assigned"] == h.names["again"] {
+		t.Error("the assignment of a role after its unassignment has the ID of the one before it")
 	}
 }
 

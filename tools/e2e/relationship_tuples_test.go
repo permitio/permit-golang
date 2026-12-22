@@ -45,12 +45,12 @@ func detailedTuple(t models.RelationshipTupleDetailedRead) relatedTuple {
 // the relation parent of the documents, whose subjects are folders. A list of the relationship
 // tuples of the folder is an empty page before any. It creates the relationship tuple of the folder
 // as the parent of the first document with Create, registered with the ledger before, twice, as the
-// API accepts a tuple that exists already, and finds it once in the lists of the folder's
-// relationship tuples of List, All, ListDetailed and AllDetailed. It deletes it with Delete, after
-// which a second Delete of it returns nil, as the API answers 204 for a tuple that does not exist,
-// and List of the folder is an empty page again. Then it creates the relationship tuples of the
-// folder as the parent of each document in one request, and deletes them in one request, as
-// bulkTuples says.
+// API accepts a tuple that exists already and returns it, and finds it once in the lists of the
+// folder's relationship tuples of List, All, ListDetailed and AllDetailed. It deletes it with
+// Delete, after which a second Delete of it returns nil, as the API answers 204 for a tuple that
+// does not exist, and List of the folder is an empty page again. Then it creates the relationship
+// tuples of the folder as the parent of each document in one request, and deletes them in one
+// request, as bulkTuples says.
 func relationshipTupleLifecycle(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		folder, document := s.cfg.prefix.Key("sdk-tup-folder"), s.cfg.prefix.Key("sdk-tup-doc")
@@ -87,12 +87,15 @@ func relationshipTupleLifecycle(s *suite) func(t *testing.T) {
 			Subject: tuple.Subject, Relation: tuple.Relation, Object: tuple.Object,
 			Tenant: tuple.Tenant,
 		})
+		first := ""
 		for range 2 {
 			got, err := c.RelationshipTuples.Create(ctx, tuple)
-			if err != nil || got.ID == "" || plainTuple(*got) != want {
-				t.Fatalf("Create of %+v returned %+v, %v; want the relationship tuple", tuple, got,
-					err)
+			if err != nil || got.ID == "" || plainTuple(*got) != want ||
+				first != "" && got.ID != first {
+				t.Fatalf("Create of %+v returned %+v, %v; want the relationship tuple %s", tuple,
+					got, err, first)
 			}
+			first = got.ID
 		}
 		listTuples(ctx, t, c, mine, []relatedTuple{want})
 		if err := c.RelationshipTuples.Delete(ctx, key); err != nil {

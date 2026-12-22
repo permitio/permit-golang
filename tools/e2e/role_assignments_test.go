@@ -49,15 +49,16 @@ func detailedAssigned(a models.RoleAssignmentDetailedRead) assigned {
 // resource on one of its instances of its own seed, whose keys start with the run's prefix. A list
 // of the role assignments of the user is an empty page before any. It assigns the role in the
 // tenant and the role of the resource on the instance with Assign, each registered with the ledger
-// before, and each twice, as the API accepts a role that the user has already, and finds both once,
-// the one on the instance too, in the lists of the user's role assignments of List, All,
-// ListDetailed and AllDetailed, and only the one on the instance in those lists with the filter of
-// its resource, alone and with the instance. List and ListDetailed with the filter of a resource
-// that the environment does not have, and with that of an instance of the resource that it does not
-// have, each return an error that matches ErrNotFound. It removes both with Unassign, after which
-// List of the user is an empty page again. Then it assigns both again in one request with
-// BulkAssign, as bulkAssign says, finds both in the lists again, and removes both in one request
-// with BulkUnassign, whose report counts both, after which List of the user is an empty page.
+// before, and each twice, as the API accepts a role that the user has already and returns the same
+// role assignment, and finds both once, the one on the instance too, in the lists of the user's
+// role assignments of List, All, ListDetailed and AllDetailed, and only the one on the instance in
+// those lists with the filter of its resource, alone and with the instance. List and ListDetailed
+// with the filter of a resource that the environment does not have, and with that of an instance of
+// the resource that it does not have, each return an error that matches ErrNotFound. It removes
+// both with Unassign, after which List of the user is an empty page again. Then it assigns both
+// again in one request with BulkAssign, as bulkAssign says, finds both in the lists again, and
+// removes both in one request with BulkUnassign, whose report counts both, after which List of the
+// user is an empty page.
 func roleAssignmentLifecycle(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		user, tenant := s.cfg.prefix.Key("sdk-ra-user"), s.cfg.prefix.Key("sdk-ra-tenant")
@@ -86,6 +87,7 @@ func roleAssignmentLifecycle(s *suite) func(t *testing.T) {
 			if err := b.RegisterRoleAssignment(a); err != nil {
 				t.Fatalf("setup: %v", err)
 			}
+			first := ""
 			for range 2 {
 				got, err := c.RoleAssignments.Assign(ctx, models.RoleAssignmentCreate{
 					User: a.User, Role: a.Role, Tenant: a.Tenant,
@@ -93,10 +95,11 @@ func roleAssignmentLifecycle(s *suite) func(t *testing.T) {
 				})
 				if err != nil || got.ID == "" || plainAssigned(*got) != (assigned{
 					a.User, a.Role, a.Tenant, a.ResourceInstance != "",
-				}) {
-					t.Fatalf("Assign of %+v returned %+v, %v; want the role assignment", a, got,
-						err)
+				}) || first != "" && got.ID != first {
+					t.Fatalf("Assign of %+v returned %+v, %v; want the role assignment %s", a, got,
+						err, first)
 				}
+				first = got.ID
 			}
 		}
 		want := sortedAssignments(assignments, func(a seed.RoleAssignment) assigned {

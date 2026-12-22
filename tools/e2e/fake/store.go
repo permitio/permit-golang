@@ -654,8 +654,8 @@ func (f *Fake) createUser(rt route, segments []string, fields object) (int, any)
 // lists them: an entry for each tenant, with the keys of the user's roles in it. The role and the
 // tenant are those of the environment, by their keys or IDs, or the request gets 404. An
 // assignment adds the role to the tenant's entry, which it adds when the user has none, and
-// answers the role assignment, also for a role that the user has already, as the API accepts it,
-// but with a new ID each time, as the fake does not keep it; an unassignment removes the role
+// answers the role assignment, whose ID f.userRoles keeps, so that the assignment of a role that
+// the user has already answers the same one, as the API does; an unassignment removes the role
 // from the entry, and answers 204, or 404 when the user does not have the role in the tenant, as
 // the API's documentation says. A role on a resource instance and a role without a tenant, whose
 // replies are not confirmed, are requests that the fake does not implement. The caller holds f.mu.
@@ -686,6 +686,7 @@ func (f *Fake) userRole(rt route, segments []string, fields object) (int, any) {
 	}
 	held, _ := entry["roles"].([]any)
 	has := slices.Contains(held, role["key"])
+	assigned := heldRole{text(user, "id"), text(role, "id"), text(tenant, "id")}
 	switch {
 	case rt.Op == opUnassignUserRole && !has:
 		return http.StatusNotFound, errorBody("NOT_FOUND", "the user does not have the role "+
@@ -694,6 +695,7 @@ func (f *Fake) userRole(rt route, segments []string, fields object) (int, any) {
 		entry["roles"] = slices.DeleteFunc(slices.Clone(held), func(r any) bool {
 			return r == role["key"]
 		})
+		delete(f.userRoles, assigned)
 		return http.StatusNoContent, nil
 	case !has:
 		entry["roles"] = append(held, role["key"])
@@ -701,10 +703,14 @@ func (f *Fake) userRole(rt route, segments []string, fields object) (int, any) {
 	if i < 0 {
 		user["associated_tenants"] = append(entries, entry)
 	}
+	if _, ok := f.userRoles[assigned]; !ok {
+		f.userRoles[assigned] = f.newID()
+	}
 	return http.StatusOK, object{
-		"id": f.newID(), "user": user["key"], "role": role["key"], "tenant": tenant["key"],
-		"user_id": user["id"], "role_id": role["id"], "tenant_id": tenant["id"],
-		"organization_id": f.org, "project_id": project, "environment_id": environment,
+		"id": f.userRoles[assigned], "user": user["key"], "role": role["key"],
+		"tenant": tenant["key"], "user_id": user["id"], "role_id": role["id"],
+		"tenant_id": tenant["id"], "organization_id": f.org, "project_id": project,
+		"environment_id": environment,
 	}
 }
 

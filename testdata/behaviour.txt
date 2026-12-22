@@ -1,7 +1,8 @@
 # What the SDK does that applications can notice and its exported API does not show, one
 # fact per line as <ID> <value>, sorted. The first word of an ID is the kind of the fact:
 #   default       what a client uses for a setting that nothing gives
-#   max-per-page  the most items on a page of a list operation
+#   max-per-page  the largest PerPage that a list accepts, which its All method, and
+#                 LocalRoleAssignments, ask for when the options give none
 #   request       the method and the route of an operation
 #   resent-after  the statuses after which a call sends an operation again, and no-reply
 #                 when it also does after a request without a complete reply
@@ -11,6 +12,7 @@
 # documentation of apisurface's diff mode says which changes it counts as breaking.
 default.api-timeout 30s
 default.api-url https://api.permit.io
+default.facts-via-pdp false
 default.max-backoff 5s
 default.max-retries 3
 default.pdp-timeout 30s

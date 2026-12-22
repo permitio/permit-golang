@@ -73,7 +73,7 @@ your change:
 go test -run TestSurfaceSnapshot -update .
 # The rules of internal/validate: testdata/validation-rules.txt.
 go test -run TestValidationRules -update .
-# The defaults, routes, page limits, retries and sentinel errors: testdata/behaviour.txt.
+# The defaults, routes, page sizes, retries and sentinel errors: testdata/behaviour.txt.
 go test -run TestBehaviour -update .
 # The operations and the wire cases: testdata/operation-map.json and the tables of README.md.
 go test -run '^Test(OperationMap|ReadmeTables)$' -update .
@@ -372,9 +372,9 @@ checks the guide alone, and with `-write` writes its appendix again.
 
 These are breaking changes: an incompatible change of the exported API, a new validation rule, a
 model's field that turns required, an operation that a method no longer sends, another default or
-route, a lower page limit, and a status after which a call no longer sends its request again or that
-no longer matches its sentinel error. When you intend one, describe it in `CHANGELOG.md`, add the
-`breaking` label to the pull request, and run the `api-surface` job again.
+route, a smaller page by default, and a status after which a call no longer sends its request again
+or that no longer matches its sentinel error. When you intend one, describe it in `CHANGELOG.md`,
+add the `breaking` label to the pull request, and run the `api-surface` job again.
 
 apisurface does not see every change of behaviour, such as another request body or a reply that a
 method reads another way: `go -C tools doc ./cmd/apisurface` lists what it leaves to the review.

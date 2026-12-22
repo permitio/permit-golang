@@ -12,21 +12,32 @@ import (
 // cases of package permit_test expect.
 const HintPDPKey = hintPDPKey
 
-// Defaults returns the URLs, the timeouts, the retries and the tenant of a client that New builds
-// with an API key alone, by the names that testdata/behaviour.txt gives them.
+// Defaults returns the URLs, the timeouts, the retries, the tenant and whether the facts go to the
+// PDP of a client that New builds with an API key alone, by the names that testdata/behaviour.txt
+// gives them.
 func Defaults(t *testing.T) map[string]string {
 	t.Helper()
 	clearEnv(t)
 	c := mustNew(t, WithAPIKey(canary.Key("defaults")))
 	return map[string]string{
-		"api-timeout": c.apiTimeout.String(),
-		"api-url":     c.apiURL,
-		"max-backoff": c.retry.MaxBackoff.String(),
-		"max-retries": strconv.Itoa(c.retry.MaxRetries),
-		"pdp-timeout": c.pdpTimeout.String(),
-		"pdp-url":     c.pdpURL,
-		"tenant":      c.defaultTenant,
+		"api-timeout":   c.apiTimeout.String(),
+		"api-url":       c.apiURL,
+		"facts-via-pdp": strconv.FormatBool(c.factsViaPDP),
+		"max-backoff":   c.retry.MaxBackoff.String(),
+		"max-retries":   strconv.Itoa(c.retry.MaxRetries),
+		"pdp-timeout":   c.pdpTimeout.String(),
+		"pdp-url":       c.pdpURL,
+		"tenant":        c.defaultTenant,
 	}
+}
+
+// Sentinels returns the sentinel errors by their names.
+func Sentinels() map[string]error {
+	errs := map[string]error{}
+	for _, s := range sentinels {
+		errs[s.name] = s.err
+	}
+	return errs
 }
 
 // newTestClient returns a client that New builds with opts, whose registry holds the operations

@@ -24,7 +24,8 @@ const behaviourHeader = "" +
 	"# What the SDK does that applications can notice and its exported API does not show, one\n" +
 	"# fact per line as <ID> <value>, sorted. The first word of an ID is the kind of the fact:\n" +
 	"#   default       what a client uses for a setting that nothing gives\n" +
-	"#   max-per-page  the most items on a page of a list operation\n" +
+	"#   max-per-page  the largest PerPage that a list accepts, which its All method, and\n" +
+	"#                 LocalRoleAssignments, ask for when the options give none\n" +
 	"#   request       the method and the route of an operation\n" +
 	"#   resent-after  the statuses after which a call sends an operation again, and no-reply\n" +
 	"#                 when it also does after a request without a complete reply\n" +
@@ -33,27 +34,14 @@ const behaviourHeader = "" +
 	"# rewrite this file with go test -run TestBehaviour -update . and review the diff. The\n" +
 	"# documentation of apisurface's diff mode says which changes it counts as breaking.\n"
 
-// sentinelErrors are the sentinel errors of the SDK by their names.
-var sentinelErrors = map[string]error{
-	"ErrClosed":            permit.ErrClosed,
-	"ErrConflict":          permit.ErrConflict,
-	"ErrContainerPDPOnly":  permit.ErrContainerPDPOnly,
-	"ErrForbidden":         permit.ErrForbidden,
-	"ErrInvalidConfig":     permit.ErrInvalidConfig,
-	"ErrMalformedDecision": permit.ErrMalformedDecision,
-	"ErrNotFound":          permit.ErrNotFound,
-	"ErrRateLimited":       permit.ErrRateLimited,
-	"ErrUnauthorized":      permit.ErrUnauthorized,
-	"ErrValidation":        permit.ErrValidation,
-}
-
-// behaviour returns the content of behaviourFile for the code.
+// behaviour returns the content of behaviourFile for the code. It has no line for a setting whose
+// default is empty, because apisurface rejects a line without a value.
 func behaviour(t *testing.T) string {
 	t.Helper()
 	var lines []string
 	add := func(id string, values ...string) {
-		if len(values) > 0 {
-			lines = append(lines, id+" "+strings.Join(values, " ")+"\n")
+		if value := strings.Join(values, " "); value != "" {
+			lines = append(lines, id+" "+value+"\n")
 		}
 	}
 	for setting, value := range permit.Defaults(t) {
@@ -92,8 +80,9 @@ func resentAfter(ctx context.Context, op rest.Op) []string {
 // matchedSentinels returns the names of the sentinel errors that an Error with status matches.
 func matchedSentinels(status int) []string {
 	var names []string
-	for _, name := range slices.Sorted(maps.Keys(sentinelErrors)) {
-		if errors.Is(&permit.Error{StatusCode: status}, sentinelErrors[name]) {
+	sentinels := permit.Sentinels()
+	for _, name := range slices.Sorted(maps.Keys(sentinels)) {
+		if errors.Is(&permit.Error{StatusCode: status}, sentinels[name]) {
 			names = append(names, name)
 		}
 	}
@@ -101,11 +90,12 @@ func matchedSentinels(status int) []string {
 }
 
 func TestBehaviour(t *testing.T) {
+	sentinels := permit.Sentinels()
 	for _, item := range readSurface(t)[0].Items {
 		name, _, _ := strings.Cut(strings.TrimPrefix(item.Line, "var "), " ")
-		if strings.HasPrefix(item.Line, "var Err") && sentinelErrors[name] == nil {
-			t.Errorf("sentinelErrors does not hold %s, so %s cannot either; add it", name,
-				behaviourFile)
+		if strings.HasPrefix(item.Line, "var Err") && sentinels[name] == nil {
+			t.Errorf("sentinels (errors_test.go) does not hold %s, so %s cannot either; add it",
+				name, behaviourFile)
 		}
 	}
 	got := behaviour(t)

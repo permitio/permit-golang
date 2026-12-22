@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -16,6 +17,38 @@ import (
 type gitShimResult struct {
 	exit        int
 	output, log string
+}
+
+// The git shim needs the absolute paths of the real git, of the diff and of the package
+// directory, and leaves the arguments after -- to git.
+func TestParseGitShimArgs(t *testing.T) {
+	t.Parallel()
+	const realGit, diff, dir = "-real-git=/bin/git", "-diff=/w/scope.diff", "-dir=/repo/p"
+	opts, err := parseGitShimArgs(
+		[]string{realGit, "-log=/w/events.log", diff, dir, "--", "status", "-s"}, t.Output())
+	want := gitShimOptions{
+		realGit: "/bin/git", logPath: "/w/events.log", diffPath: "/w/scope.diff",
+		pkgDir: "/repo/p", args: []string{"status", "-s"},
+	}
+	if err != nil || !reflect.DeepEqual(opts, want) {
+		t.Errorf("got %+v, %v; want %+v", opts, err, want)
+	}
+	for _, tt := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{diff, dir}, `-real-git "": need an absolute path`},
+		{[]string{"-real-git=git", diff, dir}, `-real-git "git": need an absolute path`},
+		{[]string{realGit, dir}, `-diff "": need an absolute path`},
+		{[]string{realGit, "-diff=x", dir}, `-diff "x": need an absolute path`},
+		{[]string{realGit, diff}, `-dir "": need an absolute path`},
+		{[]string{realGit, diff, "-dir=p"}, `-dir "p": need an absolute path`},
+		{[]string{"-nope"}, "flag provided but not defined: -nope"},
+	} {
+		if _, err := parseGitShimArgs(tt.args, t.Output()); err == nil || err.Error() != tt.want {
+			t.Errorf("%q: got %v, want %s", tt.args, err, tt.want)
+		}
+	}
 }
 
 // runGit runs git in dir without the user's and the system's git config.

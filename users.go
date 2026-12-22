@@ -394,8 +394,9 @@ func (s *UsersService) Delete(ctx context.Context, userKey string) error {
 //   - for a wait that the call cannot make, as [UsersService.WaitForSync] says: an error that
 //     matches ErrInvalidConfig, and no request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     which matches [ErrNotFound] for a 404, and whose Detail names each field that the API
-//     rejects for a 422;
+//     which matches [ErrConflict] for a 409, such as for a ResourceInstance that exists in
+//     another tenant than Tenant, and [ErrNotFound] for a 404, and whose Detail names each field
+//     that the API rejects for a 422;
 //   - for a reply in 200-299 that is not a JSON object of a role assignment, such as an empty
 //     body: an Error that says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.

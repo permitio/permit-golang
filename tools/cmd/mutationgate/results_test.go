@@ -159,10 +159,11 @@ func TestReadResults(t *testing.T) {
 		writeFile(t, dir, name, content)
 		return filepath.Join(dir, name)
 	}
-	good := write("good.json", `{"files":[`+
-		`{"file_name":"b.go","mutations":[{"type":"T","status":"LIVED","line":2,"column":1}]},`+
-		`{"file_name":"a.go","mutations":[{"type":"T","status":"TIMED OUT","line":9,"column":4},`+
-		`{"type":"T","status":"KILLED","line":3,"column":7}]}]}`)
+	good := write("good.json", `{"files":[{"file_name":"b.go","mutations":[`+
+		`{"type":"INVERT_NEGATIVES","status":"LIVED","line":2,"column":1}]},`+
+		`{"file_name":"a.go","mutations":[`+
+		`{"type":"INCREMENT_DECREMENT","status":"TIMED OUT","line":9,"column":4},`+
+		`{"type":"ARITHMETIC_BASE","status":"KILLED","line":3,"column":7}]}]}`)
 	got, err := readResults(good)
 	if err != nil {
 		t.Fatal(err)
@@ -185,12 +186,14 @@ func TestReadResults(t *testing.T) {
 	bad := map[string]string{
 		"no results file": filepath.Join(dir, "missing.json"),
 		"not JSON":        write("bad.json", `{"files":`),
-		"unknown status": write("status.json",
-			oneMutation(`"file_name":"a.go",`, `{"status":"DEAD","line":1}`)),
-		"no line": write("line.json",
-			oneMutation(`"file_name":"a.go",`, `{"status":"KILLED"}`)),
-		"no file name": write("name.json",
-			oneMutation("", `{"status":"KILLED","line":1}`)),
+		"unknown status": write("status.json", oneMutation(`"file_name":"a.go",`,
+			`{"type":"ARITHMETIC_BASE","status":"DEAD","line":1}`)),
+		"unknown type": write("type.json", oneMutation(`"file_name":"a.go",`,
+			`{"type":"INVERT_LOGICAL","status":"KILLED","line":1}`)),
+		"no line": write("line.json", oneMutation(`"file_name":"a.go",`,
+			`{"type":"ARITHMETIC_BASE","status":"KILLED"}`)),
+		"no file name": write("name.json", oneMutation("",
+			`{"type":"ARITHMETIC_BASE","status":"KILLED","line":1}`)),
 	}
 	for name, p := range bad {
 		if got, err := readResults(p); err == nil {

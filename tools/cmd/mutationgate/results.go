@@ -42,6 +42,12 @@ var knownStatuses = append([]string{
 	statusLived, statusErrored, statusNotCovered, statusNotViable, statusSkipped, statusRunnable,
 }, detectedStatuses...)
 
+// knownKinds are the operators that gremlinsConfig turns on.
+var knownKinds = []string{
+	"ARITHMETIC_BASE", "CONDITIONALS_BOUNDARY", "CONDITIONALS_NEGATION", "INCREMENT_DECREMENT",
+	"INVERT_NEGATIVES",
+}
+
 // mutation is one mutant gremlins reports.
 type mutation struct {
 	file   string
@@ -91,9 +97,10 @@ func readResults(p string) ([]mutation, error) {
 	var mutations []mutation
 	for _, f := range out.Files {
 		for _, m := range f.Mutations {
-			if f.FileName == "" || m.Line < 1 || !slices.Contains(knownStatuses, m.Status) {
-				return nil, fmt.Errorf("gremlins results: unexpected mutant %q line %d status %q",
-					f.FileName, m.Line, m.Status)
+			if f.FileName == "" || m.Line < 1 || !slices.Contains(knownKinds, m.Type) ||
+				!slices.Contains(knownStatuses, m.Status) {
+				return nil, fmt.Errorf("gremlins results: unexpected mutant %q line %d type %q "+
+					"status %q", f.FileName, m.Line, m.Type, m.Status)
 			}
 			mutations = append(mutations, mutation{
 				file: f.FileName, line: m.Line, column: m.Column, kind: m.Type, status: m.Status,

@@ -248,9 +248,15 @@ type workFiles struct {
 	bin string
 }
 
-// gremlinsConfig turns off the operators that would otherwise be on beside those whose
-// mutants the gate counts: conditionals, increments, arithmetic and negatives.
+// gremlinsConfig turns on the operators whose mutants the gate counts, conditionals,
+// increments, arithmetic and negatives, and turns off the others that gremlins has on by
+// default.
 const gremlinsConfig = "mutants:\n" +
+	"  arithmetic-base: {enabled: true}\n" +
+	"  conditionals-boundary: {enabled: true}\n" +
+	"  conditionals-negation: {enabled: true}\n" +
+	"  increment-decrement: {enabled: true}\n" +
+	"  invert-negatives: {enabled: true}\n" +
 	"  invert-assignments: {enabled: false}\n" +
 	"  invert-bwassign: {enabled: false}\n" +
 	"  invert-logical: {enabled: false}\n" +

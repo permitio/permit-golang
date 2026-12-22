@@ -107,15 +107,17 @@ func runExecCommand(args []string, stderr io.Writer) int {
 		return exitDidNotRun
 	}
 	parent := os.Getppid()
-	// When gremlins' timeout ends a mutant's run, it kills the process group of the go
-	// command. exec leaves that group, or it would die without stopping the test process,
-	// which has a group of its own.
-	if err := leaveGroup(); err != nil {
-		reportEvent(opts, stderr, eventError,
-			fmt.Sprintf("cannot leave the go command's process group: %v", err))
-		return exitDidNotRun
-	}
 	if !isBaselineRun(opts.command) {
+		// When gremlins' timeout ends a mutant's run, it kills the process group of the go
+		// command. exec leaves that group, or it would die without stopping the test process,
+		// which has a group of its own. gremlins runs the go command of its coverage run in
+		// its own group and does not stop it, so there exec stays, to get the interrupt with
+		// which the gate stops the group.
+		if err := leaveGroup(); err != nil {
+			reportEvent(opts, stderr, eventError,
+				fmt.Sprintf("cannot leave the go command's process group: %v", err))
+			return exitDidNotRun
+		}
 		logEvent(opts.logPath, stderr,
 			event{kind: eventStart, binary: commandName(opts.command)})
 	}

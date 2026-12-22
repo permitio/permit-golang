@@ -52,8 +52,9 @@ type runResults struct {
 	head    string
 }
 
-// errTimeLimit is the failure of a unit that ctx, done at -time-limit, stopped or kept
-// from starting.
+// errTimeLimit is the cause with which a run's context ends at -time-limit. A signal ends
+// it with another cause. The cause is the failure of each unit that the end of the context
+// stopped or kept from starting.
 var errTimeLimit = errors.New("the run reached its time limit")
 
 // runUnits runs gremlins on every unit. With -max-mutants it first finds the
@@ -174,7 +175,7 @@ func (r *runner) run(ctx context.Context, p plan, u unit, lines map[string][]lin
 	dryRun bool,
 ) unitResult {
 	if ctx.Err() != nil {
-		return unitResult{failure: errTimeLimit}
+		return unitResult{failure: context.Cause(ctx)}
 	}
 	r.runs++
 	res := unitResult{ran: true, runs: 1}
@@ -201,7 +202,7 @@ func (r *runner) run(ctx context.Context, p plan, u unit, lines map[string][]lin
 	res.events = events
 	switch {
 	case ctx.Err() != nil:
-		res.failure = errTimeLimit
+		res.failure = context.Cause(ctx)
 	case err != nil:
 		res.failure = fmt.Errorf("gremlins on %s: %w", u.pkg.importPath, err)
 	case code != 0 && code != exitNoResult:

@@ -580,6 +580,38 @@ func TestExecOutlivesTheGoCommandsGroup(t *testing.T) {
 	}
 }
 
+// gremlins starts the go command of its coverage run in its own process group. exec stays
+// in that group, so an interrupt of the group, for which the go command waits for its test
+// to end, reaches exec too. exec logs no start, which the gate would count as the test of
+// a mutant.
+func TestExecStopsTheCoverageRunWithTheGoCommandsGroup(t *testing.T) {
+	t.Parallel()
+	if signal.Ignored(syscall.SIGINT) {
+		t.Skip("this process started with an interrupt ignored")
+	}
+	dir := t.TempDir()
+	pidFile, logPath := filepath.Join(dir, "child.pid"), filepath.Join(dir, "events.log")
+	inner := execCommand(t, logPath, "sh", "-c", childScript("wait"), "sh", pidFile,
+		"-test.coverprofile="+filepath.Join(dir, "c.out"))
+	goCommand := exec.CommandContext(t.Context(), "sh",
+		append([]string{"-c", `trap : INT; "$0" "$@"; exit 1`}, inner.Args...)...)
+	startInGroup(goCommand)
+	startAndWait(t, goCommand, pidFile)
+	pid := readPID(t, pidFile)
+	if err := syscall.Kill(-goCommand.Process.Pid, syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+	requireGone(t, pid)
+	if err := goCommand.Wait(); err == nil {
+		t.Error("the go command passed")
+	}
+	log, err := os.ReadFile(logPath)
+	const want = "signal\tsh\tstopped when exec got a signal: interrupt\n"
+	if err != nil || string(log) != want {
+		t.Errorf("log %q, %v, want %q", log, err, want)
+	}
+}
+
 // killGroup reports nothing for a process that has exited, while its group holds
 // only it, not yet reaped (which macOS reports as EPERM), and once Wait has reaped
 // it and the group is gone.

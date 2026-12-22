@@ -10,12 +10,12 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -103,18 +103,17 @@ func systemTools() (tools, error) {
 // runGate works out which lines of which packages to mutate, checks that the
 // memory limit holds, runs gremlins once per package in a copy of the repository and
 // reports the result of each module. Anything that keeps it from measuring the tests counts as not
-// having run, so a broken setup cannot pass.
-func runGate(args []string, stdout, stderr io.Writer, t tools) int {
+// having run, so a broken setup cannot pass. When ctx is done, it stops gremlins.
+func runGate(ctx context.Context, args []string, stdout, stderr io.Writer, t tools) int {
 	out := sink{stdout: stdout, stderr: stderr}
 	opts, err := parseGateArgs(args, stderr)
 	if err != nil {
 		return out.didNotRun(err)
 	}
 	out.summary = opts.summary
-	ctx := context.Background()
 	if opts.timeLimit > 0 {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, opts.timeLimit)
+		ctx, cancel = context.WithTimeoutCause(ctx, opts.timeLimit, errTimeLimit)
 		defer cancel()
 	}
 	for what, p := range map[string]string{
@@ -156,6 +155,7 @@ func runGate(args []string, stdout, stderr io.Writer, t tools) int {
 		return out.didNotRun(err)
 	}
 	repo := filepath.Join(dir, "repo")
+	//nolint:contextcheck // The copy takes seconds. runUnits then reports why ctx is done.
 	if err := copyRepository(root, repo); err != nil {
 		return out.didNotRun(fmt.Errorf("copying the repository: %w", err))
 	}
@@ -532,21 +532,42 @@ func goList(dir string, args ...string) (string, error) {
 	return string(out), nil
 }
 
-// terminateGrace is the time gremlins has, once it gets SIGTERM, to stop the go
-// commands it started and remove its work directory.
-const terminateGrace = 30 * time.Second
+// stopOnSignal returns a context that is done, with a cause that names the signal, once
+// this process gets one that notifyStop relays, and a function that ends the relay.
+func stopOnSignal() (context.Context, func()) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	signals := notifyStop()
+	go func() {
+		select {
+		case sig := <-signals:
+			cancel(fmt.Errorf("a signal stopped the run: %s", sig))
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, func() {
+		signal.Stop(signals)
+		cancel(nil)
+	}
+}
 
-// terminateOnDone makes cmd get SIGTERM when its context is done, and SIGKILL when it
-// has not ended after grace.
-func terminateOnDone(cmd *exec.Cmd, grace time.Duration) {
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+// interruptGrace is the time gremlins has, once its process group gets an interrupt, to
+// end and remove its work directory.
+const interruptGrace = 30 * time.Second
+
+// interruptOnDone makes cmd start in a process group of its own, which gets an interrupt
+// when cmd's context is done, and kills cmd when it has not ended after grace.
+func interruptOnDone(cmd *exec.Cmd, grace time.Duration) {
+	startInGroup(cmd)
+	cmd.Cancel = func() error { return interruptGroup(cmd) }
 	cmd.WaitDelay = grace
 }
 
 // runGremlins runs binary, found from the gate's working directory or on PATH, in
-// dir. When ctx is done it stops gremlins and returns ctx's error. gremlins then kills
-// the go commands it started, so exec, which outlives its go command, stops the test
-// processes.
+// dir. When ctx is done it interrupts gremlins' process group and returns ctx's error.
+// gremlins then kills the go command of each mutant, which has a group of its own, and
+// exec, which has left that group, stops the test process. gremlins only waits for the go
+// command of its coverage run. That command and its exec are in gremlins' group, so they
+// get the interrupt, and exec stops the test process.
 func runGremlins(ctx context.Context, binary, dir string, args, env []string) (int, error) {
 	found, err := exec.LookPath(binary)
 	if err == nil {
@@ -561,7 +582,7 @@ func runGremlins(ctx context.Context, binary, dir string, args, env []string) (i
 	cmd.Env = env
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	terminateOnDone(cmd, terminateGrace)
+	interruptOnDone(cmd, interruptGrace)
 	err = cmd.Run()
 	if ctx.Err() != nil {
 		return 0, ctx.Err()

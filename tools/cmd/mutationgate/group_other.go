@@ -24,8 +24,11 @@ func killGroup(cmd *exec.Cmd) error {
 	return err
 }
 
+// interruptGroup kills only the process cmd started, as killGroup does.
+func interruptGroup(cmd *exec.Cmd) error { return killGroup(cmd) }
+
 // notifyStop returns nil: exec handles no signal here.
-func notifyStop() <-chan os.Signal {
+func notifyStop() chan os.Signal {
 	return nil
 }
 

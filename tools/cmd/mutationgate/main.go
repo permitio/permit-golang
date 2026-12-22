@@ -28,8 +28,8 @@
 //     exits, and when exec gets an interrupt, a hangup, SIGTERM or SIGQUIT that
 //     would end it or finds its own output closed, so no process the test starts
 //     in that group is left running. A process that leaves the group is not
-//     covered. exec itself leaves the process group of the go command, which gremlins
-//     kills at its timeout, so that it is there to stop the test process then.
+//     covered. exec itself leaves the process group of a mutant's go command, which
+//     gremlins kills at its timeout, so that it is there to stop the test process then.
 //   - gremlins tests every mutant in the module itself, with the mutated file laid over
 //     the original (go test -overlay). A mutant that writes to or removes a file of
 //     the module would change the work tree, and what every later mutant, and the one
@@ -102,9 +102,10 @@
 // Locally, pass a -memory-mib below any memory watchdog on the machine, so that the
 // gate's limit, not the watchdog, stops a runaway test process.
 //
-// A run that a signal ends, such as Ctrl-C, leaves its work directory, mutationgate-*, in
-// the temporary directory. The copy of the repository in it is read-only: make it writable
-// with chmod -R u+w to remove it.
+// An interrupt (Ctrl-C), a hangup, SIGTERM or SIGQUIT stops the run as -time-limit does,
+// and the gate removes its work directory. SIGKILL leaves gremlins running, and the work
+// directory, mutationgate-*, in the temporary directory. The copy of the repository in it
+// is read-only: make it writable with chmod -R u+w to remove it.
 //
 // The report has a section for each module. It goes to stdout and, with -summary,
 // to that file as Markdown. The last line mutationgate prints is its verdict:
@@ -123,11 +124,12 @@
 //	   module, a changed Go file is in a module that none of the directories is in,
 //	   a Go file to mutate does not parse, the memory limit is not enforced, the
 //	   repository cannot be copied or its copy made read-only, gremlins failed, as it
-//	   does when a package's tests fail without a mutant, the run reached -time-limit, a
-//	   mutant was left unrun, without a result or on other lines than the gate chose,
-//	   exec or the git shim could not do its part, Go lines changed and no mutant on them
-//	   ran, or with -all a directory holds no code that Go's coverage counts to mutate,
-//	   none of a module's mutants ran, or no mutant ran in any module; 2 wins over 1
+//	   does when a package's tests fail without a mutant, the run reached -time-limit or a
+//	   signal stopped it, a mutant was left unrun, without a result or on other lines than
+//	   the gate chose, exec or the git shim could not do its part, Go lines changed and no
+//	   mutant on them ran, or with -all a directory holds no code that Go's coverage counts
+//	   to mutate, none of a module's mutants ran, or no mutant ran in any module; 2 wins
+//	   over 1
 package main
 
 import (
@@ -175,5 +177,7 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return sink{stdout: stdout, stderr: stderr}.didNotRun(err)
 	}
-	return runGate(args, stdout, stderr, t)
+	ctx, stop := stopOnSignal()
+	defer stop()
+	return runGate(ctx, args, stdout, stderr, t)
 }

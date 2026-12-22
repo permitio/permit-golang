@@ -234,7 +234,8 @@ func (g *gateFixture) run(t *testing.T, args []string, dirs ...string) (int, str
 	}
 	summary := filepath.Join(t.TempDir(), "summary.md")
 	var stdout, stderr bytes.Buffer
-	exit := runGate(append([]string{"-summary", summary}, args...), &stdout, &stderr, g.tools)
+	exit := runGate(t.Context(), append([]string{"-summary", summary}, args...), &stdout, &stderr,
+		g.tools)
 	written, err := os.ReadFile(summary)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)

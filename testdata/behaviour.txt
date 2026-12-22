@@ -4,8 +4,8 @@
 #   max-per-page  the largest PerPage that a list accepts, which its All method, and
 #                 LocalRoleAssignments, ask for when the options give none
 #   request       the method and the route of an operation
-#   resent-after  the statuses after which a call sends an operation again, and no-reply
-#                 when it also does after a request without a complete reply
+#   resent-after  the statuses of the first reply after which a call sends an operation
+#                 again, and no-reply when it also does without a complete reply
 #   sentinel      the sentinel errors that an Error with a status matches
 # TestBehaviour (behaviour_test.go) fails when the code differs. After an intended change,
 # rewrite this file with go test -run TestBehaviour -update . and review the diff. The

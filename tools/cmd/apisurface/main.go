@@ -89,8 +89,9 @@
 //   - max-per-page.<operation>, the largest PerPage that a list accepts, which its All method,
 //     and LocalRoleAssignments, ask for when the options give none, is lower;
 //   - request.<operation>, the method and the route, is another;
-//   - resent-after.<operation>, the statuses after which a call sends its request again, with
-//     no-reply for a request without a complete reply, lacks one that the base has;
+//   - resent-after.<operation>, the statuses of the first reply after which a call sends its
+//     request again, with no-reply for a request without a complete reply, lacks one that the
+//     base has;
 //   - sentinel.<status>, the sentinel errors that an Error with the status matches, lacks one
 //     that the base has.
 //
@@ -107,7 +108,8 @@
 // a validation rule that rejects more under its ID, or that another method applies; what a method
 // makes of a reply, such as a delete that returns nil for a 404; what behaviour.txt does not list,
 // such as the names of the environment variables and the settings of the SDK's own http.Client;
-// the waits between retries; and the texts of errors and log lines.
+// the statuses of a later reply after which a call sends its request again; the waits between
+// retries; and the texts of errors and log lines.
 //
 // # Pull request mode
 //

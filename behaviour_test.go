@@ -27,8 +27,8 @@ const behaviourHeader = "" +
 	"#   max-per-page  the largest PerPage that a list accepts, which its All method, and\n" +
 	"#                 LocalRoleAssignments, ask for when the options give none\n" +
 	"#   request       the method and the route of an operation\n" +
-	"#   resent-after  the statuses after which a call sends an operation again, and no-reply\n" +
-	"#                 when it also does after a request without a complete reply\n" +
+	"#   resent-after  the statuses of the first reply after which a call sends an operation\n" +
+	"#                 again, and no-reply when it also does without a complete reply\n" +
 	"#   sentinel      the sentinel errors that an Error with a status matches\n" +
 	"# TestBehaviour (behaviour_test.go) fails when the code differs. After an intended change,\n" +
 	"# rewrite this file with go test -run TestBehaviour -update . and review the diff. The\n" +
@@ -61,8 +61,8 @@ func behaviour(t *testing.T) string {
 	return behaviourHeader + strings.Join(lines, "")
 }
 
-// resentAfter returns the statuses after which a call of op sends its request again, and then
-// no-reply when it also does after a request without a complete reply.
+// resentAfter returns the statuses of the first reply after which a call of op sends its request
+// again, and then no-reply when it also does after a request without a complete reply.
 func resentAfter(ctx context.Context, op rest.Op) []string {
 	var after []string
 	policy := transport.Policy{MaxRetries: 1}

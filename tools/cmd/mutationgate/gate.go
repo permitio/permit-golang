@@ -159,6 +159,9 @@ func runGate(ctx context.Context, args []string, stdout, stderr io.Writer, t too
 	if err := copyRepository(root, repo); err != nil {
 		return out.didNotRun(fmt.Errorf("copying the repository: %w", err))
 	}
+	if err := checkReadOnly(repo); err != nil {
+		return out.didNotRun(err)
+	}
 	r := runner{opts: opts, tools: t, dir: dir, repo: repo, stdout: stdout}
 	res := r.runUnits(ctx, p, head)
 	return finishAll(out, p.reports(opts, limits, &res))

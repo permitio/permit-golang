@@ -34,10 +34,7 @@ func copyRepository(root, dst string) error {
 		return err
 	}
 	readOnly := func(perm fs.FileMode) fs.FileMode { return perm &^ 0o222 }
-	if err = chmodAll(dst, readOnly); err != nil {
-		return err
-	}
-	return checkReadOnly(dst)
+	return chmodAll(dst, readOnly)
 }
 
 // copyFile copies the regular file src to dst, with its mode. It leaves out any other

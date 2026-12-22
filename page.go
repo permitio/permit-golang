@@ -51,10 +51,9 @@ type AttributeFilter struct {
 // AttributeEquals returns the filter that keeps the items whose attribute name equals value: a
 // string, a bool, an int, an int64 or a float64, such as AttributeEquals("tier", "gold") or
 // AttributeEquals("seats", 10). The query sends a string as it is, a bool as true or false, an
-// integer as its decimal digits, and a float64 as encoding/json writes it, such as 0.5, 1000000,
-// 1e-7 or 1e+21. The API has the text of a number in digits, without an exponent, so a float64
-// that is sent with one keeps no item: give such a value as a string of its digits, such as
-// "0.0000001". An empty name, and a float64 that is NaN or an infinity, make a filter that is
+// integer as its decimal digits, and a float64 as the shortest decimal that reads back as the
+// same float64, without an exponent, as the API has the text of a number, such as 0.5, 1000000
+// or 0.0000001. An empty name, and a float64 that is NaN or an infinity, make a filter that is
 // not valid, as does a name that an earlier filter of the same list has, whatever the values: a
 // call that gets it returns an error that matches [ErrInvalidConfig] and sends no request.
 func AttributeEquals[T string | bool | int | int64 | float64](name string, value T,
@@ -70,7 +69,10 @@ func AttributeEquals[T string | bool | int | int64 | float64](name string, value
 	case int64:
 		f.value = strconv.FormatInt(v, 10)
 	case float64:
-		f.value = wire.FormatFloat(v)
+		if v == 0 {
+			v = 0 // -0 is sent as 0, as the API stores a zero without its sign.
+		}
+		f.value = strconv.FormatFloat(v, 'f', -1, 64)
 		f.notFinite = math.IsNaN(v) || math.IsInf(v, 0)
 	}
 	return f

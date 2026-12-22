@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -382,7 +383,7 @@ func TestListPage(t *testing.T) {
 
 // TestAttributeFilterValues checks the parameter that addAttributeFilters adds for a value at the
 // edges of its type: an int of 0, an int64 at its limits, and a float64 with every digit, without
-// a fraction, at its largest and at its smallest above zero.
+// a fraction, at its largest, at its smallest above zero, and negative and close to zero.
 func TestAttributeFilterValues(t *testing.T) {
 	for _, tc := range []struct {
 		filter AttributeFilter
@@ -393,8 +394,15 @@ func TestAttributeFilterValues(t *testing.T) {
 		{AttributeEquals("k", int64(math.MinInt64)), "attr_k=-9223372036854775808"},
 		{AttributeEquals("k", 0.1), "attr_k=0.1"},
 		{AttributeEquals("k", 1.0), "attr_k=1"},
-		{AttributeEquals("k", math.MaxFloat64), "attr_k=1.7976931348623157e%2B308"},
-		{AttributeEquals("k", math.SmallestNonzeroFloat64), "attr_k=5e-324"},
+		{
+			AttributeEquals("k", math.MaxFloat64),
+			"attr_k=17976931348623157" + strings.Repeat("0", 292),
+		},
+		{
+			AttributeEquals("k", math.SmallestNonzeroFloat64),
+			"attr_k=0." + strings.Repeat("0", 323) + "5",
+		},
+		{AttributeEquals("k", -1.5e-7), "attr_k=-0.00000015"},
 	} {
 		query := &wire.Query{}
 		if err := addAttributeFilters(query, "op", []AttributeFilter{tc.filter}); err != nil {

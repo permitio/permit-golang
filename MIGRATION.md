@@ -1786,8 +1786,8 @@ The `Attributes` of the options take the place of `ListByAttributes`: each
 `permit.AttributeFilter`, which `permit.AttributeEquals(name, value)` builds, keeps the tenants
 whose attribute `name` equals the value, and is sent as the query parameter `attr_<name>`, as v1
 sent each entry of its map. The value is a string, a bool, an int, an int64 or a float64, in
-place of any value that v1 printed with `%v`; a float64 is sent as JSON writes it, such as
-`1000000` where v1 sent `1e+06`, and NaN or an infinity is an error that matches
+place of any value that v1 printed with `%v`; a float64 is sent in digits, without an exponent,
+such as `1000000` where v1 sent `1e+06`, and NaN or an infinity is an error that matches
 `permit.ErrInvalidConfig`, as are a filter without a name and a filter whose name an earlier
 filter has, which v1's map could not hold.
 `TenantsService.All(ctx, opts)` returns an `iter.Seq2[models.TenantRead, error]` that reads every
@@ -1996,8 +1996,8 @@ in place of
 `client.Api.ResourceActions.ListByAttributes(ctx, "document", 1, 30, map[string]interface{}{"risk": "low"})`.
 
 The value is a string, a bool, an int, an int64 or a float64. A string is sent as it is, a bool
-as `true` or `false`, and an integer as its decimal digits. A float64 is sent as `encoding/json`
-writes it, such as `1000000` or `1e-7`, where v1 wrote fmt's `%v` form, such as `1e+06` or
+as `true` or `false`, and an integer as its decimal digits. A float64 is sent in digits, without
+an exponent, such as `1000000` or `0.0000001`, where v1 wrote fmt's `%v` form, such as `1e+06` or
 `1e-07`; NaN and the infinities are errors that match `permit.ErrInvalidConfig`, with no
 request. A value of any other type, such as a map or a slice, which v1 sent as text, does not
 compile. Two filters of the same name, which a map could not hold, and a filter without a name
@@ -4505,16 +4505,16 @@ characters as they are. A JSON reader, such as the API, reads the same string ei
 the bytes of the body differ, as a proxy or a test that compares them sees.
 
 <a id="M-wire-2"></a>
-### M-wire-2: Numbers in a query are written as JSON writes them
+### M-wire-2: Numbers in an attribute filter are written in digits
 
 - v1: attribute filter values written with fmt's `%v`, such as `1.23456789125e+08` for 123456789.125
-- v2: numbers written as `encoding/json` writes them, such as `123456789.125`
+- v2: numbers written in digits, without an exponent, such as `123456789.125`
 
 v1 wrote the values of attribute filters with fmt's `%v`, which writes a large or small `float64`
-in e notation, such as `9.007199254740992e+15` for 2^53. v2 writes the shortest text that reads
-back as the same `float64` in the form `encoding/json` uses, such as `9007199254740992` or
-`0.30000000000000004`, with e notation only below 1e-6 and from 1e21 on, and an integer as its
-decimal digits, such as `9007199254740993`.
+in e notation, such as `9.007199254740992e+15` for 2^53. v2 writes the shortest decimal that reads
+back as the same `float64`, without an exponent, as the API has the text of a number, such as
+`9007199254740992`, `0.30000000000000004` or `0.0000001`, and an integer as its decimal digits,
+such as `9007199254740993`.
 
 <a id="M-wire-3"></a>
 ### M-wire-3: An empty path parameter fails before the request

@@ -39,7 +39,7 @@ func TestTenantsListReturnsTheError(t *testing.T) {
 
 // TestTenantAttributeFilters checks the query of a list with an attribute filter of each type of
 // value: the names are sorted, the name and the value are escaped, an empty value stays, and a
-// float64 is as encoding/json writes it.
+// float64 is in digits, without an exponent, and without the sign of a negative zero.
 func TestTenantAttributeFilters(t *testing.T) {
 	api := mockpermit.NewAPI(t)
 	api.Handle(listTenantsRoute, mockpermit.Reply{Body: `[]`})
@@ -54,8 +54,9 @@ func TestTenantAttributeFilters(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List returned %v", err)
 	}
-	want := "attr_a+b%26c=x%3Dy%26z+%C3%A9&attr_big=9007199254740993&attr_huge=1e%2B21&" +
-		"attr_n=-3&attr_none=&attr_off=false&attr_on=true&attr_tiny=1e-7&attr_zero=-0"
+	want := "attr_a+b%26c=x%3Dy%26z+%C3%A9&attr_big=9007199254740993&" +
+		"attr_huge=1000000000000000000000&attr_n=-3&attr_none=&attr_off=false&attr_on=true&" +
+		"attr_tiny=0.0000001&attr_zero=0"
 	if got := queries(api); !slices.Equal(got, []string{want}) {
 		t.Errorf("List sent the queries %q, want %q", got, want)
 	}

@@ -73,6 +73,18 @@ sha256.darwin/amd64 = 6b00937bb51a9ac994371b9835572320f1f26f4e3ffce7b212b8b85afa
 sha256.linux/amd64 = b02a42e47935f891c9a411d68c07e211c7082609e79c2435b67c85ee9658c538
 sha256.linux/arm64 = 686542674e54559afb7e86d6994d342c19a856cfd970c315748989537936664c
 
+# The version is also in packageManager in tools/slack-scripts/package.json.
+[pnpm]
+version = 12.28.0
+url = https://github.com/pnpm/pnpm/releases/download/v{version}/pnpm-{os}-{arch}.tar.gz
+archive = tar.gz
+binary = pnpm
+arch.amd64 = x64
+sha256.darwin/arm64 = 225ea13d30ad851f9a73ef71afb5b99e23516d6ec53ba53f1766d370ef0f3e1c
+sha256.darwin/amd64 = 6b483fd36d63a64fcf59f33baa51ef780def1b195cc78f34d459328e49984a55
+sha256.linux/amd64 = 1ff4db79e0b3d029189e7c1ae8e23e7de1ea0136f180e7e87fcbb283af1e0ee4
+sha256.linux/arm64 = ba1f5acb84b931e38fc5271251f8e0664081e2fa2ca4de36dd64063e155d4491
+
 [prek]
 version = 0.6.1
 url = https://github.com/j178/prek/releases/download/v{version}/prek-{arch}-{os}.tar.gz

@@ -553,7 +553,8 @@ The scripts `.github/scripts/*-slack.ts` word and post the messages of the jobs,
 
 ```sh
 packages=../../tools/slack-scripts
-(cd "$packages" && corepack enable pnpm && pnpm install --frozen-lockfile)
+./fetch-tool.sh pnpm
+(cd "$packages" && ../../bin/pnpm install --frozen-lockfile)
 "$packages/node_modules/.bin/tsc" -p .
 "$packages/node_modules/.bin/oxfmt" --check ./*.ts
 "$packages/node_modules/.bin/oxlint" --deny-warnings ./*.ts
@@ -617,7 +618,8 @@ newer releases of the first three:
 - the release binaries in `tools/binaries.lock`, as
   [tools/README.md](tools/README.md#release-binaries) says;
 - `engines.node` in `tools/slack-scripts/package.json`, together with `@types/node`; run
-  `pnpm install` there to update the lock;
+  `../../bin/pnpm install` there to update the lock. `packageManager` there names the pnpm of
+  `tools/binaries.lock`: move both together;
 - the PDP images of the end-to-end tests in `ci.yml`, by tag and by the digest that
   `docker buildx imagetools inspect permitio/pdp-v2:<tag>` prints. `PDP_IMAGE_CANDIDATE_TAG` is the
   release that `PDP_IMAGE_PINNED_TAG` moves to next; after the move, both name the same release

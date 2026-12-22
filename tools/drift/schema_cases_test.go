@@ -298,6 +298,7 @@ func TestAlternatives(t *testing.T) {
 		"Union": {"anyOf": [{"$ref": "#/components/schemas/Named"}, {"type": "integer"}]},
 		"Alias": {"$ref": "#/components/schemas/Named"},
 		"Types": {"type": ["string", "null"], "format": "uuid"},
+		"TypesAlias": {"$ref": "#/components/schemas/Types"},
 		"One": {"allOf": [{"$ref": "#/components/schemas/Named"}], "default": {}},
 		"Two": {"allOf": [{"$ref": "#/components/schemas/Named"}, {"required": ["a"]}]},
 		"Nested": {"oneOf": [
@@ -309,6 +310,10 @@ func TestAlternatives(t *testing.T) {
 		"Loop": {"anyOf": [{"$ref": "#/components/schemas/Loop"}]}
 	}`)
 	named := schemaNode(t, s, "Named")
+	types := []alternative{
+		{map[string]any{"type": "string", "format": "uuid"}, ""},
+		{map[string]any{"type": "null", "format": "uuid"}, ""},
+	}
 	for _, tc := range []struct {
 		schema string
 		want   []alternative
@@ -318,10 +323,8 @@ func TestAlternatives(t *testing.T) {
 			{named, "Named"}, {map[string]any{"type": "integer"}, ""},
 		}},
 		{"Alias", []alternative{{named, "Named"}}},
-		{"Types", []alternative{
-			{map[string]any{"type": "string", "format": "uuid"}, ""},
-			{map[string]any{"type": "null", "format": "uuid"}, ""},
-		}},
+		{"Types", types},
+		{"TypesAlias", types},
 		{"One", []alternative{{named, "Named"}}},
 		{"Two", []alternative{{schemaNode(t, s, "Two"), ""}}},
 		{"Nested", []alternative{

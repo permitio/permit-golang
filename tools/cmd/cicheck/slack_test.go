@@ -296,9 +296,10 @@ func TestCheckInJobPosts(t *testing.T) {
 			},
 		},
 		{
-			name: "no job that posts to Slack needs the job",
+			name: "only a job that does not post to Slack needs the job",
 			changes: withScan(
-				inScheduled("    needs: [security-scan]\n", "    needs: [weekly]\n")),
+				inScheduled("    needs: [security-scan]\n", "    needs: [weekly]\n"),
+				inScheduled("  weekly:\n", "  weekly:\n    needs: [security-scan]\n")),
 			findings: []wantFinding{
 				{"  security-scan:", "job security-scan posts with a step of inJobPosts, so a " +
 					"job that posts to Slack with a script must need it, to report a post that"},

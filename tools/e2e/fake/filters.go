@@ -403,11 +403,15 @@ func hasValue(o object, name, value string) bool {
 }
 
 // inDigits returns the text of n as the API compares it: its JSON text, such as 10 or 1.0, or for
-// a text with an exponent, such as 1e-7, the digits of the number, 0.0000001.
+// a text with an exponent, such as 1e-7, the digits of the number, 0.0000001. A zero has no sign.
 func inDigits(n json.Number) string {
+	digits := n.String()
 	f, err := n.Float64()
-	if err != nil || !strings.ContainsAny(n.String(), "eE") {
-		return n.String()
+	if err == nil && strings.ContainsAny(digits, "eE") {
+		digits = strconv.FormatFloat(f, 'f', -1, 64)
 	}
-	return strconv.FormatFloat(f, 'f', -1, 64)
+	if f == 0 {
+		return strings.TrimPrefix(digits, "-")
+	}
+	return digits
 }

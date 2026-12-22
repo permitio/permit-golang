@@ -39,7 +39,8 @@ func TestListFilters(t *testing.T) {
 		},
 		{
 			"POST $facts/tenants",
-			`{"key": "t2", "attributes": {"tier": "gold", "seats": 2, "rate": 1e-7}}`, "200",
+			`{"key": "t2", "attributes": {"tier": "gold", "seats": 2, "rate": 1e-7, "zero": -0}}`,
+			"200",
 		},
 		{
 			"POST $facts/tenants",
@@ -273,6 +274,7 @@ func TestListFilters(t *testing.T) {
 		{"$facts/tenants?attr_on=true", list("t1")},
 		{"$facts/tenants?attr_rate=0.0000001", list("t2")},
 		{"$facts/tenants?attr_rate=1e-7", list()},
+		{"$facts/tenants?attr_zero=0", list("t2")},
 		{"$facts/tenants?attr_region=eu", list()},
 		{"$facts/tenants?attr_tier=gold&page=2&per_page=1", list("t2")},
 	} {

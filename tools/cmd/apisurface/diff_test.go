@@ -239,15 +239,20 @@ func TestDiff(t *testing.T) {
 			code: exitPassed,
 			want: []string{"PASS: no breaking change since "},
 		},
-		"page limits that are not numbers": {
+		"page sizes that are not numbers": {
 			diffCase: diffCase{
-				base: map[string]string{behaviourFile: "max-per-page.a 1\nmax-per-page.b x\n"},
-				head: map[string]string{behaviourFile: "max-per-page.a x\nmax-per-page.b 1\n"},
+				base: map[string]string{
+					behaviourFile: "max-per-page.a 1\nmax-per-page.b x\nmax-per-page.c x\n",
+				},
+				head: map[string]string{
+					behaviourFile: "max-per-page.a x\nmax-per-page.b 1\nmax-per-page.c x\n",
+				},
 			},
 			code: exitFailed,
 			want: []string{
 				"  testdata/behaviour.txt: max-per-page.a: changed from 1 to x\n",
 				"  testdata/behaviour.txt: max-per-page.b: changed from x to 1\n",
+				"- 2 breaking changes, and the pull request does not have the breaking label",
 			},
 		},
 		"a behaviour file that is new": {
@@ -273,6 +278,23 @@ func TestDiff(t *testing.T) {
 				"  testdata/operation-map.json: UsersService.List: no longer sends " +
 					"GET /facts/users\n",
 				"- 3 breaking changes, and the pull request does not have the breaking label",
+			},
+		},
+		"requests of a section of the operation map that apisurface does not name": {
+			diffCase: diffCase{
+				base: map[string]string{
+					operationMapFile: `{"methods": {"UsersService.List": ["list_users"]},
+						"via_proxy": {"UsersService.List": ["GET /proxy/a", "GET /proxy/b"]}}`,
+				},
+				head: map[string]string{
+					operationMapFile: `{"methods": {"UsersService.List": ["list_users"]},
+						"via_proxy": {"UsersService.List": ["GET /proxy/b"]}}`,
+				},
+			},
+			code: exitFailed,
+			want: []string{
+				"  testdata/operation-map.json: UsersService.List: no longer sends GET /proxy/a\n",
+				"- 1 breaking change, and the pull request does not have the breaking label",
 			},
 		},
 		"fields that turn required, beside an optional one, one made optional and a new model": {
@@ -367,6 +389,13 @@ func TestDiffDidNotRun(t *testing.T) {
 			},
 			want: ":testdata/behaviour.txt: line 1, \"x\", is not <ID> <text>",
 		},
+		"a base with a behaviour file without facts": {
+			diffCase: diffCase{
+				base: map[string]string{behaviourFile: "# The facts.\n"},
+				head: map[string]string{behaviourFile: behaviourTXT},
+			},
+			want: ":testdata/behaviour.txt: it has no line <ID> <text>",
+		},
 		"a fact of an unknown kind": {
 			diffCase: diffCase{head: map[string]string{behaviourFile: "color.sky blue\n"}},
 			want: "DID NOT RUN: testdata/behaviour.txt: apisurface does not know the kind of " +
@@ -460,6 +489,7 @@ func TestTextByID(t *testing.T) {
 		"a.b\n":                   `line 1, "a.b", is not <ID> <text>`,
 		"a.b one\na.b two\n":      "line 2 repeats the ID a.b",
 		"a.b one\nc.d\na.b two\n": `line 2, "c.d", is not <ID> <text>`,
+		"# c\n\n":                 "it has no line <ID> <text>",
 	} {
 		if _, err := textByID([]byte(content)); err == nil || err.Error() != want {
 			t.Errorf("textByID(%q) error = %v, want %q", content, err, want)

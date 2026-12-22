@@ -256,7 +256,8 @@ func addedRules(ctx context.Context, opts options, sys system) ([]breakingChange
 }
 
 // textByID returns the lines of a file of lines <ID> <text>, but blank lines and comments: the
-// text of each by its ID. It fails on a line with no text and on a repeated ID.
+// text of each by its ID. It fails on a line with no text, on a repeated ID and on a file without
+// such a line.
 func textByID(content []byte) (map[string]string, error) {
 	texts := map[string]string{}
 	var problem error
@@ -276,6 +277,9 @@ func textByID(content []byte) (map[string]string, error) {
 	if err = errors.Join(err, problem); err != nil {
 		return nil, err
 	}
+	if len(texts) == 0 {
+		return nil, errors.New("it has no line <ID> <text>")
+	}
 	return texts, nil
 }
 
@@ -292,11 +296,12 @@ var factBreaks = map[string]func(before, after string) bool{
 // differs reports whether after is another value than before.
 func differs(before, after string) bool { return before != after }
 
-// isLower reports whether after is a lower number than before, or either is not a number.
+// isLower reports whether after is a lower number than before, or another value when either is
+// not a number.
 func isLower(before, after string) bool {
 	old, err := strconv.Atoi(before)
-	number, _ := strconv.Atoi(after) // 0, which is lower than any limit, when it is no number
-	return err != nil || number < old
+	number, _ := strconv.Atoi(after) // 0, which is lower than any page size, when it is no number
+	return before != after && (err != nil || number < old)
 }
 
 // losesWord reports whether before holds a word that after does not.
@@ -359,16 +364,13 @@ func factKind(id string) string {
 	return kind
 }
 
-// operationMap is testdata/operation-map.json: for each public method, the operations that it
-// sends, and the routes of the PDP container that it calls with WithFactsViaPDP.
-type operationMap struct {
-	Methods     map[string][]string `json:"methods"`
-	FactsViaPDP map[string][]string `json:"facts_via_pdp"`
-}
+// operationMap is testdata/operation-map.json: in each section, the requests that each public
+// method sends. The section methods holds operations, and facts_via_pdp the routes of the PDP
+// container that a method calls with WithFactsViaPDP.
+type operationMap map[string]map[string][]string
 
-// unsentOperations returns a breaking change for each operation, and for each route of the PDP
-// container, that a method of the base's testdata/operation-map.json sends and the working
-// tree's does not.
+// unsentOperations returns a breaking change for each request that a section of the base's
+// testdata/operation-map.json has for a method and the same section of the working tree's has not.
 func unsentOperations(ctx context.Context, opts options, sys system) ([]breakingChange, error) {
 	base, head, err := bothSides(ctx, opts, sys, operationMapFile)
 	if err != nil {
@@ -382,18 +384,21 @@ func unsentOperations(ctx context.Context, opts options, sys system) ([]breaking
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", operationMapFile, err)
 	}
-	return append(unsent(before.Methods, after.Methods),
-		unsent(before.FactsViaPDP, after.FactsViaPDP)...), nil
+	var changes []breakingChange
+	for _, section := range slices.Sorted(maps.Keys(before)) {
+		changes = append(changes, unsent(before[section], after[section])...)
+	}
+	return changes, nil
 }
 
 // parseOperationMap parses an operation map. It fails when the map lists no method.
 func parseOperationMap(content []byte) (operationMap, error) {
 	var m operationMap
 	if err := json.Unmarshal(content, &m); err != nil {
-		return operationMap{}, err
+		return nil, err
 	}
-	if len(m.Methods) == 0 {
-		return operationMap{}, errors.New("its methods key maps no method")
+	if len(m["methods"]) == 0 {
+		return nil, errors.New("its methods key maps no method")
 	}
 	return m, nil
 }

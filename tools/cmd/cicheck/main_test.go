@@ -312,7 +312,7 @@ func TestCheck(t *testing.T) {
 				inScheduled(weeklyIf, "${{ "+weeklyIf+" }}"),
 				{file: ".github/workflows/old.yml/README.md", to: "not a workflow\n"},
 				{file: ".github/scripts/lib/helper.sh", to: "gitleaks git\n"},
-				{file: ".github/scripts/package.json", to: "{\"typescript\": \"7.0.2\"}\n"},
+				{file: ".github/scripts/slack-previews.ts", to: "const node = \"24.24.0\";\n"},
 			},
 		},
 		{

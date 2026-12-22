@@ -97,7 +97,35 @@ func TestCheckModules(t *testing.T) {
 				{"- package-ecosystem: gomod", "the gomod entry for /old names a directory " +
 					"without a go.mod that git tracks; remove it"},
 				{"- package-ecosystem: gomod", "the gomod entry for /.github names a directory " +
+					"in .github, where GitHub refuses"},
+				{"- package-ecosystem: gomod", "the gomod entry for /.github names a directory " +
 					"whose go.mod names no Go module and has no requirement; remove it"},
+			},
+		},
+		{
+			name: "entries for a directory in .github",
+			changes: []change{
+				addEntries("  - package-ecosystem: npm\n    directory: /.github/scripts\n" +
+					weekly + goCooldown +
+					"  - package-ecosystem: pip\n    directories: [/tools, .github/]\n" +
+					weekly + goCooldown),
+			},
+			findings: []wantFinding{
+				{"- package-ecosystem: npm", "the npm entry for /.github/scripts names a " +
+					"directory in .github, where GitHub refuses every pull request of Dependabot " +
+					"that does not update an action; move the files"},
+				{"- package-ecosystem: pip", "the pip entry for /.github names a directory in " +
+					".github"},
+			},
+		},
+		{
+			name: "a github-actions entry in .github, and npm entries outside it",
+			changes: []change{
+				addEntries("  - package-ecosystem: github-actions\n" +
+					"    directory: /.github/actions/setup\n" + weekly + goCooldown +
+					"  - package-ecosystem: npm\n" +
+					"    directories: [/tools/slack-scripts, /.github-pages, /docs/.github]\n" +
+					weekly + goCooldown),
 			},
 		},
 		{

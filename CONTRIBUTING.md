@@ -549,18 +549,26 @@ gh secret set GITLEAKS_HISTORY_ACCEPT_SHA256 --env security-scan -R permitio/per
 The scripts `.github/scripts/*-slack.ts` word and post the messages of the jobs, and the header of
 `slack.ts` lists them. After you change one, run the commands of the jobs `slack-lint` and
 `slack-scripts`, which no git hook runs, in `.github/scripts`, with the Node version of
-`engines.node` in its `package.json`:
+`engines.node` in `tools/slack-scripts/package.json`:
 
 ```sh
-corepack enable pnpm && pnpm install --frozen-lockfile
-pnpm exec tsc -p . && pnpm exec oxfmt --check ./*.ts && pnpm exec oxlint --deny-warnings ./*.ts
+packages=../../tools/slack-scripts
+(cd "$packages" && corepack enable pnpm && pnpm install --frozen-lockfile)
+"$packages/node_modules/.bin/tsc" -p .
+"$packages/node_modules/.bin/oxfmt" --check ./*.ts
+"$packages/node_modules/.bin/oxlint" --deny-warnings ./*.ts
 node --test ./*.test.ts
 ```
 
-`pnpm exec oxfmt ./*.ts` fixes the format. The tests render and check each message in every case. To
-look at the messages, run `node .github/scripts/slack-previews.ts`: it writes the previews to
+`oxfmt` without `--check` fixes the format. The tests render and check each message in every case.
+To look at the messages, run `node .github/scripts/slack-previews.ts`: it writes the previews to
 `.github/scripts/slack-previews`, which git ignores, and prints a link to each in Slack's Block Kit
 Builder. Never commit the previews: cicheck fails on them.
+
+The packages are in `tools/slack-scripts`, not beside the scripts, because GitHub refuses a pull
+request of Dependabot that changes a file in `.github`, unless it updates an action; cicheck fails
+on such an entry in `.github/dependabot.yml`. `.github/scripts/package.json` names no package: it
+only tells Node and `tsc` that the scripts are ES modules.
 
 When a script's post does not succeed, the last step of its job posts that the run failed, in bash.
 Keep that bash the same in every workflow: cicheck compares the copies.
@@ -608,8 +616,8 @@ newer releases of the first three:
   `README.md` names;
 - the release binaries in `tools/binaries.lock`, as
   [tools/README.md](tools/README.md#release-binaries) says;
-- `engines.node` in `.github/scripts/package.json`, together with `@types/node`; run `pnpm install`
-  there to update the lock;
+- `engines.node` in `tools/slack-scripts/package.json`, together with `@types/node`; run
+  `pnpm install` there to update the lock;
 - the PDP images of the end-to-end tests in `ci.yml`, by tag and by the digest that
   `docker buildx imagetools inspect permitio/pdp-v2:<tag>` prints. `PDP_IMAGE_CANDIDATE_TAG` is the
   release that `PDP_IMAGE_PINNED_TAG` moves to next; after the move, both name the same release

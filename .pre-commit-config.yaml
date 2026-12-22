@@ -28,7 +28,7 @@ repos:
       - id: check-toml
       - id: check-yaml
         # pnpm writes its lockfile as two YAML documents.
-        exclude: ^\.github/scripts/pnpm-lock\.yaml$
+        exclude: ^tools/slack-scripts/pnpm-lock\.yaml$
       - id: destroyed-symlinks
       - id: detect-private-key
       - id: end-of-file-fixer

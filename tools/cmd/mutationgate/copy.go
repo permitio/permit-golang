@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // copyRepository copies the regular files of the repository at root to dst: those that
@@ -40,10 +41,12 @@ func copyRepository(root, dst string) error {
 }
 
 // copyFile copies the regular file src to dst, with its mode. It leaves out any other
-// file, such as a symbolic link, and one that git tracks but the work tree does not have.
+// file, such as a symbolic link, and one that git tracks but the work tree does not have,
+// also when a file is now where its directory was.
 func copyFile(src, dst string) (err error) {
 	info, err := os.Lstat(src)
-	if errors.Is(err, fs.ErrNotExist) || err == nil && !info.Mode().IsRegular() {
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) ||
+		err == nil && !info.Mode().IsRegular() {
 		return nil
 	}
 	if err != nil {

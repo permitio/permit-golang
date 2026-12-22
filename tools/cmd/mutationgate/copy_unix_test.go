@@ -21,10 +21,15 @@ func TestCopyRepository(t *testing.T) {
 	writeFiles(t, root, map[string]string{
 		".gitignore": "/bin/\n", "go.mod": "module m\n", "gone.go": "package m\n",
 		"tools/go.mod": "module m/tools\n", "tools/run.sh": "old\n",
+		"was-dir/x.go": "package x\n",
 	})
 	runGit(t, root, "add", ".")
+	if err := os.RemoveAll(filepath.Join(root, "was-dir")); err != nil {
+		t.Fatal(err)
+	}
 	writeFiles(t, root, map[string]string{
 		"bin/tool": "ignored\n", "tools/new.go": "package tools\n", "tools/run.sh": "new\n",
+		"was-dir": "a file now\n",
 	})
 	if err := errors.Join(os.Remove(filepath.Join(root, "gone.go")),
 		os.Chmod(filepath.Join(root, "tools", "run.sh"), 0o755),
@@ -52,7 +57,8 @@ func TestCopyRepository(t *testing.T) {
 		return err
 	})
 	want := "dr-x------ .,-r-------- .gitignore,-r-------- go.mod,dr-x------ tools," +
-		"-r-------- tools/go.mod,-r-------- tools/new.go,-r-xr-xr-x tools/run.sh"
+		"-r-------- tools/go.mod,-r-------- tools/new.go,-r-xr-xr-x tools/run.sh," +
+		"-r-------- was-dir"
 	if err != nil || strings.Join(got, ",") != want {
 		t.Errorf("the copy holds %q, %v; want %q", got, err, want)
 	}
@@ -73,6 +79,21 @@ func TestCopyRepository(t *testing.T) {
 		if !errors.Is(err, fs.ErrPermission) {
 			t.Errorf("a mutant can %s: %v", what, err)
 		}
+	}
+}
+
+// A file that cannot be read is an error, not a copy without it.
+func TestCopyRepositoryNeedsEveryFile(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	runGit(t, root, "init", "--quiet")
+	writeFile(t, root, "x.go", "package x\n")
+	if err := os.Chmod(filepath.Join(root, "x.go"), 0); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(t.TempDir(), "repo")
+	if err := copyRepository(root, dst); !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("got %v, want %v", err, fs.ErrPermission)
 	}
 }
 

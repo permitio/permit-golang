@@ -13,9 +13,9 @@ import (
 
 // copyRepository copies the regular files that git tracks or does not ignore, with their
 // content in the work tree and their modes less the write permission, to a git repository
-// of its own, in which nothing can be written, created or removed.
+// of its own, in which nothing can be written, created or removed. GIT_DIR names the
+// repository, as git sets it for a hook.
 func TestCopyRepository(t *testing.T) {
-	t.Parallel()
 	root := t.TempDir()
 	runGit(t, root, "init", "--quiet")
 	writeFiles(t, root, map[string]string{
@@ -36,6 +36,7 @@ func TestCopyRepository(t *testing.T) {
 		os.Symlink("go.mod", filepath.Join(root, "link"))); err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("GIT_DIR", filepath.Join(root, ".git"))
 	dst := filepath.Join(t.TempDir(), "repo")
 	t.Cleanup(func() { removeWorkDir(dst, t.Output()) })
 	if err := copyRepository(root, dst); err != nil {

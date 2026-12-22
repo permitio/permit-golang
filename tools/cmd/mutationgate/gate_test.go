@@ -154,7 +154,7 @@ func TestParseGateArgsDefaults(t *testing.T) {
 func TestGremlinsEnv(t *testing.T) {
 	environ := []string{
 		"HOME=/home/u", "PATH=/bin", "GOFLAGS=-mod=mod", "GREMLINS_UNLEASH_WORKERS=16",
-		"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=a.b",
+		"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=a.b", "GIT_DIR=/r/.git",
 	}
 	opts := gateOptions{workers: 2, cap: defaultCap, memoryMiB: 1536, skip: defaultSkip}
 	w := workFiles{events: "/tmp/w/events.log", bin: "/tmp/w/bin"}
@@ -207,8 +207,7 @@ func TestIsolateGit(t *testing.T) {
 	}
 	got := isolateGit(environ)
 	want := []string{
-		"HOME=/home/u", "GIT_DIR=/r/.git", "GIT_CONFIG_GLOBAL=" + os.DevNull,
-		"GIT_CONFIG_NOSYSTEM=1",
+		"HOME=/home/u", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)

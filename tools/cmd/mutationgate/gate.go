@@ -372,8 +372,8 @@ func buildGremlinsArgs(opts gateOptions, dryRun bool, w workFiles, pkgDir string
 }
 
 // gremlinsEnv returns the environment for gremlins: the gate's own, without
-// GREMLINS_ settings, with the git shim first on PATH and go test flags added to
-// GOFLAGS.
+// GREMLINS_ settings and repositoryVars, with the git shim first on PATH and go test
+// flags added to GOFLAGS.
 func gremlinsEnv(environ []string, self string, opts gateOptions, w workFiles) []string {
 	var env []string
 	goflags := ""
@@ -381,7 +381,7 @@ func gremlinsEnv(environ []string, self string, opts gateOptions, w workFiles) [
 	for _, kv := range environ {
 		key, value, _ := strings.Cut(kv, "=")
 		switch {
-		case strings.HasPrefix(key, "GREMLINS_"):
+		case strings.HasPrefix(key, "GREMLINS_"), slices.Contains(repositoryVars, key):
 			continue
 		case key == "GOFLAGS":
 			goflags = value
@@ -413,16 +413,25 @@ var isolatedGitVars = []string{
 	"GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
 }
 
+// repositoryVars are the environment variables that tie git to one repository, whatever
+// directory it runs in. git sets some of them for a hook and for an alias; with GIT_DIR,
+// git init in the copy of the repository would write to the real one.
+var repositoryVars = []string{
+	"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+	"GIT_ALTERNATE_OBJECT_DIRECTORIES",
+}
+
 // gitIsolation keeps git from reading the user's and the system's git config, such
 // as diff.algorithm.
 var gitIsolation = []string{"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1"}
 
-// isolateGit returns environ without isolatedGitVars and with gitIsolation.
+// isolateGit returns environ without isolatedGitVars and repositoryVars, and with
+// gitIsolation.
 func isolateGit(environ []string) []string {
 	var env []string
 	for _, kv := range environ {
 		key, _, _ := strings.Cut(kv, "=")
-		if !slices.Contains(isolatedGitVars, key) {
+		if !slices.Contains(isolatedGitVars, key) && !slices.Contains(repositoryVars, key) {
 			env = append(env, kv)
 		}
 	}

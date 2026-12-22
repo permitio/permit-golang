@@ -272,17 +272,17 @@ resent-after.approve_user_invite 429
 resent-after.assign_group_to_group 429
 resent-after.assign_permissions_to_resource_role 429 500 502 503 504 no-reply
 resent-after.assign_permissions_to_role 429 500 502 503 504 no-reply
-resent-after.assign_role 429
-resent-after.assign_role_to_group 429
-resent-after.assign_role_to_user 429
+resent-after.assign_role 429 500 502 503 504 no-reply
+resent-after.assign_role_to_group 429 500 502 503 504 no-reply
+resent-after.assign_role_to_user 429 500 502 503 504 no-reply
 resent-after.assign_set_permissions 429
-resent-after.assign_user_to_group 429
+resent-after.assign_user_to_group 429 500 502 503 504 no-reply
 resent-after.associate_policy_guard_scope 429
 resent-after.authorized_users_authorized_users_post 429 500 502 503 504 no-reply
 resent-after.authzen_metadata_handler 429 500 502 503 504 no-reply
-resent-after.bulk_assign_role 429
+resent-after.bulk_assign_role 429 500 502 503 504 no-reply
 resent-after.bulk_create_or_replace_roles 429 500 502 503 504 no-reply
-resent-after.bulk_create_relationship_tuples 429
+resent-after.bulk_create_relationship_tuples 429 500 502 503 504 no-reply
 resent-after.bulk_create_tenants 429
 resent-after.bulk_create_users 429
 resent-after.bulk_delete_relationship_tuples 429 500 502 503 504 no-reply
@@ -310,7 +310,7 @@ resent-after.create_policy_guard_rule 429
 resent-after.create_policy_guard_scope 429
 resent-after.create_project 429
 resent-after.create_proxy_config 429
-resent-after.create_relationship_tuple 429
+resent-after.create_relationship_tuple 429 500 502 503 504 no-reply
 resent-after.create_resource 429
 resent-after.create_resource_action 429
 resent-after.create_resource_action_group 429

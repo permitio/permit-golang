@@ -322,8 +322,8 @@ func TestRunGate(t *testing.T) {
 			},
 		},
 		{
-			// gremlins reports the mutants of a package-level variable's value, such as
-			// those of the strings it joins, as on lines no test covers.
+			// Go's coverage does not count a package-level variable's value, such as the
+			// strings it joins, so the gate does not mutate it.
 			name: "only a package-level variable's value changed",
 			args: base, dirs: both,
 			diff: changedDiff(map[string]string{
@@ -362,8 +362,8 @@ func TestRunGate(t *testing.T) {
 			},
 		},
 		{
-			// gremlins reports the mutants of a case clause's expressions as on lines
-			// no test covers.
+			// Go's coverage does not count a case clause's expressions, so the gate does
+			// not mutate them.
 			name: "only a case clause's expression changed",
 			args: base, dirs: both,
 			diff:  changedDiff(map[string]string{"tools/x/x.go": "@@ -7 +7 @@\n-a\n+b\n"}),

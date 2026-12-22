@@ -255,8 +255,8 @@ const codeFile = ".|// Package x is a fixture.\n" +
 	"o|var v = 1\n"
 
 // bodiesFile holds code inside and outside function bodies. Go's coverage counts only
-// the code between the braces of a function's body, so gremlins reports every mutant
-// outside them as on a line no test covers.
+// the code between the braces of a function's body, so the gate mutates no code outside
+// them.
 const bodiesFile = `
 .|package x
 .|
@@ -287,10 +287,10 @@ o|const limit = 1 << 10
 `
 
 // uncountedFile holds code in function bodies that Go's coverage counts in no block,
-// so gremlins reports every mutant there as on a line no test covers: a switch, type
-// switch or select clause up to its colon, and the rest of a statement after the body
-// of a function literal in it, up to the { of the statement's own body. Around such
-// code it holds code that coverage counts.
+// so the gate does not mutate it: a switch, type switch or select clause up to its
+// colon, and the rest of a statement after the body of a function literal in it, up to
+// the { of the statement's own body. Around such code it holds code that coverage
+// counts.
 const uncountedFile = `
 .|package x
 .|

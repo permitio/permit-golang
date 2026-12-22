@@ -1,10 +1,10 @@
 package wire
 
 import (
-	"encoding/json"
 	"math"
 	"net/url"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -41,9 +41,9 @@ func TestQueryGolden(t *testing.T) {
 			name: "floats",
 			build: func(q *Query) {
 				q.AddFloat("a", new(pointThree))
-				q.AddFloat("b", new(fixtures.Huge))
+				q.AddFloat("b", new(1e-7))
 			},
-			want: "a=0.30000000000000004&b=1e%2B300",
+			want: "a=0.30000000000000004&b=0.0000001",
 		},
 		{
 			name: "strings",
@@ -113,23 +113,28 @@ var pointThree = pointOne + 0.2
 // pointOne is 0.1 in a variable, so that pointThree is not a constant expression.
 var pointOne = 0.1
 
-// floatValues are float64 values whose text a careless formatter changes.
-var floatValues = []float64{
-	0, 0.1, pointThree, 1.0 / 3, 600, 123456789.125, float64(fixtures.TwoPow53Plus1),
-	float64(fixtures.MaxInt64), fixtures.Huge, fixtures.NegativeZero(), -2.5, 1e-6, 9.99e-7,
-	1e-7, 1.5e-8, 1e-9, 1e-10, 5e-324, 1e20, 1e21, 1.7976931348623157e308, -1e-7, -1e21,
-	3.4028234663852886e38, 16777217,
-}
-
-func TestFormatFloatIsJSON(t *testing.T) {
-	for _, f := range floatValues {
-		want, err := json.Marshal(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got := FormatFloat(f)
-		if got != string(want) {
-			t.Errorf("FormatFloat(%v) = %s, want %s, as encoding/json writes it", f, got, want)
+// TestFormatFloat checks the text of float64 values that a careless formatter changes: every digit
+// that the value needs and no other, and no exponent, however small or large the value is.
+func TestFormatFloat(t *testing.T) {
+	for _, tc := range []struct {
+		f    float64
+		want string
+	}{
+		{0, "0"},
+		{fixtures.NegativeZero(), "-0"},
+		{600, "600"},
+		{-2.5, "-2.5"},
+		{pointThree, "0.30000000000000004"},
+		{16777217, "16777217"},
+		{123456789.125, "123456789.125"},
+		{float64(fixtures.TwoPow53Plus1), "9007199254740992"},
+		{9.99e-7, "0.000000999"},
+		{-1.5e-8, "-0.000000015"},
+		{1e21, "1000000000000000000000"},
+		{-fixtures.Huge, "-1" + strings.Repeat("0", 300)},
+	} {
+		if got := FormatFloat(tc.f); got != tc.want {
+			t.Errorf("FormatFloat(%v) = %s, want %s", tc.f, got, tc.want)
 		}
 	}
 }

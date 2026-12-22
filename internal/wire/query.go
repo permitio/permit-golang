@@ -1,11 +1,9 @@
 package wire
 
 import (
-	"math"
 	"net/url"
 	"slices"
 	"strconv"
-	"strings"
 )
 
 // deprecatedParams are the query parameters that the API's spec marks deprecated, on every
@@ -95,21 +93,10 @@ func (q *Query) Encode() string {
 	return q.values.Encode()
 }
 
-// FormatFloat returns f as a query sends it, the text that encoding/json writes for it: the
-// shortest decimal that reads back as the same float64, such as 0.1 or 9007199254740992, and in
-// e notation below 1e-6 and from 1e21 on, such as 1e-7 or 1e+300. It formats f with 64 bits, so
-// no digit of a float64 is lost. NaN and the infinities, which JSON cannot hold, are NaN, +Inf
-// and -Inf, as strconv writes them, which the API does not read as numbers: a method that takes
-// a float filter must reject them before it sends the request.
+// FormatFloat returns f as a query sends it: the shortest decimal that reads back as the same
+// float64, without an exponent, such as 0.1, 9007199254740992 or 0.0000001. NaN and the infinities
+// are NaN, +Inf and -Inf, which the API does not read as numbers: a caller must reject them before
+// it sends the request.
 func FormatFloat(f float64) string {
-	abs := math.Abs(f)
-	if abs != 0 && (abs < 1e-6 || abs >= 1e21) {
-		s := strconv.FormatFloat(f, 'e', -1, 64)
-		// strconv writes an exponent below 10 with two digits, such as 1e-07; JSON, one.
-		if mantissa, exponent, ok := strings.Cut(s, "e-0"); ok {
-			return mantissa + "e-" + exponent
-		}
-		return s
-	}
 	return strconv.FormatFloat(f, 'f', -1, 64)
 }

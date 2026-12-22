@@ -72,7 +72,7 @@ func AttributeEquals[T string | bool | int | int64 | float64](name string, value
 		if v == 0 {
 			v = 0 // -0 is sent as 0, as the API stores a zero without its sign.
 		}
-		f.value = strconv.FormatFloat(v, 'f', -1, 64)
+		f.value = wire.FormatFloat(v)
 		f.notFinite = math.IsNaN(v) || math.IsInf(v, 0)
 	}
 	return f

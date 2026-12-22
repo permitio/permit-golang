@@ -282,10 +282,11 @@ func (s *RoleAssignmentsService) AllDetailed(ctx context.Context,
 // holds its answer until the new role assignment reaches its policy, or the timeout of the wait
 // passes, so that a check made after Assign returns sees the role. The API accepts the assignment
 // of a role that the user has already, and returns it, so the call sends its request again after a
-// 500, 502, 503 or 504 reply or a failed connection, as after a 429. When the last attempt fails
-// too, the API may have assigned the role, also after a 409, which it can answer while it is still
-// at work on an earlier attempt: a List of the user's role assignments tells whether the user has
-// the role.
+// 500, 502, 503 or 504 reply or a failed connection, as after a 429. Once it has sent the request
+// again, it does so after a 409 too, which the API can answer when an earlier attempt assigned the
+// role or is still at work on it. When the last attempt fails too, the API may have assigned the
+// role, also after a 409: a List of the user's role assignments tells whether the user has the
+// role, as the AssociatedTenants of [UsersService.Get] do for a role in a tenant.
 //
 // Assign returns an error, and no role assignment:
 //

@@ -337,8 +337,9 @@ func (s *GroupsService) AllUsers(ctx context.Context, groupInstanceKey string,
 // AssignUser is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [GroupsService] says. The API accepts the assignment of a user that the group
 // has already, so the call sends its request again after a 500, 502, 503 or 504 reply or a failed
-// connection, as after a 429. When the last attempt fails too, the API may have assigned the user,
-// also after a 409, which it can answer while it is still at work on an earlier attempt:
+// connection, as after a 429. Once it has sent the request again, it does so after a 409 too, which
+// the API can answer when an earlier attempt assigned the user or is still at work on it. When the
+// last attempt fails too, the API may have assigned the user, also after a 409:
 // [GroupsService.ListUsers] tells whether the group holds the user.
 //
 // AssignUser returns an error, and no group:

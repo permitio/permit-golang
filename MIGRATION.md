@@ -3331,8 +3331,10 @@ also when it was empty, and `AssignResourceRole` sent the resource instance even
 empty; v2 sends the role always, and leaves the tenant and the resource instance out when they
 are empty. It returns a `*models.RoleAssignmentRead`, as v1's methods did. It is sent again after a
 500, 502, 503 or 504 reply or a failed connection, as after a 429, as the API accepts the assignment
-of a role that the user has already. With `permit.WithFactsViaPDP()`, it goes to the PDP container,
-`POST /facts/users/{user_id}/roles`, which can wait for sync, as [M-users-8](#M-users-8) says.
+of a role that the user has already. When the last of several attempts gets a 409, the error matches
+`permit.ErrConflict`, though an earlier attempt may have assigned the role. With
+`permit.WithFactsViaPDP()`, it goes to the PDP container, `POST /facts/users/{user_id}/roles`, which
+can wait for sync, as [M-users-8](#M-users-8) says.
 
 `models.RoleAssignmentRead` has `ID`, `ResourceInstanceID`, `UserID`, `RoleID`, `TenantID`,
 `OrganizationID`, `ProjectID` and `EnvironmentID` in place of `Id`, `ResourceInstanceId`, `UserId`,
@@ -3472,9 +3474,10 @@ tenant in every request, also when it was empty; v2 leaves an empty `Tenant` out
 `ResourceInstance` is a plain string, left out when empty, in place of a pointer. A 409, which the
 API's spec lists for an assignment, matches `permit.ErrConflict`. It is sent again after a 500, 502,
 503 or 504 reply or a failed connection, as after a 429, as the API accepts the assignment of a role
-that the user has already. With `permit.WithFactsViaPDP()`, it goes to the PDP container,
-`POST /facts/role_assignments`, which can wait for sync, as
-[M-role-assignments-4](#M-role-assignments-4) says.
+that the user has already. When the last of several attempts gets a 409, the error matches
+`permit.ErrConflict`, though an earlier attempt may have assigned the role. With
+`permit.WithFactsViaPDP()`, it goes to the PDP container, `POST /facts/role_assignments`, which can
+wait for sync, as [M-role-assignments-4](#M-role-assignments-4) says.
 
 <a id="M-role-assignments-6"></a>
 ### M-role-assignments-6: UnassignRole of the generated client becomes RoleAssignments.Unassign, and a 404 stays an error
@@ -3799,9 +3802,11 @@ warning and made the calls without the wait.
 such as `models.RelationshipTupleCreate{Subject: "folder:f1", Relation: "parent", Object:
 "document:doc-1", Tenant: "tenant-a"}`. Its `Tenant` is a plain string, left out when empty, in
 place of a pointer. It is sent again after a 500, 502, 503 or 504 reply or a failed connection, as
-after a 429, as the API accepts the create of a relationship tuple that exists already. With
-`permit.WithFactsViaPDP()`, it goes to the PDP container, `POST /facts/relationship_tuples`, which
-can wait for sync, as [M-relationship-tuples-4](#M-relationship-tuples-4) says.
+after a 429, as the API accepts the create of a relationship tuple that exists already. When the
+last of several attempts gets a 409, the error matches `permit.ErrConflict`, though an earlier
+attempt may have created the relationship tuple. With `permit.WithFactsViaPDP()`, it goes to the PDP
+container, `POST /facts/relationship_tuples`, which can wait for sync, as
+[M-relationship-tuples-4](#M-relationship-tuples-4) says.
 
 <a id="M-relationship-tuples-6"></a>
 ### M-relationship-tuples-6: RelationshipTuples.Delete takes models.RelationshipTupleDelete, and a 404 stays an error
@@ -4564,8 +4569,10 @@ v1 sent each request once. v2 sends a request again, up to 3 times by default:
   to an operation that does the same when it is sent twice, such as a GET, a DELETE or the
   assignment of a role. Another operation, such as the create of a user, is not sent again after
   these replies; only a 429 makes the client send it again;
-- after a reply with status 409, only to `Users.Sync`, which the API answers so when a concurrent
-  sync created the user first, without a change.
+- after a reply with status 409, only to an operation that does the same when it is sent twice,
+  once the call has sent its request again: the API can answer it when an earlier attempt did the
+  work or is still at work on it. After a 409 to its first attempt, only `Users.Sync` sends its
+  request again: the API answers it when a concurrent sync created the user first, without a change.
 
 Without a `Retry-After` header, the wait before a retry is random: up to 200 milliseconds before
 the first, and up to twice as long before each later one, up to 5 seconds. The timeout of a call,

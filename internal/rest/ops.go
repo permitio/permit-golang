@@ -385,11 +385,12 @@ var defaultOps = []Op{
 	// that counts those that they created or removed. The API accepts the assignment of a role
 	// that the user has already, one or in bulk, and an unassignment leaves the roles removed, so
 	// each does the same when sent twice, but for the count of a report. The 409 that the spec
-	// lists for an assignment is that of a resource instance in another tenant, or of a role that
-	// another request assigns at the same time, so the SDK does not send it again after one. An
-	// unassignment names the roles in its body, not in its path, so it is not DeleteSelf: a 404
-	// can mean a mistyped key. The SDK never sends the deprecated query parameters of these
-	// routes, detailed, include_total_count and return_deleted.
+	// lists for an assignment can be that of a resource instance in another tenant, or of a role
+	// that another request, such as an earlier attempt, assigned or is still at work on, so an
+	// assignment is not RetryConflict. An unassignment names the roles in its body, not in its
+	// path, so it is not DeleteSelf: a 404 can mean a mistyped key. The SDK never sends the
+	// deprecated query parameters of these routes, detailed, include_total_count and
+	// return_deleted.
 	{
 		ID: "list_role_assignments", Method: http.MethodGet,
 		Route: "/v2/facts/{proj_id}/{env_id}/role_assignments", Idempotent: true, Facts: true,

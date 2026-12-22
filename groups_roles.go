@@ -32,9 +32,10 @@ const (
 // AssignRole is sent with an environment-level API key, or with a key of a wider level and
 // [WithScope], as [GroupsService] says. The API accepts the assignment of a role that the group
 // has already, and returns the group, so the call sends its request again after a 500, 502, 503 or
-// 504 reply or a failed connection, as after a 429. When the last attempt fails too, the API may
-// have assigned the role, also after a 409, which it can answer while it is still at work on an
-// earlier attempt: [GroupsService.ListRoles] tells whether the group holds the role.
+// 504 reply or a failed connection, as after a 429. Once it has sent the request again, it does so
+// after a 409 too, which the API can answer when an earlier attempt assigned the role or is still
+// at work on it. When the last attempt fails too, the API may have assigned the role, also after a
+// 409: [GroupsService.ListRoles] tells whether the group holds the role.
 //
 // AssignRole returns an error, and no group:
 //

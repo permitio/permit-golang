@@ -122,7 +122,7 @@ var resendExceptions = map[string]bool{
 }
 
 // opRotateKey is the one operation whose request is never sent twice, not even after a 429, and
-// opReplaceUser the one whose request is sent again after a 409.
+// opReplaceUser the one whose request is sent again after a 409 to the first attempt.
 const (
 	opRotateKey   = "rotate_api_key"
 	opReplaceUser = "replace_user"
@@ -668,13 +668,13 @@ func jsonName(field reflect.StructField) string {
 	return field.Name
 }
 
-// TestEveryMethodRetries checks when a method sends its request again, with a client that retries
-// once: after a 429, which the API did not act on, always but for the rotation of an API key;
-// after a 503, only a request that does the same when sent twice, as its HTTP method or
-// resendExceptions says; and after a 409, only the PUT of a user. The second request is the same
-// as the first, with the wait for sync of a write through the PDP container, and the method
-// returns the result of its reply. A method that does not send it again returns the error of the
-// one reply.
+// TestEveryMethodRetries checks when a method sends its request again: after a 429, which the API
+// did not act on, always but for the rotation of an API key; after a 503, and then after a 409 to
+// the second request, only a request that does the same when sent twice, as its HTTP method or
+// resendExceptions says; and after a 409 to the first request, only the PUT of a user. Each later
+// request is the same as the first, with the wait for sync of a write through the PDP container,
+// and the method returns the result of the last reply. A method that does not send its request
+// again returns the error of the one reply.
 func TestEveryMethodRetries(t *testing.T) {
 	ops := make(map[string]bool)
 	for c, mode := range wireCaseModes(t) {
@@ -685,20 +685,31 @@ func TestEveryMethodRetries(t *testing.T) {
 			if !differs {
 				resends = method != http.MethodPost || mode == pdpMode
 			}
-			for status, again := range map[int]bool{
-				http.StatusTooManyRequests:    c.Op != opRotateKey,
-				http.StatusServiceUnavailable: resends && c.Op != opRotateKey,
-				http.StatusConflict:           c.Op == opReplaceUser,
+			for _, tc := range []struct {
+				statuses []int
+				again    bool
+			}{
+				{[]int{http.StatusTooManyRequests}, c.Op != opRotateKey},
+				{
+					[]int{http.StatusServiceUnavailable, http.StatusConflict},
+					resends && c.Op != opRotateKey,
+				},
+				{[]int{http.StatusConflict}, c.Op == opReplaceUser},
 			} {
-				replies := []mockpermit.Reply{{
-					Status: status, Header: http.Header{"Retry-After": {"0"}}, Body: noBody,
-				}}
-				if again {
+				var replies []mockpermit.Reply
+				for _, status := range tc.statuses {
+					replies = append(replies, mockpermit.Reply{
+						Status: status, Header: http.Header{"Retry-After": {"0"}}, Body: noBody,
+					})
+				}
+				if tc.again {
 					replies = append(replies, c.Reply)
+				} else {
+					replies = replies[:1]
 				}
 				s := serveCase(t, c, mode, replies...)
 				opts := append(wireScope(c.Route),
-					permit.WithRetry(permit.RetryPolicy{MaxRetries: 1}))
+					permit.WithRetry(permit.RetryPolicy{MaxRetries: len(tc.statuses)}))
 				if mode == factsViaPDPMode {
 					opts = append(opts, permit.WithWaitForSync(factsWait))
 				}
@@ -706,20 +717,22 @@ func TestEveryMethodRetries(t *testing.T) {
 				got, err := c.Call(t.Context(), client)
 				requests := s.to.Requests()
 				if len(requests) != len(replies) {
-					t.Fatalf("the call sent %d requests after a %d, want %d", len(requests), status,
-						len(replies))
+					t.Fatalf("the call sent %d requests after %v, want %d", len(requests),
+						tc.statuses, len(replies))
 				}
-				if !again {
-					checkReplyError(t, c, s.route, status, got, err)
+				if !tc.again {
+					checkReplyError(t, c, s.route, tc.statuses[0], got, err)
 					continue
 				}
 				if diff := cmp.Diff(c.WantResult, got); err != nil || diff != "" {
-					t.Errorf("the call returned %v after a %d, and a result that differs from "+
-						"that of the second reply (-want +got):\n%s", err, status, diff)
+					t.Errorf("the call returned %v after %v, and a result that differs from that "+
+						"of the last reply (-want +got):\n%s", err, tc.statuses, diff)
 				}
-				if diff := cmp.Diff(requests[0], requests[1]); diff != "" {
-					t.Errorf("the second request after a %d differs (-first +second):\n%s", status,
-						diff)
+				for i, request := range requests[1:] {
+					if diff := cmp.Diff(requests[0], request); diff != "" {
+						t.Errorf("request %d after %v differs (-first +later):\n%s", i+2,
+							tc.statuses, diff)
+					}
 				}
 			}
 		})

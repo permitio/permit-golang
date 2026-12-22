@@ -7,6 +7,11 @@
   500, 502, 503 or 504 reply or a failed connection, as after a 429: the API accepts each a second
   time. The report of `BulkAssign` is that of the last attempt, so `AssignmentsCreated` does not
   count roles that an earlier attempt assigned.
+- An operation that does the same when it is sent twice is sent again after a reply with status 409
+  too, once the call has sent its request again: the API can answer it when an earlier attempt did
+  the work or is still at work on it. When the last of several attempts gets a 409, the error
+  matches `ErrConflict`, though an earlier attempt may have done the work. A 409 to the first
+  attempt ends the call, as before, but for `Users.Sync`.
 - `permit.AttributeEquals` sends a float64 other than 0 between -1e-6 and 1e-6 in digits, such as
   `0.0000001` for 1e-7, and a negative zero as `0`. Before, it sent them as `1e-7` and `-0`, and the
   filter matched no number. Its documentation says how to filter by a number that was saved as

@@ -53,7 +53,8 @@ type Policy struct {
 //   - after a reply with status 429, unless op is NoRetry;
 //   - after a reply with status 500, 502, 503 or 504, or an attempt without a complete reply,
 //     when op is Idempotent;
-//   - after a reply with status 409, when op is RetryConflict;
+//   - after a reply with status 409, when op is RetryConflict, or when op is Idempotent and
+//     attempt is not the first;
 //
 // while attempt is at most MaxRetries and ctx has not ended. The wait is what the reply's
 // Retry-After header asks for, in seconds or as an HTTP-date, or, without one, a random wait
@@ -62,7 +63,8 @@ type Policy struct {
 func (p Policy) Next(ctx context.Context, op rest.Op, attempt int, reply Reply,
 	sendErr error,
 ) (time.Duration, bool) {
-	if attempt > p.MaxRetries || ctx.Err() != nil || !retryable(op, reply.Status, sendErr) {
+	if attempt > p.MaxRetries || ctx.Err() != nil ||
+		!retryable(op, attempt, reply.Status, sendErr) {
 		return 0, false
 	}
 	now := time.Now()
@@ -79,12 +81,14 @@ func (p Policy) Next(ctx context.Context, op rest.Op, attempt int, reply Reply,
 	return wait, true
 }
 
-// retryable reports whether a call of op may send its request again after an attempt that got a
-// reply with status, or got no complete reply when sendErr is not nil. A 429 means that the
-// server refused the request without acting on it, and a 409 to a RetryConflict op that a
-// concurrent request created its object first; after any other failure, the server may have
-// acted on it, so only an Idempotent op is sent again.
-func retryable(op rest.Op, status int, sendErr error) bool {
+// retryable reports whether a call of op may send its request again after its attempt number
+// attempt, from 1, got a reply with status, or got no complete reply when sendErr is not nil. A
+// 429 means that the server refused the request without acting on it, and a 409 to a RetryConflict
+// op that a concurrent request created its object first. A 409 to a later attempt can be a conflict
+// with an earlier one that the server was still at work on, which the next attempt finds done.
+// After any other failure, the server may have acted on the request. So only an Idempotent op is
+// sent again after a 409 to a later attempt or another failure.
+func retryable(op rest.Op, attempt, status int, sendErr error) bool {
 	if op.NoRetry {
 		return false
 	}
@@ -92,7 +96,7 @@ func retryable(op rest.Op, status int, sendErr error) bool {
 		return true
 	}
 	if status == http.StatusConflict && sendErr == nil {
-		return op.RetryConflict
+		return op.RetryConflict || op.Idempotent && attempt > 1
 	}
 	if sendErr != nil {
 		return op.Idempotent

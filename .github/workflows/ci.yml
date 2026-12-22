@@ -536,7 +536,8 @@ jobs:
           export HTTP_PROXY=$OFFLINE_PROXY HTTPS_PROXY=$OFFLINE_PROXY
           "$RUNNER_TEMP/mutationgate" -base "$START_SHA" -threshold 90 -max-mutants 400 \
             -skip '^(TestLive|TestRepository)' -gremlins bin/gremlins -workers 2 \
-            -timeout-coefficient 5 -cap 3m -memory-mib 4096 -summary "$GITHUB_STEP_SUMMARY" \
+            -timeout-coefficient 5 -cap 3m -memory-mib 4096 -time-limit 50m \
+            -summary "$GITHUB_STEP_SUMMARY" \
             . tools tools/upgrade skills/permit-golang-v2-migration
 
   # On a pull request only: fails when the pull request adds a dependency with a known

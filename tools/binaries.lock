@@ -61,8 +61,9 @@ sha256.linux/arm64 = 528fd13315d32c624407cbd1f8e0193cbb469c3911ff5c998fbc5a40091
 
 # Run gremlins only through tools/cmd/mutationgate, which bounds its test runs; CONTRIBUTING.md
 # says how.
-# The gate answers the git commands that this version runs and reads its exit codes and statuses, so
-# check these when you change the version.
+# The gate answers the git commands that this version runs, reads its exit codes and statuses, and
+# turns off the operators that it adds by default. Check these when you change the version: the gate
+# does not notice a new operator, and counts its mutants.
 [gremlins]
 version = 0.9.1
 url = https://github.com/go-gremlins/gremlins/releases/download/v{version}/gremlins_{version}_{os}_{arch}.tar.gz

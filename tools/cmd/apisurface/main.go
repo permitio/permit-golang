@@ -86,20 +86,28 @@
 // that is new is none, and one whose value changed is, by its kind, a breaking change when:
 //
 //   - default.<setting>, the value of a setting that nothing gives, is another;
-//   - max-per-page.<operation>, the most items on a page of a list, is lower;
+//   - max-per-page.<operation>, the largest PerPage that a list accepts, which its All method,
+//     and LocalRoleAssignments, ask for when the options give none, is lower;
 //   - request.<operation>, the method and the route, is another;
 //   - resent-after.<operation>, the statuses after which a call sends its request again, with
 //     no-reply for a request without a complete reply, lacks one that the base has;
 //   - sentinel.<status>, the sentinel errors that an Error with the status matches, lacks one
 //     that the base has.
 //
-// When only the working tree has testdata/behaviour.txt, diff mode says that it compared no fact.
+// A fact of another kind stops the check: add its kind to factBreaks. When only the working tree
+// has testdata/behaviour.txt, diff mode says that it compared no fact.
+//
+// Two changes of behaviour.txt pass that can break a caller, so a review must check them: a status
+// or no-reply that resent-after gains, also the first of an operation, after which the server can
+// get the same request twice; and a higher max-per-page, with which an All method that starts at a
+// later page starts at a later item.
 //
 // Diff mode does not see any other change of behaviour, so a review must: the parameters, the
 // headers and the body that a method sends; an operation of a method that no wire case sends;
-// what a method makes of a reply, such as a delete that returns nil for a 404; what
-// behaviour.txt does not list, such as the names of the environment variables and the settings of
-// the SDK's own http.Client; the waits between retries; and the texts of errors and log lines.
+// a validation rule that rejects more under its ID, or that another method applies; what a method
+// makes of a reply, such as a delete that returns nil for a 404; what behaviour.txt does not list,
+// such as the names of the environment variables and the settings of the SDK's own http.Client;
+// the waits between retries; and the texts of errors and log lines.
 //
 // # Pull request mode
 //
@@ -125,8 +133,8 @@
 //	1  the check failed: migration mode found a problem, diff mode found a breaking change
 //	   without -breaking-label or a dropped entry ID, or gorelease rejected the version
 //	2  apisurface did not run: the command line is wrong; a file or a commit cannot be read;
-//	   v1-surface.txt or the v2 surface cannot be parsed; or apidiff or gorelease did not
-//	   complete
+//	   v1-surface.txt, the v2 surface or a file that diff mode compares cannot be parsed; or
+//	   apidiff or gorelease did not complete
 //
 // Build it before use, because go run reports every non-zero exit as 1:
 //

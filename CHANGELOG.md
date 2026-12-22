@@ -7,9 +7,10 @@
   500, 502, 503 or 504 reply or a failed connection, as after a 429: the API accepts each a second
   time. The report of `BulkAssign` is that of the last attempt, so `AssignmentsCreated` does not
   count roles that an earlier attempt assigned.
-- `permit.AttributeEquals` sends a float64 in digits, without an exponent, such as `0.0000001` for
-  1e-7 and `1000000000000000000000` for 1e21, and a negative zero as `0`. Before, a filter by a
-  float64 below 1e-6 or from 1e21 on was sent with an exponent, and kept no item.
+- `permit.AttributeEquals` sends a float64 other than 0 between -1e-6 and 1e-6 in digits, such as
+  `0.0000001` for 1e-7, and a negative zero as `0`. Before, it sent them as `1e-7` and `-0`, and the
+  filter matched no number. Its documentation says how to filter by a number that was saved as
+  `10.0`.
 
 ## v2.0.1 (2026-12-17)
 

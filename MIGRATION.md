@@ -4513,9 +4513,11 @@ the bytes of the body differ, as a proxy or a test that compares them sees.
 
 v1 wrote the values of attribute filters with fmt's `%v`, which writes a large or small `float64`
 in e notation, such as `9.007199254740992e+15` for 2^53. v2 writes the shortest decimal that reads
-back as the same `float64`, without an exponent, as the API has the text of a number, such as
-`9007199254740992`, `0.30000000000000004` or `0.0000001`, and an integer as its decimal digits,
-such as `9007199254740993`.
+back as the same `float64`, without an exponent, such as `9007199254740992`,
+`0.30000000000000004` or `0.0000001`, and an integer as its decimal digits, such as
+`9007199254740993`. The API compares the text of a number, and keeps the zeros at the end of its
+fraction: for a number that was saved as `10.0`, as Python writes a float, pass the string, such as
+`permit.AttributeEquals("seats", "10.0")`.
 
 <a id="M-wire-3"></a>
 ### M-wire-3: An empty path parameter fails before the request

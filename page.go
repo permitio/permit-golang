@@ -52,10 +52,12 @@ type AttributeFilter struct {
 // string, a bool, an int, an int64 or a float64, such as AttributeEquals("tier", "gold") or
 // AttributeEquals("seats", 10). The query sends a string as it is, a bool as true or false, an
 // integer as its decimal digits, and a float64 as the shortest decimal that reads back as the
-// same float64, without an exponent, as the API has the text of a number, such as 0.5, 1000000
-// or 0.0000001. An empty name, and a float64 that is NaN or an infinity, make a filter that is
-// not valid, as does a name that an earlier filter of the same list has, whatever the values: a
-// call that gets it returns an error that matches [ErrInvalidConfig] and sends no request.
+// same float64, without an exponent, such as 0.5, 1000000 or 0.0000001. The API compares the text
+// of a number, and keeps the zeros at the end of its fraction: for a number that was saved as 10.0,
+// as Python writes a float, pass the string, such as AttributeEquals("seats", "10.0"). An empty
+// name, and a float64 that is NaN or an infinity, make a filter that is not valid, as does a name
+// that an earlier filter of the same list has, whatever the values: a call that gets it returns an
+// error that matches [ErrInvalidConfig] and sends no request.
 func AttributeEquals[T string | bool | int | int64 | float64](name string, value T,
 ) AttributeFilter {
 	f := AttributeFilter{name: name}

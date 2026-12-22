@@ -15,18 +15,13 @@ import (
 
 // runner runs gremlins for the units of a plan.
 type runner struct {
-	opts   gateOptions
-	tools  tools
-	dir    string
+	opts  gateOptions
+	tools tools
+	dir   string
+	// repo is the root of the copy of the repository that gremlins runs in.
+	repo   string
 	stdout io.Writer
 	runs   int
-	// copies are the copies of the modules that checkCopy made, by module root.
-	copies map[string]string
-	// modFiles are the module files that moduleFile wrote, by module root.
-	modFiles map[string]string
-	// modDirs counts the directories moduleFile made, including those of module
-	// files it failed to write, so each attempt gets a directory of its own.
-	modDirs int
 }
 
 // unitResult is what gremlins' runs found in one unit.
@@ -168,8 +163,13 @@ func (r *runner) applySample(u unit, dry *unitResult, chosen map[fileLine]bool) 
 	return lines, true
 }
 
+// exitNoResult is the exit code of gremlins when no mutant it tested has a result, as
+// when none of them compiles or each of them timed out. It still writes what it found.
+const exitNoResult = 19
+
 // run runs gremlins once on a unit with lines in scope, and checks that gremlins
-// skipped exactly the mutants outside them.
+// skipped exactly the mutants outside them, and that exec started the tests of each
+// mutant that has a result.
 func (r *runner) run(ctx context.Context, p plan, u unit, lines map[string][]lineRange,
 	dryRun bool,
 ) unitResult {
@@ -183,35 +183,31 @@ func (r *runner) run(ctx context.Context, p plan, u unit, lines map[string][]lin
 		res.failure = err
 		return res
 	}
-	mod := p.modules[u.module].module
-	modFile, err := r.moduleFile(mod)
-	if err != nil {
-		res.failure = err
-		return res
-	}
-	w, err := newWorkFiles(dir, r.tools, u.pkg.importPath, modFile, scopeDiff(lines))
+	pkgDir := filepath.Join(r.repo, filepath.FromSlash(u.pkg.rel))
+	w, err := newWorkFiles(dir, r.tools, pkgDir, scopeDiff(lines))
 	if err != nil {
 		res.failure = err
 		return res
 	}
 	env := gremlinsEnv(os.Environ(), r.tools.self, r.opts, w)
-	args := buildGremlinsArgs(r.opts, dryRun, w, u.pkg.dir, u.exclude)
-	moduleDir := mod.dir
+	args := buildGremlinsArgs(r.opts, dryRun, w, pkgDir)
+	moduleDir := filepath.Join(r.repo, filepath.FromSlash(p.modules[u.module].rel))
 	_, _ = fmt.Fprintf(r.stdout, "mutationgate: in %s: %s %s\n", moduleDir, r.opts.gremlins,
 		strings.Join(args, " "))
 	start := time.Now()
 	code, err := r.tools.gremlins(ctx, r.opts.gremlins, moduleDir, args, env)
 	res.elapsed = time.Since(start)
-	events, eventsErr := readEvents(w.events)
+	events, started, eventsErr := readEvents(w.events)
 	res.events = events
 	switch {
 	case ctx.Err() != nil:
 		res.failure = errTimeLimit
 	case err != nil:
 		res.failure = fmt.Errorf("gremlins on %s: %w", u.pkg.importPath, err)
-	case code != 0:
-		res.failure = fmt.Errorf("gremlins exited %d on %s%s", code, u.pkg.importPath,
-			stopReasons(events))
+	case code != 0 && code != exitNoResult:
+		res.failure = fmt.Errorf("gremlins exited %d on %s, for the reason it printed, such as a "+
+			"test that fails without a mutant in the read-only copy of the repository that "+
+			"gremlins runs in%s", code, u.pkg.importPath, stopReasons(events))
 	case eventsErr != nil:
 		res.failure = eventsErr
 	}
@@ -223,19 +219,20 @@ func (r *runner) run(ctx context.Context, p plan, u unit, lines map[string][]lin
 		res.failure = fmt.Errorf("%s: %w", u.pkg.importPath, err)
 		return res
 	}
-	detected := false
+	tested := 0
 	for _, m := range mutations {
 		if (m.status == statusSkipped) == isChanged(lines, m.file, m.line) {
 			res.mismatched = append(res.mismatched, m.in(u.pkg.rel))
 		}
 		res.mutations = append(res.mutations, m.in(u.pkg.rel))
-		detected = detected || m.status == statusKilled || m.status == statusTimedOut
-	}
-	if detected {
-		res.failure = r.checkCopy(ctx, mod, u.pkg, modFile, env)
-		if res.failure != nil && ctx.Err() != nil {
-			res.failure = errTimeLimit
+		if m.tested() {
+			tested++
 		}
+	}
+	if started < tested {
+		res.failure = fmt.Errorf("gremlins has a result for %d mutants of %s, but the tests of "+
+			"only %d started: a build that does not end is no result", tested, u.pkg.importPath,
+			started)
 	}
 	return res
 }
@@ -246,16 +243,21 @@ type workFiles struct {
 	events  string
 	config  string
 	diff    string
-	// bin holds the go and git shims, first on gremlins' PATH.
+	// bin holds the git shim, first on gremlins' PATH.
 	bin string
 }
 
-// newWorkFiles creates gremlins' empty config file, the diff the git shim gives
-// gremlins, and the shims in dir. The go shim tests the package importPath, built
-// with the module file modFile.
-func newWorkFiles(dir string, t tools, importPath, modFile string, diff []byte) (
-	workFiles, error,
-) {
+// gremlinsConfig turns off the operators that would otherwise be on beside those whose
+// mutants the gate counts: conditionals, increments, arithmetic and negatives.
+const gremlinsConfig = "mutants:\n" +
+	"  invert-assignments: {enabled: false}\n" +
+	"  invert-bwassign: {enabled: false}\n" +
+	"  invert-logical: {enabled: false}\n" +
+	"  remove-self-assignments: {enabled: false}\n"
+
+// newWorkFiles creates gremlins' config file, the diff the git shim gives gremlins when
+// it mutates the package directory pkgDir, and the shim in dir.
+func newWorkFiles(dir string, t tools, pkgDir string, diff []byte) (workFiles, error) {
 	w := workFiles{
 		results: filepath.Join(dir, "results.json"),
 		events:  filepath.Join(dir, "events.log"),
@@ -263,10 +265,10 @@ func newWorkFiles(dir string, t tools, importPath, modFile string, diff []byte) 
 		diff:    filepath.Join(dir, "scope.diff"),
 		bin:     filepath.Join(dir, "bin"),
 	}
-	if err := checkPlainPath("import path", importPath); err != nil {
+	if err := checkPlainPath("package directory", pkgDir); err != nil {
 		return w, err
 	}
-	if err := os.WriteFile(w.config, nil, 0o600); err != nil {
+	if err := os.WriteFile(w.config, []byte(gremlinsConfig), 0o600); err != nil {
 		return w, err
 	}
 	if err := os.WriteFile(w.diff, diff, 0o600); err != nil {
@@ -275,9 +277,7 @@ func newWorkFiles(dir string, t tools, importPath, modFile string, diff []byte) 
 	if err := os.Mkdir(w.bin, 0o700); err != nil {
 		return w, err
 	}
-	shim := goShimOptions{realGo: t.goPath, logPath: w.events, modFile: modFile, pkg: importPath}
-	if err := writeGoShim(w.bin, t.self, shim); err != nil {
-		return w, err
-	}
-	return w, writeGitShim(w.bin, t.self, t.gitPath, w.events, w.diff)
+	return w, writeGitShim(w.bin, t.self, gitShimOptions{
+		realGit: t.gitPath, logPath: w.events, diffPath: w.diff, pkgDir: pkgDir,
+	})
 }

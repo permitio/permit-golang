@@ -16,6 +16,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,6 +25,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/permitio/permit-golang/v2/tools/internal/execfile"
 )
 
 // testMainEnv makes the test binary act as mutationgate, so tests can run its
@@ -462,7 +466,8 @@ func TestExecStopsTheGroupOnASignal(t *testing.T) {
 				t.Errorf("exec: %v, stderr %q; want exit %d", err, stderr.String(), exitFailed)
 			}
 			log, err := os.ReadFile(logPath)
-			if want := "signal\tsh\t" + detail + "\n"; err != nil || string(log) != want {
+			if want := "start\tsh\t\nsignal\tsh\t" + detail + "\n"; err != nil ||
+				string(log) != want {
 				t.Errorf("log %q, %v, want %q", log, err, want)
 			}
 			requireGone(t, pid)
@@ -496,9 +501,9 @@ func TestExecKeepsAnIgnoredSignalIgnored(t *testing.T) {
 	}
 	err := cmd.Wait()
 	log, readErr := os.ReadFile(logPath)
-	if err != nil || output.Len() != 0 || !errors.Is(readErr, os.ErrNotExist) {
-		t.Errorf("exec: %v, output %q, log %q (%v); want exit 0, no output and no log", err,
-			output.String(), log, readErr)
+	if err != nil || output.Len() != 0 || string(log) != "start\tsh\t\n" {
+		t.Errorf("exec: %v, output %q, log %q (%v); want exit 0, no output and only the start",
+			err, output.String(), log, readErr)
 	}
 }
 
@@ -538,12 +543,41 @@ func TestExecStopsTheGroupWhenItsOutputCloses(t *testing.T) {
 		t.Errorf("exec: %v, want exit %d", err, exitFailed)
 	}
 	log, err := os.ReadFile(logPath)
-	want := "orphan\tsh\toutlived the go command that started it, which closed exec's output " +
-		"(gremlins' timeout)\n"
+	want := "start\tsh\t\norphan\tsh\toutlived the go command that started it, which closed " +
+		"exec's output (gremlins' timeout)\n"
 	if err != nil || string(log) != want {
 		t.Errorf("log %q, %v, want %q", log, err, want)
 	}
 	requireGone(t, pid)
+}
+
+// At its timeout, gremlins kills the process group of the go command that started exec.
+// exec has left that group, so it is there to stop the test process's group as an orphan.
+func TestExecOutlivesTheGoCommandsGroup(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	pidFile, logPath := filepath.Join(dir, "child.pid"), filepath.Join(dir, "events.log")
+	inner := execCommand(t, logPath, "sh", "-c", childScript("wait"), "sh", pidFile)
+	goCommand := exec.CommandContext(t.Context(), "sh",
+		append([]string{"-c", `"$0" "$@" & wait`}, inner.Args...)...)
+	startInGroup(goCommand)
+	startAndWait(t, goCommand, pidFile)
+	pid := readPID(t, pidFile)
+	if err := killGroup(goCommand); err != nil {
+		t.Fatal(err)
+	}
+	if err := goCommand.Wait(); err == nil {
+		t.Error("the go command ended by itself")
+	}
+	requireGone(t, pid)
+	const want = "start\tsh\t\norphan\tsh\toutlived the go command that started it"
+	var log []byte
+	if !waitUntil(10*time.Second, func() bool {
+		log, _ = os.ReadFile(logPath)
+		return strings.HasPrefix(string(log), want)
+	}) {
+		t.Errorf("log %q, want %q", log, want)
+	}
 }
 
 // killGroup reports nothing for a process that has exited, while its group holds
@@ -693,19 +727,31 @@ func testExecutable(t *testing.T) string {
 	return self
 }
 
-// gateDir is the directory of the mutationgate that buildGate built, which TestMain
+// gateDir is the directory of the mutationgate that makeGate made, which TestMain
 // removes.
 var gateDir string
 
-// buildGate builds mutationgate, once for all tests, as go build does: without -race
-// even when the tests run with it, as the race detector's address space reservations
-// cannot start under RLIMIT_AS on Linux, and the gate never runs with it.
-var buildGate = sync.OnceValues(func() (string, error) {
-	var err error
+// makeGate makes the mutationgate that tests run as a program, once for all tests: a
+// script that runs this test binary as mutationgate, which has the mutant when gremlins
+// tests one, as a mutationgate that go build makes does not. But the race detector's
+// address space reservations cannot start under RLIMIT_AS on Linux, and the gate never
+// runs with it, so when the tests run with -race, makeGate builds mutationgate without it.
+var makeGate = sync.OnceValues(func() (string, error) {
+	self, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
 	if gateDir, err = os.MkdirTemp("", "mutationgate-test-"); err != nil {
 		return "", err
 	}
 	bin := filepath.Join(gateDir, "mutationgate")
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "", errors.New("this test binary has no build information")
+	}
+	if !slices.Contains(info.Settings, debug.BuildSetting{Key: "-race", Value: "true"}) {
+		return bin, execfile.WriteFile(bin, gateScript("main", self), 0o700)
+	}
 	build := exec.CommandContext(context.Background(), "go", "build", "-o", bin, ".")
 	if out, err := build.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("go build: %w\n%s", err, out)
@@ -713,9 +759,14 @@ var buildGate = sync.OnceValues(func() (string, error) {
 	return bin, nil
 })
 
+// gateScript is a script that runs the test binary self as mutationgate in mode.
+func gateScript(mode, self string) []byte {
+	return fmt.Appendf(nil, "#!/bin/sh\nexec env %s=%s '%s' \"$@\"\n", testMainEnv, mode, self)
+}
+
 func gateBinary(t *testing.T) string {
 	t.Helper()
-	bin, err := buildGate()
+	bin, err := makeGate()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -740,8 +791,7 @@ func TestProbeMemoryLimitFails(t *testing.T) {
 	// gateAs returns a program that runs this test binary as mutationgate in mode.
 	gateAs := func(mode string) string {
 		dir := t.TempDir()
-		writeExecutable(t, dir, mode, fmt.Sprintf("#!/bin/sh\nexec env %s=%s '%s' \"$@\"\n",
-			testMainEnv, mode, testExecutable(t)))
+		writeExecutable(t, dir, mode, string(gateScript(mode, testExecutable(t))))
 		return filepath.Join(dir, mode)
 	}
 	late := filepath.Join(t.TempDir(), "late")

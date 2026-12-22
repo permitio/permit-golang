@@ -61,17 +61,17 @@ sha256.linux/arm64 = 528fd13315d32c624407cbd1f8e0193cbb469c3911ff5c998fbc5a40091
 
 # Run gremlins only through tools/cmd/mutationgate, which bounds its test runs; CONTRIBUTING.md
 # says how.
-# The gate stands in for the git and go commands that 0.6.0 runs. 0.7.0 runs another git diff, and
-# 0.8.0 also tests a mutant without copying the module, so a newer one needs a change of the gate.
+# The gate answers the git commands that this version runs and reads its exit codes and statuses, so
+# check these when you change the version.
 [gremlins]
-version = 0.6.0
+version = 0.9.1
 url = https://github.com/go-gremlins/gremlins/releases/download/v{version}/gremlins_{version}_{os}_{arch}.tar.gz
 archive = tar.gz
 binary = gremlins
-sha256.darwin/arm64 = 90de858ffad3eea5018e41cdf28747b7003966684b9420f4605eb10bdad0c301
-sha256.darwin/amd64 = 6b00937bb51a9ac994371b9835572320f1f26f4e3ffce7b212b8b85afa0a12ae
-sha256.linux/amd64 = b02a42e47935f891c9a411d68c07e211c7082609e79c2435b67c85ee9658c538
-sha256.linux/arm64 = 686542674e54559afb7e86d6994d342c19a856cfd970c315748989537936664c
+sha256.darwin/arm64 = 835b106ef41334f33dd367deb1f4a002aab48c76597ce4222b7483b120a28623
+sha256.darwin/amd64 = a28f6d60bfce7c686ad0af91d209e66fbaea9c604d3d07b4a91945cff1d797bd
+sha256.linux/amd64 = 1fdb6316b23dcf04f7c8e7349955f5d9d2ce72b4b4e1de6c712f81d0e8ea4d71
+sha256.linux/arm64 = d35e754791cb60bebbf77cac2b6c44d50ff29d1aa3cdda1b19cbad038966b41d
 
 # The version is also in packageManager in tools/slack-scripts/package.json.
 [pnpm]

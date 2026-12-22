@@ -29,30 +29,25 @@ func TestRunGateStopsAtTheTimeLimit(t *testing.T) {
 	tests := []struct {
 		name string
 		args []string
-		// slow is the package whose mutants take longer than the limit, and slowCopy the one
-		// whose tests do in the copy of its module.
-		slow, slowCopy string
-		wantRuns       int
-		want           []string
+		// slow is the directory of the package whose mutants take longer than the limit.
+		slow     string
+		wantRuns int
+		want     []string
 	}{
 		{
-			name: "in the first module", slow: "m/cmd/tool", wantRuns: 2,
+			name: "in the first module", slow: "cmd/tool", wantRuns: 2,
 			want: []string{notDone + "1 of the 2 packages", notDone + "0 of the 1 packages"},
 		},
 		{
-			name: "in the last module", slow: "m/tools/x", wantRuns: 3,
+			name: "in the last module", slow: "tools/x", wantRuns: 3,
 			want: []string{
 				"**PASS**: The tests detected 2 of the 2 mutants that ran",
 				notDone + "0 of the 1 packages",
 			},
 		},
 		{
-			name: "in the tests without a mutant", slowCopy: "m/cmd/tool", wantRuns: 2,
-			want: []string{notDone + "1 of the 2 packages", notDone + "0 of the 1 packages"},
-		},
-		{
 			name: "while it looks for the mutants to sample", args: []string{"-max-mutants", "9"},
-			slow: "m/cmd/tool", wantRuns: 2,
+			slow: "cmd/tool", wantRuns: 2,
 			want: []string{notDone + "0 of the 2 packages", notDone + "0 of the 1 packages"},
 		},
 	}
@@ -69,24 +64,13 @@ func TestRunGateStopsAtTheTimeLimit(t *testing.T) {
 					if ctx.Err() == nil {
 						runs++
 					}
-					if tt.slow != "" && args[len(args)-1] == filepath.Join(g.root,
-						filepath.FromSlash(strings.TrimPrefix(tt.slow, "m/"))) {
+					if strings.HasSuffix(args[len(args)-1], "/repo/"+tt.slow) {
 						<-ctx.Done()
 					}
 					if ctx.Err() != nil {
 						return 0, ctx.Err()
 					}
 					return g.fake.run(ctx, bin, dir, args, env)
-				}
-				copyTest := g.tools.goTest
-				g.tools.goTest = func(ctx context.Context, dir string, args, env []string) (
-					string, error,
-				) {
-					if tt.slowCopy != "" && args[len(args)-1] == tt.slowCopy {
-						<-ctx.Done()
-						return "", ctx.Err()
-					}
-					return copyTest(ctx, dir, args, env)
 				}
 
 				start := time.Now()
@@ -129,8 +113,8 @@ func TestRunGateWithinTheTimeLimit(t *testing.T) {
 }
 
 // runGremlins asks gremlins to end with SIGTERM when its context is done, so that
-// gremlins stops the go commands it started and removes its copies of the module, and
-// returns the context's error, also when gremlins then exits 0, as it does.
+// gremlins stops the go commands it started and removes its work directory, and returns
+// the context's error, also when gremlins then exits 0.
 func TestRunGremlinsStopsWithItsContext(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

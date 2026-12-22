@@ -15,8 +15,8 @@ import (
 
 // gitleaksKey is a copy of the regex of the permit-api-key rule in .gitleaks.toml, and
 // gitleaksFake a copy of the regex of its allowlist for fake keys, so that TestKey runs where the
-// repository's files are not, as in a mutation test. TestRepositoryGitleaksRules checks that the
-// copies are the same as the file's.
+// repository's files are not. TestRepositoryGitleaksRules checks that the copies are the same as
+// the file's.
 var (
 	gitleaksKey  = regexp.MustCompile(`permit_key_[A-Za-z0-9]{20,}`)
 	gitleaksFake = regexp.MustCompile(`^permit_key_FAKE[A-Za-z0-9_]*$`)

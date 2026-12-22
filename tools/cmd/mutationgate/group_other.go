@@ -11,6 +11,9 @@ import (
 // startInGroup leaves cmd as it is: there are no process groups here.
 func startInGroup(*exec.Cmd) {}
 
+// leaveGroup does nothing: there are no process groups here.
+func leaveGroup() error { return nil }
+
 // killGroup kills only the process cmd started: without process groups, the
 // processes it started are left running. A process that is done is not an error.
 func killGroup(cmd *exec.Cmd) error {

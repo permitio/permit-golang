@@ -18,11 +18,12 @@ import (
 	"time"
 )
 
-// The kinds of event exec logs: why it stopped a test process, that a test
-// process ran out of memory, that it could not apply a limit, which the gate
-// treats as a run that did not complete, or how long an unmutated test process
-// ran (baseline).
+// The kinds of event exec logs: that it starts a mutant's test process, why it
+// stopped a test process, that a test process ran out of memory, that it could not
+// apply a limit, which the gate treats as a run that did not complete, or how long an
+// unmutated test process ran (baseline).
 const (
+	eventStart    = "start"
 	eventCap      = "cap"
 	eventMemory   = "memory"
 	eventOutput   = "output"
@@ -106,6 +107,18 @@ func runExecCommand(args []string, stderr io.Writer) int {
 		return exitDidNotRun
 	}
 	parent := os.Getppid()
+	// When gremlins' timeout ends a mutant's run, it kills the process group of the go
+	// command. exec leaves that group, or it would die without stopping the test process,
+	// which has a group of its own.
+	if err := leaveGroup(); err != nil {
+		reportEvent(opts, stderr, eventError,
+			fmt.Sprintf("cannot leave the go command's process group: %v", err))
+		return exitDidNotRun
+	}
+	if !isBaselineRun(opts.command) {
+		logEvent(opts.logPath, stderr,
+			event{kind: eventStart, binary: commandName(opts.command)})
+	}
 	return superviseTest(opts, monitor{
 		interval:  pollInterval,
 		memoryKiB: memoryKiB,
@@ -464,7 +477,7 @@ func probeMemoryLimit(self string, opts gateOptions) (int64, error) {
 	cmd.Stderr = &stderr
 	err = cmd.Run()
 	allocated := lastAllocated(stdout.Bytes())
-	events, readErr := readEvents(logPath)
+	events, _, readErr := readEvents(logPath)
 	var exitErr *exec.ExitError
 	switch {
 	case err == nil:

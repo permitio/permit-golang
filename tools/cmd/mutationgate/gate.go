@@ -58,9 +58,7 @@ type gateOptions struct {
 type tools struct {
 	// self is the path of this executable, which go test runs as -exec.
 	self string
-	// goPath and gitPath are the paths of the go and git commands, which the go and
-	// git subcommands run.
-	goPath  string
+	// gitPath is the path of the git command, which the git subcommand runs.
 	gitPath string
 	// repo returns the root of the repository the working directory is in, and the
 	// commit HEAD names.
@@ -77,9 +75,6 @@ type tools struct {
 	// gremlins runs gremlins with args and env in dir, streaming its output, and
 	// returns its exit code. It stops gremlins when ctx is done.
 	gremlins func(ctx context.Context, binary, dir string, args, env []string) (int, error)
-	// goTest runs the go command with args and env in dir, and returns its output,
-	// and an error when it fails. It stops the go command when ctx is done.
-	goTest func(ctx context.Context, dir string, args, env []string) (string, error)
 }
 
 func systemTools() (tools, error) {
@@ -87,35 +82,27 @@ func systemTools() (tools, error) {
 	if err != nil {
 		return tools{}, fmt.Errorf("cannot find the path of this executable: %w", err)
 	}
-	paths := map[string]string{"go": "", "git": ""}
-	for name := range paths {
-		p, err := exec.LookPath(name)
-		if err == nil {
-			p, err = filepath.Abs(p)
-		}
-		if err != nil {
-			return tools{}, fmt.Errorf("cannot find the %s command: %w", name, err)
-		}
-		paths[name] = p
+	gitPath, err := exec.LookPath("git")
+	if err == nil {
+		gitPath, err = filepath.Abs(gitPath)
+	}
+	if err != nil {
+		return tools{}, fmt.Errorf("cannot find the git command: %w", err)
 	}
 	return tools{
 		self:     self,
-		goPath:   paths["go"],
-		gitPath:  paths["git"],
+		gitPath:  gitPath,
 		repo:     gitRepo,
 		diff:     gitDiff,
 		module:   goListModule,
 		probe:    func(opts gateOptions) (int64, error) { return probeMemoryLimit(self, opts) },
 		gremlins: runGremlins,
-		goTest: func(ctx context.Context, dir string, args, env []string) (string, error) {
-			return runGoTest(ctx, paths["go"], dir, args, env)
-		},
 	}, nil
 }
 
 // runGate works out which lines of which packages to mutate, checks that the
-// memory limit holds, runs gremlins once per package and reports the result of
-// each module. Anything that keeps it from measuring the tests counts as not
+// memory limit holds, runs gremlins once per package in a copy of the repository and
+// reports the result of each module. Anything that keeps it from measuring the tests counts as not
 // having run, so a broken setup cannot pass.
 func runGate(args []string, stdout, stderr io.Writer, t tools) int {
 	out := sink{stdout: stdout, stderr: stderr}
@@ -131,7 +118,7 @@ func runGate(args []string, stdout, stderr io.Writer, t tools) int {
 		defer cancel()
 	}
 	for what, p := range map[string]string{
-		"path of this executable": t.self, "go command": t.goPath, "git command": t.gitPath,
+		"path of this executable": t.self, "git command": t.gitPath,
 	} {
 		if pathErr := checkPlainPath(what, p); pathErr != nil {
 			return out.didNotRun(pathErr)
@@ -168,7 +155,11 @@ func runGate(args []string, stdout, stderr io.Writer, t tools) int {
 	if err := checkPlainPath("work directory", dir); err != nil {
 		return out.didNotRun(err)
 	}
-	r := runner{opts: opts, tools: t, dir: dir, stdout: stdout}
+	repo := filepath.Join(dir, "repo")
+	if err := copyRepository(root, repo); err != nil {
+		return out.didNotRun(fmt.Errorf("copying the repository: %w", err))
+	}
+	r := runner{opts: opts, tools: t, dir: dir, repo: repo, stdout: stdout}
 	res := r.runUnits(ctx, p, head)
 	return finishAll(out, p.reports(opts, limits, &res))
 }
@@ -194,7 +185,7 @@ func (s sink) didNotRun(err error) int {
 }
 
 // stopReasons lists the test processes exec stopped, and the errors exec and the
-// shims logged, for the message of a gremlins run that failed.
+// git shim logged, for the message of a gremlins run that failed.
 func stopReasons(events []event) string {
 	var reasons []string
 	for _, e := range events {
@@ -206,12 +197,6 @@ func stopReasons(events []event) string {
 		return ""
 	}
 	return "; " + strings.Join(reasons, "; ")
-}
-
-func removeWorkDir(dir string, stderr io.Writer) {
-	if err := os.RemoveAll(dir); err != nil {
-		_, _ = fmt.Fprintf(stderr, "mutationgate: could not remove %s: %v\n", dir, err)
-	}
 }
 
 // plainValue matches a -skip value that GOFLAGS carries as one word.
@@ -283,13 +268,13 @@ func parseGateArgs(args []string, stderr io.Writer) (gateOptions, error) {
 }
 
 // checkPlainPath rejects a path that GOFLAGS' quoting, go test's splitting of the
-// -exec value or the shims' shell quoting would break.
+// -exec value or the git shim's shell quoting would break.
 func checkPlainPath(what, p string) error {
 	if p == "" {
 		return fmt.Errorf("cannot find the %s", what)
 	}
 	if strings.ContainsAny(p, " \t\n'\"\\") {
-		return fmt.Errorf("%s %q has a space, quote or backslash, which GOFLAGS and the shims "+
+		return fmt.Errorf("%s %q has a space, quote or backslash, which GOFLAGS and the git shim "+
 			"cannot carry", what, p)
 	}
 	return nil
@@ -365,11 +350,9 @@ func hunkCount(s string) int {
 }
 
 // buildGremlinsArgs returns gremlins' command line for one run in the package
-// directory pkgDir: --diff scopeRef, which the git shim answers with the lines in
-// scope, and the files of the directory to leave out.
-func buildGremlinsArgs(opts gateOptions, dryRun bool, w workFiles, pkgDir string,
-	exclude []string,
-) []string {
+// directory pkgDir, without its subdirectories: --diff scopeRef, which the git shim
+// answers with the lines in scope.
+func buildGremlinsArgs(opts gateOptions, dryRun bool, w workFiles, pkgDir string) []string {
 	args := []string{
 		"unleash",
 		"--config", w.config,
@@ -377,6 +360,7 @@ func buildGremlinsArgs(opts gateOptions, dryRun bool, w workFiles, pkgDir string
 		"--timeout-coefficient", strconv.Itoa(opts.coefficient),
 		"--output", w.results,
 		"--diff", scopeRef,
+		"--exclude-files", "/",
 	}
 	if dryRun {
 		args = append(args, "--dry-run")
@@ -384,14 +368,11 @@ func buildGremlinsArgs(opts gateOptions, dryRun bool, w workFiles, pkgDir string
 	if opts.tags != "" {
 		args = append(args, "--tags", opts.tags)
 	}
-	for _, pattern := range exclude {
-		args = append(args, "--exclude-files", pattern)
-	}
 	return append(args, pkgDir)
 }
 
 // gremlinsEnv returns the environment for gremlins: the gate's own, without
-// GREMLINS_ settings, with the shims first on PATH and go test flags added to
+// GREMLINS_ settings, with the git shim first on PATH and go test flags added to
 // GOFLAGS.
 func gremlinsEnv(environ []string, self string, opts gateOptions, w workFiles) []string {
 	var env []string
@@ -543,7 +524,7 @@ func goList(dir string, args ...string) (string, error) {
 }
 
 // terminateGrace is the time gremlins has, once it gets SIGTERM, to stop the go
-// commands it started and remove its copies of the module.
+// commands it started and remove its work directory.
 const terminateGrace = 30 * time.Second
 
 // terminateOnDone makes cmd get SIGTERM when its context is done, and SIGKILL when it

@@ -142,10 +142,6 @@ func TestPlanRunChangedLines(t *testing.T) {
 	if got := p.units[0].lines["a.go"]; !slices.Equal(got, []lineRange{{2, 3}}) {
 		t.Errorf("a.go lines %v", got)
 	}
-	if !slices.Equal(p.units[1].exclude, []string{"/"}) ||
-		!slices.Equal(p.units[0].exclude, []string{"/", `^other_windows\.go$`}) {
-		t.Errorf("excluded %q and %q", p.units[0].exclude, p.units[1].exclude)
-	}
 	root0 := p.modules[0]
 	wantNot := []notMutated{
 		{"other_windows.go", "go does not build it here (another platform, a build tag or an " +
@@ -608,21 +604,6 @@ func TestPlanRunErrors(t *testing.T) {
 				t.Errorf("got %v, want an error with %q", err, tt.want)
 			}
 		})
-	}
-}
-
-func TestExcludedFiles(t *testing.T) {
-	dir := t.TempDir()
-	writeRepository(t, dir, []string{
-		"a.go", "a_test.go", "b_windows.go", "c.go", "README.md", "sub/d.go", "e.go.txt",
-	})
-	got, err := excludedFiles(goPackage{dir: dir, files: []string{"a.go", "c.go"}})
-	want := []string{"/", `^b_windows\.go$`}
-	if err != nil || !slices.Equal(got, want) {
-		t.Errorf("got %q, %v; want %q", got, err, want)
-	}
-	if _, err := excludedFiles(goPackage{dir: filepath.Join(dir, "missing")}); err == nil {
-		t.Error("no error for a directory that does not exist")
 	}
 }
 

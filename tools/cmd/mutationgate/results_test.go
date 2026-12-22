@@ -18,7 +18,7 @@ func m(file string, line int, status string) mutation {
 
 func TestEvaluate(t *testing.T) {
 	const (
-		killed, lived, timedOut = statusKilled, statusLived, statusTimedOut
+		killed, lived, timedOut = statusKilled, statusLived, statusRunTimedOut
 		notCovered, notViable   = statusNotCovered, statusNotViable
 		skipped                 = statusSkipped
 	)
@@ -46,7 +46,7 @@ func TestEvaluate(t *testing.T) {
 		},
 		{
 			name:     "timed-out mutants count as detected, those that do not compile not at all",
-			statuses: []string{timedOut, killed, notCovered, notViable}, threshold: 90,
+			statuses: []string{timedOut, statusTimedOut, notCovered, notViable}, threshold: 90,
 			wantExit: exitPassed, wantNotice: "detected 2 of the 2 mutants that ran: 100.00%, " +
 				"threshold 90%. 1 mutants that do not compile are not counted.",
 		},
@@ -89,6 +89,10 @@ func TestEvaluate(t *testing.T) {
 		{
 			name: "a mutant was left unrun", statuses: []string{killed, statusRunnable},
 			wantExit: exitDidNotRun, wantNotice: "left 1 mutants unrun",
+		},
+		{
+			name: "a mutant has no result", statuses: []string{killed, statusErrored},
+			wantExit: exitDidNotRun, wantNotice: "go test failed for 1 mutants",
 		},
 		{
 			name: "gremlins failed on a package", statuses: []string{killed},
@@ -170,16 +174,16 @@ func TestReadResults(t *testing.T) {
 	if strings.Join(order, ", ") != want {
 		t.Errorf("got %s, want %s", strings.Join(order, ", "), want)
 	}
-	if got, err := readResults(filepath.Join(dir, "missing.json")); got != nil || err != nil {
-		t.Errorf("no results file, as when gremlins finds no mutant: got %v, %v", got, err)
+	if got, err := readResults(write("none.json", `{"files":[]}`)); got != nil || err != nil {
+		t.Errorf("no mutant: got %v, %v", got, err)
 	}
 
 	oneMutation := func(file, mutation string) string {
 		return `{"files":[{` + file + `"mutations":[` + mutation + `]}]}`
 	}
 	bad := map[string]string{
-		"a directory": dir,
-		"not JSON":    write("bad.json", `{"files":`),
+		"no results file": filepath.Join(dir, "missing.json"),
+		"not JSON":        write("bad.json", `{"files":`),
 		"unknown status": write("status.json",
 			oneMutation(`"file_name":"a.go",`, `{"status":"DEAD","line":1}`)),
 		"no line": write("line.json",
@@ -234,16 +238,18 @@ func TestMarkdown(t *testing.T) {
 
 func TestReadEvents(t *testing.T) {
 	dir := t.TempDir()
-	if events, err := readEvents(filepath.Join(dir, "none.log")); err != nil || events != nil {
-		t.Errorf("no log: %v, %v", events, err)
+	events, started, err := readEvents(filepath.Join(dir, "none.log"))
+	if events != nil || started != 0 || err != nil {
+		t.Errorf("no log: %v, %d, %v", events, started, err)
 	}
-	writeFile(t, dir, "events.log", "cap\ta.test\tran long\tstill detail\n")
-	events, err := readEvents(filepath.Join(dir, "events.log"))
+	writeFile(t, dir, "events.log",
+		"start\ta.test\t\ncap\ta.test\tran long\tstill detail\nstart\tb.test\t\n")
+	events, started, err = readEvents(filepath.Join(dir, "events.log"))
 	if want := []event{{eventCap, "a.test", "ran long\tstill detail"}}; err != nil ||
-		!slices.Equal(events, want) {
-		t.Errorf("got %v, %v", events, err)
+		!slices.Equal(events, want) || started != 2 {
+		t.Errorf("got %v, %d, %v", events, started, err)
 	}
-	if events, err := readEvents(dir); err == nil {
+	if events, _, err := readEvents(dir); err == nil {
 		t.Errorf("a directory: got %v and no error", events)
 	}
 }

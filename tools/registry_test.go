@@ -21,8 +21,7 @@ import (
 
 // The tests in this file import the SDK's internal packages through the replace directive of
 // go.mod, which points at the repository root, and read package models there, outside this
-// module. Their names start with TestRepository, which the mutation tests skip: the copies of
-// this module that they build hold nothing above it.
+// module. Their names start with TestRepository, which the mutation tests skip.
 
 // coverageFile holds the SDK's decision for every operation of the specs.
 const coverageFile = "specs/coverage.yaml"

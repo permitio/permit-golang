@@ -183,19 +183,18 @@ func TestGremlinsEnv(t *testing.T) {
 func TestBuildGremlinsArgs(t *testing.T) {
 	w := workFiles{results: "/w/results.json", config: "/w/gremlins.yaml"}
 	opts := gateOptions{workers: 2, coefficient: 5}
-	got := strings.Join(buildGremlinsArgs(opts, false, w, "/repo/tools/cmd/x",
-		[]string{"/", `^x_linux\.go$`}), " ")
+	got := strings.Join(buildGremlinsArgs(opts, false, w, "/repo/tools/cmd/x"), " ")
 	want := "unleash --config /w/gremlins.yaml --workers 2 --timeout-coefficient 5 " +
 		"--output /w/results.json --diff mutationgate-scope --exclude-files / " +
-		`--exclude-files ^x_linux\.go$ /repo/tools/cmd/x`
+		"/repo/tools/cmd/x"
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 	opts.tags = "e2e"
-	got = strings.Join(buildGremlinsArgs(opts, true, w, "/repo", []string{"/"}), " ")
+	got = strings.Join(buildGremlinsArgs(opts, true, w, "/repo"), " ")
 	want = "unleash --config /w/gremlins.yaml --workers 2 --timeout-coefficient 5 " +
-		"--output /w/results.json --diff mutationgate-scope --dry-run --tags e2e " +
-		"--exclude-files / /repo"
+		"--output /w/results.json --diff mutationgate-scope --exclude-files / --dry-run " +
+		"--tags e2e /repo"
 	if got != want {
 		t.Errorf("a dry run with tags: got  %s\nwant %s", got, want)
 	}
@@ -216,21 +215,21 @@ func TestIsolateGit(t *testing.T) {
 	}
 }
 
-// systemTools finds this executable and the go and git commands as absolute paths,
-// and fails when a command is not on PATH.
+// systemTools finds this executable and the git command as absolute paths, and fails
+// when git is not on PATH.
 func TestSystemTools(t *testing.T) {
 	tl, err := systemTools()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{tl.self, tl.goPath, tl.gitPath} {
+	for _, p := range []string{tl.self, tl.gitPath} {
 		if !filepath.IsAbs(p) {
 			t.Errorf("%q is not an absolute path", p)
 		}
 	}
 	t.Setenv("PATH", t.TempDir())
-	if _, err := systemTools(); err == nil || !strings.Contains(err.Error(), "cannot find the ") {
-		t.Errorf("no go or git on PATH: got %v", err)
+	if _, err := systemTools(); err == nil || !strings.Contains(err.Error(), "cannot find ") {
+		t.Errorf("no git on PATH: got %v", err)
 	}
 }
 
@@ -255,9 +254,12 @@ func TestSinkDidNotRun(t *testing.T) {
 	}
 }
 
+// The work directory is removed with the read-only copy of the repository in it.
 func TestRemoveWorkDir(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "work")
-	if err := os.MkdirAll(filepath.Join(dir, "1", "bin"), 0o700); err != nil {
+	writeRepository(t, dir, []string{"repo/a/b.go"})
+	readOnly := func(perm os.FileMode) os.FileMode { return perm &^ 0o222 }
+	if err := chmodAll(filepath.Join(dir, "repo"), readOnly); err != nil {
 		t.Fatal(err)
 	}
 	var stderr bytes.Buffer

@@ -17,7 +17,7 @@ import (
 
 // The tests below read files of the repository outside this module: MIGRATION.md, SKILL.md,
 // tools/migration and tools/upgrade. Their names start with TestRepository, as the mutation tests
-// skip such tests, which fail in the copy of the module that each mutant is tested in.
+// skip such tests.
 
 // repositoryRoot is the root of the repository, from the directory of this package.
 var repositoryRoot = filepath.Join("..", "..", "..")

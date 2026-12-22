@@ -328,6 +328,51 @@ func TestExactDeletes(t *testing.T) {
 	})
 }
 
+// TestDeletedAssignments checks that the delete of a user, a tenant or a resource instance, one or
+// in bulk, deletes the role assignments that name it, by its key or its ID, and no other, so that
+// the new object with its key has none of them.
+func TestDeletedAssignments(t *testing.T) {
+	const (
+		byKeys = `{"user": "alice", "role": "editor", "tenant": "t1", ` +
+			`"resource_instance": "document:d1"}`
+		byIDs = `{"user": "$users", "role": "editor", "tenant": "$tenants", ` +
+			`"resource_instance": "$resource_instances"}`
+		other = `{"user": "bob", "role": "editor", "tenant": "t2"}`
+	)
+	for _, deleted := range []struct{ collection, ident, body string }{
+		{"users", "alice", `{"key": "alice"}`},
+		{"tenants", "t1", `{"key": "t1"}`},
+		{"resource_instances", "document:d1", `{"resource": "document", "key": "d1"}`},
+	} {
+		path := "$facts/" + deleted.collection
+		for _, del := range []step{
+			{"DELETE " + path + "/" + deleted.ident, "", "204"},
+			{
+				"DELETE $facts/bulk/" + deleted.collection,
+				`{"idents": ["` + deleted.ident + `"]}`, "200",
+			},
+		} {
+			h := newEnvironment(t)
+			h.run(steps{
+				{"POST $facts/users as users", `{"key": "alice"}`, "200"},
+				{"POST $facts/tenants as tenants", `{"key": "t1"}`, "200"},
+				{
+					"POST $facts/resource_instances as resource_instances",
+					`{"resource": "document", "key": "d1"}`, "200",
+				},
+				{
+					"POST $facts/role_assignments/bulk",
+					`[` + byKeys + `, ` + byIDs + `, ` + other + `]`,
+					`200 {"assignments_created": 3}`,
+				},
+				del,
+				{"POST " + path, deleted.body, "200"},
+				{"GET $facts/role_assignments", "", list("user=bob role=editor tenant=t2")},
+			})
+		}
+	}
+}
+
 // TestBulkFacts checks the bulk writes of the users, the tenants and the resource instances: a
 // create writes nothing when one of its keys is taken; a replace keeps the ID and the scope of an
 // object, and of a user the fields that it leaves out, which an instance loses; and a delete

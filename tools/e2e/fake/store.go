@@ -544,7 +544,8 @@ func (f *Fake) create(rt route, segments []string, fields object) (int, any) {
 
 // item answers a request to a route whose path ends with a parameter, which names an object of
 // the collection before it: a GET reads it, a PATCH or a PUT with a body sets its fields, and a
-// DELETE deletes it and revokes the API keys of an environment. The caller holds f.mu.
+// DELETE deletes it, as remove says, and revokes the API keys of an environment. The caller holds
+// f.mu.
 func (f *Fake) item(rt route, segments []string, fields object) (int, any) {
 	path := collectionOf(segments[:len(segments)-1])
 	o, ok := find(f.store[path], segments[len(segments)-1])
@@ -561,13 +562,35 @@ func (f *Fake) item(rt route, segments []string, fields object) (int, any) {
 		o["id"] = id
 		return http.StatusOK, o
 	case rt.Method == http.MethodDelete:
-		f.store[path] = slices.DeleteFunc(f.store[path], func(other object) bool {
-			return other["id"] == id
-		})
+		f.remove(segments[:len(segments)-1], o)
 		maps.DeleteFunc(f.keys, func(_ string, s scope) bool { return s.environment == id })
 		return http.StatusNoContent, nil
 	}
 	return f.unsupported(rt)
+}
+
+// assignmentFields are the fields of a role assignment that name an object that remove deletes, by
+// the last segment of the path of the object's collection.
+var assignmentFields = map[string]string{
+	"users": "user", "tenants": "tenant", "resource_instances": "resource_instance",
+}
+
+// remove deletes o from the collection whose path has segments, and with a user, a tenant or a
+// resource instance the role assignments that name it, by its key or its ID, as the API does. The
+// API does so with a role too, whose role assignments the fake keeps. The caller holds f.mu.
+func (f *Fake) remove(segments []string, o object) {
+	path := collectionOf(segments)
+	f.store[path] = slices.DeleteFunc(f.store[path], func(other object) bool {
+		return other["id"] == o["id"]
+	})
+	field, ok := assignmentFields[segments[len(segments)-1]]
+	if !ok {
+		return
+	}
+	assignments := collectionIn(scopeOf(segments), "facts", "role_assignments")
+	f.store[assignments] = slices.DeleteFunc(f.store[assignments], func(a object) bool {
+		return isNamed(o, text(a, field))
+	})
 }
 
 // detailedInstances answers GET /v2/facts/{proj_id}/{env_id}/resource_instances/detailed, whose
@@ -1237,10 +1260,10 @@ func (f *Fake) bulkWrite(rt route, segments []string, fields object) (int, any) 
 // bulkDelete answers DELETE /v2/facts/{proj_id}/{env_id}/bulk/users, .../bulk/tenants and
 // .../bulk/resource_instances, whose path has segments, with IDs in place of keys: it deletes
 // each object of the collection that an ident of fields names, by its ID or its identifier, but an
-// instance by <resource>:<key> alone, and answers the JSON object without fields of the spec. An
-// ident that names no object deletes nothing, and the API accepts it, but for a tenant, which gets
-// 404; an ident of an instance without a colon, such as its ID, gets 422, and the call deletes
-// nothing then, as the API answers them. The caller holds f.mu.
+// instance by <resource>:<key> alone, as remove says, and answers the JSON object without fields
+// of the spec. An ident that names no object deletes nothing, and the API accepts it, but for a
+// tenant, which gets 404; an ident of an instance without a colon, such as its ID, gets 422, and
+// the call deletes nothing then, as the API answers them. The caller holds f.mu.
 func (f *Fake) bulkDelete(rt route, segments []string, fields object) (int, any) {
 	_, collection := bulkCollection(segments)
 	path := collectionOf(collection)
@@ -1257,10 +1280,10 @@ func (f *Fake) bulkDelete(rt route, segments []string, fields object) (int, any)
 		}
 	}
 	for _, ident := range idents {
-		f.store[path] = slices.DeleteFunc(f.store[path], func(o object) bool {
-			n, ok := identOf(o)
-			return o["id"] == ident || ok && n == ident
-		})
+		s, _ := ident.(string)
+		if o, ok := find(f.store[path], s); ok {
+			f.remove(collection, o)
+		}
 	}
 	return http.StatusOK, object{}
 }

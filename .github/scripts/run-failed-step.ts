@@ -29,7 +29,6 @@ export const RUN_FAILED_STEP = "Post that the run failed";
 const EXPRESSIONS: Readonly<Record<string, string>> = {
   "github.repository": "GITHUB_REPOSITORY",
   "github.ref_name": "GITHUB_REF_NAME",
-  "github.event.pull_request.number": "PR_NUMBER",
   "needs.ci.result": "CI_RESULT",
   "needs.mutation-weekly.result": "MUTATION_RESULT",
   "needs.spec-drift.result": "SPEC_DRIFT_RESULT",
@@ -41,7 +40,6 @@ const EXPRESSIONS: Readonly<Record<string, string>> = {
   "secrets.PERMITIO_RND_SLACK_WEBHOOK_URL": "PERMITIO_RND_SLACK_WEBHOOK_URL",
   "secrets.PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL":
     "PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL",
-  "secrets.PERMITIO_SUPPORT_GITHUB_SLACK_WEBHOOK_URL": "PERMITIO_SUPPORT_GITHUB_SLACK_WEBHOOK_URL",
 };
 
 // What the step reads from the runner, beside its own env.

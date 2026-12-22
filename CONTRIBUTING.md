@@ -469,7 +469,7 @@ on a pull request, does a dry run of it or runs its tests:
 | The jobs that post to Slack | `slack-scripts`: each message, and the step that posts it |
 
 Of the other workflows, `release-dryrun` covers `release.yml`, and `test` runs the tests of the
-scripts and programs of `gitleaks-history.yml`, `scratch-env-sweep.yml` and `outside-prs.yml`.
+scripts and programs of `gitleaks-history.yml` and `scratch-env-sweep.yml`.
 
 When you add a job:
 
@@ -564,20 +564,6 @@ Builder. Never commit the previews: cicheck fails on them.
 
 When a script's post does not succeed, the last step of its job posts that the run failed, in bash.
 Keep that bash the same in every workflow: cicheck compares the copies.
-
-### Pull requests from outside the team
-
-`.github/workflows/outside-prs.yml` posts each pull request of an author without write access to the
-support channel. It runs on `pull_request_target`, so it gets its secret for a pull request from a
-fork too, and runs nothing of the pull request. cicheck refuses that event in any other workflow,
-and any change to this one that `tools/cmd/cicheck/outside-prs.yml` does not have. Before you change
-both, check that the job still uses nothing of the pull request but its number, title and author.
-
-GitHub blocks `pull_request_target` in a public repository unless an Actions policy allows it. The
-workflow needs an organization policy that allows the event for the path
-`.github/workflows/outside-prs.yml`. Without one, or after a rename of the file, no run starts its
-job, and the pull request does not show that. Keep the policy to this path: one that covers every
-workflow would stop their runs on the events that it does not allow.
 
 ### Leftover scratch environments
 
@@ -775,9 +761,8 @@ Releases are immutable: once one is published, its tag and its files cannot chan
 - Only actions that GitHub owns may run, each pinned to a full commit SHA; a workflow that uses
   another one does not start. Install another tool from its release with
   `.github/scripts/fetch-tool.sh`, or have an admin allow the action first.
-- A pull request from a fork runs workflows only after a maintainer approves the run, for every
-  outside contributor, not only for a first contribution. Only `outside-prs.yml` needs no approval,
-  as GitHub asks for none on `pull_request_target`.
+- A pull request from a fork runs workflows only after a maintainer approves the run. This
+  applies to every outside contributor.
 
 ### Environments and secrets
 
@@ -789,14 +774,13 @@ rule.
 | `security-scan` | `master` | The secret `GITLEAKS_HISTORY_ACCEPT_SHA256`; see [Security scan](#security-scan) |
 | `release` | Tags `v[0-9]*` | No variable or secret. The team of `.github/CODEOWNERS` approves its job, with no bypass for administrators |
 
-The organization shares four secrets with the repository. Set none of them in the repository or an
+The workflows use three organization secrets. Set none of them in the repository or an
 environment, where it would take the place of the organization's:
 
 - `PERMITIO_SDK_CI_PROJECT_API_KEY`, a project-level API key of the CI project that can create, read
   and delete its environments and read their API keys;
 - `PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL`, the Slack webhook of the security channel,
-  `PERMITIO_SUPPORT_GITHUB_SLACK_WEBHOOK_URL`, that of the support channel, which only
-  `outside-prs.yml` reads, and `PERMITIO_RND_SLACK_WEBHOOK_URL`, that of every other message.
+  and `PERMITIO_RND_SLACK_WEBHOOK_URL`, that of every other message.
 
 ## Public repository rules
 

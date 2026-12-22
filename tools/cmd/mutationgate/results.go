@@ -28,9 +28,11 @@ const (
 	// statusErrored is a go test command that failed although no test did.
 	statusErrored    = "ERRORED"
 	statusNotCovered = "NOT COVERED"
-	statusNotViable  = "NOT VIABLE"
-	statusSkipped    = "SKIPPED"
-	statusRunnable   = "RUNNABLE"
+	// statusNotViable is a mutant that did not build: it does not compile, or the build
+	// failed for another reason, such as a full disk, which gremlins does not tell apart.
+	statusNotViable = "NOT VIABLE"
+	statusSkipped   = "SKIPPED"
+	statusRunnable  = "RUNNABLE"
 )
 
 // detectedStatuses are those of the mutants that the tests detect.
@@ -272,7 +274,7 @@ func (r report) evaluate() outcome {
 	}
 	o.tested = o.detected + counts[statusLived]
 	switch {
-	case inScope == 0 && r.sampledOut > 0, o.tested == 0 && r.sampledOut > 0:
+	case r.sampledOut > 0 && o.tested == 0 && counts[statusNotViable] == 0:
 		o.notice = fmt.Sprintf("No mutant of this module that would run is in the sample: the "+
 			"%d that would were left out.", r.sampledOut)
 		return o
@@ -283,16 +285,16 @@ func (r report) evaluate() outcome {
 		o.notice = fmt.Sprintf("The lines changed since the merge base with %s hold nothing "+
 			"gremlins mutates.", r.opts.base)
 		return o
-	case o.tested == 0 && !r.opts.all && counts[statusNotViable] == inScope:
-		o.notice = fmt.Sprintf("None of the %d mutants on the lines changed since the merge base "+
-			"with %s compiles, such as - between two strings, so there is nothing for the tests "+
-			"to detect.", inScope, r.opts.base)
-		return o
 	case o.tested == 0:
 		o.exit = exitDidNotRun
 		o.notice = fmt.Sprintf("No mutant ran: of the %d mutants in scope, %d are on lines no "+
-			"test covers and %d do not compile", inScope, counts[statusNotCovered],
+			"test covers and %d did not build", inScope, counts[statusNotCovered],
 			counts[statusNotViable])
+		if counts[statusNotViable] > 0 {
+			o.notice += " (listed below). The cause can be the machine, such as a full disk: run " +
+				"the gate again. If a mutant cannot compile, as int8(+128) for int8(-128), write " +
+				"the code another way, such as math.MinInt8."
+		}
 		return o
 	}
 	o.efficacy = 100 * float64(o.detected) / float64(o.tested)
@@ -304,7 +306,7 @@ func (r report) evaluate() outcome {
 		r.opts.threshold,
 	)
 	if n := counts[statusNotViable]; n > 0 {
-		o.notice += fmt.Sprintf(" %d mutants that do not compile are not counted.", n)
+		o.notice += fmt.Sprintf(" %d mutants that did not build (listed below) are not counted.", n)
 	}
 	if o.efficacy < r.opts.threshold {
 		o.exit = exitFailed
@@ -405,11 +407,12 @@ func (r report) markdown(o outcome) string {
 			o.counts[statusRunTimedOut]+o.counts[statusTimedOut], o.counts[statusLived],
 			o.counts[statusNotCovered], o.counts[statusNotViable])
 		b.WriteString("Killed and timed-out mutants count as detected; efficacy is detected / " +
-			"(detected + lived). Mutants that do not compile are not counted.\n\n")
+			"(detected + lived). Mutants that did not build are not counted.\n\n")
 	}
 	writeBaseline(&b, r.events)
 	writeEvents(&b, r.events)
 	writeMutations(&b, "Mutants without a result", r.withStatus(statusErrored))
+	writeMutations(&b, "Mutants that did not build", r.withStatus(statusNotViable))
 	writeMutations(&b, "Surviving mutants", r.withStatus(statusLived))
 	writeMutations(&b, "Mutants on lines no test covers", r.withStatus(statusNotCovered))
 	writeMutations(&b, "Mutants on other lines than the gate chose", r.mismatched)

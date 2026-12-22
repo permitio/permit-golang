@@ -46,14 +46,16 @@
 //     compiler ran out of memory. mutationgate counts killed and timed-out mutants as
 //     detected, and fails when detected / (detected + lived) is below -threshold. The
 //     run does not pass when a mutant has no result, or when more mutants have one than
-//     exec started test processes. Mutants that do not compile are not counted.
+//     exec started test processes. A mutant that did not build is not counted, but the
+//     report lists it: gremlins does not tell one that does not compile from a build
+//     that failed for another reason, such as a full disk.
 //   - gremlins exits 0 when it finds no mutant at all. With -base, mutationgate
 //     does not start gremlins when no Go line changed, passes with a notice then or
-//     when the changed lines hold nothing to mutate or only mutants that do not
-//     compile, and otherwise fails with exit code 2 when no mutant ran. With -all,
-//     a module that holds nothing to mutate passes with a notice, one whose
-//     mutants are all on lines no test covers or do not compile fails with exit
-//     code 2, and so does a run in which no mutant ran in any module.
+//     when the changed lines hold nothing to mutate, and otherwise fails with exit
+//     code 2 when no mutant ran, as when none of them built. With -all, a module
+//     that holds nothing to mutate passes with a notice, one whose mutants are all
+//     on lines no test covers or did not build fails with exit code 2, and so does
+//     a run in which no mutant ran in any module.
 //   - gremlins reads which lines changed from git, with the user's git config, and
 //     takes them all. mutationgate reads the changed lines itself, with git diff -U0
 //     and without the user's and the system's git config, and chooses those with code
@@ -115,9 +117,9 @@
 //
 //	0  in every module, the tests detect at least -threshold percent of the
 //	   mutants that ran, no Go line changed, the changed lines hold nothing to
-//	   mutate or only mutants that do not compile, the module holds nothing to
-//	   mutate (with -all, while mutants ran in another module), or the sample holds
-//	   none of the module's mutants that would run
+//	   mutate, the module holds nothing to mutate (with -all, while mutants ran in
+//	   another module), or the sample holds none of the module's mutants that would
+//	   run
 //	1  in a module, the tests detect fewer than -threshold percent of the mutants
 //	   that ran
 //	2  the run did not complete: the command line is wrong, a directory is in no

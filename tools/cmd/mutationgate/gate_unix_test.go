@@ -356,7 +356,7 @@ func TestRunGate(t *testing.T) {
 			wantExit: exitDidNotRun, wantCalls: 1, wantProbes: 1,
 			wantOutput: []string{
 				"### Mutation tests: `tools` (m/tools)\n\n**DID NOT RUN**: No mutant ran: of " +
-					"the 1 mutants in scope, 1 are on lines no test covers and 0 do not compile",
+					"the 1 mutants in scope, 1 are on lines no test covers and 0 did not build\n",
 				"| `tools/x/x.go:11:2` | CONDITIONALS_NEGATION | NOT COVERED |",
 				"mutationgate: DID NOT RUN\n",
 			},
@@ -595,16 +595,16 @@ func TestRunGate(t *testing.T) {
 			},
 		},
 		{
-			name: "a sample whose lines that ran hold only mutants that do not compile",
+			name: "a sample whose mutants did not build",
 			args: append(slices.Clone(base), "-max-mutants", "1"), dirs: []string{"tools"},
 			diff: toolsDiff,
 			mutants: map[string][]fakeMutant{
 				"tools/x/x.go": {{1, statusNotViable}, {3, statusNotViable}},
 			},
-			wantExit: exitPassed, wantCalls: 2, wantProbes: 1,
+			wantExit: exitDidNotRun, wantCalls: 2, wantProbes: 1,
 			wantOutput: []string{
-				"**PASS**: No mutant of this module that would run is in the sample: the 1 that " +
-					"would were left out.",
+				"**DID NOT RUN**: No mutant ran: of the 1 mutants in scope, 0 are on lines no " +
+					"test covers and 1 did not build",
 			},
 		},
 	}

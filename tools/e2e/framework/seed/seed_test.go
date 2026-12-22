@@ -380,7 +380,7 @@ func TestBuilder(t *testing.T) {
 // TestBuilderChecksUnappliedRemovals tears down objects whose removal the API acknowledges with
 // 204 and does not apply. The checks that the role assignment and the tuple are gone, which look
 // for them in a list, must fail, and the tenant, which has a route of its own, must be removed and
-// checked.
+// checked. The role assignment goes with its tenant then, and the tuple, which has none, stays.
 func TestBuilderChecksUnappliedRemovals(t *testing.T) {
 	h := newHarness(t)
 	ctx := t.Context()
@@ -420,8 +420,8 @@ func TestBuilderChecksUnappliedRemovals(t *testing.T) {
 		t.Errorf("Reconcile = %v, want %q", err, want)
 	}
 	collections := []string{h.facts + "/tenants", assignments, tuples}
-	if got := h.counts(collections); !slices.Equal(got, []int{0, 1, 1}) {
-		t.Errorf("the fake holds %v objects of %v after the teardown, want 0, 1 and 1", got,
+	if got := h.counts(collections); !slices.Equal(got, []int{0, 0, 1}) {
+		t.Errorf("the fake holds %v objects of %v after the teardown, want 0, 0 and 1", got,
 			collections)
 	}
 }

@@ -377,8 +377,8 @@ no longer matches its sentinel error. When you intend one, describe it in `CHANG
 `breaking` label to the pull request, and run the `api-surface` job again.
 
 apisurface does not see every change of behaviour, such as another request body or a reply that a
-method reads another way: `go -C tools doc ./cmd/apisurface` lists what it leaves to the review. Add
-the label for such a change yourself.
+method reads another way: `go -C tools doc ./cmd/apisurface` lists what it leaves to the review.
+When such a change breaks an application, add the label yourself.
 
 ### API reference
 
@@ -662,7 +662,9 @@ Before a release, in a pull request:
 - `.github/accepted-tags.txt` holds the tag of the last release; see
   [Tags created by hand](#tags-created-by-hand).
 - The version follows from the changes since the last release:
-  `bin/apisurface -mode release -version v2.1.0 -gorelease bin/gorelease` passes.
+  `bin/apisurface -mode release -version v2.1.0 -gorelease bin/gorelease` passes. It compares only
+  the exported API, so check the version against the changes of behaviour in `CHANGELOG.md`
+  yourself.
 
 The `release-dryrun` job checks the tree on every pull request. To run it yourself, commit, build
 the [tools](#for-what-you-change) and run

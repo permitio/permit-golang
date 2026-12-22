@@ -1,14 +1,33 @@
 package permit
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/permitio/permit-golang/v2/internal/rest"
+	"github.com/permitio/permit-golang/v2/internal/testkit/canary"
 )
 
 // HintPDPKey is the Hint of the error of a 401 or a 403 of the PDP container, which the wire
 // cases of package permit_test expect.
 const HintPDPKey = hintPDPKey
+
+// Defaults returns the URLs, the timeouts, the retries and the tenant of a client that New builds
+// with an API key alone, by the names that testdata/behaviour.txt gives them.
+func Defaults(t *testing.T) map[string]string {
+	t.Helper()
+	clearEnv(t)
+	c := mustNew(t, WithAPIKey(canary.Key("defaults")))
+	return map[string]string{
+		"api-timeout": c.apiTimeout.String(),
+		"api-url":     c.apiURL,
+		"max-backoff": c.retry.MaxBackoff.String(),
+		"max-retries": strconv.Itoa(c.retry.MaxRetries),
+		"pdp-timeout": c.pdpTimeout.String(),
+		"pdp-url":     c.pdpURL,
+		"tenant":      c.defaultTenant,
+	}
+}
 
 // newTestClient returns a client that New builds with opts, whose registry holds the operations
 // of rest.Default and ops, the test-only operations of the test, whose routes start with

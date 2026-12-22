@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -20,20 +22,27 @@ import (
 const (
 	// rulesFile lists the validation rules of the SDK, one per line as <ID> <message>.
 	rulesFile = "testdata/validation-rules.txt"
+	// behaviourFile lists what the SDK does that applications can notice, one fact per line as
+	// <ID> <value>.
+	behaviourFile = "testdata/behaviour.txt"
+	// operationMapFile maps each public method to the operations that it sends.
+	operationMapFile = "testdata/operation-map.json"
 	// modelMapFile maps each models type to its spec schema, with a required flag per field.
 	modelMapFile = "tools/drift/model-map.yaml"
 )
 
 // breakingChange is a change of the pull request that breaks code written against its base.
 type breakingChange struct {
-	// source is what found it: apidiff, the validation rules or the model map.
+	// source is what found it: apidiff, or the file whose content changed.
 	source string
 	text   string
 }
 
 // diff finds the breaking changes between the commit base and the working tree: the
 // incompatible changes apidiff reports for the module's packages but the internal ones, each
-// validation rule whose ID is new in testdata/validation-rules.txt, and each field of an
+// validation rule whose ID is new in testdata/validation-rules.txt, each fact of
+// testdata/behaviour.txt that is gone or changed in the direction that breaks a caller, each
+// operation that a method of testdata/operation-map.json no longer sends, and each field of an
 // existing models type that tools/drift/model-map.yaml makes required, new fields included. It
 // fails with an error, for exit 2, when the base cannot be read, apidiff cannot load either
 // side, or a file cannot be read or parsed.
@@ -49,6 +58,19 @@ func diff(ctx context.Context, opts options, sys system, modulePath string,
 		return nil, nil, err
 	}
 	changes = append(changes, rules...)
+	facts, note, err := brokenFacts(ctx, opts, sys)
+	if err != nil {
+		return nil, nil, err
+	}
+	if note != "" {
+		notes = append(notes, note)
+	}
+	changes = append(changes, facts...)
+	operations, err := unsentOperations(ctx, opts, sys)
+	if err != nil {
+		return nil, nil, err
+	}
+	changes = append(changes, operations...)
 	required, note, err := newlyRequired(ctx, opts, sys)
 	if err != nil {
 		return nil, nil, err
@@ -190,32 +212,40 @@ func writeArchived(tr *tar.Reader, name string) error {
 	return os.WriteFile(name, content, 0o600)
 }
 
+// bothSides returns the content of the file name in the base and in the working tree. It fails
+// when either does not have the file.
+func bothSides(ctx context.Context, opts options, sys system, name string,
+) (base, head []byte, err error) {
+	base, ok, err := sys.fileAt(ctx, opts.root, opts.base, name)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !ok {
+		return nil, nil, fmt.Errorf("%s has no %s", opts.base, name)
+	}
+	head, err = os.ReadFile(filepath.Join(opts.root, name))
+	return base, head, err
+}
+
 // addedRules returns a breaking change for each validation rule whose ID is in the working
 // tree's testdata/validation-rules.txt but not in the base's: a new rule rejects input that the
 // base accepted.
 func addedRules(ctx context.Context, opts options, sys system) ([]breakingChange, error) {
-	base, ok, err := sys.fileAt(ctx, opts.root, opts.base, rulesFile)
+	base, head, err := bothSides(ctx, opts, sys, rulesFile)
 	if err != nil {
 		return nil, err
 	}
-	if !ok {
-		return nil, fmt.Errorf("%s has no %s", opts.base, rulesFile)
-	}
-	head, err := os.ReadFile(filepath.Join(opts.root, rulesFile))
-	if err != nil {
-		return nil, err
-	}
-	before, err := ruleIDs(base)
+	before, err := textByID(base)
 	if err != nil {
 		return nil, fmt.Errorf("%s:%s: %w", opts.base, rulesFile, err)
 	}
-	after, err := ruleIDs(head)
+	after, err := textByID(head)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", rulesFile, err)
 	}
 	var changes []breakingChange
-	for _, id := range after {
-		if !slices.Contains(before, id) {
+	for _, id := range slices.Sorted(maps.Keys(after)) {
+		if before[id] == "" {
 			changes = append(changes, breakingChange{
 				source: rulesFile,
 				text:   "validation rule " + id + ": added; it rejects input that was accepted",
@@ -225,24 +255,163 @@ func addedRules(ctx context.Context, opts options, sys system) ([]breakingChange
 	return changes, nil
 }
 
-// ruleIDs returns the IDs of the rules in a validation rules file: the first word of each line
-// but blank lines and comments. It fails on a line with no message and on a repeated ID.
-func ruleIDs(content []byte) ([]string, error) {
-	var ids []string
+// textByID returns the lines of a file of lines <ID> <text>, but blank lines and comments: the
+// text of each by its ID. It fails on a line with no text and on a repeated ID.
+func textByID(content []byte) (map[string]string, error) {
+	texts := map[string]string{}
 	var problem error
 	err := eachLine(bytes.NewReader(content), func(n int, line string) {
-		id, message, _ := strings.Cut(line, " ")
+		id, text, _ := strings.Cut(line, " ")
+		text = strings.TrimSpace(text)
 		switch {
 		case problem != nil:
-		case strings.TrimSpace(message) == "":
-			problem = fmt.Errorf("line %d, %q, is not <ID> <message>", n, line)
-		case slices.Contains(ids, id):
-			problem = fmt.Errorf("line %d repeats the rule ID %s", n, id)
+		case text == "":
+			problem = fmt.Errorf("line %d, %q, is not <ID> <text>", n, line)
+		case texts[id] != "":
+			problem = fmt.Errorf("line %d repeats the ID %s", n, id)
 		default:
-			ids = append(ids, id)
+			texts[id] = text
 		}
 	})
-	return ids, errors.Join(err, problem)
+	if err = errors.Join(err, problem); err != nil {
+		return nil, err
+	}
+	return texts, nil
+}
+
+// factBreaks says, for each kind of fact in testdata/behaviour.txt, the part of its ID before the
+// first dot, whether a change of its value breaks a caller.
+var factBreaks = map[string]func(before, after string) bool{
+	"default":      differs,
+	"max-per-page": isLower,
+	"request":      differs,
+	"resent-after": losesWord,
+	"sentinel":     losesWord,
+}
+
+// differs reports whether after is another value than before.
+func differs(before, after string) bool { return before != after }
+
+// isLower reports whether after is a lower number than before, or either is not a number.
+func isLower(before, after string) bool {
+	old, err := strconv.Atoi(before)
+	number, _ := strconv.Atoi(after) // 0, which is lower than any limit, when it is no number
+	return err != nil || number < old
+}
+
+// losesWord reports whether before holds a word that after does not.
+func losesWord(before, after string) bool {
+	words := strings.Fields(after)
+	return slices.ContainsFunc(strings.Fields(before), func(word string) bool {
+		return !slices.Contains(words, word)
+	})
+}
+
+// brokenFacts returns a breaking change for each fact of the base's testdata/behaviour.txt that
+// the working tree's does not have, or has with a value that factBreaks says breaks a caller. When
+// the base does not have the file, it returns a note instead. It fails when the working tree does
+// not have the file, or has a fact of a kind that is not in factBreaks.
+func brokenFacts(ctx context.Context, opts options, sys system,
+) ([]breakingChange, string, error) {
+	head, err := os.ReadFile(filepath.Join(opts.root, behaviourFile))
+	if err != nil {
+		return nil, "", err
+	}
+	after, err := textByID(head)
+	if err != nil {
+		return nil, "", fmt.Errorf("%s: %w", behaviourFile, err)
+	}
+	for _, id := range slices.Sorted(maps.Keys(after)) {
+		if factBreaks[factKind(id)] == nil {
+			return nil, "", fmt.Errorf("%s: apisurface does not know the kind of the fact %s; "+
+				"add it to factBreaks", behaviourFile, id)
+		}
+	}
+	base, inBase, err := sys.fileAt(ctx, opts.root, opts.base, behaviourFile)
+	if err != nil {
+		return nil, "", err
+	}
+	if !inBase {
+		return nil, behaviourFile + " is new: no fact of the behaviour was compared", nil
+	}
+	before, err := textByID(base)
+	if err != nil {
+		return nil, "", fmt.Errorf("%s:%s: %w", opts.base, behaviourFile, err)
+	}
+	var changes []breakingChange
+	for _, id := range slices.Sorted(maps.Keys(before)) {
+		value, kept := after[id]
+		text := id + ": removed; it was " + before[id]
+		if kept {
+			if !factBreaks[factKind(id)](before[id], value) {
+				continue
+			}
+			text = id + ": changed from " + before[id] + " to " + value
+		}
+		changes = append(changes, breakingChange{source: behaviourFile, text: text})
+	}
+	return changes, "", nil
+}
+
+// factKind returns the kind of the fact id: the part before its first dot.
+func factKind(id string) string {
+	kind, _, _ := strings.Cut(id, ".")
+	return kind
+}
+
+// operationMap is testdata/operation-map.json: for each public method, the operations that it
+// sends, and the routes of the PDP container that it calls with WithFactsViaPDP.
+type operationMap struct {
+	Methods     map[string][]string `json:"methods"`
+	FactsViaPDP map[string][]string `json:"facts_via_pdp"`
+}
+
+// unsentOperations returns a breaking change for each operation, and for each route of the PDP
+// container, that a method of the base's testdata/operation-map.json sends and the working
+// tree's does not.
+func unsentOperations(ctx context.Context, opts options, sys system) ([]breakingChange, error) {
+	base, head, err := bothSides(ctx, opts, sys, operationMapFile)
+	if err != nil {
+		return nil, err
+	}
+	before, err := parseOperationMap(base)
+	if err != nil {
+		return nil, fmt.Errorf("%s:%s: %w", opts.base, operationMapFile, err)
+	}
+	after, err := parseOperationMap(head)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", operationMapFile, err)
+	}
+	return append(unsent(before.Methods, after.Methods),
+		unsent(before.FactsViaPDP, after.FactsViaPDP)...), nil
+}
+
+// parseOperationMap parses an operation map. It fails when the map lists no method.
+func parseOperationMap(content []byte) (operationMap, error) {
+	var m operationMap
+	if err := json.Unmarshal(content, &m); err != nil {
+		return operationMap{}, err
+	}
+	if len(m.Methods) == 0 {
+		return operationMap{}, errors.New("its methods key maps no method")
+	}
+	return m, nil
+}
+
+// unsent returns a breaking change for each request that a method has in before and not in after.
+func unsent(before, after map[string][]string) []breakingChange {
+	var changes []breakingChange
+	for _, method := range slices.Sorted(maps.Keys(before)) {
+		for _, request := range before[method] {
+			if !slices.Contains(after[method], request) {
+				changes = append(changes, breakingChange{
+					source: operationMapFile,
+					text:   method + ": no longer sends " + request,
+				})
+			}
+		}
+	}
+	return changes
 }
 
 // modelMap is the part of tools/drift/model-map.yaml that apisurface reads: for each models

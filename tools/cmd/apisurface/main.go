@@ -70,14 +70,36 @@
 // finds the breaking changes: the incompatible changes that apidiff -m (-apidiff) reports for
 // the module's packages but internal ones; each validation rule whose ID is in the working
 // tree's testdata/validation-rules.txt and not in the base's, because a new rule rejects input
-// the base accepted; and each field of a models type of the base's tools/drift/model-map.yaml
+// the base accepted; each field of a models type of the base's tools/drift/model-map.yaml
 // that the working tree's marks required: true where the base's had it not required, or did not
-// have it. A models type that is new in the map breaks nothing. apisurface reads only the flag
-// at models.<type>.fields.<field>.required of the map, which may be missing from both commits.
-// With -breaking-label, which says that the pull request has the breaking label, breaking
-// changes are listed and pass. Another value of the constant Version in version.go, which each
-// release has, is no breaking change. Diff mode also fails when a commit after -base, or the
-// working tree, drops the ID of an entry from MIGRATION.md.
+// have it; and the changes of behaviour below. A models type that is new in the map breaks
+// nothing. apisurface reads only the flag at models.<type>.fields.<field>.required of the map,
+// which may be missing from both commits. With -breaking-label, which says that the pull request
+// has the breaking label, breaking changes are listed and pass. Another value of the constant
+// Version in version.go, which each release has, is no breaking change. Diff mode also fails when
+// a commit after -base, or the working tree, drops the ID of an entry from MIGRATION.md.
+//
+// The changes of behaviour are those of two files that tests of the SDK write from its code. In
+// testdata/operation-map.json, an operation, or a route of the PDP container, that a method of
+// the base sends and the working tree's does not is a breaking change; one that a method sends in
+// addition is none. In testdata/behaviour.txt, a fact that is gone is a breaking change, a fact
+// that is new is none, and one whose value changed is, by its kind, a breaking change when:
+//
+//   - default.<setting>, the value of a setting that nothing gives, is another;
+//   - max-per-page.<operation>, the most items on a page of a list, is lower;
+//   - request.<operation>, the method and the route, is another;
+//   - resent-after.<operation>, the statuses after which a call sends its request again, with
+//     no-reply for a request without a complete reply, lacks one that the base has;
+//   - sentinel.<status>, the sentinel errors that an Error with the status matches, lacks one
+//     that the base has.
+//
+// When only the working tree has testdata/behaviour.txt, diff mode says that it compared no fact.
+//
+// Diff mode does not see any other change of behaviour, so a review must: the parameters, the
+// headers and the body that a method sends; an operation of a method that no wire case sends;
+// what a method makes of a reply, such as a delete that returns nil for a 404; what
+// behaviour.txt does not list, such as the names of the environment variables and the settings of
+// the SDK's own http.Client; the waits between retries; and the texts of errors and log lines.
 //
 // # Pull request mode
 //

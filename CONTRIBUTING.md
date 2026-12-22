@@ -73,6 +73,8 @@ your change:
 go test -run TestSurfaceSnapshot -update .
 # The rules of internal/validate: testdata/validation-rules.txt.
 go test -run TestValidationRules -update .
+# The defaults, routes, page limits, retries and sentinel errors: testdata/behaviour.txt.
+go test -run TestBehaviour -update .
 # The operations and the wire cases: testdata/operation-map.json and the tables of README.md.
 go test -run '^Test(OperationMap|ReadmeTables)$' -update .
 ```
@@ -88,7 +90,7 @@ go -C tools build -o ../bin/ ./cmd/... \
 
 | When you change | Run | See |
 | --- | --- | --- |
-| The exported API or `MIGRATION.md` | `bin/apisurface -mode pr -base origin/master -apidiff bin/apidiff` | [Public surface and migration](#public-surface-and-migration) |
+| The exported API, what a call does, or `MIGRATION.md` | `bin/apisurface -mode pr -base origin/master -apidiff bin/apidiff` | [Public surface and migration](#public-surface-and-migration) |
 | Doc comments, Examples or `README.md` | `go test -run TestDoc .` and `go test -run TestReadme .` | [API reference](#api-reference) |
 | A model or a reply fixture | `go -C tools test -count=1 ./drift` | [Model drift](#model-drift) |
 | Which operations the SDK sends | `bin/apicoverage` | [API coverage](#api-coverage) |
@@ -362,9 +364,15 @@ checks the guide alone, and with `-write` writes its appendix again.
   that links to it keep working.
 - The guide is public, so an entry never describes a weakness of the API.
 
-An incompatible change of the exported API, a new validation rule and a model's field that turns
-required are breaking changes. When you intend one, describe it in `CHANGELOG.md`, add the
+These are breaking changes: an incompatible change of the exported API, a new validation rule, a
+model's field that turns required, an operation that a method no longer sends, another default or
+route, a lower page limit, and a status after which a call no longer sends its request again or that
+no longer matches its sentinel error. When you intend one, describe it in `CHANGELOG.md`, add the
 `breaking` label to the pull request, and run the `api-surface` job again.
+
+apisurface does not see every change of behaviour, such as another request body or a reply that a
+method reads another way: `go -C tools doc ./cmd/apisurface` lists what it leaves to the review. Add
+the label for such a change yourself.
 
 ### API reference
 

@@ -133,9 +133,9 @@ jobs:
   # Also in the first stage: the type check, the format check and the linter of the Slack
   # scripts, .github/scripts/*.ts, which no git hook runs, as they need Node. TypeScript, the types
   # of Node, oxfmt and oxlint come from tools/slack-scripts/pnpm-lock.yaml, installed with a frozen
-  # lockfile and no install scripts (tools/slack-scripts/pnpm-workspace.yaml), and corepack runs the
-  # pnpm that package.json there pins, checked against its hash. The checks run in the directory of
-  # the scripts, as oxfmt and oxlint refuse a path that contains "..".
+  # lockfile and no install scripts (tools/slack-scripts/pnpm-workspace.yaml), by the pnpm that
+  # tools/binaries.lock pins. The checks run in the directory of the scripts, as oxfmt and oxlint
+  # refuse a path that contains "..".
   slack-lint:
     name: format and lint the Slack scripts
     runs-on: ubuntu-24.04
@@ -159,8 +159,8 @@ jobs:
           token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
           echo "::stop-commands::$token"
           trap 'echo "::$token::"' EXIT
-          corepack enable pnpm
-          pnpm install --frozen-lockfile
+          ../../.github/scripts/fetch-tool.sh pnpm
+          ../../bin/pnpm install --frozen-lockfile
       - name: Check the types
         run: |
           token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')

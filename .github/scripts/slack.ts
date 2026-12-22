@@ -17,7 +17,7 @@
 //   deleted, or a sweep that did not complete, in scratch-env-sweep.yml's notify job.
 // slack-previews.ts runs each of them over its cases. The one post not made here is the last
 // step of each job that posts, in bash, which says the run failed when the script's post did
-// not succeed; run-failed-step.ts runs it for the tests and the previews. Node 24 runs those
+// not succeed; run-failed-step.ts runs it for the tests and the previews. Node 26 runs those
 // scripts as they are, stripping the types, and needs no package: fetch, fs and the test
 // runner are Node's own. Only `tsc`, `oxfmt` and `oxlint` come from a package, in
 // tools/slack-scripts, to check the types and the format and to lint in CI. The package.json

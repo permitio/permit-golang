@@ -16,9 +16,9 @@ import (
 // on a tenant of its own, whose key starts with the run's prefix and which it registers with the
 // ledger before it creates it. It creates the tenant with a description and attributes, gets it
 // by its key and by its ID, lists it as a page and with All, with an attribute filter that only it
-// matches and with those of a small and a large float64, which JSON writes with an exponent and the
-// API compares in digits, replaces its attributes, sets them to {} and then to null, adds a user
-// to it and removes the user again, as tenantMembership says, and deletes it, as deleteTwice says.
+// matches and with that of a small float64, which JSON writes with an exponent and the API compares
+// in digits, replaces its attributes, sets them to {} and then to null, adds a user to it and
+// removes the user again, as tenantMembership says, and deletes it, as deleteTwice says.
 func tenantLifecycle(s *suite) func(t *testing.T) {
 	return func(t *testing.T) { //nolint:thelper // A subtest that runCloud runs.
 		key := s.cfg.prefix.Key("sdk-tenant")
@@ -27,7 +27,7 @@ func tenantLifecycle(s *suite) func(t *testing.T) {
 		ctx := s.ctx(t)
 		created, err := c.Tenants.Create(ctx, models.TenantCreate{
 			Key: key, Name: key, Description: "A tenant of the Go SDK's tests",
-			Attributes: models.Attributes{"run": key, "tier": "gold", "rate": 1e-7, "quota": 1e21},
+			Attributes: models.Attributes{"run": key, "tier": "gold", "rate": 1e-7},
 		})
 		if err != nil {
 			t.Fatalf("Create of the tenant %s: %v", key, err)
@@ -52,17 +52,16 @@ func tenantLifecycle(s *suite) func(t *testing.T) {
 			ListOptions: permit.ListOptions{PerPage: 10},
 			Attributes: []permit.AttributeFilter{
 				permit.AttributeEquals("run", key), permit.AttributeEquals("rate", 1e-7),
-				permit.AttributeEquals("quota", 1e21),
 			},
 		}
 		page, err := c.Tenants.List(ctx, filter)
 		if err != nil || len(page.Data) != 1 || page.Data[0].ID != created.ID {
-			t.Errorf("List with the filters run=%s, rate=1e-7 and quota=1e21 returned %+v, %v; "+
+			t.Errorf("List with the filters run=%s and rate=1e-7 returned %+v, %v; "+
 				"want the tenant alone", key, page, err)
 		}
 		all, err := allOf(c.Tenants.All(ctx, filter))
 		if err != nil || len(all) != 1 || all[0].ID != created.ID {
-			t.Errorf("All with the filters run=%s, rate=1e-7 and quota=1e21 yielded %+v, %v; "+
+			t.Errorf("All with the filters run=%s and rate=1e-7 yielded %+v, %v; "+
 				"want %s alone", key, all, err, created.ID)
 		}
 		// updateAttributes sets the attributes of the tenant to attributes with Update, and

@@ -12,11 +12,6 @@ import (
 // container holds, which only the container serves.
 const opLocalRoleAssignments = "list_role_assignments_local_role_assignments_get"
 
-// localRoleAssignmentsPerPage is the number of role assignments on a page that
-// [Client.LocalRoleAssignments] and [Client.LocalRoleAssignmentsAll] ask for when the options
-// give no PerPage: the most that the PDP container gives on a page, where its own default is 30.
-const localRoleAssignmentsPerPage = 100
-
 // LocalRoleAssignment is a role assignment that the PDP container holds, as
 // [Client.LocalRoleAssignments] returns it: a role of a user in a tenant, or on a resource
 // instance in a tenant.
@@ -71,10 +66,9 @@ type LocalRoleAssignmentsOptions struct {
 }
 
 // localRoleAssignmentsRequest returns the request of the role assignments that opts filters, with
-// a parameter in its query for each filter of opts that is not empty, and the page of opts, whose
-// PerPage is localRoleAssignmentsPerPage when opts gives none. A nil opts is the zero
-// LocalRoleAssignmentsOptions. The request holds copies of the values of opts, so a later change
-// to opts does not change it.
+// a parameter in its query for each filter of opts that is not empty, and the page of opts. A nil
+// opts is the zero LocalRoleAssignmentsOptions. The request holds copies of the values of opts, so
+// a later change to opts does not change it.
 func localRoleAssignmentsRequest(opts *LocalRoleAssignmentsOptions) (request, ListOptions) {
 	var o LocalRoleAssignmentsOptions
 	if opts != nil {
@@ -92,9 +86,7 @@ func localRoleAssignmentsRequest(opts *LocalRoleAssignmentsOptions) (request, Li
 			query.AddString(filter.name, &filter.value)
 		}
 	}
-	page := o.ListOptions
-	page.PerPage = cmp.Or(page.PerPage, localRoleAssignmentsPerPage)
-	return request{op: opLocalRoleAssignments, target: pdpTarget, query: query}, page
+	return request{op: opLocalRoleAssignments, target: pdpTarget, query: query}, o.ListOptions
 }
 
 // LocalRoleAssignments returns one page of the role assignments that the PDP container holds,
@@ -127,6 +119,8 @@ func localRoleAssignmentsRequest(opts *LocalRoleAssignmentsOptions) (request, Li
 func (c *Client) LocalRoleAssignments(ctx context.Context, opts *LocalRoleAssignmentsOptions,
 ) (*Page[LocalRoleAssignment], error) {
 	r, page := localRoleAssignmentsRequest(opts)
+	op, _ := c.registry.Op(r.op)
+	page.PerPage = cmp.Or(page.PerPage, op.MaxPerPage)
 	return listPage[LocalRoleAssignment](ctx, c, r, arrayShape, page)
 }
 

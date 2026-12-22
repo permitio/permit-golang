@@ -69,7 +69,7 @@ const (
 	go126Pin     = "GO_126 in .github/workflows/ci.yml"
 	go127Pin     = "GO_127 in .github/workflows/ci.yml"
 	gitleaksPin  = "gitleaks in tools/binaries.lock"
-	nodeManifest = ".github/scripts/package.json"
+	nodeManifest = "tools/slack-scripts/package.json"
 	nodePin      = "node in " + nodeManifest
 )
 
@@ -172,7 +172,7 @@ func TestNewerReleases(t *testing.T) {
 				{nodePin, "24.23.0", "24.24.0", "2026-12-09"},
 			}},
 			stdout: []string{
-				"newer-releases: node in .github/scripts/package.json: 24.24.0, released " +
+				"newer-releases: node in tools/slack-scripts/package.json: 24.24.0, released " +
 					"2026-12-09, is newer than 24.23.0\n",
 				"newer-releases: 4 newer releases; 0 pins not checked\n",
 			},
@@ -220,7 +220,7 @@ func TestNewerReleases(t *testing.T) {
 			stdout: []string{
 				"newer-releases: GO_126 in .github/workflows/ci.yml was not checked: go.dev/dl " +
 					"or go.dev/doc/devel/release could not be read\n",
-				"newer-releases: node in .github/scripts/package.json was not checked: " +
+				"newer-releases: node in tools/slack-scripts/package.json was not checked: " +
 					"nodejs.org/dist/index.json could not be read\n",
 			},
 		},
@@ -236,7 +236,7 @@ func TestNewerReleases(t *testing.T) {
 			stdout: []string{
 				"gitleaks in tools/binaries.lock was not checked: GitHub returned something " +
 					"other than a list of releases\n",
-				"node in .github/scripts/package.json was not checked: nodejs.org returned " +
+				"node in tools/slack-scripts/package.json was not checked: nodejs.org returned " +
 					"something other than a list of releases\n",
 			},
 		},
@@ -275,7 +275,7 @@ func TestNewerReleases(t *testing.T) {
 				"other in tools/binaries.lock was not checked: its url is not a GitHub release, " +
 					"so check it by hand\n",
 				"newer-releases: gitleaks in tools/binaries.lock: 8.30.1 is the newest release",
-				"node in .github/scripts/package.json was not checked: engines.node is not " +
+				"node in tools/slack-scripts/package.json was not checked: engines.node is not " +
 					"a Node version as major.minor.patch\n",
 			},
 		},

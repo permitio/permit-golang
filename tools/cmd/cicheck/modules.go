@@ -131,10 +131,10 @@ func readMapping(root, name string) (*yaml.Node, error) {
 	return resolve(doc.Content[0]), nil
 }
 
-// checkModules checks the cooldown of every entry of dependabotFile, that every Go module has a
-// gomod entry and a tidy hook, and that each directory of zipMarkerDirs with a go.mod has no
-// gomod entry, no Go file under it and a go.mod that holds the module line alone. It returns the
-// number of entries.
+// checkModules checks the cooldown and the directories of every entry of dependabotFile, that
+// every Go module has a gomod entry and a tidy hook, and that each directory of zipMarkerDirs
+// with a go.mod has no gomod entry, no Go file under it and a go.mod that holds the module line
+// alone. It returns the number of entries.
 func (c *checker) checkModules(setup moduleSetup) int {
 	updates := items(field(setup.dependabot, "updates"))
 	// entries maps each directory that a gomod entry for master names to the entry's line.
@@ -143,6 +143,7 @@ func (c *checker) checkModules(setup moduleSetup) int {
 		ecosystem, _ := scalar(field(entry, "package-ecosystem"))
 		dirs := entryDirs(entry)
 		c.checkCooldown(entry, ecosystem, dirs)
+		c.checkRefusedDirs(entry, ecosystem, dirs)
 		if ecosystem == "gomod" && field(entry, "target-branch") == nil {
 			for _, dir := range dirs {
 				entries[dir] = entry.Line
@@ -228,6 +229,22 @@ func entryDirs(entry *yaml.Node) []string {
 // /tools for tools.
 func entryDir(dir string) string {
 	return path.Join("/", dir)
+}
+
+// checkRefusedDirs checks that an entry of dependabotFile names no directory in .github, unless it
+// is for github-actions: GitHub refuses a pull request of Dependabot that changes a file there for
+// any other ecosystem, and Dependabot's job then fails.
+func (c *checker) checkRefusedDirs(entry *yaml.Node, ecosystem string, dirs []string) {
+	if ecosystem == "github-actions" {
+		return
+	}
+	for _, dir := range dirs {
+		if strings.HasPrefix(dir+"/", "/.github/") {
+			c.add(dependabotFile, entry.Line, "the %s entry for %s names a directory in .github, "+
+				"where GitHub refuses every pull request of Dependabot that does not update an "+
+				"action; move the files that it updates out of .github", ecosystem, dir)
+		}
+	}
 }
 
 // checkCooldown checks that an entry of dependabotFile waits cooldownDays before it proposes a

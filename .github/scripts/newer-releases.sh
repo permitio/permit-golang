@@ -19,7 +19,7 @@
 #     refuses the token because the IP allow list of the project's organization does not permit
 #     the runner's address, the public releases are read once more with curl, without the
 #     token, and the log says so. An entry whose url is not a GitHub release is not checked.
-#   - engines.node of .github/scripts/package.json: the releases of its Node major, from
+#   - engines.node of tools/slack-scripts/package.json: the releases of its Node major, from
 #     nodejs.org/dist/index.json.
 #
 # The report is JSON: {"newer": [{"pin", "current", "version", "released"}], "unchecked":
@@ -202,8 +202,8 @@ check_binaries() {
 }
 
 check_node() {
-  local current major pin='node in .github/scripts/package.json'
-  current=$(jq -r '.engines.node' .github/scripts/package.json 2>/dev/null) || current=''
+  local current major pin='node in tools/slack-scripts/package.json'
+  current=$(jq -r '.engines.node' tools/slack-scripts/package.json 2>/dev/null) || current=''
   if [[ ! $current =~ ^([0-9]+)\.[0-9]+\.[0-9]+$ ]]; then
     unchecked "$pin" "engines.node is not a Node version as major.minor.patch"
     return 0

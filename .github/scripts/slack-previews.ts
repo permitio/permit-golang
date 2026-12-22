@@ -237,7 +237,7 @@ const NEWER_RELEASES = JSON.stringify({
       released: "2026-12-02",
     },
   ],
-  unchecked: ["node in .github/scripts/package.json"],
+  unchecked: ["node in tools/slack-scripts/package.json"],
 });
 const NEWER_RELEASES_WORST = JSON.stringify({
   newer: Array.from({ length: 12 }, (_, index) => ({

@@ -157,8 +157,7 @@
 //   - Every concurrency group starts with a literal prefix, and no workflow's prefix starts
 //     another workflow's prefix, so a called workflow and its caller never share a group.
 //   - No shell script in .github/scripts, a *.sh file, hard-codes a version such as 1.2.3
-//     outside a comment line; scripts read versions from tools/binaries.lock. The package.json
-//     and lock of the Slack scripts pin exact versions.
+//     outside a comment line; scripts read versions from tools/binaries.lock.
 //   - No file under .github holds a string shaped like a gitleaks fingerprint,
 //     <commit>:<path>:<rule>:<line>.
 //   - No committed file, one that git ls-files lists, is named trivy.yaml, .trivyignore or
@@ -183,6 +182,9 @@
 //     semver-patch-days that is set is at least 7, a semver-major-days at least 14, and no
 //     cooldown has an include or exclude list. So Dependabot proposes a release only once it is
 //     that many days old.
+//   - Only a github-actions entry of .github/dependabot.yml names .github or a directory under
+//     it: GitHub refuses a pull request of Dependabot that changes a file there for any other
+//     ecosystem, so such an entry never updates anything.
 //
 // A run: stops workflow commands when its first three command lines, after any blank and
 // comment lines, are these, with one variable name in all three:

@@ -167,7 +167,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
-          node-version-file: .github/scripts/package.json
+          node-version-file: tools/slack-scripts/package.json
           package-manager-cache: false
       # A job that stopped before mutationgate ran left no report; the script says so.
       - name: Download the reports
@@ -354,7 +354,7 @@ jobs:
         if: ${{ failure() }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
-          node-version-file: .github/scripts/package.json
+          node-version-file: tools/slack-scripts/package.json
           package-manager-cache: false
       - name: Post where the secrets are to Slack
         id: locations
@@ -417,7 +417,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
-          node-version-file: .github/scripts/package.json
+          node-version-file: tools/slack-scripts/package.json
           package-manager-cache: false
       # Without the summary the message says why, rather than implying clean trees.
       - name: Download the summary of the trees
@@ -683,7 +683,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
-          node-version-file: .github/scripts/package.json
+          node-version-file: tools/slack-scripts/package.json
           package-manager-cache: false
       # There is no report when the job stopped before its checks ran; the script says so.
       - name: Download the report

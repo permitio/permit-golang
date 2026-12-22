@@ -20,12 +20,10 @@ import (
 const projectKey = "permit_key_FAKEseed"
 
 // startFake starts a fake of the routes of the control plane's spec that the builder and these
-// tests send, whose check accepts every body. These tests do not import tools/drift, which
-// builds against the SDK, so that the mutation tests can run them in a copy of the tools module;
-// TestSeedBuilder in tools/e2e runs the builder against the routes and the structural walker of
-// the spec. The routes of the role assignments and of the relationship tuples, which have no item,
-// have the operation IDs of the spec, by which the fake knows the filters of their lists and the
-// fields that name the object of a removal.
+// tests send, whose check accepts every body. TestSeedBuilder in tools/e2e runs the builder against
+// the routes and the structural walker of the spec. The routes of the role assignments and of the
+// relationship tuples, which have no item, have the operation IDs of the spec, by which the fake
+// knows the filters of their lists and the fields that name the object of a removal.
 func startFake(t *testing.T) *fake.Fake {
 	t.Helper()
 	routes := []fake.Route{

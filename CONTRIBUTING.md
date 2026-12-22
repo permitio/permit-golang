@@ -213,11 +213,12 @@ bin/mutationgate -gremlins bin/gremlins -workers 2 -memory-mib 4096 -cap 3m \
 
 This tests the lines that your branch changed; `-all` and a directory, in place of `-base` and the
 directories, test a whole package. A pull request fails when the tests detect fewer than 90% of the
-changes. Name a test that reads a file outside its module `TestRepository...`, and one that needs
-Permit `TestLive...`: `-skip` leaves both out. The tests run in a read-only copy of the repository's
-files, so a test that writes to its package's directory fails there, and mutationgate then says so
-instead of testing the changes. Write to `t.TempDir()`. A test that builds or reads the source of its
-own package gets it without the change, so it can't detect one.
+changes. Name a test that reads the repository's history or a file outside its module
+`TestRepository...`, and one that needs Permit `TestLive...`: `-skip` leaves both out. The tests run
+in a read-only copy of the repository's files, so a test that writes to its package's directory
+fails there, and mutationgate then says so instead of testing the changes. Write to `t.TempDir()`. A
+test that builds or reads the source of its own package gets it without the change, so it can't
+detect one.
 
 ### Benchmarks
 

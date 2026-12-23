@@ -73,6 +73,8 @@ your change:
 go test -run TestSurfaceSnapshot -update .
 # The rules of internal/validate: testdata/validation-rules.txt.
 go test -run TestValidationRules -update .
+# The defaults, routes, page sizes, retries and sentinel errors: testdata/behaviour.txt.
+go test -run TestBehaviour -update .
 # The operations and the wire cases: testdata/operation-map.json and the tables of README.md.
 go test -run '^Test(OperationMap|ReadmeTables)$' -update .
 ```
@@ -88,7 +90,7 @@ go -C tools build -o ../bin/ ./cmd/... \
 
 | When you change | Run | See |
 | --- | --- | --- |
-| The exported API or `MIGRATION.md` | `bin/apisurface -mode pr -base origin/master -apidiff bin/apidiff` | [Public surface and migration](#public-surface-and-migration) |
+| The exported API, what a call does, or `MIGRATION.md` | `bin/apisurface -mode pr -base origin/master -apidiff bin/apidiff` | [Public surface and migration](#public-surface-and-migration) |
 | Doc comments, Examples or `README.md` | `go test -run TestDoc .` and `go test -run TestReadme .` | [API reference](#api-reference) |
 | A model or a reply fixture | `go -C tools test -count=1 ./drift` | [Model drift](#model-drift) |
 | Which operations the SDK sends | `bin/apicoverage` | [API coverage](#api-coverage) |
@@ -211,8 +213,12 @@ bin/mutationgate -gremlins bin/gremlins -workers 2 -memory-mib 4096 -cap 3m \
 
 This tests the lines that your branch changed; `-all` and a directory, in place of `-base` and the
 directories, test a whole package. A pull request fails when the tests detect fewer than 90% of the
-changes. Name a test that reads a file outside its module `TestRepository...`, and one that needs
-Permit `TestLive...`: `-skip` leaves both out, as gremlins tests a copy of the module alone.
+changes. Name a test that reads the repository's history or a file outside its module
+`TestRepository...`, and one that needs Permit `TestLive...`: `-skip` leaves both out. The tests run
+in a read-only copy of the repository's files, so a test that writes to its package's directory
+fails there, and mutationgate then says so instead of testing the changes. Write to `t.TempDir()`. A
+test that builds or reads the source of its own package gets it without the change, so it can't
+detect one.
 
 ### Benchmarks
 
@@ -285,8 +291,10 @@ that acts on the environment of the client's scope, and those of the tenants one
    - `models.Attributes` for a map of JSON values, `models.Time` for a timestamp,
      `models.StringOrList` for a string or a list of strings, and `models.Secret` for a credential.
 3. Add the `rest.Op` to `defaultOps` in `internal/rest/ops.go`. Set `Idempotent` when sending it
-   twice does what sending it once does, `NoRetry` when it must never be sent twice, such as
-   rotating an API key, and neither for a create, which is sent again after a 429 only.
+   twice does what sending it once does, also for a POST, such as the assignment of a role,
+   `NoRetry` when it must never be sent twice, such as rotating an API key, and neither when the
+   API creates another object or answers a 409 the second time: it is then sent again after a 429
+   only.
 4. Write the method on the service of what it acts on, `<Area>Service` in `<area>.go`, a field of
    `Client` that `New` sets. It takes a `context.Context`, then the keys of the route in the route's
    order, then the body as a value of its model:
@@ -362,9 +370,15 @@ checks the guide alone, and with `-write` writes its appendix again.
   that links to it keep working.
 - The guide is public, so an entry never describes a weakness of the API.
 
-An incompatible change of the exported API, a new validation rule and a model's field that turns
-required are breaking changes. When you intend one, describe it in `CHANGELOG.md`, add the
-`breaking` label to the pull request, and run the `api-surface` job again.
+These are breaking changes: an incompatible change of the exported API, a new validation rule, a
+model's field that turns required, an operation that a method no longer sends, another default or
+route, a smaller page by default, and a status after which a call no longer sends its request again
+or that no longer matches its sentinel error. When you intend one, describe it in `CHANGELOG.md`,
+add the `breaking` label to the pull request, and run the `api-surface` job again.
+
+apisurface does not see every change of behaviour, such as another request body or a reply that a
+method reads another way: `go -C tools doc ./cmd/apisurface` lists what it leaves to the review.
+When such a change breaks an application, add the label yourself.
 
 ### API reference
 
@@ -648,7 +662,9 @@ Before a release, in a pull request:
 - `.github/accepted-tags.txt` holds the tag of the last release; see
   [Tags created by hand](#tags-created-by-hand).
 - The version follows from the changes since the last release:
-  `bin/apisurface -mode release -version v2.1.0 -gorelease bin/gorelease` passes.
+  `bin/apisurface -mode release -version v2.1.0 -gorelease bin/gorelease` passes. It compares only
+  the exported API, so check the version against the changes of behaviour in `CHANGELOG.md`
+  yourself.
 
 The `release-dryrun` job checks the tree on every pull request. To run it yourself, commit, build
 the [tools](#for-what-you-change) and run

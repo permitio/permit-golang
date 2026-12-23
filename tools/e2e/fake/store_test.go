@@ -108,8 +108,9 @@ func TestReplaceUserRace(t *testing.T) {
 
 // TestUserRoles checks the roles of a user in a tenant, which the fake keeps in the
 // associated_tenants of the user: the assignment and the unassignment of one, by keys or IDs, and
-// their errors. A role on an instance, one without a tenant and one that the user has already are
-// requests that the fake does not implement.
+// their errors, and that the assignment of a role that the user has already changes nothing and
+// answers the same role assignment, while one after an unassignment answers a new one. A role on
+// an instance and one without a tenant are requests that the fake does not implement.
 func TestUserRoles(t *testing.T) {
 	h := newEnvironment(t)
 	const roles = "$facts/users/alice/roles"
@@ -129,7 +130,7 @@ func TestUserRoles(t *testing.T) {
 				`"role_id": "$editor", "tenant_id": "$t1", "organization_id": "$org", ` +
 				`"project_id": "$project", "environment_id": "$dev"}`,
 		},
-		{"POST " + roles, `{"role": "$viewer", "tenant": "$t1"}`, "200"},
+		{"POST " + roles + " as held", `{"role": "$viewer", "tenant": "$t1"}`, "200"},
 		{"GET $facts/users/alice", "", holds(`["editor", "viewer"]`)},
 		{"DELETE " + roles, `{"role": "editor", "tenant": "t1"}`, "204"},
 		{"GET $facts/users/$alice", "", holds(`["viewer"]`)},
@@ -143,14 +144,18 @@ func TestUserRoles(t *testing.T) {
 		},
 		{"DELETE " + roles, `{"role": "admin", "tenant": "t1"}`, "404 no role admin"},
 		{"POST " + roles, `{"role": "viewer", "tenant": "t3"}`, "404 no tenant t3"},
-		{"POST " + roles, `{"role": "viewer", "tenant": "t1"}`, "501"},
+		{"POST " + roles, `{"role": "viewer", "tenant": "t1"}`, `200 {"id": "$held"}`},
 		{"POST " + roles, `{"role": "editor"}`, "501"},
 		{"POST " + roles, instanceRole, "501"},
 		{"DELETE " + roles, instanceRole, "501"},
 		{"GET $facts/users/alice", "", holds(`["viewer"]`)},
+		{"POST " + roles + " as again", `{"role": "editor", "tenant": "t1"}`, "200"},
 	})
 	if h.names["assigned"] == h.names["alice"] {
 		t.Error("the assignment of a role has the ID of its user")
+	}
+	if h.names["assigned"] == h.names["again"] {
+		t.Error("the assignment of a role after its unassignment has the ID of the one before it")
 	}
 }
 
@@ -214,7 +219,8 @@ func TestDetailedRoleAssignments(t *testing.T) {
 // condition set rule, which its body names, removes that object alone, and that an item of a bulk
 // delete removes the object that it would remove on its own: never the role on an instance for
 // the role in its tenant or the other way round, and nothing for a body that leaves out a part of
-// the identity. One that names no object gets 404, and 204 for a relationship tuple.
+// the identity. One that names no object gets 404, and 204 for a relationship tuple. A role
+// assignment and a relationship tuple that the environment holds already are not created again.
 func TestExactDeletes(t *testing.T) {
 	h := newEnvironment(t)
 	const (
@@ -224,8 +230,13 @@ func TestExactDeletes(t *testing.T) {
 		removed     = `200 = {"assignments_removed": `
 	)
 	h.run(steps{
-		{"POST " + assignments, tenantRole, `200 {"id": "*", "environment_id": "$dev"}`},
+		{
+			"POST " + assignments + " as held", tenantRole,
+			`200 {"id": "*", "environment_id": "$dev"}`,
+		},
 		{"POST " + assignments, instanceRole, "200"},
+		{"POST " + assignments, tenantRole, `200 {"id": "$held"}`},
+		{"GET " + assignments, "", list(tenantRoleName, instanceRoleName)},
 		{
 			"DELETE " + assignments, `{"user": "alice", "role": "editor", "tenant": "t1", ` +
 				`"resource_instance": null}`, "204",
@@ -246,10 +257,11 @@ func TestExactDeletes(t *testing.T) {
 		{"DELETE " + assignments, tenantRole, "204"},
 
 		{"POST " + assignments + "/bulk", `[]`, created + `0}`},
+		{"POST " + assignments + "/bulk", `[` + tenantRole + `]`, created + `1}`},
 		{
 			"POST " + assignments + "/bulk",
 			`[` + tenantRole + `,` + instanceRole + `]`,
-			created + `2}`,
+			created + `1}`,
 		},
 		{"GET " + assignments, "", list(tenantRoleName, instanceRoleName)},
 		{
@@ -285,6 +297,7 @@ func TestExactDeletes(t *testing.T) {
 		{"DELETE " + tuples, d1, "204"},
 
 		{"POST " + tuples + "/bulk", `{"operations": []}`, "200 = {}"},
+		{"POST " + tuples, d1, "200"},
 		{"POST " + tuples + "/bulk", `{"operations": [` + d1 + `, 1, ` + d2 + `]}`, "200 = {}"},
 		{"DELETE " + tuples + "/bulk", `{"idents": [` + partial + `, "x"]}`, "200 = {}"},
 		{"GET " + tuples, "", list(d1Name, d2Name)},
@@ -313,6 +326,51 @@ func TestExactDeletes(t *testing.T) {
 		},
 		{"GET $facts/set_rules", "", list()},
 	})
+}
+
+// TestDeletedAssignments checks that the delete of a user, a tenant or a resource instance, one or
+// in bulk, deletes the role assignments that name it, by its key or its ID, and no other, so that
+// the new object with its key has none of them.
+func TestDeletedAssignments(t *testing.T) {
+	const (
+		byKeys = `{"user": "alice", "role": "editor", "tenant": "t1", ` +
+			`"resource_instance": "document:d1"}`
+		byIDs = `{"user": "$users", "role": "editor", "tenant": "$tenants", ` +
+			`"resource_instance": "$resource_instances"}`
+		other = `{"user": "bob", "role": "editor", "tenant": "t2"}`
+	)
+	for _, deleted := range []struct{ collection, ident, body string }{
+		{"users", "alice", `{"key": "alice"}`},
+		{"tenants", "t1", `{"key": "t1"}`},
+		{"resource_instances", "document:d1", `{"resource": "document", "key": "d1"}`},
+	} {
+		path := "$facts/" + deleted.collection
+		for _, del := range []step{
+			{"DELETE " + path + "/" + deleted.ident, "", "204"},
+			{
+				"DELETE $facts/bulk/" + deleted.collection,
+				`{"idents": ["` + deleted.ident + `"]}`, "200",
+			},
+		} {
+			h := newEnvironment(t)
+			h.run(steps{
+				{"POST $facts/users as users", `{"key": "alice"}`, "200"},
+				{"POST $facts/tenants as tenants", `{"key": "t1"}`, "200"},
+				{
+					"POST $facts/resource_instances as resource_instances",
+					`{"resource": "document", "key": "d1"}`, "200",
+				},
+				{
+					"POST $facts/role_assignments/bulk",
+					`[` + byKeys + `, ` + byIDs + `, ` + other + `]`,
+					`200 {"assignments_created": 3}`,
+				},
+				del,
+				{"POST " + path, deleted.body, "200"},
+				{"GET $facts/role_assignments", "", list("user=bob role=editor tenant=t2")},
+			})
+		}
+	}
 }
 
 // TestBulkFacts checks the bulk writes of the users, the tenants and the resource instances: a

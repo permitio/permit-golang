@@ -103,14 +103,17 @@ func TestRunFailsWhenACallNeverReturns(t *testing.T) {
 	})
 }
 
-func TestRunRejectsBadArguments(t *testing.T) {
+// TestRunChecksItsArguments checks the arguments that Run refuses, and that one call is enough.
+func TestRunChecksItsArguments(t *testing.T) {
 	ok := func(context.Context, int) error { return nil }
 	for name, tt := range map[string]struct {
 		n       int
 		timeout time.Duration
 		fn      func(context.Context, int) error
-		want    string
+		// want is what Run got, or empty when it takes the arguments.
+		want string
 	}{
+		"one call":    {1, time.Minute, ok, ""},
 		"no calls":    {0, time.Second, ok, "n = 0, timeout = 1s and a nil function: false"},
 		"no timeout":  {1, 0, ok, "n = 1, timeout = 0s and a nil function: false"},
 		"no function": {1, time.Second, nil, "n = 1, timeout = 1s and a nil function: true"},
@@ -118,11 +121,14 @@ func TestRunRejectsBadArguments(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ft := faketb.New(t)
 			returned := ft.Run(func() { _ = Run(ft, tt.n, tt.timeout, tt.fn) })
-			want := "concurrent: Run needs n of 1 or more, a positive timeout and a function; " +
-				"got " + tt.want
-			if got := ft.Take(); returned || !slices.Equal(got, []string{want}) {
-				t.Errorf("Run returned: %t and reported %q, want it to end the test with %q",
-					returned, got, want)
+			var want []string
+			if tt.want != "" {
+				want = []string{"concurrent: Run needs n of 1 or more, a positive timeout and a " +
+					"function; got " + tt.want}
+			}
+			if got := ft.Take(); returned != (want == nil) || !slices.Equal(got, want) {
+				t.Errorf("Run returned: %t and reported %q, want %t and %q", returned, got,
+					want == nil, want)
 			}
 		})
 	}

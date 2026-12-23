@@ -39,7 +39,9 @@ func TestServesTheRepliesInOrder(t *testing.T) {
 			Body:   `{"error_code":"TOO_MANY_REQUESTS"}`,
 		},
 		Reply{},
-		Reply{Header: http.Header{"Content-Type": {"text/plain"}}, Body: "ok"},
+		Reply{
+			Status: http.StatusOK, Header: http.Header{"Content-Type": {"text/plain"}}, Body: "ok",
+		},
 		Reply{Status: http.StatusNoContent},
 		Reply{Status: http.StatusNotModified},
 		Reply{Status: 599},

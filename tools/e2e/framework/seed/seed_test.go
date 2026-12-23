@@ -20,12 +20,10 @@ import (
 const projectKey = "permit_key_FAKEseed"
 
 // startFake starts a fake of the routes of the control plane's spec that the builder and these
-// tests send, whose check accepts every body. These tests do not import tools/drift, which
-// builds against the SDK, so that the mutation tests can run them in a copy of the tools module;
-// TestSeedBuilder in tools/e2e runs the builder against the routes and the structural walker of
-// the spec. The routes of the role assignments and of the relationship tuples, which have no item,
-// have the operation IDs of the spec, by which the fake knows the filters of their lists and the
-// fields that name the object of a removal.
+// tests send, whose check accepts every body. TestSeedBuilder in tools/e2e runs the builder against
+// the routes and the structural walker of the spec. The routes of the role assignments and of the
+// relationship tuples, which have no item, have the operation IDs of the spec, by which the fake
+// knows the filters of their lists and the fields that name the object of a removal.
 func startFake(t *testing.T) *fake.Fake {
 	t.Helper()
 	routes := []fake.Route{
@@ -382,7 +380,7 @@ func TestBuilder(t *testing.T) {
 // TestBuilderChecksUnappliedRemovals tears down objects whose removal the API acknowledges with
 // 204 and does not apply. The checks that the role assignment and the tuple are gone, which look
 // for them in a list, must fail, and the tenant, which has a route of its own, must be removed and
-// checked.
+// checked. The role assignment goes with its tenant then, and the tuple, which has none, stays.
 func TestBuilderChecksUnappliedRemovals(t *testing.T) {
 	h := newHarness(t)
 	ctx := t.Context()
@@ -422,8 +420,8 @@ func TestBuilderChecksUnappliedRemovals(t *testing.T) {
 		t.Errorf("Reconcile = %v, want %q", err, want)
 	}
 	collections := []string{h.facts + "/tenants", assignments, tuples}
-	if got := h.counts(collections); !slices.Equal(got, []int{0, 1, 1}) {
-		t.Errorf("the fake holds %v objects of %v after the teardown, want 0, 1 and 1", got,
+	if got := h.counts(collections); !slices.Equal(got, []int{0, 0, 1}) {
+		t.Errorf("the fake holds %v objects of %v after the teardown, want 0, 0 and 1", got,
 			collections)
 	}
 }

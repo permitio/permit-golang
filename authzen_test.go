@@ -115,9 +115,13 @@ func TestAuthZENBodies(t *testing.T) {
 		},
 		Options: map[string]any{"evaluations_semantic": AuthZENSemanticDenyOnFirstDeny},
 	}
+	// The request leaves out the empty maps of the batch and of its second evaluation.
 	items := AuthZENEvaluationsRequest{
+		Subject:  AuthZENSubject{Properties: map[string]any{}},
 		Resource: zenReport,
 		Action:   zenRead,
+		Context:  map[string]any{},
+		Options:  map[string]any{},
 		Evaluations: []AuthZENEvaluationItem{
 			{Subject: zenAlice},
 			{

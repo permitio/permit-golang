@@ -51,7 +51,7 @@ func longest(limit time.Duration) time.Duration { return limit }
 // TestNextRetriesByOperationAndStatus checks which attempts a call sends again, for an
 // operation of each class: a 429 on every operation but a NoRetry one, whose server refused it;
 // a 500, 502, 503 or 504 and an attempt without a complete reply on an Idempotent operation
-// only; a 409 on a RetryConflict operation only; and no other status.
+// only; a 409 to the first attempt on a RetryConflict operation only; and no other status.
 func TestNextRetriesByOperationAndStatus(t *testing.T) {
 	type outcome struct {
 		status  int
@@ -99,6 +99,29 @@ func TestNextRetriesByOperationAndStatus(t *testing.T) {
 					t.Errorf("%s after status %d and the error %v: Next = %t, want %t", tc.op.ID,
 						o.status, o.sendErr, got, want)
 				}
+			}
+		}
+	}
+}
+
+// TestNextAfterAConflict checks which attempts that got a 409 a call sends again, for an operation
+// of each class: the first one of a RetryConflict operation only, and a later one of every
+// Idempotent operation, which can conflict with what an earlier attempt did.
+func TestNextAfterAConflict(t *testing.T) {
+	for _, tc := range []struct {
+		op           rest.Op
+		first, later bool
+	}{
+		{plainOp, false, false},
+		{idempotentOp, false, true},
+		{noRetryOp, false, false},
+		{conflictOp, true, true},
+	} {
+		for attempt, want := range map[int]bool{1: tc.first, 2: tc.later, 3: tc.later, 4: false} {
+			reply := Reply{Status: http.StatusConflict}
+			if _, got := policy().Next(t.Context(), tc.op, attempt, reply, nil); got != want {
+				t.Errorf("%s after a 409 to attempt %d: Next = %t, want %t", tc.op.ID, attempt,
+					got, want)
 			}
 		}
 	}

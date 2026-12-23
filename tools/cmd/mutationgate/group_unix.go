@@ -17,6 +17,10 @@ func startInGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 }
 
+// leaveGroup moves this process from the process group of the go command that started it
+// to one of its own.
+func leaveGroup() error { return syscall.Setpgid(0, 0) }
+
 // killGroup sends SIGKILL to every process in the group of the process cmd started,
 // whose ID is that process's PID: the kernel does not give the PID to another process
 // while the group has a member. kill reports a group that is gone as ESRCH, and one
@@ -39,17 +43,24 @@ func killGroup(cmd *exec.Cmd) error {
 	return errors.Join(groupErr, err)
 }
 
-// notifyStop relays the signals that would end exec to the channel it returns: an
-// interrupt, a hangup, SIGTERM, and SIGQUIT, which go test sends to exec when the
-// test runs past go test's own deadline. In a group of its own, the test process gets
-// none of them from the terminal or from a kill of exec's group, so exec stops the
-// group itself. It leaves out a signal that exec started with ignored, as nohup
-// leaves a hangup: the test process inherits that signal as ignored.
+// interruptGroup sends an interrupt to every process in the group of the process cmd
+// started. At SIGTERM, a go command would leave its temporary files.
+func interruptGroup(cmd *exec.Cmd) error {
+	return syscall.Kill(-cmd.Process.Pid, syscall.SIGINT)
+}
+
+// notifyStop relays the signals that would end exec or the gate to the channel it
+// returns: an interrupt, a hangup, SIGTERM, and SIGQUIT, which go test sends to exec when
+// the test runs past go test's own deadline. In a group of its own, the test process, or
+// gremlins, gets none of them, so exec, or the gate, stops the group itself. It leaves out
+// a signal that this process started with ignored, as nohup leaves a hangup: the processes
+// it starts inherit that signal as ignored.
 //
-// notifyStop also takes SIGPIPE, so that a write to exec's stdout or stderr after
-// the go command that reads them has exited fails with EPIPE, which watchedWriter
-// handles, instead of ending exec and leaving the test process's group running.
-func notifyStop() <-chan os.Signal {
+// notifyStop also takes SIGPIPE, so that a write to stdout or stderr after the process
+// that reads them has exited fails with EPIPE instead of ending this process: exec then
+// stops the test process's group (watchedWriter), and the gate, whose output tee may read,
+// still removes its work directory.
+func notifyStop() chan os.Signal {
 	signals := make(chan os.Signal, 1)
 	stop := []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT}
 	for _, sig := range stop {

@@ -3,12 +3,16 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -29,30 +33,25 @@ func TestRunGateStopsAtTheTimeLimit(t *testing.T) {
 	tests := []struct {
 		name string
 		args []string
-		// slow is the package whose mutants take longer than the limit, and slowCopy the one
-		// whose tests do in the copy of its module.
-		slow, slowCopy string
-		wantRuns       int
-		want           []string
+		// slow is the directory of the package whose mutants take longer than the limit.
+		slow     string
+		wantRuns int
+		want     []string
 	}{
 		{
-			name: "in the first module", slow: "m/cmd/tool", wantRuns: 2,
+			name: "in the first module", slow: "cmd/tool", wantRuns: 2,
 			want: []string{notDone + "1 of the 2 packages", notDone + "0 of the 1 packages"},
 		},
 		{
-			name: "in the last module", slow: "m/tools/x", wantRuns: 3,
+			name: "in the last module", slow: "tools/x", wantRuns: 3,
 			want: []string{
 				"**PASS**: The tests detected 2 of the 2 mutants that ran",
 				notDone + "0 of the 1 packages",
 			},
 		},
 		{
-			name: "in the tests without a mutant", slowCopy: "m/cmd/tool", wantRuns: 2,
-			want: []string{notDone + "1 of the 2 packages", notDone + "0 of the 1 packages"},
-		},
-		{
 			name: "while it looks for the mutants to sample", args: []string{"-max-mutants", "9"},
-			slow: "m/cmd/tool", wantRuns: 2,
+			slow: "cmd/tool", wantRuns: 2,
 			want: []string{notDone + "0 of the 2 packages", notDone + "0 of the 1 packages"},
 		},
 	}
@@ -69,24 +68,13 @@ func TestRunGateStopsAtTheTimeLimit(t *testing.T) {
 					if ctx.Err() == nil {
 						runs++
 					}
-					if tt.slow != "" && args[len(args)-1] == filepath.Join(g.root,
-						filepath.FromSlash(strings.TrimPrefix(tt.slow, "m/"))) {
+					if strings.HasSuffix(args[len(args)-1], "/repo/"+tt.slow) {
 						<-ctx.Done()
 					}
 					if ctx.Err() != nil {
 						return 0, ctx.Err()
 					}
 					return g.fake.run(ctx, bin, dir, args, env)
-				}
-				copyTest := g.tools.goTest
-				g.tools.goTest = func(ctx context.Context, dir string, args, env []string) (
-					string, error,
-				) {
-					if tt.slowCopy != "" && args[len(args)-1] == tt.slowCopy {
-						<-ctx.Done()
-						return "", ctx.Err()
-					}
-					return copyTest(ctx, dir, args, env)
 				}
 
 				start := time.Now()
@@ -128,36 +116,85 @@ func TestRunGateWithinTheTimeLimit(t *testing.T) {
 	}
 }
 
-// runGremlins asks gremlins to end with SIGTERM when its context is done, so that
-// gremlins stops the go commands it started and removes its copies of the module, and
-// returns the context's error, also when gremlins then exits 0, as it does.
+// When its context is done, runGremlins interrupts gremlins and the go command of its
+// coverage run, which gremlins 0.9.1 waits for and does not stop, so that gremlins ends and
+// removes its work directory. runGremlins returns the context's error, also when gremlins
+// then exits 0.
 func TestRunGremlinsStopsWithItsContext(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	writeExecutable(t, dir, "gremlins", "#!/bin/sh\ntrap 'kill $!; : >cleaned; exit 0' TERM\n"+
-		"sleep 60 &\n: >started\nwait\n")
+	goCommand := filepath.Join(dir, "go.pid")
+	writeExecutable(t, dir, "gremlins", `#!/bin/sh
+trap : INT TERM
+sh -c 'echo $$ >go.tmp && mv go.tmp go.pid; exec sleep 60'
+: >cleaned
+`)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	go func() {
 		defer cancel()
-		waitUntil(time.Minute, func() bool { return exists(filepath.Join(dir, "started")) })
+		waitUntil(time.Minute, func() bool { return exists(goCommand) })
 	}()
 	code, err := runGremlins(ctx, filepath.Join(dir, "gremlins"), dir, nil, os.Environ())
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("exit %d, %v; want %v", code, err, context.Canceled)
 	}
 	if !exists(filepath.Join(dir, "cleaned")) {
-		t.Error("gremlins did not get SIGTERM")
+		t.Error("gremlins was killed before it removed its work directory")
+	}
+	requireGone(t, readPID(t, goCommand))
+}
+
+// An interrupt, as Ctrl-C sends, ends a run as -time-limit does: the gate stops gremlins,
+// reports that the run did not complete, and removes its work directory with the read-only
+// copy of the repository.
+func TestGateStopsOnAnInterrupt(t *testing.T) {
+	t.Parallel()
+	if signal.Ignored(os.Interrupt) {
+		t.Skip("this process started with an interrupt ignored")
+	}
+	root, dir, tmp := t.TempDir(), t.TempDir(), t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.21\n",
+		"a.go":   "package m\n\nfunc add(a, b int) int { return a + b }\n",
+	})
+	runGit(t, root, "init", "--quiet")
+	runGit(t, root, "add", ".")
+	runGit(t, root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet",
+		"-m", "m")
+	pidFile := filepath.Join(dir, "gremlins.pid")
+	writeExecutable(t, dir, "gremlins", fmt.Sprintf(
+		"#!/bin/sh\necho $$ >'%[1]s.tmp' && mv '%[1]s.tmp' '%[1]s'\nexec sleep 60\n", pidFile))
+	cmd := exec.CommandContext(t.Context(), gateBinary(t), "-all", "-memory-mib",
+		strconv.FormatInt(probeLimitMiB(), 10), "-gremlins", filepath.Join(dir, "gremlins"), ".")
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "TMPDIR="+tmp)
+	var output bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &output, &output
+	startAndWait(t, cmd, pidFile)
+	if err := cmd.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	err := cmd.Wait()
+	const notDone = "\n**DID NOT RUN**: a signal stopped the run: interrupt\n"
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); !ok ||
+		exitErr.ExitCode() != exitDidNotRun || !strings.Contains(output.String(), notDone) ||
+		!strings.HasSuffix(output.String(), "\nmutationgate: DID NOT RUN\n") {
+		t.Errorf("the gate: %v, want exit %d; output:\n%s", err, exitDidNotRun, output.String())
+	}
+	requireGone(t, readPID(t, pidFile))
+	if left, err := os.ReadDir(tmp); err != nil || len(left) != 0 {
+		t.Errorf("the gate left %v in its temporary directory, %v", left, err)
 	}
 }
 
-// A command that does not end at SIGTERM is killed when its grace is over.
-func TestTerminateOnDoneKillsAfterTheGrace(t *testing.T) {
+// A command that does not end at an interrupt is killed when its grace is over.
+func TestInterruptOnDoneKillsAfterTheGrace(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "sh", "-c", "trap '' TERM; echo ready; exec sleep 60")
-	terminateOnDone(cmd, 50*time.Millisecond)
+	cmd := exec.CommandContext(ctx, "sh", "-c", "trap '' INT; echo ready; exec sleep 60")
+	interruptOnDone(cmd, 50*time.Millisecond)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)

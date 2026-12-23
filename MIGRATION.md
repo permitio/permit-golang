@@ -1786,8 +1786,8 @@ The `Attributes` of the options take the place of `ListByAttributes`: each
 `permit.AttributeFilter`, which `permit.AttributeEquals(name, value)` builds, keeps the tenants
 whose attribute `name` equals the value, and is sent as the query parameter `attr_<name>`, as v1
 sent each entry of its map. The value is a string, a bool, an int, an int64 or a float64, in
-place of any value that v1 printed with `%v`; a float64 is sent as JSON writes it, such as
-`1000000` where v1 sent `1e+06`, and NaN or an infinity is an error that matches
+place of any value that v1 printed with `%v`; a float64 is sent in digits, without an exponent,
+such as `1000000` where v1 sent `1e+06`, and NaN or an infinity is an error that matches
 `permit.ErrInvalidConfig`, as are a filter without a name and a filter whose name an earlier
 filter has, which v1's map could not hold.
 `TenantsService.All(ctx, opts)` returns an `iter.Seq2[models.TenantRead, error]` that reads every
@@ -1996,8 +1996,8 @@ in place of
 `client.Api.ResourceActions.ListByAttributes(ctx, "document", 1, 30, map[string]interface{}{"risk": "low"})`.
 
 The value is a string, a bool, an int, an int64 or a float64. A string is sent as it is, a bool
-as `true` or `false`, and an integer as its decimal digits. A float64 is sent as `encoding/json`
-writes it, such as `1000000` or `1e-7`, where v1 wrote fmt's `%v` form, such as `1e+06` or
+as `true` or `false`, and an integer as its decimal digits. A float64 is sent in digits, without
+an exponent, such as `1000000` or `0.0000001`, where v1 wrote fmt's `%v` form, such as `1e+06` or
 `1e-07`; NaN and the infinities are errors that match `permit.ErrInvalidConfig`, with no
 request. A value of any other type, such as a map or a slice, which v1 sent as text, does not
 compile. Two filters of the same name, which a map could not hold, and a filter without a name
@@ -3329,10 +3329,12 @@ a role in a tenant, and `ResourceInstance` set too, such as `document:doc-1`, fo
 resource instance. v1's `AssignRole` and `AssignResourceRole` sent the tenant in every request,
 also when it was empty, and `AssignResourceRole` sent the resource instance even when it was
 empty; v2 sends the role always, and leaves the tenant and the resource instance out when they
-are empty. It returns a `*models.RoleAssignmentRead`, as v1's methods did. It is sent again only
-after a 429, as [M-wire-5](#M-wire-5) says, as the API may have assigned the role when a request got
-no complete reply. With `permit.WithFactsViaPDP()`, it goes to the PDP container,
-`POST /facts/users/{user_id}/roles`, which can wait for sync, as [M-users-8](#M-users-8) says.
+are empty. It returns a `*models.RoleAssignmentRead`, as v1's methods did. It is sent again after a
+500, 502, 503 or 504 reply or a failed connection, as after a 429, as the API accepts the assignment
+of a role that the user has already. When the last of several attempts gets a 409, the error matches
+`permit.ErrConflict`, though an earlier attempt may have assigned the role. With
+`permit.WithFactsViaPDP()`, it goes to the PDP container, `POST /facts/users/{user_id}/roles`, which
+can wait for sync, as [M-users-8](#M-users-8) says.
 
 `models.RoleAssignmentRead` has `ID`, `ResourceInstanceID`, `UserID`, `RoleID`, `TenantID`,
 `OrganizationID`, `ProjectID` and `EnvironmentID` in place of `Id`, `ResourceInstanceId`, `UserId`,
@@ -3470,11 +3472,12 @@ container waits; v1 logged a warning and made the calls without the wait.
 `ResourceInstance`, such as `document:doc-1`, for a role on a resource instance. v1's model sent the
 tenant in every request, also when it was empty; v2 leaves an empty `Tenant` out, and
 `ResourceInstance` is a plain string, left out when empty, in place of a pointer. A 409, which the
-API's spec lists for an assignment, matches `permit.ErrConflict`. It is sent again only after a
-429, as [M-wire-5](#M-wire-5) says, as the API may have assigned the role when a request got no
-complete reply. With `permit.WithFactsViaPDP()`, it goes to the PDP container,
-`POST /facts/role_assignments`, which can wait for sync, as
-[M-role-assignments-4](#M-role-assignments-4) says.
+API's spec lists for an assignment, matches `permit.ErrConflict`. It is sent again after a 500, 502,
+503 or 504 reply or a failed connection, as after a 429, as the API accepts the assignment of a role
+that the user has already. When the last of several attempts gets a 409, the error matches
+`permit.ErrConflict`, though an earlier attempt may have assigned the role. With
+`permit.WithFactsViaPDP()`, it goes to the PDP container, `POST /facts/role_assignments`, which can
+wait for sync, as [M-role-assignments-4](#M-role-assignments-4) says.
 
 <a id="M-role-assignments-6"></a>
 ### M-role-assignments-6: UnassignRole of the generated client becomes RoleAssignments.Unassign, and a 404 stays an error
@@ -3530,9 +3533,10 @@ empty one; v2 sends `[]` for both. The `MissingUserPolicy` of the options, a
 API's spec gives `fail` as its default. `models.MissingUserPolicy` is an open enum, with
 `models.MissingUserPolicyFail`, `models.MissingUserPolicyIgnore` and
 `models.MissingUserPolicyCreate`; a value that the SDK does not know is sent as it is. A 409
-matches `permit.ErrConflict`, and a 404 `permit.ErrNotFound`. It is sent again only after a 429,
-as [M-wire-5](#M-wire-5) says, as the API may have assigned the roles when a request got no
-complete reply. v1 sent it to the Permit API also with `WithProxyFactsViaPDP(true)`; with
+matches `permit.ErrConflict`, and a 404 `permit.ErrNotFound`. It is sent again after a 500, 502, 503
+or 504 reply or a failed connection, as after a 429, as the API accepts the assignment of a role
+that a user has already; the report is that of the last attempt, which does not count the roles that
+an earlier one assigned. v1 sent it to the Permit API also with `WithProxyFactsViaPDP(true)`; with
 `permit.WithFactsViaPDP()`, v2 sends it to the PDP container, `POST /facts/role_assignments/bulk`,
 which answers without waiting for sync, so a call through a copy of
 `RoleAssignmentsService.WaitForSync` is an error that matches `permit.ErrInvalidConfig`, as
@@ -3797,10 +3801,12 @@ warning and made the calls without the wait.
 `models.RelationshipTupleCreate`, in place of `models.NewRelationshipTupleCreate` and its setters,
 such as `models.RelationshipTupleCreate{Subject: "folder:f1", Relation: "parent", Object:
 "document:doc-1", Tenant: "tenant-a"}`. Its `Tenant` is a plain string, left out when empty, in
-place of a pointer. It is sent again only after a 429, as [M-wire-5](#M-wire-5) says, as the API
-may have created the relationship tuple when a request got no complete reply. With
-`permit.WithFactsViaPDP()`, it goes to the PDP container, `POST /facts/relationship_tuples`, which
-can wait for sync, as [M-relationship-tuples-4](#M-relationship-tuples-4) says.
+place of a pointer. It is sent again after a 500, 502, 503 or 504 reply or a failed connection, as
+after a 429, as the API accepts the create of a relationship tuple that exists already. When the
+last of several attempts gets a 409, the error matches `permit.ErrConflict`, though an earlier
+attempt may have created the relationship tuple. With `permit.WithFactsViaPDP()`, it goes to the PDP
+container, `POST /facts/relationship_tuples`, which can wait for sync, as
+[M-relationship-tuples-4](#M-relationship-tuples-4) says.
 
 <a id="M-relationship-tuples-6"></a>
 ### M-relationship-tuples-6: RelationshipTuples.Delete takes models.RelationshipTupleDelete, and a 404 stays an error
@@ -3841,13 +3847,13 @@ API's spec gives the reply no field. v1 returned nil for an empty body, and an e
 body that was neither a JSON object nor `null`, such as a JSON array, or that came without a JSON
 `Content-Type`. A 400, which the API's documentation says rejects the whole request and creates
 none of the tuples, is a `*permit.Error` with the status and the body of the reply, and a 404
-matches `permit.ErrNotFound`. It is sent again only after a 429, as [M-wire-5](#M-wire-5) says, as
-the API may have created the relationship tuples when a request got no complete reply. v1 sent it
-to the Permit API also with `WithProxyFactsViaPDP(true)`; with `permit.WithFactsViaPDP()`, v2
-sends it to the PDP container, `POST /facts/relationship_tuples/bulk`, which answers without
-waiting for sync, so a call through a copy of `RelationshipTuplesService.WaitForSync` is an error
-that matches `permit.ErrInvalidConfig`, as [M-relationship-tuples-4](#M-relationship-tuples-4)
-says.
+matches `permit.ErrNotFound`. It is sent again after a 500, 502, 503 or 504 reply or a failed
+connection, as after a 429, as the API accepts the create of relationship tuples that exist already.
+v1 sent it to the Permit API also with `WithProxyFactsViaPDP(true)`; with
+`permit.WithFactsViaPDP()`, v2 sends it to the PDP container,
+`POST /facts/relationship_tuples/bulk`, which answers without waiting for sync, so a call through a
+copy of `RelationshipTuplesService.WaitForSync` is an error that matches `permit.ErrInvalidConfig`,
+as [M-relationship-tuples-4](#M-relationship-tuples-4) says.
 
 <a id="M-relationship-tuples-9"></a>
 ### M-relationship-tuples-9: RelationshipTuples.BulkDelete takes a slice of models.RelationshipTupleDelete
@@ -4505,16 +4511,18 @@ characters as they are. A JSON reader, such as the API, reads the same string ei
 the bytes of the body differ, as a proxy or a test that compares them sees.
 
 <a id="M-wire-2"></a>
-### M-wire-2: Numbers in a query are written as JSON writes them
+### M-wire-2: Numbers in an attribute filter are written in digits
 
 - v1: attribute filter values written with fmt's `%v`, such as `1.23456789125e+08` for 123456789.125
-- v2: numbers written as `encoding/json` writes them, such as `123456789.125`
+- v2: numbers written in digits, without an exponent, such as `123456789.125`
 
 v1 wrote the values of attribute filters with fmt's `%v`, which writes a large or small `float64`
-in e notation, such as `9.007199254740992e+15` for 2^53. v2 writes the shortest text that reads
-back as the same `float64` in the form `encoding/json` uses, such as `9007199254740992` or
-`0.30000000000000004`, with e notation only below 1e-6 and from 1e21 on, and an integer as its
-decimal digits, such as `9007199254740993`.
+in e notation, such as `9.007199254740992e+15` for 2^53. v2 writes the shortest decimal that reads
+back as the same `float64`, without an exponent, such as `9007199254740992`,
+`0.30000000000000004` or `0.0000001`, and an integer as its decimal digits, such as
+`9007199254740993`. The API compares the text of a number, and keeps the zeros at the end of its
+fraction: for a number that was saved as `10.0`, as Python writes a float, pass the string, such as
+`permit.AttributeEquals("seats", "10.0")`.
 
 <a id="M-wire-3"></a>
 ### M-wire-3: An empty path parameter fails before the request
@@ -4558,11 +4566,13 @@ v1 sent each request once. v2 sends a request again, up to 3 times by default:
   seconds, or one that would pass the call's deadline, ends the call at once with the 429, which
   matches `permit.ErrRateLimited`;
 - after a reply with status 500, 502, 503 or 504, or a request that got no complete reply, only
-  to an operation that does the same when it is sent twice, such as a GET, a PUT or a DELETE. A
-  POST that creates an object is not sent again after these replies; only a 429 makes the client
-  send it again;
-- after a reply with status 409, only to `Users.Sync`, which the API answers so when a concurrent
-  sync created the user first, without a change.
+  to an operation that does the same when it is sent twice, such as a GET, a DELETE or the
+  assignment of a role. Another operation, such as the create of a user, is not sent again after
+  these replies; only a 429 makes the client send it again;
+- after a reply with status 409, only to an operation that does the same when it is sent twice,
+  once the call has sent its request again: the API can answer it when an earlier attempt did the
+  work or is still at work on it. After a 409 to its first attempt, only `Users.Sync` sends its
+  request again: the API answers it when a concurrent sync created the user first, without a change.
 
 Without a `Retry-After` header, the wait before a retry is random: up to 200 milliseconds before
 the first, and up to twice as long before each later one, up to 5 seconds. The timeout of a call,

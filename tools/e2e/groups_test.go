@@ -27,7 +27,8 @@ const (
 // environment, and no WithScope, so that the client acts on the environment of its key, on a group
 // of its own in a tenant of its seed, whose keys start with the run's prefix. It creates the group
 // and a second group in another tenant of its seed, gets the first, finds it alone in a page of
-// List and in All with the filter of its tenant, assigns it the users of its seed, reads them all
+// List and in All with the filter of its tenant, assigns it the users of its seed, the first of
+// them twice, as the API accepts a user that the group holds already, reads them all, each once,
 // through AllUsers, groupPerPage users to a page, and through a first page of ListUsers, removes
 // one, which AllUsers then no longer yields, and deletes the group, as deleteTwice says. The
 // ledger deletes the second group.
@@ -56,7 +57,7 @@ func groupLifecycle(s *suite) func(t *testing.T) {
 		}
 		checkListedGroup(ctx, t, c, tenant, got.ID)
 		membership := models.GroupAssignUser{Tenant: tenant}
-		for _, user := range users {
+		for _, user := range slices.Concat(users, users[:1]) {
 			if _, err := c.Groups.AssignUser(ctx, key, user, membership); err != nil {
 				t.Fatalf("AssignUser of the user %s to the group %s: %v", user, key, err)
 			}
@@ -119,7 +120,8 @@ func checkGroupMembers(ctx context.Context, t *testing.T, c *permit.Client, key 
 // key of the scratch environment, and no WithScope, on groups of its own in a tenant of its seed,
 // whose keys start with the run's prefix. Its seed is a resource, two roles of the resource, the
 // tenant and an instance of the resource in it. It registers each group with the ledger before it
-// creates it. It assigns both roles on the instance to the parent group, reads them through
+// creates it. It assigns both roles on the instance to the parent group, the first of them twice,
+// as the API accepts a role that the group holds already, reads them, each once, through
 // AllRoles, one role to a page, and a first page of ListRoles; assigns the two child groups to the
 // parent, each named by its plain key, as the API finds a group of the body, reads them through
 // AllChildren, one group to a page, and a first page of ListChildren, and the parent through
@@ -150,19 +152,20 @@ func groupRolesAndNesting(s *suite) func(t *testing.T) {
 		for _, g := range append([]string{parent}, children...) {
 			groupCreate(ctx, t, s, c, models.GroupCreate{GroupInstanceKey: g, GroupTenant: tenant})
 		}
-		grants := make([]models.GroupAddRole, 0, len(roles))
-		for _, role := range roles {
-			grant := models.GroupAddRole{
+		grants := make([]models.GroupAddRole, len(roles))
+		for i, role := range roles {
+			grants[i] = models.GroupAddRole{
 				Role: role, Resource: resource, ResourceInstance: "doc-1", Tenant: tenant,
 			}
+		}
+		for _, grant := range slices.Concat(grants, grants[:1]) {
 			got, err := c.Groups.AssignRole(ctx, parent, grant)
 			if err != nil {
-				t.Fatalf("AssignRole of the role %s to the group %s: %v", role, parent, err)
+				t.Fatalf("AssignRole of the role %s to the group %s: %v", grant.Role, parent, err)
 			}
 			if got.GroupInstanceKey != parent {
 				t.Errorf("AssignRole returned the group %q, want %s", got.GroupInstanceKey, parent)
 			}
-			grants = append(grants, grant)
 		}
 		checkGroupRoles(ctx, t, c, parent, grants)
 		for _, child := range children {

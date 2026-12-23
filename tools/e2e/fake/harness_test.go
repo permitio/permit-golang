@@ -31,9 +31,7 @@ var unspecifiedRoutes = []Route{
 }
 
 // specOperations returns the operationId of each operation of the spec snapshot name of
-// tools/specs, by its method and its path, such as "GET /v2/projects". It reads the snapshot itself
-// rather than through tools/drift, which needs the SDK's module, which the copy of this module that
-// the mutation tests run in does not hold.
+// tools/specs, by its method and its path, such as "GET /v2/projects".
 func specOperations(name string) (map[string]string, error) {
 	data, err := os.ReadFile("../../specs/" + name + ".json")
 	if err != nil {

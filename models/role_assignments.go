@@ -118,16 +118,16 @@ func (p MissingUserPolicy) Known() bool {
 // BulkRoleAssignmentReport is the reply of a bulk assignment of roles, which
 // RoleAssignmentsService.BulkAssign of the root package returns.
 type BulkRoleAssignmentReport struct {
-	// AssignmentsCreated is the number of the role assignments that the call created, or 0 when
-	// the reply has none.
+	// AssignmentsCreated is the number of the role assignments that the last attempt of the call
+	// created, or 0 when the reply has none.
 	AssignmentsCreated int `json:"assignments_created,omitzero"`
 }
 
 // BulkRoleUnAssignmentReport is the reply of a bulk unassignment of roles, which
 // RoleAssignmentsService.BulkUnassign of the root package returns.
 type BulkRoleUnAssignmentReport struct {
-	// AssignmentsRemoved is the number of the role assignments that the call removed, or 0 when
-	// the reply has none.
+	// AssignmentsRemoved is the number of the role assignments that the last attempt of the call
+	// removed, or 0 when the reply has none.
 	AssignmentsRemoved int `json:"assignments_removed,omitzero"`
 }
 

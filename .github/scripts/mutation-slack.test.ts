@@ -25,7 +25,7 @@ function mutationModule(dir: string, verdict: string, notice: string): string {
 function detected(detectedCount: number, ran: number, percent: string): string {
   return (
     `The tests detected ${detectedCount} of the ${ran} mutants that ran: ${percent}%, ` +
-    "threshold 0%. 4 mutants that do not compile are not counted."
+    "threshold 0%. 4 mutants that did not build (listed below) are not counted."
   );
 }
 

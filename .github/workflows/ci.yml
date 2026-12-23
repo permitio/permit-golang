@@ -481,9 +481,9 @@ jobs:
   # passes the script as ${{ github.job }}. The job fails when the tests detect fewer than 90% of
   # the mutants that ran, and tests a sample of the changed lines, fixed by the head commit, with
   # a budget of 400 mutants. Every test process is bounded to 3 minutes, 4096 MiB and 64 MiB of
-  # output, two at a time. The tests run offline, without GH_TOKEN, skipping the live tests and
-  # the tests that read files outside their module, which fail in the module copies gremlins
-  # tests mutants in. The report is in the job summary.
+  # output, two at a time. The tests run offline, without GH_TOKEN, in a read-only copy of the
+  # repository's files, skipping the live tests and the tests that read files outside their module,
+  # which check the repository. The report is in the job summary.
   mutation:
     needs: [prek, slack-lint, secrets]
     if: github.event_name == 'pull_request'
@@ -536,7 +536,8 @@ jobs:
           export HTTP_PROXY=$OFFLINE_PROXY HTTPS_PROXY=$OFFLINE_PROXY
           "$RUNNER_TEMP/mutationgate" -base "$START_SHA" -threshold 90 -max-mutants 400 \
             -skip '^(TestLive|TestRepository)' -gremlins bin/gremlins -workers 2 \
-            -timeout-coefficient 5 -cap 3m -memory-mib 4096 -summary "$GITHUB_STEP_SUMMARY" \
+            -timeout-coefficient 5 -cap 3m -memory-mib 4096 -time-limit 50m \
+            -summary "$GITHUB_STEP_SUMMARY" \
             . tools tools/upgrade skills/permit-golang-v2-migration
 
   # On a pull request only: fails when the pull request adds a dependency with a known
@@ -564,9 +565,11 @@ jobs:
   # it runs migration mode: an entry of MIGRATION.md covers each part of the v1 API in
   # tools/migration/v1-surface.txt, and no commit of the pull request removes an entry's ID.
   # Otherwise it runs diff mode: apidiff, which tools/go.mod pins, compares the module with the
-  # base, a new rule in testdata/validation-rules.txt and a field turned required in
-  # tools/drift/model-map.yaml count as breaking too, and a breaking change fails unless the pull
-  # request has the breaking label; so does a commit that removes the ID of a MIGRATION.md entry.
+  # base, a new rule in testdata/validation-rules.txt, a field turned required in
+  # tools/drift/model-map.yaml, a fact of testdata/behaviour.txt that went or changed in the
+  # direction that breaks a caller and an operation that a method of testdata/operation-map.json no
+  # longer sends count as breaking too, and a breaking change fails unless the pull request has the
+  # breaking label; so does a commit that removes the ID of a MIGRATION.md entry.
   # A step of its own reads the labels with the API, which needs pull-requests: read, so that a
   # re-run after the label is added sees it, before anything of the pull request is checked out;
   # it passes on only whether the breaking label is there, and the step that builds and runs code

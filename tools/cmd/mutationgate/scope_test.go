@@ -142,10 +142,6 @@ func TestPlanRunChangedLines(t *testing.T) {
 	if got := p.units[0].lines["a.go"]; !slices.Equal(got, []lineRange{{2, 3}}) {
 		t.Errorf("a.go lines %v", got)
 	}
-	if !slices.Equal(p.units[1].exclude, []string{"/"}) ||
-		!slices.Equal(p.units[0].exclude, []string{"/", `^other_windows\.go$`}) {
-		t.Errorf("excluded %q and %q", p.units[0].exclude, p.units[1].exclude)
-	}
 	root0 := p.modules[0]
 	wantNot := []notMutated{
 		{"other_windows.go", "go does not build it here (another platform, a build tag or an " +
@@ -259,8 +255,8 @@ const codeFile = ".|// Package x is a fixture.\n" +
 	"o|var v = 1\n"
 
 // bodiesFile holds code inside and outside function bodies. Go's coverage counts only
-// the code between the braces of a function's body, so gremlins reports every mutant
-// outside them as on a line no test covers.
+// the code between the braces of a function's body, so the gate mutates no code outside
+// them.
 const bodiesFile = `
 .|package x
 .|
@@ -291,10 +287,10 @@ o|const limit = 1 << 10
 `
 
 // uncountedFile holds code in function bodies that Go's coverage counts in no block,
-// so gremlins reports every mutant there as on a line no test covers: a switch, type
-// switch or select clause up to its colon, and the rest of a statement after the body
-// of a function literal in it, up to the { of the statement's own body. Around such
-// code it holds code that coverage counts.
+// so the gate does not mutate it: a switch, type switch or select clause up to its
+// colon, and the rest of a statement after the body of a function literal in it, up to
+// the { of the statement's own body. Around such code it holds code that coverage
+// counts.
 const uncountedFile = `
 .|package x
 .|
@@ -608,21 +604,6 @@ func TestPlanRunErrors(t *testing.T) {
 				t.Errorf("got %v, want an error with %q", err, tt.want)
 			}
 		})
-	}
-}
-
-func TestExcludedFiles(t *testing.T) {
-	dir := t.TempDir()
-	writeRepository(t, dir, []string{
-		"a.go", "a_test.go", "b_windows.go", "c.go", "README.md", "sub/d.go", "e.go.txt",
-	})
-	got, err := excludedFiles(goPackage{dir: dir, files: []string{"a.go", "c.go"}})
-	want := []string{"/", `^b_windows\.go$`}
-	if err != nil || !slices.Equal(got, want) {
-		t.Errorf("got %q, %v; want %q", got, err, want)
-	}
-	if _, err := excludedFiles(goPackage{dir: filepath.Join(dir, "missing")}); err == nil {
-		t.Error("no error for a directory that does not exist")
 	}
 }
 

@@ -35,8 +35,8 @@ var decisionMethods = []string{
 }
 
 // docRules are the phrases that the doc comment of a method says when applies is true of one of
-// the operations it calls, and only then. A create, for example, is sent again only after a 429,
-// as WithRetry describes.
+// the operations it calls, and only then. The create of a user, for example, is sent again only
+// after a 429, as WithRetry describes.
 var docRules = []struct {
 	phrase  string
 	applies func(rest.Op) bool

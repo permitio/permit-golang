@@ -22,12 +22,29 @@ func fixtureSDK() map[string]string {
 		"internal/x/x.go": "// Package x is a fixture.\npackage x\n\n// I does nothing.\n" +
 			"func I() {}\n",
 		rulesFile:     "# The rules.\nconfig.api-key.missing give an API key\n",
+		behaviourFile: behaviourTXT,
+		operationMapFile: `{"methods": {"UsersService.List": ["list_users"],
+			"UsersService.Sync": ["replace_user", "update_user"]},
+			"facts_via_pdp": {"UsersService.List": ["GET /facts/users"]}}`,
 		migrationFile: "# Migrating\n\n<a id=\"M-module-1\"></a>\n### M-module-1: The path\n",
 	}
 }
 
 // changedF is the doc.go of fixtureSDK with another signature of F.
 var changedF = strings.Replace(fixtureSDK()["doc.go"], "F(a int)", "F(a string)", 1)
+
+// behaviourTXT holds two facts of each kind.
+const behaviourTXT = "# The facts.\n" +
+	"default.max-retries 3\n" +
+	"default.pdp-timeout 30s\n" +
+	"max-per-page.list_roles 100\n" +
+	"max-per-page.list_users 100\n" +
+	"request.list_roles GET /v2/roles\n" +
+	"request.list_users GET /v2/users\n" +
+	"resent-after.list_roles 429\n" +
+	"resent-after.list_users 429 503 no-reply\n" +
+	"sentinel.404 ErrNotFound\n" +
+	"sentinel.409 ErrConflict\n"
 
 // modelMapYAML is a model map in which models.User has the fields id and key, required, email,
 // optional, and name, without the flag.
@@ -186,6 +203,100 @@ func TestDiff(t *testing.T) {
 				"- 1 breaking change, and the pull request does not have the breaking label",
 			},
 		},
+		"facts of each kind that change in the direction that breaks a caller, or go": {
+			diffCase: diffCase{head: map[string]string{
+				behaviourFile: "default.max-retries 4\n" +
+					"max-per-page.list_users 99\n" +
+					"request.list_users POST /v2/users\n" +
+					"resent-after.list_users 429 no-reply 500\n" +
+					"sentinel.404 ErrGone\n",
+			}},
+			code: exitFailed,
+			want: []string{
+				"  testdata/behaviour.txt: default.max-retries: changed from 3 to 4\n",
+				"  testdata/behaviour.txt: default.pdp-timeout: removed; it was 30s\n",
+				"  testdata/behaviour.txt: max-per-page.list_roles: removed; it was 100\n",
+				"  testdata/behaviour.txt: max-per-page.list_users: changed from 100 to 99\n",
+				"  testdata/behaviour.txt: request.list_roles: removed; it was GET /v2/roles\n",
+				"  testdata/behaviour.txt: request.list_users: changed from GET /v2/users to " +
+					"POST /v2/users\n",
+				"  testdata/behaviour.txt: resent-after.list_roles: removed; it was 429\n",
+				"  testdata/behaviour.txt: resent-after.list_users: changed from " +
+					"429 503 no-reply to 429 no-reply 500\n",
+				"  testdata/behaviour.txt: sentinel.404: changed from ErrNotFound to ErrGone\n",
+				"  testdata/behaviour.txt: sentinel.409: removed; it was ErrConflict\n",
+				"- 10 breaking changes, and the pull request does not have the breaking label",
+			},
+		},
+		"facts that change in the other direction, and new ones": {
+			diffCase: diffCase{head: map[string]string{
+				behaviourFile: strings.NewReplacer(
+					"list_users 100", "list_users 1000",
+					"list_roles 429", "list_roles 429 503 no-reply",
+					"ErrNotFound", "ErrGone ErrNotFound",
+				).Replace(behaviourTXT) + "default.tenant default\nsentinel.401 ErrUnauthorized\n",
+			}},
+			code: exitPassed,
+			want: []string{"PASS: no breaking change since "},
+		},
+		"page sizes that are not numbers": {
+			diffCase: diffCase{
+				base: map[string]string{
+					behaviourFile: "max-per-page.a 1\nmax-per-page.b x\nmax-per-page.c x\n",
+				},
+				head: map[string]string{
+					behaviourFile: "max-per-page.a x\nmax-per-page.b 1\nmax-per-page.c x\n",
+				},
+			},
+			code: exitFailed,
+			want: []string{
+				"  testdata/behaviour.txt: max-per-page.a: changed from 1 to x\n",
+				"  testdata/behaviour.txt: max-per-page.b: changed from x to 1\n",
+				"- 2 breaking changes, and the pull request does not have the breaking label",
+			},
+		},
+		"a behaviour file that is new": {
+			diffCase: diffCase{
+				base: map[string]string{behaviourFile: ""},
+				head: map[string]string{behaviourFile: behaviourTXT},
+			},
+			code: exitPassed,
+			want: []string{
+				"testdata/behaviour.txt is new: no fact of the behaviour was compared\n",
+				"PASS: ",
+			},
+		},
+		"requests that methods no longer send, beside new ones": {
+			diffCase: diffCase{head: map[string]string{
+				operationMapFile: `{"methods": {"RolesService.List": ["list_roles"],
+					"UsersService.Sync": ["create_user", "replace_user"]}}`,
+			}},
+			code: exitFailed,
+			want: []string{
+				"  testdata/operation-map.json: UsersService.List: no longer sends list_users\n",
+				"  testdata/operation-map.json: UsersService.Sync: no longer sends update_user\n",
+				"  testdata/operation-map.json: UsersService.List: no longer sends " +
+					"GET /facts/users\n",
+				"- 3 breaking changes, and the pull request does not have the breaking label",
+			},
+		},
+		"requests of a section of the operation map that apisurface does not name": {
+			diffCase: diffCase{
+				base: map[string]string{
+					operationMapFile: `{"methods": {"UsersService.List": ["list_users"]},
+						"via_proxy": {"UsersService.List": ["GET /proxy/a", "GET /proxy/b"]}}`,
+				},
+				head: map[string]string{
+					operationMapFile: `{"methods": {"UsersService.List": ["list_users"]},
+						"via_proxy": {"UsersService.List": ["GET /proxy/b"]}}`,
+				},
+			},
+			code: exitFailed,
+			want: []string{
+				"  testdata/operation-map.json: UsersService.List: no longer sends GET /proxy/a\n",
+				"- 1 breaking change, and the pull request does not have the breaking label",
+			},
+		},
 		"fields that turn required, beside an optional one, one made optional and a new model": {
 			diffCase: diffCase{
 				base: map[string]string{modelMapFile: modelMapYAML},
@@ -257,11 +368,50 @@ func TestDiffDidNotRun(t *testing.T) {
 		"a malformed rule": {
 			diffCase: diffCase{head: map[string]string{rulesFile: "config.api-key.missing\n"}},
 			want: "DID NOT RUN: testdata/validation-rules.txt: line 1, " +
-				"\"config.api-key.missing\", is not <ID> <message>",
+				"\"config.api-key.missing\", is not <ID> <text>",
 		},
 		"a base with a malformed rule": {
 			diffCase: diffCase{base: map[string]string{rulesFile: "x\n"}},
-			want:     ":testdata/validation-rules.txt: line 1, \"x\", is not <ID> <message>",
+			want:     ":testdata/validation-rules.txt: line 1, \"x\", is not <ID> <text>",
+		},
+		"a working tree without the behaviour file": {
+			diffCase: diffCase{head: map[string]string{behaviourFile: ""}},
+			want:     "testdata/behaviour.txt: no such file",
+		},
+		"a malformed fact": {
+			diffCase: diffCase{head: map[string]string{behaviourFile: "x\n"}},
+			want:     "DID NOT RUN: testdata/behaviour.txt: line 1, \"x\", is not <ID> <text>",
+		},
+		"a base with a malformed fact": {
+			diffCase: diffCase{
+				base: map[string]string{behaviourFile: "x\n"},
+				head: map[string]string{behaviourFile: behaviourTXT},
+			},
+			want: ":testdata/behaviour.txt: line 1, \"x\", is not <ID> <text>",
+		},
+		"a base with a behaviour file without facts": {
+			diffCase: diffCase{
+				base: map[string]string{behaviourFile: "# The facts.\n"},
+				head: map[string]string{behaviourFile: behaviourTXT},
+			},
+			want: ":testdata/behaviour.txt: it has no line <ID> <text>",
+		},
+		"a fact of an unknown kind": {
+			diffCase: diffCase{head: map[string]string{behaviourFile: "color.sky blue\n"}},
+			want: "DID NOT RUN: testdata/behaviour.txt: apisurface does not know the kind of " +
+				"the fact color.sky",
+		},
+		"a base without an operation map": {
+			diffCase: diffCase{base: map[string]string{operationMapFile: ""}},
+			want:     " has no testdata/operation-map.json",
+		},
+		"an operation map that is not JSON": {
+			diffCase: diffCase{head: map[string]string{operationMapFile: "{\n"}},
+			want:     "DID NOT RUN: testdata/operation-map.json: unexpected end of JSON input",
+		},
+		"a base with an operation map without methods": {
+			diffCase: diffCase{base: map[string]string{operationMapFile: "{}\n"}},
+			want:     ":testdata/operation-map.json: its methods key maps no method",
 		},
 		"a model map that the working tree removes": {
 			diffCase: diffCase{
@@ -329,18 +479,20 @@ func TestParseAPIDiff(t *testing.T) {
 	}
 }
 
-func TestRuleIDs(t *testing.T) {
-	ids, err := ruleIDs([]byte("# c\n\na.b one\nc.d two words\n  e.f  indented\n"))
-	if want := []string{"a.b", "c.d", "e.f"}; err != nil || !slices.Equal(ids, want) {
-		t.Errorf("ruleIDs = %q, %v, want %q", ids, err, want)
+func TestTextByID(t *testing.T) {
+	texts, err := textByID([]byte("# c\n\na.b one\nc.d two words\n  e.f  indented\n"))
+	want := map[string]string{"a.b": "one", "c.d": "two words", "e.f": "indented"}
+	if err != nil || !maps.Equal(texts, want) {
+		t.Errorf("textByID = %q, %v, want %q", texts, err, want)
 	}
 	for content, want := range map[string]string{
-		"a.b\n":                   `line 1, "a.b", is not <ID> <message>`,
-		"a.b one\na.b two\n":      "line 2 repeats the rule ID a.b",
-		"a.b one\nc.d\na.b two\n": `line 2, "c.d", is not <ID> <message>`,
+		"a.b\n":                   `line 1, "a.b", is not <ID> <text>`,
+		"a.b one\na.b two\n":      "line 2 repeats the ID a.b",
+		"a.b one\nc.d\na.b two\n": `line 2, "c.d", is not <ID> <text>`,
+		"# c\n\n":                 "it has no line <ID> <text>",
 	} {
-		if _, err := ruleIDs([]byte(content)); err == nil || err.Error() != want {
-			t.Errorf("ruleIDs(%q) error = %v, want %q", content, err, want)
+		if _, err := textByID([]byte(content)); err == nil || err.Error() != want {
+			t.Errorf("textByID(%q) error = %v, want %q", content, err, want)
 		}
 	}
 }

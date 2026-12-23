@@ -67,8 +67,10 @@ type Op struct {
 
 	// Idempotent says that sending the request twice does what sending it once does, so that a
 	// retry may send it again after a 500, 502, 503 or 504 reply or a request without a complete
-	// reply: the GET, PUT and DELETE operations, and the PDP's decisions and lists, which change
-	// nothing.
+	// reply, and after a 409 to an attempt after the first: the GET and DELETE operations, a PUT or
+	// a PATCH that sets the same state again, the PDP's decisions and lists, which change nothing,
+	// and the writes that the API accepts again once they are done, such as the assignment of a
+	// role.
 	Idempotent bool
 
 	// Facts says that the operation is one of the facts API, /v2/facts/{proj_id}/{env_id}/...,
@@ -102,8 +104,8 @@ type Op struct {
 
 	// RetryConflict says that a 409 reply means that a concurrent request created the object
 	// that the request creates or replaces first, and that the API changed nothing, so that a
-	// retry may send the request again after a 409, which then replaces that object: the PUT of
-	// a user. Only an Idempotent operation can have it.
+	// retry may send the request again after a 409 to the first attempt too, which then replaces
+	// that object: the PUT of a user. Only an Idempotent operation can have it.
 	RetryConflict bool
 
 	// SensitiveBodyFields are the fields of the operation's bodies, other than its

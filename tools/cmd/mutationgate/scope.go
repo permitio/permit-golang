@@ -12,7 +12,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -53,16 +52,12 @@ type moduleScope struct {
 type notMutated struct{ file, reason string }
 
 // unit is one package to mutate. gremlins runs once per unit, in the package's
-// directory with its subdirectories left out, and the go shim tests the package,
-// so a mutant is always tested with its own package's tests.
+// directory with its subdirectories left out.
 type unit struct {
 	module int
 	pkg    goPackage
 	// lines are the lines to mutate, by file name in the package's directory.
 	lines map[string][]lineRange
-	// exclude are gremlins --exclude-files patterns: every file in a subdirectory,
-	// and the Go files in the directory that go does not build here.
-	exclude []string
 }
 
 // plan is what a run mutates.
@@ -105,7 +100,8 @@ func planRun(t tools, opts gateOptions, root string) (plan, error) {
 			return p, err
 		}
 	}
-	return p, p.makeUnits(scoped)
+	p.makeUnits(scoped)
+	return p, nil
 }
 
 // loadModules finds the module of each directory given and lists its packages.
@@ -302,9 +298,10 @@ func (p *plan) allLines(i int, scoped map[string][]lineRange) (int, error) {
 // declaration other than an import, or the inside of a raw string that starts in
 // one. inBody are those with such a token that Go's coverage counts: inside a
 // function body that coverage counts, after its { and before its }, and in none of
-// the spans of it that uncountedSpans returns. Coverage counts nothing else, so
-// gremlins reports every other mutant as on a line no test covers, and the gate
-// mutates only the lines in inBody. uncounted are the lines with a token in those
+// the spans of it that uncountedSpans returns. Coverage counts nothing else, and of the
+// code elsewhere gremlins tests only what it can tell ran from what coverage counts
+// around it, and reports the rest as on lines no test covers. So the gate mutates only
+// the lines in inBody. uncounted are the lines with a token in those
 // spans, such as the expressions of a case clause, and outside the lines with a
 // token outside those bodies, such as a package-level variable's value, a
 // function's signature or a body's closing }; a line can be in more than one.
@@ -558,7 +555,7 @@ func lineCount(data []byte) int {
 
 // makeUnits makes a unit of each package in the directories given that has lines
 // in scoped, in the order of the modules and then of the import paths.
-func (p *plan) makeUnits(scoped map[string][]lineRange) error {
+func (p *plan) makeUnits(scoped map[string][]lineRange) {
 	for i, m := range p.modules {
 		pkgs := slices.SortedFunc(slices.Values(m.module.pkgs), func(a, b goPackage) int {
 			return strings.Compare(a.importPath, b.importPath)
@@ -576,38 +573,13 @@ func (p *plan) makeUnits(scoped map[string][]lineRange) error {
 			if len(u.lines) == 0 {
 				continue
 			}
-			var err error
-			if u.exclude, err = excludedFiles(pkg); err != nil {
-				return err
-			}
 			p.units = append(p.units, u)
 		}
 	}
-	return nil
 }
 
-// excludedFiles returns the gremlins --exclude-files patterns of a package's
-// directory: every file in a subdirectory, and each Go file go does not build here,
-// whose mutants would otherwise live.
-func excludedFiles(pkg goPackage) ([]string, error) {
-	entries, err := os.ReadDir(pkg.dir)
-	if err != nil {
-		return nil, err
-	}
-	patterns := []string{"/"}
-	for _, e := range entries {
-		name := e.Name()
-		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") ||
-			slices.Contains(pkg.files, name) {
-			continue
-		}
-		patterns = append(patterns, "^"+regexp.QuoteMeta(name)+"$")
-	}
-	return patterns, nil
-}
-
-// scopeRef is the ref the gate passes to gremlins' --diff. gremlins runs
-// git diff --merge-base scopeRef, which the git shim answers with scopeDiff.
+// scopeRef is the ref the gate passes to gremlins' --diff. gremlins asks git for the
+// diff from it, which the git shim answers with scopeDiff.
 const scopeRef = "mutationgate-scope"
 
 // scopeDiff returns the git diff that the git shim gives gremlins: one that adds

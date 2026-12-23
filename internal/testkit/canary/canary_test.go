@@ -13,16 +13,28 @@ import (
 	"github.com/permitio/permit-golang/v2/internal/testkit/faketb"
 )
 
-// gitleaksKey is a copy of the regex of the permit-api-key rule in .gitleaks.toml, and
-// gitleaksFake a copy of the regex of its allowlist for fake keys, so that TestKey runs where the
-// repository's files are not, as in a mutation test. TestRepositoryGitleaksRules checks that the
-// copies are the same as the file's.
-var (
-	gitleaksKey  = regexp.MustCompile(`permit_key_[A-Za-z0-9]{20,}`)
-	gitleaksFake = regexp.MustCompile(`^permit_key_FAKE[A-Za-z0-9_]*$`)
-)
+// gitleaksRegexes returns the regex of the permit-api-key rule in this repository's .gitleaks.toml,
+// and that of its allowlist for fake keys.
+func gitleaksRegexes(t *testing.T) (key, fake *regexp.Regexp) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", ".gitleaks.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// find returns the regex in the first group of pattern's match in the file.
+	find := func(pattern string) *regexp.Regexp {
+		match := regexp.MustCompile(pattern).FindSubmatch(data)
+		if match == nil {
+			t.Fatalf(".gitleaks.toml has no regex that the pattern %s finds", pattern)
+		}
+		return regexp.MustCompile(string(match[1]))
+	}
+	return find(`(?m)^id = "permit-api-key"\n(?:\w+ = .*\n)*?regex = '''(.*)'''$`),
+		find(`(?m)^\[\[allowlists\]\]\n(?:\w+ = .*\n)*?regexes = \['''(.*)'''\]$`)
+}
 
 func TestKey(t *testing.T) {
+	gitleaksKey, gitleaksFake := gitleaksRegexes(t)
 	for _, label := range []string{"a", "09azAZ", strings.Repeat("x", maxLabel)} {
 		key := Key(label)
 		if len(key) != keyLength {
@@ -43,44 +55,6 @@ func TestKey(t *testing.T) {
 	}
 	if Key("one") == Key("two") {
 		t.Error("Key returns the same key for two labels")
-	}
-}
-
-// TestRepositoryGitleaksRules checks that gitleaksKey and gitleaksFake are the regexes of the
-// permit-api-key rule and of the allowlist in this repository's .gitleaks.toml.
-func TestRepositoryGitleaksRules(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", ".gitleaks.toml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tt := range []struct {
-		name string
-		// find finds the regex in the file; its first group is the regex.
-		find  *regexp.Regexp
-		local *regexp.Regexp
-	}{
-		{
-			name: "the regex of the permit-api-key rule",
-			find: regexp.MustCompile(`(?m)^id = "permit-api-key"\n(?:\w+ = .*\n)*?` +
-				`regex = '''(.*)'''$`),
-			local: gitleaksKey,
-		},
-		{
-			name: "the regex of the allowlist",
-			find: regexp.MustCompile(`(?m)^\[\[allowlists\]\]\n(?:\w+ = .*\n)*?` +
-				`regexes = \['''(.*)'''\]$`),
-			local: gitleaksFake,
-		},
-	} {
-		match := tt.find.FindSubmatch(data)
-		if match == nil {
-			t.Errorf(".gitleaks.toml has no %s that the pattern %s finds", tt.name, tt.find)
-			continue
-		}
-		if got := string(match[1]); got != tt.local.String() {
-			t.Errorf(".gitleaks.toml has %s %s, and the test's copy is %s; make them the same",
-				tt.name, got, tt.local)
-		}
 	}
 }
 

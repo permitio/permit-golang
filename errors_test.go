@@ -31,21 +31,22 @@ var getUser = call{
 // getUserText is how Error writes getUser.
 const getUserText = "permit: get_user: GET /v2/facts/{proj_id}/{env_id}/users/{user_id}"
 
-// sentinels are the sentinel errors, each with the status whose Error matches it, or 0.
+// sentinels are the sentinel errors by name, each with the status whose Error matches it, or 0.
 var sentinels = []struct {
+	name   string
 	err    error
 	status int
 }{
-	{ErrNotFound, http.StatusNotFound},
-	{ErrConflict, http.StatusConflict},
-	{ErrUnauthorized, http.StatusUnauthorized},
-	{ErrForbidden, http.StatusForbidden},
-	{ErrRateLimited, http.StatusTooManyRequests},
-	{ErrValidation, http.StatusUnprocessableEntity},
-	{ErrContainerPDPOnly, 0},
-	{ErrInvalidConfig, 0},
-	{ErrMalformedDecision, 0},
-	{ErrClosed, 0},
+	{"ErrNotFound", ErrNotFound, http.StatusNotFound},
+	{"ErrConflict", ErrConflict, http.StatusConflict},
+	{"ErrUnauthorized", ErrUnauthorized, http.StatusUnauthorized},
+	{"ErrForbidden", ErrForbidden, http.StatusForbidden},
+	{"ErrRateLimited", ErrRateLimited, http.StatusTooManyRequests},
+	{"ErrValidation", ErrValidation, http.StatusUnprocessableEntity},
+	{"ErrContainerPDPOnly", ErrContainerPDPOnly, 0},
+	{"ErrInvalidConfig", ErrInvalidConfig, 0},
+	{"ErrMalformedDecision", ErrMalformedDecision, 0},
+	{"ErrClosed", ErrClosed, 0},
 }
 
 // bodyOnly is in each body of errorBodies where the SDK reads nothing, so Error must never hold

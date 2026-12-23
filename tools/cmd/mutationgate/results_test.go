@@ -18,7 +18,7 @@ func m(file string, line int, status string) mutation {
 
 func TestEvaluate(t *testing.T) {
 	const (
-		killed, lived, timedOut = statusKilled, statusLived, statusTimedOut
+		killed, lived, timedOut = statusKilled, statusLived, statusRunTimedOut
 		notCovered, notViable   = statusNotCovered, statusNotViable
 		skipped                 = statusSkipped
 	)
@@ -45,13 +45,13 @@ func TestEvaluate(t *testing.T) {
 			wantExit: exitFailed, wantNotice: "75.00%, threshold 75.01%",
 		},
 		{
-			name:     "timed-out mutants count as detected, those that do not compile not at all",
-			statuses: []string{timedOut, killed, notCovered, notViable}, threshold: 90,
+			name:     "timed-out mutants count as detected, those that did not build not at all",
+			statuses: []string{timedOut, statusTimedOut, notCovered, notViable}, threshold: 90,
 			wantExit: exitPassed, wantNotice: "detected 2 of the 2 mutants that ran: 100.00%, " +
-				"threshold 90%. 1 mutants that do not compile are not counted.",
+				"threshold 90%. 1 mutants that did not build (listed below) are not counted.",
 		},
 		{
-			name: "a weak test fails once mutants that do not compile are left out", threshold: 50,
+			name: "a weak test fails once mutants that did not build are left out", threshold: 50,
 			statuses: []string{killed, lived, lived, notViable},
 			wantExit: exitFailed, wantNotice: "detected 1 of the 3 mutants that ran: 33.33%",
 		},
@@ -61,12 +61,13 @@ func TestEvaluate(t *testing.T) {
 			wantNotice: "since the merge base with main hold nothing gremlins",
 		},
 		{
-			name:     "changed lines whose mutants do not compile pass",
+			name:     "changed lines whose mutants did not build",
 			statuses: []string{notViable, notViable, skipped},
-			wantExit: exitPassed, wantNotice: "None of the 2 mutants on the lines changed",
+			wantExit: exitDidNotRun, wantNotice: "of the 2 mutants in scope, 0 are on lines no " +
+				"test covers and 2 did not build (listed below). The cause can be the machine",
 		},
 		{
-			name:     "a whole module whose mutants do not compile",
+			name:     "a whole module whose mutants did not build",
 			statuses: []string{notViable}, all: true,
 			wantExit: exitDidNotRun, wantNotice: "No mutant ran",
 		},
@@ -74,7 +75,7 @@ func TestEvaluate(t *testing.T) {
 			name:     "no mutant ran, and some are on lines no test covers",
 			statuses: []string{notViable, notCovered}, wantExit: exitDidNotRun,
 			wantNotice: "No mutant ran: of the 2 mutants in scope, 1 are on lines no test covers " +
-				"and 1 do not compile",
+				"and 1 did not build",
 		},
 		{
 			name: "a whole module with no Go file", all: true,
@@ -89,6 +90,10 @@ func TestEvaluate(t *testing.T) {
 		{
 			name: "a mutant was left unrun", statuses: []string{killed, statusRunnable},
 			wantExit: exitDidNotRun, wantNotice: "left 1 mutants unrun",
+		},
+		{
+			name: "a mutant has no result", statuses: []string{killed, statusErrored},
+			wantExit: exitDidNotRun, wantNotice: "go test failed for 1 mutants",
 		},
 		{
 			name: "gremlins failed on a package", statuses: []string{killed},
@@ -154,10 +159,11 @@ func TestReadResults(t *testing.T) {
 		writeFile(t, dir, name, content)
 		return filepath.Join(dir, name)
 	}
-	good := write("good.json", `{"files":[`+
-		`{"file_name":"b.go","mutations":[{"type":"T","status":"LIVED","line":2,"column":1}]},`+
-		`{"file_name":"a.go","mutations":[{"type":"T","status":"TIMED OUT","line":9,"column":4},`+
-		`{"type":"T","status":"KILLED","line":3,"column":7}]}]}`)
+	good := write("good.json", `{"files":[{"file_name":"b.go","mutations":[`+
+		`{"type":"INVERT_NEGATIVES","status":"LIVED","line":2,"column":1}]},`+
+		`{"file_name":"a.go","mutations":[`+
+		`{"type":"INCREMENT_DECREMENT","status":"TIMED OUT","line":9,"column":4},`+
+		`{"type":"ARITHMETIC_BASE","status":"KILLED","line":3,"column":7}]}]}`)
 	got, err := readResults(good)
 	if err != nil {
 		t.Fatal(err)
@@ -170,22 +176,24 @@ func TestReadResults(t *testing.T) {
 	if strings.Join(order, ", ") != want {
 		t.Errorf("got %s, want %s", strings.Join(order, ", "), want)
 	}
-	if got, err := readResults(filepath.Join(dir, "missing.json")); got != nil || err != nil {
-		t.Errorf("no results file, as when gremlins finds no mutant: got %v, %v", got, err)
+	if got, err := readResults(write("none.json", `{"files":[]}`)); got != nil || err != nil {
+		t.Errorf("no mutant: got %v, %v", got, err)
 	}
 
 	oneMutation := func(file, mutation string) string {
 		return `{"files":[{` + file + `"mutations":[` + mutation + `]}]}`
 	}
 	bad := map[string]string{
-		"a directory": dir,
-		"not JSON":    write("bad.json", `{"files":`),
-		"unknown status": write("status.json",
-			oneMutation(`"file_name":"a.go",`, `{"status":"DEAD","line":1}`)),
-		"no line": write("line.json",
-			oneMutation(`"file_name":"a.go",`, `{"status":"KILLED"}`)),
-		"no file name": write("name.json",
-			oneMutation("", `{"status":"KILLED","line":1}`)),
+		"no results file": filepath.Join(dir, "missing.json"),
+		"not JSON":        write("bad.json", `{"files":`),
+		"unknown status": write("status.json", oneMutation(`"file_name":"a.go",`,
+			`{"type":"ARITHMETIC_BASE","status":"DEAD","line":1}`)),
+		"unknown type": write("type.json", oneMutation(`"file_name":"a.go",`,
+			`{"type":"INVERT_LOGICAL","status":"KILLED","line":1}`)),
+		"no line": write("line.json", oneMutation(`"file_name":"a.go",`,
+			`{"type":"ARITHMETIC_BASE","status":"KILLED"}`)),
+		"no file name": write("name.json", oneMutation("",
+			`{"type":"ARITHMETIC_BASE","status":"KILLED","line":1}`)),
 	}
 	for name, p := range bad {
 		if got, err := readResults(p); err == nil {
@@ -209,7 +217,9 @@ func TestMarkdown(t *testing.T) {
 	}
 	busy := quiet
 	busy.runs, busy.packages = 2, 1
-	busy.mutations = []mutation{m("tools/a.go", 1, statusKilled)}
+	busy.mutations = []mutation{
+		m("tools/a.go", 1, statusKilled), m("tools/b.go", 2, statusNotViable),
+	}
 	busy.events = []event{
 		{kind: eventBaseline, binary: "a.test", detail: "4s"},
 		{kind: eventCap, binary: "b.test", detail: "9s"},
@@ -221,6 +231,8 @@ func TestMarkdown(t *testing.T) {
 		"Limits: 2 workers.\n", "gremlins ran 2 times on 1 packages",
 		"Slowest test process without a mutant: `a.test`, 4s.\n",
 		"- `b.test` (cap): 9s\n",
+		"#### Mutants that did not build (1)\n\n| Mutant | Type | Status |\n|---|---|---|\n" +
+			"| `tools/b.go:2:1` | CONDITIONALS_BOUNDARY | NOT VIABLE |\n",
 		"#### Changed Go files not mutated (1)\n\n- `tools/x_windows.go`: go does not build",
 	} {
 		if !strings.Contains(text, want) {
@@ -234,16 +246,18 @@ func TestMarkdown(t *testing.T) {
 
 func TestReadEvents(t *testing.T) {
 	dir := t.TempDir()
-	if events, err := readEvents(filepath.Join(dir, "none.log")); err != nil || events != nil {
-		t.Errorf("no log: %v, %v", events, err)
+	events, started, err := readEvents(filepath.Join(dir, "none.log"))
+	if events != nil || started != 0 || err != nil {
+		t.Errorf("no log: %v, %d, %v", events, started, err)
 	}
-	writeFile(t, dir, "events.log", "cap\ta.test\tran long\tstill detail\n")
-	events, err := readEvents(filepath.Join(dir, "events.log"))
+	writeFile(t, dir, "events.log",
+		"start\ta.test\t\ncap\ta.test\tran long\tstill detail\nstart\tb.test\t\n")
+	events, started, err = readEvents(filepath.Join(dir, "events.log"))
 	if want := []event{{eventCap, "a.test", "ran long\tstill detail"}}; err != nil ||
-		!slices.Equal(events, want) {
-		t.Errorf("got %v, %v", events, err)
+		!slices.Equal(events, want) || started != 2 {
+		t.Errorf("got %v, %d, %v", events, started, err)
 	}
-	if events, err := readEvents(dir); err == nil {
+	if events, _, err := readEvents(dir); err == nil {
 		t.Errorf("a directory: got %v and no error", events)
 	}
 }

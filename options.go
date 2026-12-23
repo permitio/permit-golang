@@ -253,16 +253,18 @@ type RetryPolicy struct {
 //     act on the request, except an operation whose documentation says that it is sent once;
 //   - after a reply with status 500, 502, 503 or 504, or when the request got no complete reply,
 //     such as when the connection failed, only to an operation that does the same when it is
-//     sent twice, such as a GET, a PUT or a DELETE. A request that the server may have acted on
-//     and that would repeat what it did, such as a POST that creates an object, is not sent
-//     again after these replies; only a 429 makes the client send it again;
-//   - after a reply with status 409 Conflict, only to an operation whose documentation says so,
-//     [UsersService.Sync]: the API answers it when a concurrent request created the user first,
-//     and changes nothing, and the request sent again replaces that user.
+//     sent twice, such as a GET, a DELETE or the assignment of a role. The server may have acted
+//     on the request, so another operation, such as the create of a user, is not sent again after
+//     these replies; only a 429 makes the client send it again, as its documentation says;
+//   - after a reply with status 409 Conflict, only to an operation that does the same when it is
+//     sent twice, once the call has sent its request again: the API can answer it when an earlier
+//     attempt did the work or is still at work on it. After a 409 to its first attempt, only
+//     [UsersService.Sync] sends its request again: the API answers it when a concurrent request
+//     created the user first, and changes nothing, and the request sent again replaces that user.
 //
-// Any other status whose reply arrived complete, such as 400, 401, 404 or a 409 to another
-// operation, ends the call, as does a reply in 200-299. A reply whose body was cut short counts
-// as no complete reply. A call in flight when [Client.Close] is called sends no other attempt.
+// Any other status whose reply arrived complete, such as 400, 401 or 404, ends the call, as do any
+// other 409 and a reply in 200-299. A reply whose body was cut short counts as no complete reply.
+// A call in flight when [Client.Close] is called sends no other attempt.
 //
 // Before a retry, the call waits for what the reply's Retry-After header asks, in seconds or as
 // an HTTP-date. Without the header, it waits for a random time from 0 to 200 milliseconds before

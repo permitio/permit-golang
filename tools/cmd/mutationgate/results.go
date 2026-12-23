@@ -16,20 +16,36 @@ import (
 	"time"
 )
 
-// The statuses gremlins 0.6.0 gives a mutant in its JSON output.
+// The statuses gremlins gives a mutant in its JSON output.
 const (
-	statusKilled     = "KILLED"
-	statusLived      = "LIVED"
-	statusTimedOut   = "TIMED OUT"
+	statusKilled = "KILLED"
+	statusLived  = "LIVED"
+	// statusRunTimedOut is a test process that go test's -timeout ended, and
+	// statusTimedOut a go test command that gremlins ended some minutes later, because
+	// the test process or the build did not end.
+	statusRunTimedOut = "RUN TIMED OUT"
+	statusTimedOut    = "TIMED OUT"
+	// statusErrored is a go test command that failed although no test did.
+	statusErrored    = "ERRORED"
 	statusNotCovered = "NOT COVERED"
-	statusNotViable  = "NOT VIABLE"
-	statusSkipped    = "SKIPPED"
-	statusRunnable   = "RUNNABLE"
+	// statusNotViable is a mutant that did not build: it does not compile, or the build
+	// failed for another reason, such as a full disk, which gremlins does not tell apart.
+	statusNotViable = "NOT VIABLE"
+	statusSkipped   = "SKIPPED"
+	statusRunnable  = "RUNNABLE"
 )
 
-var knownStatuses = []string{
-	statusKilled, statusLived, statusTimedOut, statusNotCovered, statusNotViable, statusSkipped,
-	statusRunnable,
+// detectedStatuses are those of the mutants that the tests detect.
+var detectedStatuses = []string{statusKilled, statusRunTimedOut, statusTimedOut}
+
+var knownStatuses = append([]string{
+	statusLived, statusErrored, statusNotCovered, statusNotViable, statusSkipped, statusRunnable,
+}, detectedStatuses...)
+
+// knownKinds are the operators that gremlinsConfig turns on.
+var knownKinds = []string{
+	"ARITHMETIC_BASE", "CONDITIONALS_BOUNDARY", "CONDITIONALS_NEGATION", "INCREMENT_DECREMENT",
+	"INVERT_NEGATIVES",
 }
 
 // mutation is one mutant gremlins reports.
@@ -42,6 +58,11 @@ type mutation struct {
 }
 
 func (m mutation) String() string { return fmt.Sprintf("%s:%d:%d", m.file, m.line, m.column) }
+
+// tested reports whether the tests ran against the mutant and gave a result.
+func (m mutation) tested() bool {
+	return m.status == statusLived || slices.Contains(detectedStatuses, m.status)
+}
 
 // in returns m with its file name, relative to dir, made relative to the
 // repository root, given dir relative to it.
@@ -62,15 +83,12 @@ type gremlinsOutput struct {
 	} `json:"files"`
 }
 
-// readResults reads gremlins' --output file. gremlins writes none when it finds no
-// mutant at all, so a missing file means that the package holds nothing to mutate.
+// readResults reads gremlins' --output file, which gremlins also writes when it finds no
+// mutant at all.
 func readResults(p string) ([]mutation, error) {
 	data, err := os.ReadFile(p)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("gremlins results: %w", err)
 	}
 	var out gremlinsOutput
 	if err := json.Unmarshal(data, &out); err != nil {
@@ -79,9 +97,10 @@ func readResults(p string) ([]mutation, error) {
 	var mutations []mutation
 	for _, f := range out.Files {
 		for _, m := range f.Mutations {
-			if f.FileName == "" || m.Line < 1 || !slices.Contains(knownStatuses, m.Status) {
-				return nil, fmt.Errorf("gremlins results: unexpected mutant %q line %d status %q",
-					f.FileName, m.Line, m.Status)
+			if f.FileName == "" || m.Line < 1 || !slices.Contains(knownKinds, m.Type) ||
+				!slices.Contains(knownStatuses, m.Status) {
+				return nil, fmt.Errorf("gremlins results: unexpected mutant %q line %d type %q "+
+					"status %q", f.FileName, m.Line, m.Type, m.Status)
 			}
 			mutations = append(mutations, mutation{
 				file: f.FileName, line: m.Line, column: m.Column, kind: m.Type, status: m.Status,
@@ -106,25 +125,29 @@ type event struct {
 	detail string
 }
 
-// readEvents reads the log exec appends to. No log means no event.
-func readEvents(p string) ([]event, error) {
+// readEvents reads the log exec appends to, and returns its events and how many test
+// processes exec started for mutants. No log means no event.
+func readEvents(p string) (events []event, started int, err error) {
 	data, err := os.ReadFile(p)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil, 0, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	var events []event
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	for sc.Scan() {
 		fields := strings.SplitN(sc.Text(), "\t", 3)
 		if len(fields) != 3 {
-			return nil, fmt.Errorf("exec log: unexpected line %q", sc.Text())
+			return nil, 0, fmt.Errorf("exec log: unexpected line %q", sc.Text())
+		}
+		if fields[0] == eventStart {
+			started++
+			continue
 		}
 		events = append(events, event{kind: fields[0], binary: fields[1], detail: fields[2]})
 	}
-	return events, sc.Err()
+	return events, started, sc.Err()
 }
 
 // report is everything the gate knows about one module.
@@ -229,7 +252,7 @@ func (r report) evaluate() outcome {
 	for _, e := range r.events {
 		if e.kind == eventError {
 			return outcome{exit: exitDidNotRun, notice: fmt.Sprintf(
-				"the gate's exec, go or git subcommand could not do its part: %s: %s", e.binary,
+				"the gate's exec or git subcommand could not do its part: %s: %s", e.binary,
 				e.detail)}
 		}
 	}
@@ -246,11 +269,19 @@ func (r report) evaluate() outcome {
 		return outcome{exit: exitDidNotRun, counts: counts, notice: fmt.Sprintf(
 			"gremlins left %d mutants unrun", counts[statusRunnable])}
 	}
+	if counts[statusErrored] > 0 {
+		return outcome{exit: exitDidNotRun, counts: counts, notice: fmt.Sprintf(
+			"go test failed for %d mutants (listed below) although no test did, so there is no "+
+				"result for them: gremlins prints why", counts[statusErrored])}
+	}
 	inScope := len(r.mutations) - counts[statusSkipped]
-	o := outcome{counts: counts, detected: counts[statusKilled] + counts[statusTimedOut]}
+	o := outcome{counts: counts}
+	for _, status := range detectedStatuses {
+		o.detected += counts[status]
+	}
 	o.tested = o.detected + counts[statusLived]
 	switch {
-	case inScope == 0 && r.sampledOut > 0, o.tested == 0 && r.sampledOut > 0:
+	case r.sampledOut > 0 && o.tested == 0 && counts[statusNotViable] == 0:
 		o.notice = fmt.Sprintf("No mutant of this module that would run is in the sample: the "+
 			"%d that would were left out.", r.sampledOut)
 		return o
@@ -261,16 +292,16 @@ func (r report) evaluate() outcome {
 		o.notice = fmt.Sprintf("The lines changed since the merge base with %s hold nothing "+
 			"gremlins mutates.", r.opts.base)
 		return o
-	case o.tested == 0 && !r.opts.all && counts[statusNotViable] == inScope:
-		o.notice = fmt.Sprintf("None of the %d mutants on the lines changed since the merge base "+
-			"with %s compiles, such as - between two strings, so there is nothing for the tests "+
-			"to detect.", inScope, r.opts.base)
-		return o
 	case o.tested == 0:
 		o.exit = exitDidNotRun
 		o.notice = fmt.Sprintf("No mutant ran: of the %d mutants in scope, %d are on lines no "+
-			"test covers and %d do not compile", inScope, counts[statusNotCovered],
+			"test covers and %d did not build", inScope, counts[statusNotCovered],
 			counts[statusNotViable])
+		if counts[statusNotViable] > 0 {
+			o.notice += " (listed below). The cause can be the machine, such as a full disk: run " +
+				"the gate again. If a mutant cannot compile, as int8(+128) for int8(-128), write " +
+				"the code another way, such as math.MinInt8."
+		}
 		return o
 	}
 	o.efficacy = 100 * float64(o.detected) / float64(o.tested)
@@ -282,7 +313,7 @@ func (r report) evaluate() outcome {
 		r.opts.threshold,
 	)
 	if n := counts[statusNotViable]; n > 0 {
-		o.notice += fmt.Sprintf(" %d mutants that do not compile are not counted.", n)
+		o.notice += fmt.Sprintf(" %d mutants that did not build (listed below) are not counted.", n)
 	}
 	if o.efficacy < r.opts.threshold {
 		o.exit = exitFailed
@@ -380,13 +411,15 @@ func (r report) markdown(o outcome) string {
 		b.WriteString("| Killed | Timed out | Lived | Not covered | Not viable |\n" +
 			"|---|---|---|---|---|\n")
 		fmt.Fprintf(&b, "| %d | %d | %d | %d | %d |\n\n", o.counts[statusKilled],
-			o.counts[statusTimedOut], o.counts[statusLived], o.counts[statusNotCovered],
-			o.counts[statusNotViable])
+			o.counts[statusRunTimedOut]+o.counts[statusTimedOut], o.counts[statusLived],
+			o.counts[statusNotCovered], o.counts[statusNotViable])
 		b.WriteString("Killed and timed-out mutants count as detected; efficacy is detected / " +
-			"(detected + lived). Mutants that do not compile are not counted.\n\n")
+			"(detected + lived). Mutants that did not build are not counted.\n\n")
 	}
 	writeBaseline(&b, r.events)
 	writeEvents(&b, r.events)
+	writeMutations(&b, "Mutants without a result", r.withStatus(statusErrored))
+	writeMutations(&b, "Mutants that did not build", r.withStatus(statusNotViable))
 	writeMutations(&b, "Surviving mutants", r.withStatus(statusLived))
 	writeMutations(&b, "Mutants on lines no test covers", r.withStatus(statusNotCovered))
 	writeMutations(&b, "Mutants on other lines than the gate chose", r.mismatched)
@@ -442,7 +475,7 @@ func writeBaseline(b *strings.Builder, events []event) {
 }
 
 // writeEvents lists the test processes exec stopped or saw run out of memory, and
-// the errors exec and the shims logged.
+// the errors exec and the git shim logged.
 func writeEvents(b *strings.Builder, events []event) {
 	var listed []event
 	for _, e := range events {

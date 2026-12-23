@@ -45,6 +45,7 @@ const (
 	opAssignUserRole   = "assign_role_to_user" //nolint:gosec // G101: an operation ID
 	opUnassignUserRole = "unassign_role_from_user"
 
+	opAssignRole                  = "assign_role"
 	opListRoleAssignments         = "list_role_assignments"
 	opListRoleAssignmentsDetailed = "list_role_assignments_detailed"
 	opBulkAssignRole              = "bulk_assign_role"
@@ -52,6 +53,7 @@ const (
 
 	opDetailedInstances = "list_resource_instances_detailed"
 
+	opCreateRelationshipTuple        = "create_relationship_tuple"
 	opDeleteRelationshipTuple        = "delete_relationship_tuple"
 	opListRelationshipTuples         = "list_relationship_tuples"
 	opListRelationshipTuplesDetailed = "list_relationship_tuples_detailed"
@@ -436,6 +438,17 @@ var bodyIdentities = map[string][]string{
 	},
 }
 
+// createIdentities are the fields that tell whether a collection holds the object of a create
+// already, by the operation of a create that the API accepts a second time: the assignment of a
+// role and the create of a relationship tuple, by the fields that name the object of its DELETE.
+// The fake compares the text of the fields: a body that names the same objects in another way, such
+// as a user by its ID and not its key, or a role on an instance without the tenant, creates another
+// object in the fake, and none at the API.
+var createIdentities = map[string][]string{
+	opAssignRole:              bodyIdentities["unassign_role"],
+	opCreateRelationshipTuple: bodyIdentities[opDeleteRelationshipTuple],
+}
+
 // falseByDefault are the fields of an identity that the API reads as false when a body leaves
 // them out.
 var falseByDefault = []string{"is_role", "is_resource"}
@@ -498,13 +511,22 @@ func holds(o, fields object) bool {
 // create adds an object with fields to the collection of a POST to rt, whose path has segments,
 // with a new ID and the IDs of the organization, the project and the environment of the path,
 // and records its origin: f.request, the request that created it, and the environment of the
-// path. An object of the collection with the identifier of fields is a conflict. The caller holds
-// f.mu.
+// path. An object of the collection with the identifier of fields is a conflict, and a role
+// assignment or a relationship tuple that the collection holds already, as createIdentities says,
+// is the answer, as the API accepts it a second time. The caller holds f.mu.
 func (f *Fake) create(rt route, segments []string, fields object) (int, any) {
 	path := collectionOf(segments)
 	if n, ok := identOf(fields); ok {
 		if _, taken := find(f.store[path], n); taken {
 			return http.StatusConflict, errorBody("CONFLICT", "an object has the key "+n)
+		}
+	}
+	if identity, ok := createIdentities[rt.Op]; ok {
+		i := slices.IndexFunc(f.store[path], func(o object) bool {
+			return names(o, fields, identity)
+		})
+		if i >= 0 {
+			return http.StatusOK, f.store[path][i]
 		}
 	}
 	o := maps.Clone(fields)
@@ -525,7 +547,8 @@ func (f *Fake) create(rt route, segments []string, fields object) (int, any) {
 
 // item answers a request to a route whose path ends with a parameter, which names an object of
 // the collection before it: a GET reads it, a PATCH or a PUT with a body sets its fields, and a
-// DELETE deletes it and revokes the API keys of an environment. The caller holds f.mu.
+// DELETE deletes it, as remove says, and revokes the API keys of an environment. The caller holds
+// f.mu.
 func (f *Fake) item(rt route, segments []string, fields object) (int, any) {
 	path := collectionOf(segments[:len(segments)-1])
 	o, ok := find(f.store[path], segments[len(segments)-1])
@@ -542,13 +565,35 @@ func (f *Fake) item(rt route, segments []string, fields object) (int, any) {
 		o["id"] = id
 		return http.StatusOK, o
 	case rt.Method == http.MethodDelete:
-		f.store[path] = slices.DeleteFunc(f.store[path], func(other object) bool {
-			return other["id"] == id
-		})
+		f.remove(segments[:len(segments)-1], o)
 		maps.DeleteFunc(f.keys, func(_ string, s scope) bool { return s.environment == id })
 		return http.StatusNoContent, nil
 	}
 	return f.unsupported(rt)
+}
+
+// assignmentFields are the fields of a role assignment that name an object that remove deletes, by
+// the last segment of the path of the object's collection.
+var assignmentFields = map[string]string{
+	"users": "user", "tenants": "tenant", "resource_instances": "resource_instance",
+}
+
+// remove deletes o from the collection whose path has segments, and with a user, a tenant or a
+// resource instance the role assignments that name it, by its key or its ID, as the API does. The
+// API does so with a role too, whose role assignments the fake keeps. The caller holds f.mu.
+func (f *Fake) remove(segments []string, o object) {
+	path := collectionOf(segments)
+	f.store[path] = slices.DeleteFunc(f.store[path], func(other object) bool {
+		return other["id"] == o["id"]
+	})
+	field, ok := assignmentFields[segments[len(segments)-1]]
+	if !ok {
+		return
+	}
+	assignments := collectionIn(scopeOf(segments), "facts", "role_assignments")
+	f.store[assignments] = slices.DeleteFunc(f.store[assignments], func(a object) bool {
+		return isNamed(o, text(a, field))
+	})
 }
 
 // detailedInstances answers GET /v2/facts/{proj_id}/{env_id}/resource_instances/detailed, whose
@@ -635,11 +680,11 @@ func (f *Fake) createUser(rt route, segments []string, fields object) (int, any)
 // lists them: an entry for each tenant, with the keys of the user's roles in it. The role and the
 // tenant are those of the environment, by their keys or IDs, or the request gets 404. An
 // assignment adds the role to the tenant's entry, which it adds when the user has none, and
-// answers the role assignment; an unassignment removes the role from the entry, and answers 204,
-// or 404 when the user does not have the role in the tenant, as the API's documentation says. A
-// role on a resource instance and a role without a tenant, whose replies are not confirmed, and
-// the assignment of a role that the user has already, which the API accepts, are requests that
-// the fake does not implement. The caller holds f.mu.
+// answers the role assignment, whose ID f.userRoles keeps, so that the assignment of a role that
+// the user has already answers the same one, as the API does; an unassignment removes the role
+// from the entry, and answers 204, or 404 when the user does not have the role in the tenant, as
+// the API's documentation says. A role on a resource instance and a role without a tenant, whose
+// replies are not confirmed, are requests that the fake does not implement. The caller holds f.mu.
 func (f *Fake) userRole(rt route, segments []string, fields object) (int, any) {
 	if _, onInstance := fields["resource_instance"]; onInstance || text(fields, "tenant") == "" {
 		return f.unsupported(rt)
@@ -667,6 +712,7 @@ func (f *Fake) userRole(rt route, segments []string, fields object) (int, any) {
 	}
 	held, _ := entry["roles"].([]any)
 	has := slices.Contains(held, role["key"])
+	assigned := heldRole{text(user, "id"), text(role, "id"), text(tenant, "id")}
 	switch {
 	case rt.Op == opUnassignUserRole && !has:
 		return http.StatusNotFound, errorBody("NOT_FOUND", "the user does not have the role "+
@@ -675,18 +721,22 @@ func (f *Fake) userRole(rt route, segments []string, fields object) (int, any) {
 		entry["roles"] = slices.DeleteFunc(slices.Clone(held), func(r any) bool {
 			return r == role["key"]
 		})
+		delete(f.userRoles, assigned)
 		return http.StatusNoContent, nil
-	case has:
-		return f.unsupported(rt)
+	case !has:
+		entry["roles"] = append(held, role["key"])
 	}
-	entry["roles"] = append(held, role["key"])
 	if i < 0 {
 		user["associated_tenants"] = append(entries, entry)
 	}
+	if _, ok := f.userRoles[assigned]; !ok {
+		f.userRoles[assigned] = f.newID()
+	}
 	return http.StatusOK, object{
-		"id": f.newID(), "user": user["key"], "role": role["key"], "tenant": tenant["key"],
-		"user_id": user["id"], "role_id": role["id"], "tenant_id": tenant["id"],
-		"organization_id": f.org, "project_id": project, "environment_id": environment,
+		"id": f.userRoles[assigned], "user": user["key"], "role": role["key"],
+		"tenant": tenant["key"], "user_id": user["id"], "role_id": role["id"],
+		"tenant_id": tenant["id"], "organization_id": f.org, "project_id": project,
+		"environment_id": environment,
 	}
 }
 
@@ -741,7 +791,7 @@ func (f *Fake) assignedRole(s scope, a object) object {
 var assignRole = route{
 	Route: Route{
 		Method: http.MethodPost, Template: "/v2/facts/{proj_id}/{env_id}/role_assignments",
-		Op: "assign_role",
+		Op: opAssignRole,
 	},
 	segments: []string{"", "v2", "facts", "{proj_id}", "{env_id}", "role_assignments"},
 }
@@ -749,22 +799,23 @@ var assignRole = route{
 // bulkRoleAssignments answers POST and DELETE
 // /v2/facts/{proj_id}/{env_id}/role_assignments/bulk, whose path has segments, with IDs in place
 // of keys, and whose body holds items, the role assignments: a POST creates each, in order, as an
-// assignment of one does, and answers the report of the number that it created; a DELETE removes
+// assignment of one does, and answers the report of the number that it created, to which a role
+// assignment that the environment holds already adds nothing, as at the API; a DELETE removes
 // the role assignment that each item names, as an unassignment of one does, and answers the
 // report of the number that it removed, to which an item that names no role assignment adds
 // nothing, as the Permit API accepts such an item. The fake reads no missing_user_policy. The
 // caller holds f.mu.
 func (f *Fake) bulkRoleAssignments(rt route, segments []string, items []object) (int, any) {
 	assignments := segments[:len(segments)-1]
+	path := collectionOf(assignments)
+	before := len(f.store[path])
 	switch rt.Method {
 	case http.MethodPost:
 		for _, item := range items {
 			f.create(assignRole, assignments, item) // A role assignment has no key to conflict.
 		}
-		return http.StatusOK, object{"assignments_created": len(items)}
+		return http.StatusOK, object{"assignments_created": len(f.store[path]) - before}
 	case http.MethodDelete:
-		path := collectionOf(assignments)
-		before := len(f.store[path])
 		for _, item := range items {
 			f.store[path] = slices.DeleteFunc(f.store[path], func(o object) bool {
 				return names(o, item, bodyIdentities["unassign_role"])
@@ -780,6 +831,7 @@ func (f *Fake) bulkRoleAssignments(rt route, segments []string, items []object) 
 var createRelationshipTuple = route{
 	Route: Route{
 		Method: http.MethodPost, Template: "/v2/facts/{proj_id}/{env_id}/relationship_tuples",
+		Op: opCreateRelationshipTuple,
 	},
 	segments: []string{"", "v2", "facts", "{proj_id}", "{env_id}", "relationship_tuples"},
 }
@@ -1211,10 +1263,10 @@ func (f *Fake) bulkWrite(rt route, segments []string, fields object) (int, any) 
 // bulkDelete answers DELETE /v2/facts/{proj_id}/{env_id}/bulk/users, .../bulk/tenants and
 // .../bulk/resource_instances, whose path has segments, with IDs in place of keys: it deletes
 // each object of the collection that an ident of fields names, by its ID or its identifier, but an
-// instance by <resource>:<key> alone, and answers the JSON object without fields of the spec. An
-// ident that names no object deletes nothing, and the API accepts it, but for a tenant, which gets
-// 404; an ident of an instance without a colon, such as its ID, gets 422, and the call deletes
-// nothing then, as the API answers them. The caller holds f.mu.
+// instance by <resource>:<key> alone, as remove says, and answers the JSON object without fields
+// of the spec. An ident that names no object deletes nothing, and the API accepts it, but for a
+// tenant, which gets 404; an ident of an instance without a colon, such as its ID, gets 422, and
+// the call deletes nothing then, as the API answers them. The caller holds f.mu.
 func (f *Fake) bulkDelete(rt route, segments []string, fields object) (int, any) {
 	_, collection := bulkCollection(segments)
 	path := collectionOf(collection)
@@ -1231,10 +1283,10 @@ func (f *Fake) bulkDelete(rt route, segments []string, fields object) (int, any)
 		}
 	}
 	for _, ident := range idents {
-		f.store[path] = slices.DeleteFunc(f.store[path], func(o object) bool {
-			n, ok := identOf(o)
-			return o["id"] == ident || ok && n == ident
-		})
+		s, _ := ident.(string)
+		if o, ok := find(f.store[path], s); ok {
+			f.remove(collection, o)
+		}
 	}
 	return http.StatusOK, object{}
 }

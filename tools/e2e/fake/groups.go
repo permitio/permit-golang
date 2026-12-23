@@ -84,9 +84,9 @@ const defaultGroupResource = "group"
 // removal. The fake keeps no tenant of a membership: it reads the tenant of the body of an
 // assignment or a removal as the check of the body requires it, and ignores its value. The filters
 // resource and search, whose meaning the spec does not say, are filters that the fake does not
-// model, as unmodelled says. The assignment of a user that the group holds already, which the API
-// accepts, of a role or a group that it holds already, whose reply is not confirmed, and of a group
-// to itself are requests that the fake does not implement. The caller holds f.mu.
+// model, as unmodelled says. The assignment of a user or a role that the group holds already
+// answers the group as it is, as the API accepts it; that of a group that it holds already, and of
+// a group to itself, are requests that the fake does not implement. The caller holds f.mu.
 func (f *Fake) group(rt route, segments []string, fields object, query url.Values) (int, any) {
 	groups := collectionOf(segments[:6])
 	switch rt.Op {
@@ -176,10 +176,9 @@ func (f *Fake) groupUser(rt route, segments []string, g object, fields object) (
 			return id == user["id"]
 		}))
 		return http.StatusNoContent, nil
-	case held:
-		return f.unsupported(rt)
+	case !held:
+		g["users"] = toAny(append(members, text(user, "id")))
 	}
-	g["users"] = toAny(append(members, text(user, "id")))
 	return http.StatusOK, groupRead(g)
 }
 
@@ -211,20 +210,19 @@ func (f *Fake) groupRole(rt route, segments []string, g, fields object, query ur
 	case rt.Op == opRemoveGroupRole:
 		setGroupRoles(g, slices.Delete(roles, i, i+1))
 		return http.StatusNoContent, nil
-	case i >= 0:
-		return f.unsupported(rt)
+	case i < 0:
+		setGroupRoles(g, append(roles, role))
 	}
-	setGroupRoles(g, append(roles, role))
 	return http.StatusOK, groupRead(g)
 }
 
 // groupRoleOf returns the role of fields, the body of an assignment or a removal of a role, as
-// the store of a group holds it: the key of the role, the ID and the key of its resource and of
-// its resource instance, and the ID of its tenant. The body names each by its key or its ID, and
-// the resource instance also as <resource>:<key>, an assumption that is not confirmed yet, which
-// no scenario relies on. It returns nil and a message when the environment of s does not have
-// one of them, or when the role or the resource instance is not one of the resource. The caller
-// holds f.mu.
+// the store of a group holds it: the key of the role, and the ID and the key of its resource and
+// of its resource instance, but not the tenant of the body, as the API gives the group the same
+// role whatever that tenant is. The body names each by its key or its ID, and the resource instance
+// also as <resource>:<key>, an assumption that is not confirmed yet, which no scenario relies on.
+// It returns nil and a message when the environment of s does not have one of them, the tenant too,
+// or when the role or the resource instance is not one of the resource. The caller holds f.mu.
 func (f *Fake) groupRoleOf(s scope, fields object) (object, string) {
 	resource, ok := find(f.objectsOf(s, "schema", "resources"), text(fields, "resource"))
 	if !ok {
@@ -246,15 +244,13 @@ func (f *Fake) groupRoleOf(s scope, fields object) (object, string) {
 		return nil, "no resource instance " + text(fields, "resource_instance") + " of the " +
 			"resource " + text(resource, "key")
 	}
-	tenant, ok := find(f.objectsOf(s, "facts", "tenants"), text(fields, "tenant"))
-	if !ok {
+	if _, ok := find(f.objectsOf(s, "facts", "tenants"), text(fields, "tenant")); !ok {
 		return nil, "no tenant " + text(fields, "tenant")
 	}
 	return object{
 		"key":               role["key"],
 		"resource":          object{"id": resource["id"], "key": resource["key"]},
 		"resource_instance": object{"id": instance["id"], "key": instance["key"]},
-		"tenant":            tenant["id"],
 	}, ""
 }
 

@@ -380,11 +380,12 @@ func (s *UsersService) Delete(ctx context.Context, userKey string) error {
 // [UsersService] says. Through a copy of [UsersService.WaitForSync], or from a client with
 // [WithWaitForSync], and with [WithFactsViaPDP], it waits for sync: the PDP container holds its
 // answer until the new role reaches its policy, or the timeout of the wait passes. The API accepts
-// the assignment of a role that the user has already. The call is sent again only after a 429,
-// which the API did not act on: after a 500, 502, 503 or 504 reply or a failed connection, the API
-// may have assigned the role, so AssignRole returns that error, and [RoleAssignmentsService.List]
-// tells whether the user has the role, as the AssociatedTenants of [UsersService.Get] do for a role
-// in a tenant.
+// the assignment of a role that the user has already, and returns it, so the call sends its request
+// again after a 500, 502, 503 or 504 reply or a failed connection, as after a 429. Once it has sent
+// the request again, it does so after a 409 too, which the API can answer when an earlier attempt
+// assigned the role or is still at work on it. When the last attempt fails too, the API may have
+// assigned the role, also after a 409: [RoleAssignmentsService.List] tells whether the user has the
+// role, as the AssociatedTenants of [UsersService.Get] do for a role in a tenant.
 //
 // AssignRole returns an error, and no role assignment:
 //
@@ -393,8 +394,9 @@ func (s *UsersService) Delete(ctx context.Context, userKey string) error {
 //   - for a wait that the call cannot make, as [UsersService.WaitForSync] says: an error that
 //     matches ErrInvalidConfig, and no request;
 //   - for a reply with an error status: an [Error] with the status and the body of the reply,
-//     which matches [ErrNotFound] for a 404, and whose Detail names each field that the API
-//     rejects for a 422;
+//     which matches [ErrConflict] for a 409, such as for a ResourceInstance that exists in
+//     another tenant than Tenant, and [ErrNotFound] for a 404, and whose Detail names each field
+//     that the API rejects for a 422;
 //   - for a reply in 200-299 that is not a JSON object of a role assignment, such as an empty
 //     body: an Error that says so;
 //   - for a request that got no reply: an Error whose Err wraps the cause.

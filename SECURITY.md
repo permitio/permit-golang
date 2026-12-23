@@ -32,5 +32,5 @@ report, an issue, a log or anywhere else it should not be, rotate the key in the
 
 ## Disclosure timeline
 
-- Permit.io acknowledges a report within 3 business days.
+- Permit.io acknowledges a report within 7 days.
 - Permit.io releases a fix, or publishes an advisory, within 90 days of the report.

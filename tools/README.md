@@ -27,8 +27,7 @@ the repository root does not run its tests.
 | `upgrade` | A Go module of its own, `github.com/permitio/permit-golang/v2/tools/upgrade`, outside this one: the upgrade test, in which v1.3.0, the v1 release that it pins, writes objects of every kind that v1 writes in an environment, and v2 reads each of them and must read every field that v1 wrote, offline against the fake of `e2e/fake` with `-upgrade.dryrun` and in the `e2e` job against Permit. It requires v1.3.0 on purpose, and this module and the SDK through `replace` directives. [CONTRIBUTING.md](../CONTRIBUTING.md#the-upgrade-test) says how to run it. |
 | `migration` | `v1-surface.txt`, the parts of the v1 API that `MIGRATION.md` must cover. |
 | `internal/execfile` | Writes a file that the program, or a process it starts, runs next, while the program starts no other process, so that running it on Linux does not fail with "text file busy". Every file that the programs in this module and their tests write and then run is written with it. |
-| `scripts` | Tests of the shell scripts in `.github/scripts`, and of `.editorconfig` with the pinned editorconfig-checker. |
-| `slack-scripts` | The npm packages that check the Slack scripts, `.github/scripts/*.ts`: TypeScript, the types of Node, oxfmt and oxlint, pinned with their lock, and the Node version that runs the scripts. It holds no code. [CONTRIBUTING.md](../CONTRIBUTING.md#slack-messages) says how to run the checks. |
+| `scripts` | Tests of the shell scripts in `.github/scripts`, of steps of the workflows, such as those that post to Slack, and of `.editorconfig` with the pinned editorconfig-checker. |
 | `binaries.lock` | Release binaries that are not Go modules, pinned by version and by sha256 for each platform. |
 
 Check this module the way you check the root module, with `go -C tools`. The tests run offline,

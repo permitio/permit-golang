@@ -124,7 +124,7 @@ func TestCheckModules(t *testing.T) {
 				addEntries("  - package-ecosystem: github-actions\n" +
 					"    directory: /.github/actions/setup\n" + weekly + goCooldown +
 					"  - package-ecosystem: npm\n" +
-					"    directories: [/tools/slack-scripts, /.github-pages, /docs/.github]\n" +
+					"    directories: [/tools/site, /.github-pages, /docs/.github]\n" +
 					weekly + goCooldown),
 			},
 		},

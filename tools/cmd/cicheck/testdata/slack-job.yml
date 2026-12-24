@@ -12,20 +12,18 @@
       - name: Post the failure to Slack
         id: post
         if: ${{ always() }}
-        env:
-          PERMITIO_RND_SLACK_WEBHOOK_URL: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
-        run: |
-          token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-          echo "::stop-commands::$token"
-          trap 'echo "::$token::"' EXIT
-          echo "::$token::"
-          trap - EXIT
-          node .github/scripts/ci-failure-slack.ts
-      - name: Post that the run failed
-        if: ${{ always() && steps.post.outcome != 'success' }}
+        uses: permitio/actions/slack-notify@6b18f2be28883bd66ee2efdf44cdf98fa789cc4d  # v1.0.0
+        with:
+          webhook-url: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
+          message: checks
+          needs: ${{ toJSON(needs) }}
+      - name: Post that the message was not posted
+        if: ${{ always() && steps.post.outputs.outcome == '' }}
         env:
           WEBHOOK: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
-          SECRET_NAME: PERMITIO_RND_SLACK_WEBHOOK_URL
+          TEXT: >-
+            The run of ${{ github.repository }} could not post its result.
+            The CI job ended with ${{ needs.ci.result }}.
         run: |
           set -euo pipefail
           echo 1

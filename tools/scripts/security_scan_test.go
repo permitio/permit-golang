@@ -201,10 +201,11 @@ type scanCase struct {
 	// wantExit is the exit code; wantMain the consumer's main.go, when it is written.
 	wantExit int
 	wantMain string
-	// want are parts of stdout, the job summary, the summary file (SECURITY_SUMMARY, without
-	// spaces), the step outputs and the locations of the secrets; wantNot must be in none, and
-	// private, the alerts' advisories and where each key is, in none but the locations.
-	wantStdout, wantSummary, wantJSON, wantLocations, wantNot, private []string
+	// want are parts of stdout, the job summary, the reports of the trees (SECURITY_REPORTS, each
+	// a line of its file name and its JSON without spaces) and the locations of the secrets
+	// (LOCATIONS_DIR, each line after its file name); wantNot must be in none, and private, the
+	// alerts' advisories and where each key is, in none but the locations.
+	wantStdout, wantSummary, wantReports, wantLocations, wantNot, private []string
 	// wantOutputs is what GITHUB_OUTPUT gets, when it is set.
 	wantOutputs string
 }
@@ -232,11 +233,22 @@ func TestSecurityScan(t *testing.T) {
 		// The findings of Trivy in tools and in the consumer.
 		mediumText = `{"id":"CVE-1","package":"golang.org/x/text","severity":"medium"}`
 		mediumYAML = `{"id":"CVE-2","package":"go.yaml.in/yaml/v3","severity":"medium"}`
-		cleanLog   = "security-scan: dependabot-alerts\nsecurity-scan: octo/repo has 0 open " +
+		// A severity that is none of Trivy's four is UNKNOWN.
+		unratedText = `{"id":"CVE-3","package":"golang.org/x/text","severity":""}`
+		// The findings of vulnscan, which gives no severity: one that it fails on, one in the
+		// standard library and one that .github/vulnscan-accept.txt accepts.
+		toFix = `{"id":"GO-2026-0002","package":"golang.org/x/net","version":"v0.23.0, ` +
+			`v0.24.0","fix":"v0.36.0","url":"https://pkg.go.dev/vuln/GO-2026-0002"}`
+		inStdlib = `{"id":"GO-2026-0003","package":"stdlib","version":"go1.26.5"}`
+		accepted = `{"id":"GO-2026-0001","package":"golang.org/x/net",` +
+			`"fix":"accepted until 2027-01-31: the SDK does not reach it"}`
+		cleanLog = "security-scan: dependabot-alerts\nsecurity-scan: octo/repo has 0 open " +
 			"Dependabot alerts\n"
-		// clean is a tree whose scanners completed and found nothing, after its name.
-		clean = `,"exit":0,"state":"","govulncheck":{"exit":0,"findings":[]},` +
-			`"trivy":{"exit":0,"findings":[]}}`
+		// clean is the report of a scanner that completed and found nothing, after its name.
+		clean = `.json: {"scanned":"all its dependencies","incomplete":[],"findings":[]}` + "\n"
+		// failed is the start of the report of a scanner that did not complete, after its name.
+		failed = `.json: {"scanned":"all its dependencies","incomplete":["a scanner did not ` +
+			`complete"],"findings":[`
 		cleanOutputs = "history_exit=0\nhistory_findings=0\nhistory_new=0\nalerts_exit=0\n" +
 			"alerts=0\n"
 	)
@@ -290,12 +302,17 @@ func TestSecurityScan(t *testing.T) {
 				"| history-secrets | PASS; " + notSet + " |\n",
 				"(https://github.com/octo/repo/actions/runs/9)",
 			},
-			wantJSON: []string{
-				`"trees":[{"name":"master-floor"` + clean + `,{"name":"master-ceiling"` + clean +
-					`,{"name":"tools"` + clean + `,{"name":"consumer-v2-latest","exit":0,` +
-					`"state":"no release yet","govulncheck":null,"trivy":null}],`,
-				`"accepted":[{"id":"GO-2026-0001","module":"golang.org/x/net",` +
-					`"reason":"the SDK does not reach it","last":"2027-01-31"}]`,
+			wantReports: []string{
+				`accept.json: [{"id":"GO-2026-0001","package":"golang.org/x/net",` +
+					`"until":"2027-01-31","reason":"the SDK does not reach it",` +
+					`"file":".github/vulnscan-accept.txt"}]` + "\n" +
+					`govulncheck-consumer-v2-latest.json: {"scanned":"no release yet",` +
+					`"incomplete":[],"findings":[]}` + "\n" +
+					"govulncheck-master-ceiling" + clean + "govulncheck-master-floor" + clean +
+					"govulncheck-tools" + clean + `trivy-consumer-v2-latest.json: {"scanned":` +
+					`"no release yet","incomplete":[],"findings":[]}` + "\n" +
+					"trivy-master-ceiling" + clean + "trivy-master-floor" + clean +
+					"trivy-tools" + clean,
 			},
 			wantOutputs: cleanOutputs,
 		},
@@ -306,10 +323,11 @@ func TestSecurityScan(t *testing.T) {
 			name: "findings, a third key in the history among them, are reported and pass",
 			keys: 3, accepted: 2,
 			files: map[string]string{
-				"vulnscan-floor.findings": highNet + "\n",
-				"trivy-tools.findings":    mediumText + "\n",
-				"trivy-consumer.findings": mediumYAML + "\n",
-				"alerts.json":             "[" + alert + "]",
+				"vulnscan-floor.findings":   toFix + "\n",
+				"vulnscan-ceiling.findings": inStdlib + "\n" + accepted + "\n",
+				"trivy-tools.findings":      mediumText + "\n" + unratedText + "\n",
+				"trivy-consumer.findings":   mediumYAML + "\n",
+				"alerts.json":               "[" + alert + "]",
 			},
 			codes: "vulnscan-floor=1 vulnscan-consumer=1", latest: "v2.0.0",
 			wantExit: 0,
@@ -326,9 +344,9 @@ func TestSecurityScan(t *testing.T) {
 				"secreport: dependabot-alerts: FINDINGS (exit 1); 1 open alerts\n",
 				"secreport: history-secrets: FINDINGS (exit 1); history: 3 findings, 2 accepted, " +
 					"1 new\n",
-				"secreport: Findings: 5 (1 critical, 1 high, 2 medium, 0 low, 1 unscored), from " +
-					"master-floor, tools, consumer-v2-latest, dependabot-alerts, " +
-					"history-secrets; all 6 scans completed.\n",
+				"secreport: Findings: 8 (1 critical, 0 high, 2 medium, 0 low, 5 unscored), from " +
+					"master-floor, master-ceiling, tools, consumer-v2-latest, " +
+					"dependabot-alerts, history-secrets; all 6 scans completed.\n",
 				"::warning title=Security scan::master-floor: FINDINGS (exit 1); the job summary " +
 					"lists them\n",
 				"::warning title=Security scan::dependabot-alerts: FINDINGS (exit 1); 1 open " +
@@ -342,18 +360,33 @@ func TestSecurityScan(t *testing.T) {
 				"| consumer-v2-latest | FINDINGS (exit 1); latest release v2.0.0 |\n",
 				"2 private findings are counted, and not listed.\n",
 			},
-			wantJSON: []string{
-				`{"name":"master-floor","exit":1,"state":"","govulncheck":{"exit":1,"findings":[` +
-					highNet + `]},"trivy":{"exit":0,"findings":[]}}`,
-				`{"name":"tools","exit":1,"state":"","govulncheck":{"exit":0,"findings":[]},` +
-					`"trivy":{"exit":0,"findings":[` + mediumText + `]}}`,
-				`{"name":"consumer-v2-latest","exit":1,"state":"latest release v2.0.0",` +
-					`"govulncheck":{"exit":1,"findings":[]},"trivy":{"exit":0,"findings":[` +
-					mediumYAML + `]}}`,
+			// vulnscan fails on the finding of the floor, and not on those of the ceiling; in the
+			// consumer it fails without a finding.
+			wantReports: []string{
+				`govulncheck-master-floor.json: {"scanned":"all its dependencies",` +
+					`"incomplete":[],"findings":[{"severity":"HIGH","ids":["GO-2026-0002"],` +
+					`"url":"https://pkg.go.dev/vuln/GO-2026-0002","package":"golang.org/x/net",` +
+					`"installed":["v0.23.0","v0.24.0"],"fix":"v0.36.0"}]}` + "\n",
+				`govulncheck-master-ceiling.json: {"scanned":"all its dependencies",` +
+					`"incomplete":[],"findings":[{"severity":"UNKNOWN","ids":["GO-2026-0003"],` +
+					`"url":"","package":"stdlib","installed":["go1.26.5"],"level":"notice",` +
+					`"fix":null},{"severity":"UNKNOWN","ids":["GO-2026-0001"],"url":"",` +
+					`"package":"golang.org/x/net","installed":[],"level":"notice","advice":` +
+					`"accepted until 2027-01-31: the SDK does not reach it"}]}` + "\n",
+				`trivy-tools.json: {"scanned":"all its dependencies","incomplete":[],` +
+					`"findings":[{"severity":"MEDIUM","ids":["CVE-1"],"url":"",` +
+					`"package":"golang.org/x/text","installed":[],"fix":null},` +
+					`{"severity":"UNKNOWN","ids":["CVE-3"],"url":"","package":` +
+					`"golang.org/x/text","installed":[],"fix":null}]}` + "\n",
+				`govulncheck-consumer-v2-latest.json: {"scanned":"latest release v2.0.0",` +
+					`"incomplete":["govulncheck failed with no finding to fix"],"findings":[]}` +
+					"\n",
+				`trivy-consumer-v2-latest.json: {"scanned":"latest release v2.0.0",` +
+					`"incomplete":[],"findings":[{"severity":"MEDIUM","ids":["CVE-2"],`,
 			},
 			wantOutputs: "history_exit=1\nhistory_findings=3\nhistory_new=1\nalerts_exit=1\n" +
 				"alerts=1\n",
-			wantLocations: []string{"new history finding permit-api-key: key1.go:1, commit "},
+			wantLocations: []string{"new.txt: permit-api-key: key1.go:1, commit "},
 			wantNot:       []string{"Clean"},
 			// The open Dependabot alerts are private.
 			private: []string{"GHSA-1111-2222-3333", "0.40.0"},
@@ -375,7 +408,7 @@ func TestSecurityScan(t *testing.T) {
 					"accepted, 1 new",
 			},
 			wantLocations: []string{
-				"new history finding permit-api-key: " +
+				"new.txt: permit-api-key: " +
 					(strings.Repeat("d/", 150) + "key1.go:1")[:197] + "..., commit ",
 			},
 			private: []string{"GHSA-(x)", strings.Repeat("p", 197)},
@@ -391,7 +424,7 @@ func TestSecurityScan(t *testing.T) {
 			wantSummary: []string{"\n" + onPR},
 			wantOutputs: "history_exit=1\nhistory_findings=3\nhistory_new=3\nalerts_exit=0\n" +
 				"alerts=0\n",
-			wantLocations: []string{"new history finding permit-api-key: key3.go:1, commit "},
+			wantLocations: []string{"new.txt: permit-api-key: key3.go:1, commit "},
 			wantNot:       []string{"::warning", "::error", "secreport: history-secrets: "},
 		},
 		{
@@ -466,8 +499,8 @@ func TestSecurityScan(t *testing.T) {
 			wantOutputs: "history_exit=0\nhistory_findings=0\nhistory_new=0\nverified_exit=1\n" +
 				"verified=2\nalerts_exit=0\nalerts=0\n",
 			wantLocations: []string{
-				"verified secret PermitIO: key1.go:1, commit abababababab\n",
-				"verified secret PermitIO: " + (longFile + ":1")[:197] + "..., commit " +
+				"verified.txt: PermitIO: key1.go:1, commit abababababab\n",
+				"verified.txt: PermitIO: " + (longFile + ":1")[:197] + "..., commit " +
 					"abababababab\n",
 			},
 		},
@@ -492,15 +525,16 @@ func TestSecurityScan(t *testing.T) {
 					"consumer-v2-latest. ",
 			},
 			wantSummary: []string{"\n- master-ceiling: DID NOT RUN \\(exit 2\\)"},
-			wantJSON: []string{
-				`{"name":"master-floor","exit":2,"state":"","govulncheck":{"exit":2,` +
-					`"findings":[]},"trivy":{"exit":1,"findings":[` + highNet + `]}}`,
-				`{"name":"master-ceiling","exit":2,"state":"","govulncheck":{"exit":0,` +
-					`"findings":[]},"trivy":{"exit":2,"findings":[]}}`,
-				`{"name":"tools","exit":2,"state":"","govulncheck":{"exit":2,"findings":[]},` +
-					`"trivy":{"exit":0,"findings":[]}}`,
-				`{"name":"consumer-v2-latest","exit":2,"state":"latest release v2.0.0",` +
-					`"govulncheck":{"exit":2,"findings":[]},"trivy":{"exit":2,"findings":[]}}`,
+			wantReports: []string{
+				"govulncheck-master-floor" + failed + "]}\n",
+				`trivy-master-floor.json: {"scanned":"all its dependencies","incomplete":[],` +
+					`"findings":[{"severity":"HIGH","ids":["GHSA-4444-5555-6666"],`,
+				"govulncheck-master-ceiling" + clean, "trivy-master-ceiling" + failed + "]}\n",
+				"govulncheck-tools" + failed + "]}\n", "trivy-tools" + clean,
+				`govulncheck-consumer-v2-latest.json: {"scanned":"latest release v2.0.0",` +
+					`"incomplete":["latest release v2.0.0: a scanner did not complete"],`,
+				`trivy-consumer-v2-latest.json: {"scanned":"latest release v2.0.0",` +
+					`"incomplete":["latest release v2.0.0: a scanner did not complete"],`,
 			},
 			wantNot: []string{"Clean", "clean"},
 		},
@@ -603,8 +637,9 @@ func TestSecurityScan(t *testing.T) {
 				"secreport: Did not complete: master-floor, master-ceiling, tools, " +
 					"consumer-v2-latest, history-secrets, verified-secrets. ",
 			},
-			wantJSON: []string{
-				`{"name":"master-floor","exit":2,"state":"","govulncheck":null,"trivy":null}`,
+			wantReports: []string{
+				"govulncheck-master-floor" + failed + "]}\n",
+				"trivy-master-floor" + failed + "]}\n",
 			},
 		},
 		{
@@ -619,10 +654,11 @@ func TestSecurityScan(t *testing.T) {
 			},
 		},
 		{
-			name: "a summary that cannot be written", fakeGitleaks: true, wantExit: 2,
-			vars: map[string]string{"SECURITY_SUMMARY": "/"},
+			name: "reports that cannot be written", fakeGitleaks: true, wantExit: 2,
+			vars: map[string]string{"SECURITY_REPORTS": "/dev/null"},
 			wantStdout: []string{
-				"secreport: Security scan: PASS\nsecurity-scan: writing the summary to / failed\n",
+				"secreport: Security scan: PASS\nsecurity-scan: writing the reports of the trees " +
+					"to /dev/null failed\n",
 			},
 		},
 		{
@@ -634,7 +670,7 @@ func TestSecurityScan(t *testing.T) {
 		},
 		{
 			name: "locations that cannot be written", fakeGitleaks: true, wantExit: 2,
-			vars: map[string]string{"LOCATIONS_FILE": "/"},
+			vars: map[string]string{"LOCATIONS_DIR": "/dev/null"},
 			wantStdout: []string{
 				"secreport: Security scan: PASS\nsecurity-scan: writing the locations of the " +
 					"secrets failed\n",
@@ -807,9 +843,9 @@ func (s scanSetup) run(t *testing.T, tt scanCase, raw string) {
 		"GH_TOKEN":                       "gh-token",
 		"GITHUB_TOKEN":                   "github-token",
 		"DEPENDABOT_ALERTS_TOKEN":        "alerts-token",
-		"SECURITY_SUMMARY":               filepath.Join(out, "summary.json"),
+		"SECURITY_REPORTS":               filepath.Join(out, "reports"),
 		"GITHUB_OUTPUT":                  filepath.Join(out, "outputs"),
-		"LOCATIONS_FILE":                 filepath.Join(out, "locations"),
+		"LOCATIONS_DIR":                  filepath.Join(out, "locations"),
 		"GITLEAKS_HISTORY_ACCEPT_SHA256": strings.Join(accept, "\n"),
 		"GITLEAKS_CONFIG":                "/allow/everything.toml",
 		"GOPROXY":                        "off",
@@ -827,25 +863,25 @@ func (s scanSetup) run(t *testing.T, tt scanCase, raw string) {
 	if tt.wantOutputs != "" && outputs != tt.wantOutputs {
 		t.Errorf("GITHUB_OUTPUT got:\n%s\nwant:\n%s", outputs, tt.wantOutputs)
 	}
-	var compact bytes.Buffer
-	if data := readFile(t, filepath.Join(out, "summary.json")); data != "" {
-		if err := json.Compact(&compact, []byte(data)); err != nil {
-			t.Errorf("the summary file is not JSON: %v\n%s", err, data)
+	reports := readLines(t, filepath.Join(out, "reports"), func(content string) string {
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, []byte(content)); err != nil {
+			t.Errorf("a report is not JSON: %v\n%s", err, content)
 		}
-		if !regexp.MustCompile(`^\{"today":"\d{4}-\d{2}-\d{2}",`).Match(compact.Bytes()) {
-			t.Errorf("the summary file has no today:\n%s", data)
-		}
-	}
+		return compact.String()
+	})
+	locations := readLines(t, filepath.Join(out, "locations"),
+		func(content string) string { return content })
 	for what, check := range map[string]struct {
 		got  string
 		want []string
 	}{
-		"stdout":           {got.stdout, tt.wantStdout},
-		"stderr":           {got.stderr, nil},
-		"the job summary":  {summary, tt.wantSummary},
-		"the summary file": {compact.String(), tt.wantJSON},
-		"the outputs":      {outputs, nil},
-		"the locations":    {readFile(t, filepath.Join(out, "locations")), tt.wantLocations},
+		"stdout":          {got.stdout, tt.wantStdout},
+		"stderr":          {got.stderr, nil},
+		"the job summary": {summary, tt.wantSummary},
+		"the reports":     {reports, tt.wantReports},
+		"the outputs":     {outputs, nil},
+		"the locations":   {locations, tt.wantLocations},
 	} {
 		for _, want := range check.want {
 			if !strings.Contains(check.got, want) {
@@ -859,19 +895,19 @@ func (s scanSetup) run(t *testing.T, tt scanCase, raw string) {
 			}
 		}
 	}
-	public := got.stdout + summary + compact.String() + outputs
+	public := got.stdout + summary + reports + outputs
 	for _, private := range tt.private {
 		if strings.Contains(public, private) {
-			t.Errorf("%q is private, but stdout, the job summary, the summary file or the "+
-				"outputs hold it:\n%s", private, public)
+			t.Errorf("%q is private, but stdout, the job summary, the reports or the outputs "+
+				"hold it:\n%s", private, public)
 		}
 	}
 	for _, fp := range fingerprints {
 		commit, file, _ := strings.Cut(fp, ":")
 		file, _, _ = strings.Cut(file, ":")
 		if strings.Contains(public, commit[:12]) ||
-			strings.Contains(after+summary+compact.String(), file+":") {
-			t.Errorf("stdout, the summaries or the outputs name where a key of the history is "+
+			strings.Contains(after+summary+reports, file+":") {
+			t.Errorf("stdout, the summary, the reports or the outputs name where a key is "+
 				"(%s, %s)", commit[:12], file)
 		}
 	}
@@ -883,6 +919,24 @@ func (s scanSetup) run(t *testing.T, tt scanCase, raw string) {
 	if entries, err := os.ReadDir(tmp); err != nil || len(entries) != 0 {
 		t.Errorf("security-scan.sh left %d entries in TMPDIR (%v), want none", len(entries), err)
 	}
+}
+
+// readLines returns the lines of each file in dir, by name, each after the file's name, once
+// format changed the file's content. A directory that does not exist has none.
+func readLines(t *testing.T, dir string, format func(string) string) string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	var lines strings.Builder
+	for _, entry := range entries {
+		content := format(readFile(t, filepath.Join(dir, entry.Name())))
+		for line := range strings.Lines(content) {
+			lines.WriteString(entry.Name() + ": " + strings.TrimSuffix(line, "\n") + "\n")
+		}
+	}
+	return lines.String()
 }
 
 // checkScanLog checks that each secret reached only the program that needs it.

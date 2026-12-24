@@ -19,16 +19,13 @@ repos:
       - id: check-case-conflict
       - id: check-executables-have-shebangs
       - id: check-json
-        # go test -json output: one JSON object per line, not one JSON document. tsconfig.json is
-        # JSON with comments, which tsc reads and json does not.
-        exclude: ^(tools/cmd/checkgotest/testdata/|\.github/scripts/tsconfig\.json$)
+        # go test -json output: one JSON object per line, not one JSON document.
+        exclude: ^tools/cmd/checkgotest/testdata/
       - id: check-merge-conflict
       - id: check-shebang-scripts-are-executable
       - id: check-symlinks
       - id: check-toml
       - id: check-yaml
-        # pnpm writes its lockfile as two YAML documents.
-        exclude: ^tools/slack-scripts/pnpm-lock\.yaml$
       - id: destroyed-symlinks
       - id: detect-private-key
       - id: end-of-file-fixer

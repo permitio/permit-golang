@@ -63,31 +63,35 @@
 //     ||, so that a difference from the snapshot fails the job. The leg latest may report a
 //     difference and pass, as the snapshot is of the pinned image.
 //   - A job or a step whose if: contains always() runs after a cancelled run too, so only these
-//     may use it: the CI job, a job that needs CI, a job that posts to Slack with a script and
-//     each of its steps, and a step that runs a cleanup command of cleanupCalls, a named list
-//     beside the rule.
+//     may use it: the CI job, a job that needs CI, a job that posts to Slack and each of its
+//     steps, and a step that runs a cleanup command of cleanupCalls, a named list beside the
+//     rule.
 //   - A step of inJobPosts, a named list beside cleanupCalls, posts from inside the job that did
 //     the work, as what it posts must not leave that job: where a secret is. A job whose Slack
 //     steps are all such steps is not a job that posts to Slack, for the rules below: it does
-//     not run under always() and has no "Post that the run failed" step, so a cancelled scan
-//     stops at once. Instead each such step runs one Slack script, which exists, without
-//     continue-on-error on it or its job; its if: is exactly ${{ failure() }}, so it runs when a
-//     step before it failed and not after a cancel; its id is locations, and its job has an
-//     output whose value is ${{ steps.locations.outcome }}; a job that posts to Slack with a
-//     script needs its job, and reports a post that did not succeed; and its job runs no other
-//     Slack script. An entry of inJobPosts that names a job of a workflow but no step of it that
-//     runs a Slack script fails.
-//   - Every Slack post is a script of .github/scripts that exists, run as
-//     node .github/scripts/<name>-slack.ts, and no step uses slackapi/slack-github-action.
-//     Neither such a step nor its job has continue-on-error, which would turn a post that Slack
-//     refused into a pass. A job that runs one, a job that posts to Slack, runs it in one step,
-//     with the id post; each of its steps has an if: that starts with always(), as
+//     not run under always() and has no "Post that the message was not posted" step, so a
+//     cancelled scan stops at once. Instead neither such a step nor its job has
+//     continue-on-error; its if: is exactly ${{ failure() }}, so it runs when a step before it
+//     failed and not after a cancel; its id is locations, and its job has an output whose value
+//     is ${{ steps.locations.outcome }}; a job that posts to Slack needs its job, and reports a
+//     post that did not succeed; and its job posts to Slack in no other step. An entry of
+//     inJobPosts that names a job of a workflow but no step of it that posts to Slack fails.
+//   - Every Slack post is a step that uses permitio/actions/slack-notify, and no step uses
+//     slackapi/slack-github-action. Neither such a step nor its job has continue-on-error, which
+//     would turn a post that Slack refused into a pass, and it does not set dry-run, with which
+//     the action posts nothing and passes. A job that has one, a job that posts to Slack, posts
+//     in one step, with the id post; each of its steps has an if: that starts with always(), as
 //     ${{ always() }} or ${{ always() && <condition> }} write it; when it needs other jobs, its
-//     own if: starts with always(); and its last step is "Post that the run failed", with the
-//     if: ${{ always() && steps.post.outcome != 'success' }}, no continue-on-error, no uses:
-//     and no .github/ in its run:, whose bash is the same in every job that posts, and whose env
-//     sets SECRET_NAME to one of the organization's Slack webhooks and WEBHOOK, as the post
-//     sets the variable of that name, to ${{ secrets.<SECRET_NAME> }}.
+//     own if: starts with always(), and the post's input needs is ${{ toJSON(needs) }}, so that
+//     the message says how each of them ended; and its last step is "Post that the message was
+//     not posted", with the if: of notPostedIf, which runs it when the post left no output
+//     outcome, no continue-on-error, no uses: and no .github/ in its run:, whose bash is the same
+//     in every job that posts. The env of that step sets WEBHOOK to the post's webhook-url, and
+//     its TEXT reads only github.repository and the results of the jobs that its job needs, as
+//     Slack would read a branch or another text from outside as markup.
+//   - The webhooks of Slack reach only the steps that post: a job reads one only as the
+//     webhook-url of a step that uses permitio/actions/slack-notify, as the WEBHOOK of the step
+//     "Post that the message was not posted", and in what it passes to a workflow that it calls.
 //   - Only a job that E2E_JOBS of the CI workflow names, an end-to-end job, and the job sweep of
 //     scratch-env-sweep.yml read the organization secret
 //     PERMITIO_SDK_CI_PROJECT_API_KEY, the project-level API key of the CI project, and only in
@@ -108,14 +112,14 @@
 //     workflow's: GitHub refuses to start the call otherwise, whatever the called job's if:.
 //   - Each job of .github/workflows/scheduled.yml, when it exists, runs on exactly one cron and
 //     in one mode: its if: is github.event.schedule == '<cron>' || inputs.mode == '<mode>', where
-//     the workflow's env declares <cron> as <MODE>_CRON. A job of it that posts to Slack with a
-//     script the result of the jobs it needs has the if: always() && (<if>), where <if> is the
-//     if: of each job it needs: it posts in the runs that select those jobs, a cancelled run
-//     included. The input mode of its workflow_dispatch offers exactly the modes that have a
-//     cron. PULL_REQUEST_CHECKS in its env has one entry, job:check, for each of its jobs, none
-//     of which a pull request runs: check is a job that CI needs, which checks the same, does a
-//     dry run of it or runs its tests, so that a change that breaks the job shows before the
-//     merge. A variable that its env and that of the CI workflow both set has one value.
+//     the workflow's env declares <cron> as <MODE>_CRON. A job of it that posts to Slack the
+//     result of the jobs it needs has the if: always() && (<if>), where <if> is the if: of each
+//     job it needs: it posts in the runs that select those jobs, a cancelled run included. The
+//     input mode of its workflow_dispatch offers exactly the modes that have a cron.
+//     PULL_REQUEST_CHECKS in its env has one entry, job:check, for each of its jobs, none of
+//     which a pull request runs: check is a job that CI needs, which checks the same, does a dry
+//     run of it or runs its tests, so that a change that breaks the job shows before the merge. A
+//     variable that its env and that of the CI workflow both set has one value.
 //   - The crons in on.schedule are exactly the values of the workflow env's <MODE>_CRON
 //     variables, each declared once.
 //   - .github/workflows/scratch-env-sweep.yml, when it exists, runs on a schedule and on
@@ -125,12 +129,10 @@
 //     ${{ vars.SCRATCH_ENV_SWEEP == 'delete' && (github.event_name == 'schedule' ||
 //     (github.event_name == 'workflow_dispatch' && inputs.delete)) }} and SCRATCH_ENV_SWEEP to
 //     ${{ vars.SCRATCH_ENV_SWEEP }}: the sweep deletes only when an admin set that repository
-//     variable to delete, and lists otherwise. One job of it posts to Slack with a script: the
-//     sweep's result, so it needs sweep alone and has the if: always() &&
-//     (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' &&
-//     (needs.sweep.result != 'success' || needs.sweep.outputs.found != '0'))), with or without
-//     ${{ }} and over any lines: it posts after every manual run and after a scheduled run that
-//     found a leftover or did not pass, a cancelled run included, and a clean scheduled run posts
+//     variable to delete, and lists otherwise. One job of it posts to Slack: the sweep's result,
+//     so it needs sweep alone and has the if: of sweepNotifyIf, with or without ${{ }} and over
+//     any lines: it posts after every manual run and after a scheduled run that found a leftover,
+//     gave no count or did not pass, a cancelled run included, and a clean scheduled run posts
 //     nothing.
 //   - pull_request has no branches, branches-ignore, paths or paths-ignore filter, so every pull
 //     request runs CI.
@@ -148,8 +150,8 @@
 //   - Every run: stops workflow commands before it runs anything, as described below, or only
 //     calls scripts in .github/scripts that print a ::stop-commands:: line whose token is a
 //     variable, so tool output cannot issue workflow commands. The one exception is the last
-//     step of a job that posts to Slack, "Post that the run failed", which prints only its own
-//     notices and errors, and no tool output.
+//     step of a job that posts to Slack, "Post that the message was not posted", which prints
+//     only the errors of curl, and nothing of what it posts.
 //   - A run: that stops workflow commands has at most 8 command lines after its three stop
 //     lines; longer logic moves into a script of .github/scripts with a test.
 //   - Every multi-line GITHUB_OUTPUT or GITHUB_ENV value, written as name<<delimiter in a run:
@@ -164,9 +166,6 @@
 //     .trivyignore.yaml anywhere in the repository: .github/scripts/trivy.sh gives Trivy every
 //     setting on its command line, and such a file could weaken a scan that reads it. Files git
 //     does not track, such as those of another worktree, are not checked.
-//   - No committed file is in a directory named slack-previews: slack-format.test.ts checks
-//     the Slack messages as it renders them, and a person writes the previews there to look
-//     at them.
 //   - Every Go module, a directory with a go.mod that git tracks outside testdata directories
 //     and zipMarkerDirs, has a gomod entry in .github/dependabot.yml whose directory, or one of
 //     whose directories, is / followed by the module's directory, such as /tools, and that has
@@ -290,10 +289,11 @@ const (
 	sweepVariable = "${{ vars.SCRATCH_ENV_SWEEP }}"
 	// sweepNotifyIf is the if: of the job of sweepYAML that posts the result of sweepJob to
 	// Slack: whatever that result, after every manual run and after a scheduled run that found a
-	// leftover or did not pass, so that a clean scheduled run posts nothing.
+	// leftover, gave no count or did not pass, so that a clean scheduled run posts nothing. An
+	// output that is not set equals '0' in an expression, so the if: names the empty one too.
 	sweepNotifyIf = "always() && (github.event_name == 'workflow_dispatch' || " +
 		"(github.event_name == 'schedule' && (needs.sweep.result != 'success' || " +
-		"needs.sweep.outputs.found != '0')))"
+		"needs.sweep.outputs.found == '' || needs.sweep.outputs.found != '0')))"
 	// minSweepHours is the least age of an environment that the sweep picks: past the longest
 	// job that creates one, and GitHub's limit of 6 hours on a job.
 	minSweepHours = 6
@@ -315,13 +315,17 @@ const (
 	// specLockFile is the lock of the spec snapshots, whose pdp-cloud entry has the url of the
 	// cloud PDP's spec.
 	specLockFile = "tools/specs/lock.json"
-	// slackAction is the action that posts to Slack, which no workflow uses: a Slack script of
-	// .github/scripts words and posts every message, and fails its job when Slack refuses it.
-	slackAction = "slackapi/slack-github-action@"
-	// runFailedName is the name of the last step of a job that posts to Slack, which posts that
-	// the run failed when the script's post did not succeed, and runFailedIf its if:.
-	runFailedName = "Post that the run failed"
-	runFailedIf   = "${{ always() && steps.post.outcome != 'success' }}"
+	// slackNotify is the action that words and posts every message to Slack, and slackAPI the one
+	// that no workflow uses.
+	slackNotify = "permitio/actions/slack-notify@"
+	slackAPI    = "slackapi/slack-github-action@"
+	// allNeeds is the input needs of a post in a job that needs other jobs: how each of them ended.
+	allNeeds = "${{ toJSON(needs) }}"
+	// notPostedName is the name of the last step of a job that posts to Slack, which posts with
+	// curl when slackNotify did not start, and notPostedIf its if:. The action sets its output
+	// outcome whenever it runs, also when it fails.
+	notPostedName = "Post that the message was not posted"
+	notPostedIf   = "${{ always() && steps.post.outputs.outcome == '' }}"
 	// inJobPostIf is the if: of a step of inJobPosts, inJobPostID its id, and inJobPostOutput
 	// the value of the job output that gives how it ended to the job that posts the result.
 	inJobPostIf     = "${{ failure() }}"
@@ -405,9 +409,11 @@ var (
 	imageFlag   = regexp.MustCompile(`\s-image[\s=]`)
 	// envExpression matches a read of the env context, ${{ env.NAME }}, and captures the name.
 	envExpression = regexp.MustCompile(`\$\{\{\s*env\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}`)
-	// slackScriptCall matches a run: that runs a Slack script of .github/scripts with node, and
-	// captures the script's name.
-	slackScriptCall = regexp.MustCompile(`\bnode \.github/scripts/([\w-]+-slack\.ts)\b`)
+	// anyExpression matches an expression, ${{ ... }}, and captures what is in it, and ownText the
+	// expressions whose value is never a text from outside: the repository's name and a job's
+	// result.
+	anyExpression = regexp.MustCompile(`\$\{\{\s*(.*?)\s*\}\}`)
+	ownText       = regexp.MustCompile(`^(?:github\.repository|needs\.[\w-]+\.result)$`)
 	// startsWithAlways matches the if: of a step of a job that posts to Slack: always() alone,
 	// or before the step's own condition.
 	startsWithAlways = regexp.MustCompile(`^\$\{\{ always\(\)(?: && .+)? \}\}$`)
@@ -516,8 +522,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return abort(stdout, err)
 	}
 	return check(stdout, workflows, scripts, files, repository{
-		trivyFiles: findTrivyFiles(committed), slackPreviews: findSlackPreviews(committed),
-		modules: modules, cloudPDP: cloudPDP,
+		trivyFiles: findTrivyFiles(committed), modules: modules, cloudPDP: cloudPDP,
 	})
 }
 
@@ -760,21 +765,6 @@ func findTrivyFiles(committed []string) []string {
 	return found
 }
 
-// slackPreviewsDir is the name of the directory that slack-previews.ts writes the previews to,
-// which .gitignore ignores.
-const slackPreviewsDir = "slack-previews"
-
-// findSlackPreviews returns the committed files in a directory named slackPreviewsDir.
-func findSlackPreviews(committed []string) []string {
-	var found []string
-	for _, name := range committed {
-		if slices.Contains(strings.Split(path.Dir(name), "/"), slackPreviewsDir) {
-			found = append(found, name)
-		}
-	}
-	return found
-}
-
 // resolve follows an alias to the node it names.
 func resolve(n *yaml.Node) *yaml.Node {
 	for n != nil && n.Kind == yaml.AliasNode {
@@ -870,12 +860,12 @@ type checker struct {
 	e2eJobs     map[workflowJob]bool
 	// ci is the CI workflow.
 	ci ciWorkflow
-	// runFailed is the first "Post that the run failed" step, whose bash every other copy has.
-	runFailed runFailedCopy
+	// notPosted is the first notPostedName step, whose bash every other copy has.
+	notPosted notPostedCopy
 }
 
-// runFailedCopy is the bash of a "Post that the run failed" step, and where the step is.
-type runFailedCopy struct{ bash, where string }
+// notPostedCopy is the bash of a notPostedName step, and where the step is.
+type notPostedCopy struct{ bash, where string }
 
 // ciWorkflow is what the rules of scheduledYAML need to know of the CI workflow: its path, its env
 // and the jobs that CI needs.
@@ -911,8 +901,6 @@ func (c *checker) add(path string, line int, format string, args ...any) {
 type repository struct {
 	// trivyFiles are the committed files named like Trivy's settings or ignore files.
 	trivyFiles []string
-	// slackPreviews are the committed files that slack-previews.ts writes.
-	slackPreviews []string
 	// modules are the Go modules and the configurations that update and tidy them.
 	modules moduleSetup
 	// cloudPDP is the URL of the cloud PDP, the origin of the url of the pdp-cloud entry of
@@ -961,11 +949,6 @@ func check(output io.Writer, workflows []workflow, scripts, files map[string]str
 		c.add(path, 0, "Trivy reads its settings or ignored findings from a file of this name; "+
 			".github/scripts/trivy.sh gives Trivy every setting on its command line, and this "+
 			"file could weaken a scan that reads it; remove it")
-	}
-	for _, path := range repo.slackPreviews {
-		c.add(path, 0, "the previews of the Slack messages are not committed: "+
-			"slack-format.test.ts checks the messages as it renders them; remove it with "+
-			"git rm --cached")
 	}
 	entries := c.checkModules(repo.modules)
 
@@ -1210,20 +1193,27 @@ func newSetting(match []string, line int) setting {
 
 // settingRefs returns the secrets and variables that the scalars under n read, in their order.
 func settingRefs(n *yaml.Node) []setting {
+	var found []setting
+	for _, value := range scalars(n) {
+		for _, m := range settingRef.FindAllStringSubmatch(value.Value, -1) {
+			found = append(found, newSetting(m, value.Line))
+		}
+	}
+	return found
+}
+
+// scalars returns the scalars under n, in their order.
+func scalars(n *yaml.Node) []*yaml.Node {
 	n = resolve(n)
 	if n == nil {
 		return nil
 	}
 	if n.Kind == yaml.ScalarNode {
-		var found []setting
-		for _, m := range settingRef.FindAllStringSubmatch(n.Value, -1) {
-			found = append(found, newSetting(m, n.Line))
-		}
-		return found
+		return []*yaml.Node{n}
 	}
-	var found []setting
+	var found []*yaml.Node
 	for _, child := range n.Content {
-		found = append(found, settingRefs(child)...)
+		found = append(found, scalars(child)...)
 	}
 	return found
 }
@@ -1467,20 +1457,21 @@ func (c *checker) checkJob(w workflow, job pair, env map[string]envVar,
 		}, env, scripts)
 	}
 	if len(posts) > 0 {
-		c.checkSlackJob(w.path, job, steps, posts, scripts)
+		c.checkSlackJob(w.path, job, steps, posts)
 	}
 	for _, step := range inJob {
-		c.checkInJobPost(w.path, job, step, scripts)
+		c.checkInJobPost(w.path, job, step)
 	}
 	if len(inJob) > 0 && len(posts) > 0 {
 		c.add(w.path, job.line, "job %s posts from inside the job with a step of inJobPosts, "+
-			"so it may run no other Slack script; post the result from a job that only posts",
+			"so no other step of it may post; post the result from a job that only posts",
 			job.key)
 	}
+	c.checkWebhookReads(w.path, job, steps, len(posts) > 0)
 }
 
-// splitInJobPosts splits the steps of a job that run a Slack script into those of inJobPosts and
-// the others.
+// splitInJobPosts splits the steps of a job that post to Slack into those of inJobPosts and the
+// others.
 func splitInJobPosts(path, job string, posts []*yaml.Node) (inJob, others []*yaml.Node) {
 	for _, step := range posts {
 		name, _ := scalar(field(step, "name"))
@@ -1493,23 +1484,11 @@ func splitInJobPosts(path, job string, posts []*yaml.Node) (inJob, others []*yam
 	return inJob, others
 }
 
-// checkInJobPost checks a step of inJobPosts: it runs one Slack script, which exists, neither it
-// nor its job has continue-on-error, its if: is inJobPostIf, its id is inJobPostID, and its job
-// has an output that gives the step's outcome.
-func (c *checker) checkInJobPost(path string, job pair, step *yaml.Node,
-	scripts map[string]string,
-) {
-	script, _ := scalar(field(step, "run"))
-	calls := slackScriptCall.FindAllStringSubmatch(script, -1)
-	if len(calls) != 1 {
-		c.add(path, step.Line, "the step of inJobPosts runs %d Slack scripts; run one",
-			len(calls))
-	}
-	for _, m := range calls {
-		if _, ok := scripts[m[1]]; !ok {
-			c.add(path, step.Line, "the step runs .github/scripts/%s, which does not exist", m[1])
-		}
-	}
+// checkInJobPost checks a step of inJobPosts: neither it nor its job has continue-on-error, it
+// does not set dry-run, its if: is inJobPostIf, its id is inJobPostID, and its job has an output
+// that gives the step's outcome.
+func (c *checker) checkInJobPost(path string, job pair, step *yaml.Node) {
+	c.checkDryRun(path, step)
 	if field(step, "continue-on-error") != nil || field(job.value, "continue-on-error") != nil {
 		c.add(path, step.Line, "the step of inJobPosts or its job %s has continue-on-error, %s",
 			job.key, refusedAsPass)
@@ -1532,8 +1511,8 @@ func (c *checker) checkInJobPost(path string, job pair, step *yaml.Node,
 	}
 }
 
-// checkInJobNeeds checks that a job of the workflow that posts to Slack with a script needs each
-// job that posts with a step of inJobPosts, so that a post that did not succeed is reported.
+// checkInJobNeeds checks that a job of the workflow that posts to Slack needs each job that posts
+// with a step of inJobPosts, so that a post that did not succeed is reported.
 func (c *checker) checkInJobNeeds(path string, jobs []pair) {
 	var posting []pair
 	for _, job := range jobs {
@@ -1553,14 +1532,13 @@ func (c *checker) checkInJobNeeds(path string, jobs []pair) {
 			})
 		}) {
 			c.add(path, job.line, "job %s posts with a step of inJobPosts, so a job that posts to "+
-				"Slack with a script must need it, to report a post that did not succeed",
-				job.key)
+				"Slack must need it, to report a post that did not succeed", job.key)
 		}
 	}
 }
 
 // checkInJobEntries checks that each entry of inJobPosts whose job a workflow has names a step of
-// that job that runs a Slack script.
+// that job that posts to Slack.
 func (c *checker) checkInJobEntries(workflows []workflow) {
 	for _, entry := range inJobPosts {
 		for _, w := range workflows {
@@ -1574,8 +1552,8 @@ func (c *checker) checkInJobEntries(workflows []workflow) {
 			inJob, _ := splitInJobPosts(entry.path, entry.job, slackPosts(items(field(job,
 				"steps"))))
 			if len(inJob) == 0 {
-				c.add(entry.path, job.Line, "inJobPosts names the step %q of job %s, which runs "+
-					"no Slack script; remove the entry", entry.step, entry.job)
+				c.add(entry.path, job.Line, "inJobPosts names the step %q of job %s, which does "+
+					"not post to Slack; remove the entry", entry.step, entry.job)
 			}
 		}
 	}
@@ -1585,15 +1563,15 @@ func (c *checker) checkInJobEntries(workflows []workflow) {
 type jobStep struct {
 	job  pair
 	step *yaml.Node
-	// postsToSlack is set when the job runs a Slack script, and last when the step is the last.
+	// postsToSlack is set when the job posts to Slack, and last when the step is the last.
 	postsToSlack, last bool
 }
 
-// runsFailedPost reports whether the step is the last step of a job that posts to Slack, named
-// "Post that the run failed", which checkSlackJob checks.
-func (s jobStep) runsFailedPost() bool {
+// isNotPosted reports whether the step is the last step of a job that posts to Slack, named
+// notPostedName, which checkSlackJob checks.
+func (s jobStep) isNotPosted() bool {
 	name, _ := scalar(field(s.step, "name"))
-	return s.postsToSlack && s.last && name == runFailedName
+	return s.postsToSlack && s.last && name == notPostedName
 }
 
 // checkStep checks a step's uses: and run:.
@@ -1604,9 +1582,9 @@ func (c *checker) checkStep(w workflow, s jobStep, env map[string]envVar,
 	c.checkAlwaysStep(w.path, s)
 	if uses := field(step, "uses"); uses != nil {
 		c.checkUses(w.path, uses)
-		if strings.HasPrefix(uses.Value, slackAction) {
-			c.add(w.path, uses.Line, "the step posts with %s; post through a .github/scripts "+
-				"*-slack.ts script instead", strings.TrimSuffix(slackAction, "@"))
+		if strings.HasPrefix(uses.Value, slackAPI) {
+			c.add(w.path, uses.Line, "the step posts with %s; post with %s instead",
+				strings.TrimSuffix(slackAPI, "@"), strings.TrimSuffix(slackNotify, "@"))
 		}
 		with := field(step, "with")
 		switch action, _, _ := strings.Cut(uses.Value, "@"); action {
@@ -1628,7 +1606,7 @@ func (c *checker) checkStep(w workflow, s jobStep, env map[string]envVar,
 		c.add(w.path, runNode.Line, "run: contains ${{; pass the value through env: and use "+
 			"the variable")
 	}
-	if !s.runsFailedPost() {
+	if !s.isNotPosted() {
 		c.checkStopCommands(w.path, runNode.Line, script, scripts)
 	}
 	for line := range strings.SplitSeq(script, "\n") {
@@ -2164,16 +2142,15 @@ func (c *checker) checkSweep(w workflow) {
 	}
 	if len(notify) != 1 {
 		c.add(w.path, 1, "the sweep posts its result to Slack from %d jobs; post it from one "+
-			"job, which runs a Slack script, needs %s alone and has the if: %s", len(notify),
-			sweepJob, sweepNotifyIf)
+			"job, which needs %s alone and has the if: %s", len(notify), sweepJob, sweepNotifyIf)
 	}
 	for _, job := range notify {
 		c.checkSweepNotify(w.path, job)
 	}
 }
 
-// checkSweepNotify checks a job of sweepYAML that posts to Slack with a script: it needs sweepJob
-// alone, and its if: is sweepNotifyIf.
+// checkSweepNotify checks a job of sweepYAML that posts to Slack: it needs sweepJob alone, and its
+// if: is sweepNotifyIf.
 func (c *checker) checkSweepNotify(path string, job pair) {
 	needs := items(field(job.value, "needs"))
 	if len(needs) != 1 || needs[0].Value != sweepJob {
@@ -2184,8 +2161,8 @@ func (c *checker) checkSweepNotify(path string, job pair) {
 	if got := strings.Join(strings.Fields(expression(cond)), " "); got != sweepNotifyIf {
 		c.add(path, job.line, "job %s posts the sweep's result with the if: %q; use %s, so "+
 			"that it posts after every manual run and after a scheduled run that found a "+
-			"leftover or did not pass, a cancelled run included, and a clean scheduled run "+
-			"posts nothing", job.key, got, sweepNotifyIf)
+			"leftover, gave no count or did not pass, a cancelled run included, and a clean "+
+			"scheduled run posts nothing", job.key, got, sweepNotifyIf)
 	}
 }
 
@@ -2373,7 +2350,7 @@ func (c *checker) checkPDPSpec(path string, job pair, leg string) {
 
 // checkAlwaysJob checks that only the jobs that must run after a cancelled run use if: always():
 // the CI job, which reports the result of every job it needs, a job that needs CI, whose if:
-// checkCI fixes, and a job that posts to Slack with a script, which checkSlackJob checks.
+// checkCI fixes, and a job that posts to Slack, which checkSlackJob checks.
 func (c *checker) checkAlwaysJob(path string, job pair, postsToSlack bool) {
 	needsCI := slices.ContainsFunc(items(field(job.value, "needs")), func(need *yaml.Node) bool {
 		return need.Value == ciJob
@@ -2389,9 +2366,9 @@ func (c *checker) checkAlwaysJob(path string, job pair, postsToSlack bool) {
 	}
 }
 
-// checkAlwaysStep checks that a step under if: always() runs a cleanup command or posts to Slack,
-// the two things that must run after a cancelled run: it is a step of a job that posts to Slack
-// with a script. Any other step uses if: !cancelled().
+// checkAlwaysStep checks that a step under if: always() runs a cleanup command or is a step of a
+// job that posts to Slack, the two things that must run after a cancelled run. Any other step uses
+// if: !cancelled().
 func (c *checker) checkAlwaysStep(path string, s jobStep) {
 	cond, _ := scalar(field(s.step, "if"))
 	if !strings.Contains(expression(cond), "always()") || s.postsToSlack {
@@ -2407,11 +2384,11 @@ func (c *checker) checkAlwaysStep(path string, s jobStep) {
 		"post, so a cancelled run would still run it; use if: !cancelled() instead")
 }
 
-// slackPosts returns the steps that run a Slack script of .github/scripts.
+// slackPosts returns the steps that post to Slack, those that use slackNotify.
 func slackPosts(steps []*yaml.Node) []*yaml.Node {
 	var posts []*yaml.Node
 	for _, step := range steps {
-		if script, _ := scalar(field(step, "run")); slackScriptCall.MatchString(script) {
+		if uses, _ := scalar(field(step, "uses")); strings.HasPrefix(uses, slackNotify) {
 			posts = append(posts, step)
 		}
 	}
@@ -2421,42 +2398,48 @@ func slackPosts(steps []*yaml.Node) []*yaml.Node {
 // refusedAsPass ends the findings for a continue-on-error on a job or step that posts to Slack.
 const refusedAsPass = "which would turn a post that Slack refused into a pass"
 
-// checkSlackJob checks a job that posts to Slack with a script: posts holds the steps of steps
-// that run one. Each script exists, neither the job nor those steps has continue-on-error, one
-// step posts, with the id post, every step runs whatever came before, and the last step is the
-// one that posts that the run failed.
-func (c *checker) checkSlackJob(path string, job pair, steps, posts []*yaml.Node,
-	scripts map[string]string,
-) {
+// checkDryRun checks that a step that posts to Slack does not set dry-run, whatever its value.
+func (c *checker) checkDryRun(path string, step *yaml.Node) {
+	if field(field(step, "with"), "dry-run") != nil {
+		c.add(path, step.Line, "the step that posts to Slack sets dry-run, with which the action "+
+			"posts nothing and passes; remove it")
+	}
+}
+
+// checkSlackJob checks a job that posts to Slack: posts holds the steps of steps that post.
+// Neither the job nor those steps has continue-on-error, no post sets dry-run, one step posts,
+// with the id post, and says how each job that the job needs ended, every step runs whatever came
+// before, and the last step is the one that posts when the action did not start.
+func (c *checker) checkSlackJob(path string, job pair, steps, posts []*yaml.Node) {
 	if field(job.value, "continue-on-error") != nil {
-		c.add(path, job.line, "job %s runs a Slack script with continue-on-error, %s", job.key,
+		c.add(path, job.line, "job %s posts to Slack with continue-on-error, %s", job.key,
 			refusedAsPass)
 	}
+	needs := len(items(field(job.value, "needs"))) > 0
 	for _, step := range posts {
 		if field(step, "continue-on-error") != nil {
-			c.add(path, step.Line, "the step runs a Slack script with continue-on-error, %s",
+			c.add(path, step.Line, "the step posts to Slack with continue-on-error, %s",
 				refusedAsPass)
 		}
-		script, _ := scalar(field(step, "run"))
-		for _, m := range slackScriptCall.FindAllStringSubmatch(script, -1) {
-			if _, ok := scripts[m[1]]; !ok {
-				c.add(path, step.Line, "the step runs .github/scripts/%s, which does not exist",
-					m[1])
-			}
+		c.checkDryRun(path, step)
+		if got, _ := scalar(field(field(step, "with"), "needs")); needs && got != allNeeds {
+			c.add(path, step.Line, "the step posts to Slack in a job that needs other jobs, with "+
+				"the input needs %q; pass %s, so that the message says how each of them ended",
+				got, allNeeds)
 		}
 	}
 	var post *yaml.Node
 	switch id, _ := scalar(field(posts[0], "id")); {
 	case len(posts) > 1:
-		c.add(path, job.line, "job %s runs a Slack script in %d steps; post from one step, "+
-			"with the id post", job.key, len(posts))
+		c.add(path, job.line, "job %s posts to Slack in %d steps; post from one step, with the "+
+			"id post", job.key, len(posts))
 	case id != "post":
-		c.add(path, job.line, "job %s runs a Slack script in a step without the id post; give "+
-			"that step id: post, which its last step reads", job.key)
+		c.add(path, job.line, "job %s posts to Slack in a step without the id post; give that "+
+			"step id: post, which its last step reads", job.key)
 	default:
 		post = posts[0]
 	}
-	if len(items(field(job.value, "needs"))) > 0 {
+	if needs {
 		cond, _ := scalar(field(job.value, "if"))
 		if !strings.HasPrefix(expression(cond), "always()") {
 			c.add(path, job.line, "job %s posts to Slack after the jobs it needs, so its if: "+
@@ -2471,52 +2454,78 @@ func (c *checker) checkSlackJob(path string, job pair, steps, posts []*yaml.Node
 		}
 	}
 	last := steps[len(steps)-1]
-	if name, _ := scalar(field(last, "name")); name != runFailedName {
+	if name, _ := scalar(field(last, "name")); name != notPostedName {
 		c.add(path, job.line, "job %s posts to Slack, so its last step must be %q, which posts "+
-			"when the script did not", job.key, runFailedName)
+			"when the action did not start", job.key, notPostedName)
 		return
 	}
-	c.checkRunFailedStep(path, job, last, post)
+	c.checkNotPostedStep(path, job, last, post)
 }
 
-// checkRunFailedStep checks the step that posts that the run failed, the last step of a job that
-// posts to Slack: post is the job's step with the id post, or nil when it has none. The step
-// runs whenever post did not succeed, needs nothing from the checkout, has the bash of every
-// other copy, which run-failed-step.test.ts runs, and posts to post's webhook.
-func (c *checker) checkRunFailedStep(path string, job pair, step, post *yaml.Node) {
-	name := strconv.Quote(runFailedName)
-	if cond, _ := scalar(field(step, "if")); cond != runFailedIf {
-		c.add(path, step.Line, "%s needs the if: %s, so it posts whenever the script's post did "+
-			"not succeed", name, runFailedIf)
+// checkNotPostedStep checks the step that posts that the message was not posted, the last step of
+// a job that posts to Slack: post is the job's step with the id post, or nil when it has none. The
+// step runs whenever post left no outcome, needs neither an action nor the checkout, has the bash
+// of every other copy, which TestNotPostedSteps in tools/scripts runs, posts to post's webhook,
+// and its TEXT, which its bash does not escape, reads no text from outside.
+func (c *checker) checkNotPostedStep(path string, job pair, step, post *yaml.Node) {
+	name := strconv.Quote(notPostedName)
+	if cond, _ := scalar(field(step, "if")); cond != notPostedIf {
+		c.add(path, step.Line, "%s needs the if: %s, so it posts whenever the action did not "+
+			"start, and only then", name, notPostedIf)
 	}
 	if field(step, "continue-on-error") != nil {
 		c.add(path, step.Line, "%s has continue-on-error, %s", name, refusedAsPass)
 	}
 	bash, _ := scalar(field(step, "run"))
 	if field(step, "uses") != nil || strings.Contains(bash, ".github/") {
-		c.add(path, step.Line, "%s reads .github/ or uses an action; it must need nothing that "+
-			"the checkout brings, as it posts when the checkout failed too", name)
+		c.add(path, step.Line, "%s reads .github/ or uses an action; it must need neither, as it "+
+			"posts when the action did not start, and when the checkout failed too", name)
 	}
 	switch {
-	case c.runFailed.where == "":
-		c.runFailed = runFailedCopy{bash: bash, where: path + ", job " + job.key}
-	case bash != c.runFailed.bash:
+	case c.notPosted.where == "":
+		c.notPosted = notPostedCopy{bash: bash, where: path + ", job " + job.key}
+	case bash != c.notPosted.bash:
 		c.add(path, step.Line, "the bash of %s differs from that of %s; keep one bash in every "+
-			"copy, which run-failed-step.test.ts runs", name, c.runFailed.where)
+			"copy, which TestNotPostedSteps runs", name, c.notPosted.where)
 	}
 	env := field(step, "env")
-	secret, _ := scalar(field(env, "SECRET_NAME"))
-	if secret != rndWebhook && secret != securityWebhook {
-		c.add(path, step.Line, "%s sets SECRET_NAME to %q; name %s or %s", name, secret,
-			rndWebhook, securityWebhook)
-		return
+	text := field(env, "TEXT")
+	value, _ := scalar(text)
+	for _, m := range anyExpression.FindAllStringSubmatch(value, -1) {
+		if !ownText.MatchString(m[1]) {
+			c.add(path, text.Line, "the TEXT of %s reads %s; it is not escaped, so read only "+
+				"github.repository and needs.<job>.result there", name, m[1])
+		}
 	}
-	want := "${{ secrets." + secret + " }}"
 	webhook, _ := scalar(field(env, "WEBHOOK"))
-	posted, _ := scalar(field(field(post, "env"), secret))
-	if post != nil && (webhook != want || posted != want) {
-		c.add(path, step.Line, "%s must post to the webhook of the script's post: its WEBHOOK, "+
-			"and the post's %s, must both be %s", name, secret, want)
+	posted, _ := scalar(field(field(post, "with"), "webhook-url"))
+	if post != nil && (webhook == "" || webhook != posted) {
+		c.add(path, step.Line, "%s must post to the webhook of the step post: its WEBHOOK is %q, "+
+			"and that step's webhook-url %q", name, webhook, posted)
+	}
+}
+
+// checkWebhookReads checks that a job that runs steps reads the Slack webhooks only where they are
+// needed: as the webhook-url of a step that posts, and, when the job posts to Slack, as the
+// WEBHOOK of its last step, which checkSlackJob checks.
+func (c *checker) checkWebhookReads(path string, job pair, steps []*yaml.Node, posts bool) {
+	allowed := map[*yaml.Node]bool{}
+	for _, step := range slackPosts(steps) {
+		allowed[field(field(step, "with"), "webhook-url")] = true
+	}
+	if posts {
+		allowed[field(field(steps[len(steps)-1], "env"), "WEBHOOK")] = true
+	}
+	for _, value := range scalars(job.value) {
+		for _, ref := range settingRefs(value) {
+			if ref.context == "secrets" && !allowed[value] &&
+				(ref.name == rndWebhook || ref.name == securityWebhook) {
+				c.add(path, ref.line, "job %s reads the webhook %s outside of the webhook-url of "+
+					"a step that uses %s and the WEBHOOK of its last step, %q, the only steps "+
+					"that need it", job.key, ref.name, strings.TrimSuffix(slackNotify, "@"),
+					notPostedName)
+			}
+		}
 	}
 }
 

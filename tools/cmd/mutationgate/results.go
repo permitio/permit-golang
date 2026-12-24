@@ -382,6 +382,8 @@ func appendFile(p, text string) error {
 	return f.Close()
 }
 
+// markdown returns the report of a module. .github/scripts/mutation-result.sh reads its first line,
+// its verdict and the efficacy in its notice, for the message of the weekly run.
 func (r report) markdown(o outcome) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "### Mutation tests: `%s` (%s)\n\n**%s**: %s\n\n", r.scope.rel,

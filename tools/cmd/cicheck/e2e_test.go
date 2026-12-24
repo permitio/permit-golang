@@ -189,6 +189,8 @@ func TestCheckSecrets(t *testing.T) {
 					noWebhook},
 				{"B: ", "job test reads the secret DEPLOY_WEBHOOK" + noWebhook},
 				{"C: ", "job test reads the secret SLACK_TOKEN" + noWebhook},
+				{"D: ", "job test reads the webhook PERMITIO_RND_SLACK_WEBHOOK_URL outside of"},
+				{"E: ", "job test reads the webhook PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL"},
 			},
 		},
 		{
@@ -220,6 +222,7 @@ func TestCheckSecrets(t *testing.T) {
 					"only in the env: of a step that calls the Permit API, so that only that"},
 				{"          key: ", "job e2e reads the secret " + keyName + " in the with: of " +
 					"a step"},
+				{"          B: ", "job e2e reads the webhook PERMITIO_RND_SLACK_WEBHOOK_URL"},
 				{"          B: ", "job e2e is an end-to-end job and reads the secret " +
 					"PERMITIO_RND_SLACK_WEBHOOK_URL; read only the secret " + keyName + " there"},
 			},

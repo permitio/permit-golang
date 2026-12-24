@@ -16,7 +16,7 @@ func TestCheckIgnore(t *testing.T) {
 		}
 		return before + "\n" + after
 	}
-	const checked = "check-ignore: checked 17 ignored and 3 committable paths\n"
+	const checked = "check-ignore: checked 16 ignored and 3 committable paths\n"
 	for _, tt := range []struct {
 		name string
 		// gitignore is the content of .gitignore at the root, which noGitignore leaves out.
@@ -64,7 +64,7 @@ func TestCheckIgnore(t *testing.T) {
 			name:      "a git check-ignore that answers for fewer paths than it was given",
 			gitignore: gitignore, exit: 2,
 			stubGit: "#!/bin/sh\ncat >/dev/null\nprintf '.gitignore:1:.env\\t.env\\n'\n",
-			want:    []string{"check-ignore: git check-ignore answered for 1 of 20 paths\n"},
+			want:    []string{"check-ignore: git check-ignore answered for 1 of 19 paths\n"},
 		},
 		{
 			name: "arguments", gitignore: gitignore, args: []string{".env"}, exit: 2,

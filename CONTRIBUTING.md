@@ -97,7 +97,7 @@ go -C tools build -o ../bin/ ./cmd/... \
 | A file that applications download | Commit, then `bin/zipcheck`, which reads committed files only | [The module zip](#the-module-zip) |
 | `go.mod` | `.github/scripts/vuln.sh` and `go -C consumer test -count=1 ./...` | [Dependency updates](#dependency-updates) |
 | A workflow or a script in `.github` | `bin/cicheck` and, after `.github/scripts/fetch-tool.sh gitleaks`, `go -C tools test ./scripts` | [CI](#ci) |
-| A TypeScript file in `.github/scripts` | The commands of the `slack-lint` and `slack-scripts` jobs | [Slack messages](#slack-messages) |
+| A Slack message in a workflow | The same, after a run with `dry-run: true` | [Slack messages](#slack-messages) |
 | The decision calls | The benchmarks, before and after | [Benchmarks](#benchmarks) |
 
 ## Tests
@@ -457,9 +457,9 @@ each job says what it does. Its last job, `CI`, is the one check that a merge ne
 unless every job that the run selects succeeded, and only warns about an advisory one, such as
 `e2e-latest`. A maintainer can start a run by hand, which does what a push to `master` does.
 
-The quick checks run first: `prek` and `slack-lint` check formatting and linting, and `secrets`
-scans the new commits. Every other job waits for the three. When one of them fails, no other job
-starts and `CI` fails, so run the hooks before you push.
+The quick checks run first: `prek` checks formatting and linting, and `secrets` scans the new
+commits. Every other job waits for the two. When one of them fails, no other job starts and `CI`
+fails, so run the hooks before you push.
 
 The ruleset requires the check by its name, `CI`. After a rename, every pull request would wait for
 a check that nothing reports, so change the ruleset first; cicheck fails on the rename.
@@ -480,7 +480,7 @@ on a pull request, does a dry run of it or runs its tests:
 | `prek-upstream`, `security-scan`, `spec-drift` | `prek`, `security-scan-pr`, `spec-drift-pr` |
 | `mutation-weekly` | `mutation`, on the changed lines |
 | `tag-watchdog` | `test`: the tests of releasecheck and of `watchdog-read.sh` |
-| The jobs that post to Slack | `slack-scripts`: each message, and the step that posts it |
+| The jobs that post to Slack | `test`: the scripts that write the reports, the `config` of each message, and the step that posts when the action did not start |
 
 Of the other workflows, `release-dryrun` covers `release.yml`, and `test` runs the tests of the
 scripts and programs of `gitleaks-history.yml` and `scratch-env-sweep.yml`.
@@ -540,7 +540,7 @@ both scan jobs. The log of this public repository only counts the secrets; where
 to Slack alone. To see it yourself, run the scan on a clone with the full history:
 
 ```sh
-GITHUB_REPOSITORY=permitio/permit-golang LOCATIONS_FILE=bin/locations.txt \
+GITHUB_REPOSITORY=permitio/permit-golang LOCATIONS_DIR=bin/locations \
   .github/scripts/security-scan.sh --trufflehog skip
 ```
 
@@ -560,33 +560,31 @@ gh secret set GITLEAKS_HISTORY_ACCEPT_SHA256 --env security-scan -R permitio/per
 
 ### Slack messages
 
-The scripts `.github/scripts/*-slack.ts` word and post the messages of the jobs, and the header of
-`slack.ts` lists them. After you change one, run the commands of the jobs `slack-lint` and
-`slack-scripts`, which no git hook runs, in `.github/scripts`, with the Node version of
-`engines.node` in `tools/slack-scripts/package.json`:
+The jobs post to Slack with the action `permitio/actions/slack-notify`, which words each message and
+decides whether there is something to post. The `message` of the step says which kind it is, and its
+`config` holds the titles, the texts and the reports that it reads.
+[The action's README](https://github.com/permitio/actions/blob/main/slack-notify/README.md) lists
+the kinds and their settings.
+
+To change a text, change `config` in the workflow. The names, counts and lines of a message come
+from a report or a job output, so change those in what writes them: a script of `.github/scripts`,
+such as `security-scan.sh`, or releasecheck. The tests in `tools/scripts` check that each `config`
+is JSON and that the jobs, steps, outputs and headings of this file that it names exist.
+
+To try a message without posting it, add `dry-run: true` to the inputs of the step on a branch, and
+start the workflow there by hand:
 
 ```sh
-packages=../../tools/slack-scripts
-./fetch-tool.sh pnpm
-(cd "$packages" && ../../bin/pnpm install --frozen-lockfile)
-"$packages/node_modules/.bin/tsc" -p .
-"$packages/node_modules/.bin/oxfmt" --check ./*.ts
-"$packages/node_modules/.bin/oxlint" --deny-warnings ./*.ts
-node --test ./*.test.ts
+gh workflow run scheduled.yml --ref <branch> -f mode=weekly
 ```
 
-`oxfmt` without `--check` fixes the format. The tests render and check each message in every case.
-To look at the messages, run `node .github/scripts/slack-previews.ts`: it writes the previews to
-`.github/scripts/slack-previews`, which git ignores, and prints a link to each in Slack's Block Kit
-Builder. Never commit the previews: cicheck fails on them.
+The step fails when Slack would not take the message, and its output `payload` is the message as
+JSON, which a next step can print. Do not print that of a security message, as the logs are public.
+Remove `dry-run` before the merge: cicheck fails on it.
 
-The packages are in `tools/slack-scripts`, not beside the scripts, because GitHub refuses a pull
-request of Dependabot that changes a file in `.github`, unless it updates an action; cicheck fails
-on such an entry in `.github/dependabot.yml`. `.github/scripts/package.json` names no package: it
-only tells Node and `tsc` that the scripts are ES modules.
-
-When a script's post does not succeed, the last step of its job posts that the run failed, in bash.
-Keep that bash the same in every workflow: cicheck compares the copies.
+The last step of each of these jobs posts with curl when the action did not start. Keep its bash the
+same in every workflow: cicheck compares the copies, and a test runs each. cicheck also checks that
+a webhook reaches only the steps that post.
 
 ### Leftover scratch environments
 
@@ -625,15 +623,12 @@ the `go` line of `go.mod`: it is the minimum Go version, as `GO_FLOOR` in `ci.ym
 only on purpose.
 
 These versions move by hand, to a release that is at least 7 days old. The security message reports
-newer releases of the first three:
+newer releases of the first two:
 
 - the `toolchain` line of `go.mod`, and `GO_126` and `GO_127` in `ci.yml`, with the Go versions that
   `README.md` names;
 - the release binaries in `tools/binaries.lock`, as
   [tools/README.md](tools/README.md#release-binaries) says;
-- `engines.node` in `tools/slack-scripts/package.json`, together with `@types/node`; run
-  `../../bin/pnpm install` there to update the lock. `packageManager` there names the pnpm of
-  `tools/binaries.lock`: move both together;
 - the PDP images of the end-to-end tests in `ci.yml`, by tag and by the digest that
   `docker buildx imagetools inspect permitio/pdp-v2:<tag>` prints. `PDP_IMAGE_CANDIDATE_TAG` is the
   release that `PDP_IMAGE_PINNED_TAG` moves to next; after the move, both name the same release

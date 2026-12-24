@@ -13,26 +13,21 @@ import (
 var sweepWorkflow string
 
 const (
-	sweepFile   = ".github/workflows/scratch-env-sweep.yml"
-	sweepScript = ".github/scripts/scratch-env-sweep-slack.ts"
+	sweepFile = ".github/workflows/scratch-env-sweep.yml"
 	// sweepNotifyLines are the needs: and if: of the job that posts the result of the sweep.
 	sweepNotifyLines = "    needs: sweep\n    if: >-\n" +
 		"      ${{ always() && (github.event_name == 'workflow_dispatch' ||\n" +
 		"      (github.event_name == 'schedule' &&\n" +
-		"      (needs.sweep.result != 'success' || needs.sweep.outputs.found != '0'))) }}\n"
+		"      (needs.sweep.result != 'success' || needs.sweep.outputs.found == '' ||\n" +
+		"      needs.sweep.outputs.found != '0'))) }}\n"
 )
 
 // sweepNotify is the job notify that posts the result of the sweep.
-var sweepNotify = strings.NewReplacer(slackNeeds, sweepNotifyLines, slackScript, sweepScript).
-	Replace(slackJob)
+var sweepNotify = strings.Replace(slackJob, slackNeeds, sweepNotifyLines, 1)
 
-// withSweep returns the changes that add the sweep workflow and its Slack script, followed by
-// changes.
+// withSweep returns the changes that add the sweep workflow, followed by changes.
 func withSweep(changes ...change) []change {
-	return append([]change{
-		{file: sweepFile, to: sweepWorkflow + sweepNotify},
-		{file: sweepScript, to: "process.exitCode = 0;\n"},
-	}, changes...)
+	return append([]change{{file: sweepFile, to: sweepWorkflow + sweepNotify}}, changes...)
 }
 
 // inSweep replaces from with to in the sweep workflow.
@@ -45,7 +40,7 @@ func inSweep(from, to string) change {
 // and an age of at least 6 hours; DELETE is true only when the repository variable
 // SCRATCH_ENV_SWEEP is delete; only its job sweep reads the key of the CI project, with no other
 // secret; and one job posts the sweep's result to Slack, after sweep alone, on every manual run
-// and on a scheduled run that found a leftover or did not pass.
+// and on a scheduled run that found a leftover, gave no count or did not pass.
 func TestCheckSweep(t *testing.T) {
 	t.Parallel()
 	const (
@@ -58,10 +53,10 @@ func TestCheckSweep(t *testing.T) {
 		variableEnv = "          SCRATCH_ENV_SWEEP: ${{ vars.SCRATCH_ENV_SWEEP }}\n"
 		notifyIf    = "always() && (github.event_name == 'workflow_dispatch' || " +
 			"(github.event_name == 'schedule' && (needs.sweep.result != 'success' || " +
-			"needs.sweep.outputs.found != '0')))"
+			"needs.sweep.outputs.found == '' || needs.sweep.outputs.found != '0')))"
 		flagMsg   = "; pass -delete=\"$DELETE\", once"
 		hoursMsg  = "; pass at least 6, past the longest job that creates a scratch environment"
-		countsMsg = "post it from one job, which runs a Slack script"
+		countsMsg = "post it from one job, which needs sweep alone"
 		needsMsg  = "job notify posts the sweep's result, so it needs sweep alone"
 	)
 	tests := []checkCase{
@@ -166,6 +161,15 @@ func TestCheckSweep(t *testing.T) {
 					"its env:"},
 				{"          HOOK: ", "job sweep sweeps the scratch environments and reads the " +
 					"secret PERMITIO_RND_SLACK_WEBHOOK_URL; read only the secret"},
+				{"          HOOK: ", "job sweep reads the webhook PERMITIO_RND_SLACK_WEBHOOK_URL"},
+			},
+		},
+		{
+			// GitHub takes an output that a job did not set as equal to '0'.
+			name:    "the sweep's notify that a scheduled run without a count skips",
+			changes: withSweep(inSweep(" || needs.sweep.outputs.found == '' ||\n     ", " ||")),
+			findings: []wantFinding{
+				{"  notify:", "gave no count or did not pass, a cancelled run included"},
 			},
 		},
 		{

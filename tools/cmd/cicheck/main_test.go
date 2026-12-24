@@ -312,7 +312,7 @@ func TestCheck(t *testing.T) {
 				inScheduled(weeklyIf, "${{ "+weeklyIf+" }}"),
 				{file: ".github/workflows/old.yml/README.md", to: "not a workflow\n"},
 				{file: ".github/scripts/lib/helper.sh", to: "gitleaks git\n"},
-				{file: ".github/scripts/slack-previews.ts", to: "const node = \"24.24.0\";\n"},
+				{file: ".github/scripts/helper.py", to: "node = \"24.24.0\"\n"},
 			},
 		},
 		{
@@ -646,18 +646,13 @@ func TestCheck(t *testing.T) {
 			},
 		},
 		{
-			name: "committed files of Trivy and previews of Slack messages",
+			name: "committed files of Trivy",
 			changes: []change{
 				{file: "trivy.yaml", to: "severity: [CRITICAL]\n"},
 				{file: "tools/.trivyignore.yaml", to: "vulnerabilities: []\n"},
 				{file: "internal/x/.trivyignore", to: "CVE-2025-22868\n"},
-				{file: ".github/scripts/slack-previews/a.json", to: "{}\n"},
-				{file: ".github/scripts/testdata/slack-previews/b/c.json", to: "{}\n"},
 			},
 			findings: []wantFinding{
-				{".github/scripts/slack-previews/a.json", "the previews of the Slack messages " +
-					"are not committed"},
-				{".github/scripts/testdata/slack-previews/b/c.json", "the previews of the Slack"},
 				{"internal/x/.trivyignore", "Trivy reads its settings or ignored findings"},
 				{"tools/.trivyignore.yaml", "Trivy reads its settings or ignored findings"},
 				{"trivy.yaml", "Trivy reads its settings or ignored findings from a file of " +
@@ -665,13 +660,11 @@ func TestCheck(t *testing.T) {
 			},
 		},
 		{
-			name: "files named almost like those of Trivy and the previews",
+			name: "files named almost like those of Trivy",
 			changes: []change{
 				{file: "docs/trivy.yaml.md", to: "# Trivy\n"},
 				{file: "docs/mytrivy.yaml", to: "severity: [CRITICAL]\n"},
 				{file: "docs/my.trivyignore", to: "CVE-2025-22868\n"},
-				{file: ".github/scripts/slack-previews.ts", to: "export {};\n"},
-				{file: "docs/my-slack-previews/a.json", to: "{}\n"},
 			},
 		},
 	})
@@ -929,9 +922,8 @@ func TestCheckUntrackedFiles(t *testing.T) {
 	t.Parallel()
 	workflows := writeRepository(t, validFiles())
 	writeFiles(t, filepath.Dir(filepath.Dir(workflows)), map[string]string{
-		"trivy.yaml":                            "severity: [CRITICAL]\n",
-		".github/scripts/slack-previews/a.json": "{}\n",
-		"consumer/go.mod":                       "module example.com/consumer\n",
+		"trivy.yaml":      "severity: [CRITICAL]\n",
+		"consumer/go.mod": "module example.com/consumer\n",
 	})
 
 	exit, stdout, _ := runCicheck(t, "-workflows", workflows)

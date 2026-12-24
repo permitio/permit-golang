@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # security-scan.sh --trufflehog run|skip runs the scheduled security scan and writes its report to
-# the job summary, the summary that the security message is built from to a file, and the counts
-# of its private sources to the step's outputs. The security-scan job in
+# the job summary, the reports that the security message is built from to a directory, and the
+# counts of its private sources to the step's outputs. The security-scan job in
 # .github/workflows/scheduled.yml runs it twice a week, in the mode security, and its
 # security-notify job posts the message; it runs the same way on any clone with the full history.
 # It needs the network, jq, gh and Go, and reads these variables:
@@ -13,9 +13,10 @@
 #                                   vulnerability-alerts: read
 #   GITLEAKS_HISTORY_ACCEPT_SHA256  the sha256 digests of the accepted history findings' gitleaks
 #                                   fingerprints, one per line
-#   SECURITY_SUMMARY                the file to write the summary to, described below
-#   LOCATIONS_FILE                  the file to write where each new history finding and each
-#                                   verified secret is to, one line each
+#   SECURITY_REPORTS                the directory to write the reports of the trees to, described
+#                                   below
+#   LOCATIONS_DIR                   the directory to write where each new history finding and
+#                                   each verified secret is to, described below
 #   GITHUB_STEP_SUMMARY, GITHUB_OUTPUT, GITHUB_SERVER_URL and GITHUB_RUN_ID, which CI sets: the
 #   job summary, the step's outputs and the run's URL
 #   GITHUB_EVENT_NAME, which CI sets too: pull_request when the history scan runs without the
@@ -60,18 +61,19 @@
 # verified-secrets). It writes the standard report, without the private findings, to the job
 # summary. Everything until the report is printed with workflow commands stopped. Then:
 #
-#   - SECURITY_SUMMARY, when it is set, gets a JSON object that holds nothing private, which the
-#     job uploads: "trees", each of the first four sources as {name, exit, state, govulncheck,
-#     trivy}, where each scanner is {exit, findings}, its exit code and the findings it wrote as
-#     secreport reads them, or null when it did not run; "accepted", each entry of
-#     .github/vulnscan-accept.txt as {id, module, reason, last}; and "today", the day of the scan
-#     in UTC, as YYYY-MM-DD.
+#   - SECURITY_REPORTS, when it is set, gets govulncheck-<source>.json and trivy-<source>.json for
+#     each of the first four sources, and accept.json, the entries of .github/vulnscan-accept.txt.
+#     They hold nothing private, and the job uploads them. They are the reports of the format
+#     findings and the list accept of permitio/actions/slack-notify. A finding of govulncheck has
+#     no severity: one that fails vulnscan is HIGH, and one in the standard library or accepted is
+#     a notice.
 #   - GITHUB_OUTPUT, when it is set, gets the counts of the private sources that ran:
 #     history_exit, history_findings and history_new; verified_exit and verified; alerts_exit and
 #     alerts. A count is empty when its source did not count.
-#   - LOCATIONS_FILE, when it is set, gets one line for each new history finding and each
-#     verified secret: what found it, its file and line, and its commit. The job posts it to Slack
-#     when the scan failed, and neither uploads nor prints it.
+#   - LOCATIONS_DIR, when it is set, gets verified.txt and new.txt, with one line for each
+#     verified secret and for each new history finding: what found it, its file and line, and its
+#     commit. The job posts them to Slack when the scan failed, and neither uploads nor prints
+#     them.
 #
 # security-scan.sh --history-digests <file> runs only the history scan, on a local clone, and
 # writes the sha256 digest of each finding's fingerprint to the file, one per line, for the
@@ -81,8 +83,8 @@
 #
 # Exit codes: 0 when every source completed and no secret was verified; 1 when TruffleHog
 # verified a secret; 2 when a source did not complete, the arguments are wrong, jq is missing,
-# GITHUB_REPOSITORY is not owner/name, secreport cannot be built, or the report, the summary, the
-# locations or the outputs cannot be written.
+# GITHUB_REPOSITORY is not owner/name, secreport cannot be built, or the report, the reports of the
+# trees, the locations or the outputs cannot be written.
 # shellcheck disable=SC2329 # run_source runs each source's function by name.
 set -euo pipefail
 
@@ -132,8 +134,8 @@ cd -- "$root"
 
 alerts_token=${DEPENDABOT_ALERTS_TOKEN:-}
 accept_list=${GITLEAKS_HISTORY_ACCEPT_SHA256:-}
-summary_file=${SECURITY_SUMMARY:-}
-locations_file=${LOCATIONS_FILE:-}
+reports_dir=${SECURITY_REPORTS:-}
+locations_dir=${LOCATIONS_DIR:-}
 unset DEPENDABOT_ALERTS_TOKEN GH_TOKEN GITHUB_TOKEN
 for var in $(compgen -e); do
   [[ $var != GITLEAKS_* && $var != TRUFFLEHOG_* ]] || unset "$var"
@@ -215,7 +217,7 @@ scanners() {
       echo "security-scan: $part wrote no findings file"
       printf -v "$part" 2
     fi
-    # The scanner's entry in the summary; findings that are not JSON lines, which secreport
+    # The scanner's findings for its report; those that are not JSON lines, which secreport
     # rejects too, make a scanner that did not complete.
     if [[ ${!part} -gt 1 ]] ||
       ! jq -sc . "$work/parts/$name.$part" >"$work/parts/$name.$part.json" 2>/dev/null; then
@@ -557,9 +559,35 @@ if [[ -n $digests_file ]]; then
   exit 0
 fi
 
-# write_summary writes the summary of the trees' scans and the accept entries to summary_file.
-write_summary() {
-  local name exit state scanners
+# tree_report is the jq that makes a scanner's report on one tree. vulnscan reports a finding in the
+# standard library and an accepted one, and does not fail on them.
+# shellcheck disable=SC2016 # $exit, $state, $scanner and $scanners are jq variables
+tree_report='def accepted: .fix // "" | startswith("accepted until ");
+  def reviewed: $scanner == "govulncheck" and (.package == "stdlib" or accepted);
+  def severity: if $scanner == "trivy" then
+      .severity // "" | ascii_upcase
+      | if IN("CRITICAL", "HIGH", "MEDIUM", "LOW") then . else "UNKNOWN" end
+    elif reviewed then "UNKNOWN" else "HIGH" end;
+  $scanners[$scanner] as $own | {
+    scanned: (if $state == "" then "all its dependencies" else $state end),
+    incomplete: (if $exit > 1 and ($own == null or $own.exit > 1) then
+        [(if $state == "" then "" else $state + ": " end) + "a scanner did not complete"]
+      elif $scanner == "govulncheck" and $own.exit == 1 and all($own.findings[]; reviewed) then
+        ["govulncheck failed with no finding to fix"]
+      else [] end),
+    findings: [$own.findings // [] | .[] | {
+        severity: severity, ids: [.id], url: (.url // ""), package,
+        installed: (.version // "" | split(", ") - [""])
+      } + (if reviewed then {level: "notice"} else {} end)
+        + (if accepted then {advice: .fix}
+          else {fix: (.fix // "" | if . == "" then null else . end)} end)]
+  }'
+
+# write_reports writes the report of each scanner on each tree, and the accept entries, to
+# reports_dir.
+write_reports() {
+  local name exit state scanners scanner
+  mkdir -p -- "$reports_dir" || return 1
   for name in master-floor master-ceiling tools consumer-v2-latest; do
     exit=$(<"$results/$name.exit") || return 1
     state=''
@@ -570,19 +598,18 @@ write_summary() {
     if [[ -f $work/parts/$name.json ]]; then
       scanners=$(<"$work/parts/$name.json") || return 1
     fi
-    jq -nc --arg name "$name" --argjson exit "$exit" --arg state "$state" \
-      --argjson scanners "$scanners" '{name: $name, exit: $exit, state: $state} + $scanners' ||
-      return 1
-  done >"$work/trees.jsonl"
+    for scanner in govulncheck trivy; do
+      jq -n --argjson exit "$exit" --arg state "$state" --arg scanner "$scanner" \
+        --argjson scanners "$scanners" "$tree_report" >"$reports_dir/$scanner-$name.json" ||
+        return 1
+    done
+  done
   # Each entry: its ID, module, reason and last day, the last of its fields.
   awk '!/^[[:space:]]*(#|$)/ && NF >= 4 { reason = $3
       for (i = 4; i < NF; i++) reason = reason " " $i
       print $1 "\t" $2 "\t" reason "\t" $NF }' .github/vulnscan-accept.txt |
-    jq -Rc 'split("\t") | {id: .[0], module: .[1], reason: .[2], last: .[3]}' \
-      >"$work/accepted.jsonl" || return 1
-  jq -n --arg today "$(date -u +%Y-%m-%d)" --slurpfile trees "$work/trees.jsonl" \
-    --slurpfile accepted "$work/accepted.jsonl" \
-    '{today: $today, trees: $trees, accepted: $accepted}' >"$summary_file"
+    jq -Rn '[inputs | split("\t") | {id: .[0], package: .[1], until: .[3], reason: .[2],
+      file: ".github/vulnscan-accept.txt"}]' >"$reports_dir/accept.json"
 }
 
 # write_outputs appends the exit code and the counts of each private source that ran to
@@ -603,18 +630,18 @@ write_outputs() {
   } >>"$GITHUB_OUTPUT"
 }
 
-# write_locations writes where each new history finding and each verified secret is to
-# locations_file, one line each.
+# locations prints one line for each finding of a source.
+locations() {
+  [[ -s $results/$1.findings ]] || return 0
+  jq -r '"\(.id): \(.package), commit \(.version)"' "$results/$1.findings"
+}
+
+# write_locations writes where each verified secret and each new history finding is to
+# locations_dir.
 write_locations() {
-  local name what
-  : >"$locations_file" || return 1
-  for name in history-secrets verified-secrets; do
-    [[ -s $results/$name.findings ]] || continue
-    what="new history finding"
-    [[ $name == history-secrets ]] || what="verified secret"
-    jq -r --arg what "$what" '"\($what) \(.id): \(.package), commit \(.version)"' \
-      "$results/$name.findings" >>"$locations_file" || return 1
-  done
+  mkdir -p -- "$locations_dir" || return 1
+  locations verified-secrets >"$locations_dir/verified.txt" || return 1
+  locations history-secrets >"$locations_dir/new.txt"
 }
 
 echo "security-scan: building secreport"
@@ -670,15 +697,15 @@ if [[ -n $history_note && -n ${GITHUB_STEP_SUMMARY:-} ]] &&
   echo "security-scan: writing the history's findings to the job summary failed"
   code=2
 fi
-if [[ -n $summary_file ]] && ! write_summary; then
-  echo "security-scan: writing the summary to $summary_file failed"
+if [[ -n $reports_dir ]] && ! write_reports; then
+  echo "security-scan: writing the reports of the trees to $reports_dir failed"
   code=2
 fi
 if [[ -n ${GITHUB_OUTPUT:-} ]] && ! write_outputs; then
   echo "security-scan: writing the step outputs failed"
   code=2
 fi
-if [[ -n $locations_file ]] && ! write_locations; then
+if [[ -n $locations_dir ]] && ! write_locations; then
   echo "security-scan: writing the locations of the secrets failed"
   code=2
 fi

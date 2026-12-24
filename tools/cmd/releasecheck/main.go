@@ -6,7 +6,8 @@
 //
 //	releasecheck validate -tag tag -sha sha -master file -ci-runs file [-root dir]
 //	releasecheck e2e -jobs file -ci-job name -e2e-job name -record file [-root dir]
-//	releasecheck watchdog -tags file -releases file -master file -ci-runs file [-root dir]
+//	releasecheck watchdog -tags file -releases file -master file -ci-runs file
+//	                      [-report file] [-root dir]
 //
 // -root names the repository root, the current directory by default; the paths below are
 // relative to it.
@@ -69,14 +70,18 @@
 // A tag that is not a semantic version, such as 1.2.1, is no version of the module, and is not
 // checked.
 //
+// With -report it also writes its result to a file, as one line of JSON, which the workflows post
+// to Slack: result, the exit code; tags, the number of tags that failed a check; lines, their
+// names; and reason, when an input could not be read.
+//
 // # Exit codes
 //
 //	0  every check passed
 //	1  a check failed
 //	2  releasecheck did not run: the command line is wrong; a file cannot be read or parsed,
 //	   such as -master, -ci-runs, -jobs, -record or -tags, or a list of the GitHub API holds no
-//	   page; tools/e2e/required.txt lists no subtest; or a line of .github/accepted-tags.txt is
-//	   not <tag> <commit> <reason>, or a tag is on it twice
+//	   page; tools/e2e/required.txt lists no subtest; a line of .github/accepted-tags.txt is
+//	   not <tag> <commit> <reason>, or a tag is on it twice; or -report cannot be written
 //
 // The last line that releasecheck prints is the verdict: PASS, FAIL or DID NOT RUN.
 // Build it before use, because go run reports every non-zero exit as 1:

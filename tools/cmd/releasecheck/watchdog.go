@@ -1,10 +1,13 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"golang.org/x/mod/semver"
@@ -49,56 +52,97 @@ type watchdogInputs struct {
 	accepted map[string]string
 }
 
+// watchdogResult is what watchdog writes to -report: the JSON report of a check that
+// permitio/actions/slack-notify reads.
+type watchdogResult struct {
+	// Result is the exit code.
+	Result string `json:"result"`
+	Reason string `json:"reason,omitempty"`
+	// Tags is the number of tags that failed a check, and Lines are their names.
+	Tags  int      `json:"tags"`
+	Lines []string `json:"lines"`
+}
+
+// write writes the result to the file as one line, which a step output can hold.
+func (r watchdogResult) write(file string) error {
+	data, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(file, append(data, '\n'), 0o600)
+}
+
 func runWatchdog(args []string, stdout, stderr io.Writer) int {
-	var root, tagsFile, releasesFile, master, ciRuns string
+	var root, tagsFile, releasesFile, master, ciRuns, reportFile string
 	flags := newFlags("watchdog", stderr, &root)
 	flags.StringVar(&tagsFile, "tags", "", "the tags of the repository, a JSON `file` of pages")
 	flags.StringVar(&releasesFile, "releases", "", "the GitHub releases, a JSON `file` of pages")
 	flags.StringVar(&master, "master", "", "the commits of master, a `file` of git rev-list")
 	flags.StringVar(&ciRuns, "ci-runs", "", "the runs of ci.yml for a push of the commit of "+
 		"each v1 and v2 tag, a JSON `file` of pages")
+	flags.StringVar(&reportFile, "report", "", "the `file` to write the result to, as JSON")
 	err := parse(flags, args, map[string]*string{
 		"tags": &tagsFile, "releases": &releasesFile, "master": &master, "ci-runs": &ciRuns,
 	})
 	if err != nil {
 		return abort(stdout, err)
 	}
-	var in watchdogInputs
-	if in.tags, err = readTags(tagsFile); err != nil {
+	var code int
+	result := watchdogResult{Lines: []string{}}
+	in, err := readWatchdogInputs(tagsFile, releasesFile, master, ciRuns,
+		filepath.Join(root, filepath.FromSlash(acceptedTagsFile)))
+	if err != nil {
+		code = abort(stdout, err)
+		result.Reason = "releasecheck could not read or check the tags, the releases or the runs"
+	} else {
+		r := &report{out: stdout}
+		result.Lines = append(result.Lines, watchdog(r, in)...)
+		code = r.finish()
+	}
+	if reportFile == "" {
+		return code
+	}
+	result.Result, result.Tags = strconv.Itoa(code), len(result.Lines)
+	if err := result.write(reportFile); err != nil {
 		return abort(stdout, err)
 	}
-	if in.releases, err = readReleases(releasesFile); err != nil {
-		return abort(stdout, err)
+	return code
+}
+
+func readWatchdogInputs(tags, releases, master, ciRuns, accepted string) (watchdogInputs, error) {
+	var in watchdogInputs
+	var err error
+	if in.tags, err = readTags(tags); err != nil {
+		return in, err
+	}
+	if in.releases, err = readReleases(releases); err != nil {
+		return in, err
 	}
 	if in.master, err = readCommits(master); err != nil {
-		return abort(stdout, err)
+		return in, err
 	}
 	if in.ciRuns, err = readWorkflowRuns(ciRuns); err != nil {
-		return abort(stdout, err)
+		return in, err
 	}
-	accepted := filepath.Join(root, filepath.FromSlash(acceptedTagsFile))
-	if in.accepted, err = readAcceptedTags(accepted); err != nil {
-		return abort(stdout, err)
-	}
-	r := &report{out: stdout}
-	watchdog(r, in)
-	return r.finish()
+	in.accepted, err = readAcceptedTags(accepted)
+	return in, err
 }
 
 // watchdog checks that each version tag was published by the rules: a v1 or v2 tag with a published
 // GitHub release, once CI succeeded for a push of its commit to its branch; and any other tag at
 // the commit that acceptedTagsFile accepts it at. A tag that is not a semantic version is no
-// version of the module, and is not checked.
-func watchdog(r *report, in watchdogInputs) {
+// version of the module, and is not checked. watchdog returns the names of the tags that failed.
+func watchdog(r *report, in watchdogInputs) []string {
 	slices.SortFunc(in.tags, func(a, b tag) int {
 		if c := semver.Compare(a.Name, b.Name); c != 0 {
 			return c
 		}
 		return strings.Compare(a.Name, b.Name)
 	})
-	var ignored []string
+	var ignored, failed []string
 	accepted := 0
 	for _, t := range in.tags {
+		failures := len(r.failures)
 		commit, isAccepted := in.accepted[t.Name]
 		switch {
 		case !semver.IsValid(t.Name):
@@ -115,12 +159,16 @@ func watchdog(r *report, in watchdogInputs) {
 				"workflow of this repository checks it; %s", t.Name, t.Commit.SHA,
 				acceptedTagsFile, whatToDo)
 		}
+		if len(r.failures) > failures {
+			failed = append(failed, t.Name)
+		}
 	}
 	if len(ignored) > 0 {
 		r.notef("not checked", "%s, which is not a semantic version such as v2.1.0, so no "+
 			"version of the module", strings.Join(ignored, ", "))
 	}
 	r.passf("%s accepts %d of the tags, each at the commit it names", acceptedTagsFile, accepted)
+	return failed
 }
 
 // isPublished reports whether the releases include a published release of the tag, one that is

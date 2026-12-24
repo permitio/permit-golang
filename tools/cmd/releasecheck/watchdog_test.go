@@ -3,7 +3,9 @@ package main
 import (
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -75,10 +77,26 @@ func watchdogFiles() map[string]string {
 }
 
 // runWatchdogCase writes the inputs with changes, a map from a file to its content, where an
-// empty content removes the file, and runs watchdog.
-func runWatchdogCase(t *testing.T, changes map[string]string) (int, string) {
+// empty content removes the file, and runs watchdog, which must write wantReport to -report.
+func runWatchdogCase(t *testing.T, changes map[string]string, wantReport string) (int, string) {
 	t.Helper()
-	dir := t.TempDir()
+	dir, reportFile := t.TempDir(), filepath.Join(t.TempDir(), "report.json")
+	exit, stdout := runWatchdogIn(t, dir, changes, reportFile)
+	got, err := os.ReadFile(reportFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != wantReport+"\n" {
+		t.Errorf("-report holds %s\nwant %s", got, wantReport)
+	}
+	return exit, stdout
+}
+
+// runWatchdogIn is runWatchdogCase with the directory of the inputs and the file of -report.
+func runWatchdogIn(
+	t *testing.T, dir string, changes map[string]string, reportFile string,
+) (int, string) {
+	t.Helper()
 	files := watchdogFiles()
 	maps.Copy(files, changes)
 	for name, content := range files {
@@ -91,7 +109,21 @@ func runWatchdogCase(t *testing.T, changes map[string]string) (int, string) {
 		"-tags", filepath.Join(dir, "tags.json"),
 		"-releases", filepath.Join(dir, "releases.json"),
 		"-master", filepath.Join(dir, "master.txt"),
-		"-ci-runs", filepath.Join(dir, "ci-runs.json"))
+		"-ci-runs", filepath.Join(dir, "ci-runs.json"),
+		"-report", reportFile)
+}
+
+// TestWatchdogReport checks that a result that cannot be written fails the run, also when every
+// tag passed, and that watchdog needs no -report.
+func TestWatchdogReport(t *testing.T) {
+	exit, stdout := runWatchdogIn(t, t.TempDir(), nil, filepath.Join(t.TempDir(), "none", "file"))
+	if exit != exitDidNotRun || !strings.HasSuffix(stdout, "no such file or directory\n"+
+		"releasecheck: DID NOT RUN\n") {
+		t.Errorf("watchdog exited %d and printed\n%s", exit, stdout)
+	}
+	if exit, stdout := runWatchdogIn(t, t.TempDir(), nil, ""); exit != exitPassed {
+		t.Errorf("without -report, watchdog exited %d and printed\n%s", exit, stdout)
+	}
 }
 
 // seeReleases is the end of every failure.
@@ -234,7 +266,21 @@ func TestWatchdog(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			exit, stdout := runWatchdogCase(t, tt.files)
+			// Each tag that failed, once, in the order of the failures.
+			names := []string{}
+			for _, failure := range tt.fails {
+				name, _, _ := strings.Cut(failure, " ")
+				if !slices.Contains(names, name) {
+					names = append(names, name)
+				}
+			}
+			wantReport := `{"result":"0","tags":0,"lines":[]}`
+			if len(names) > 0 {
+				wantReport = fmt.Sprintf(`{"result":"1","tags":%d,"lines":["%s"]}`, len(names),
+					strings.Join(names, `","`))
+			}
+
+			exit, stdout := runWatchdogCase(t, tt.files, wantReport)
 
 			if len(tt.fails) == 0 {
 				if exit != exitPassed || stdout != tt.out {
@@ -245,8 +291,7 @@ func TestWatchdog(t *testing.T) {
 			}
 			assertResult(t, exit, exitFailed, stdout)
 			assertFailures(t, stdout, tt.fails...)
-			for _, failure := range tt.fails {
-				name, _, _ := strings.Cut(failure, " ")
+			for _, name := range names {
 				if strings.Contains(stdout, "ok: "+name+" at ") {
 					t.Errorf("the output also says that %s is ok:\n%s", name, stdout)
 				}
@@ -348,7 +393,8 @@ func TestWatchdogDidNotRun(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			exit, stdout := runWatchdogCase(t, tt.files)
+			exit, stdout := runWatchdogCase(t, tt.files, `{"result":"2","reason":"releasecheck `+
+				`could not read or check the tags, the releases or the runs","tags":0,"lines":[]}`)
 
 			assertResult(t, exit, exitDidNotRun, stdout, tt.want)
 			if strings.Contains(stdout, "ok: ") || strings.Contains(stdout, "FAIL: ") {

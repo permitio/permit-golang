@@ -61,7 +61,6 @@ const (
 	gitleaksReleasesURL = "https://api.github.com/" + gitleaksReleases
 	goDownloads         = "https://go.dev/dl/?mode=json&include=all"
 	goHistory           = "https://go.dev/doc/devel/release"
-	nodeIndex           = "https://nodejs.org/dist/index.json"
 	newerLock           = "# Release binaries.\n[gitleaks]\nversion = 8.30.1\n" +
 		"url = https://github.com/gitleaks/gitleaks/releases/download/v{version}/" +
 		"gitleaks_{version}.tar.gz\n"
@@ -69,22 +68,14 @@ const (
 	go126Pin     = "GO_126 in .github/workflows/ci.yml"
 	go127Pin     = "GO_127 in .github/workflows/ci.yml"
 	gitleaksPin  = "gitleaks in tools/binaries.lock"
-	nodeManifest = "tools/slack-scripts/package.json"
-	nodePin      = "node in " + nodeManifest
 )
 
-// newerRelease is a pin and the newer release that the report lists for it.
-type newerRelease struct {
-	Pin      string `json:"pin"`
-	Current  string `json:"current"`
-	Version  string `json:"version"`
-	Released string `json:"released"`
-}
-
-// newerReleasesReport is the report newer-releases.sh writes.
+// newerReleasesReport is the report newer-releases.sh writes, for a check of the security message.
 type newerReleasesReport struct {
-	Newer     []newerRelease `json:"newer"`
-	Unchecked []string       `json:"unchecked"`
+	Result    string   `json:"result"`
+	Newer     int      `json:"newer"`
+	Unchecked int      `json:"unchecked"`
+	Lines     []string `json:"lines"`
 }
 
 // goReleased is the release history's markup for a Go release.
@@ -94,10 +85,10 @@ func goReleased(version, date string) string {
 }
 
 // TestNewerReleases checks that newer-releases.sh reports, for go.mod's toolchain, the Go
-// releases of ci.yml's test legs, the release binaries and the Slack scripts' Node, the newest
-// release that is at least 7 days old and newer than the pin; reports each pin it could not check
-// and exits 1 then; reads releases behind an IP allow list without the token; passes the token to
-// gh alone; and writes no report when it cannot run.
+// releases of ci.yml's test legs and the release binaries, the newest release that is at least 7
+// days old and newer than the pin; reports each pin it could not check and exits 1 then; reads
+// releases behind an IP allow list without the token; passes the token to gh alone; and writes no
+// report when it cannot run.
 func TestNewerReleases(t *testing.T) {
 	t.Parallel()
 	// NOW is 2026-12-16T12:00:00Z: a release of 2026-12-09 is 7 days old, one of 2026-12-10 is
@@ -119,10 +110,6 @@ func TestNewerReleases(t *testing.T) {
 		return goReleased("go1.26.9", "2026-11-01") + goReleased("go1.27.2", "2026-11-05") +
 			goReleased("go1.27.3", go1273) + goReleased("go1.28.0", "2026-12-01")
 	}
-	node := func(v24 string) string {
-		return `[{"version":"v25.1.0","date":"2026-12-01"},{"version":"v24.24.0","date":"` + v24 +
-			`"},{"version":"v24.23.0","date":"2026-11-20"}]`
-	}
 	// ipBlocked is GitHub's message when it refuses the token for the releases of gitleaks
 	// because the IP allow list of the gitleaks organization does not permit the address.
 	const ipBlocked = "Although you appear to have the correct authorization credentials, the " +
@@ -135,7 +122,6 @@ func TestNewerReleases(t *testing.T) {
 		goHistory: history("2026-12-10"),
 		// A second short of 168 hours ago.
 		gitleaksReleases: gitleaks("2026-12-09T12:00:01Z"),
-		nodeIndex:        node("2026-12-10"),
 	}
 	tests := []struct {
 		name string
@@ -163,18 +149,16 @@ func TestNewerReleases(t *testing.T) {
 			pages: map[string]string{
 				goHistory:        history("2026-12-09"),
 				gitleaksReleases: gitleaks("2026-12-09T12:00:00Z"),
-				nodeIndex:        node("2026-12-09"),
 			},
-			want: newerReleasesReport{Newer: []newerRelease{
-				{toolchainPin, "go1.27.2", "go1.27.3", "2026-12-09"},
-				{go127Pin, "1.27.2", "1.27.3", "2026-12-09"},
-				{gitleaksPin, "8.30.1", "8.31.0", "2026-12-09"},
-				{nodePin, "24.23.0", "24.24.0", "2026-12-09"},
+			want: newerReleasesReport{Newer: 3, Lines: []string{
+				toolchainPin + ": go1.27.2 → go1.27.3, released 2026-12-09",
+				go127Pin + ": 1.27.2 → 1.27.3, released 2026-12-09",
+				gitleaksPin + ": 8.30.1 → 8.31.0, released 2026-12-09",
 			}},
 			stdout: []string{
-				"newer-releases: node in tools/slack-scripts/package.json: 24.24.0, released " +
-					"2026-12-09, is newer than 24.23.0\n",
-				"newer-releases: 4 newer releases; 0 pins not checked\n",
+				"newer-releases: gitleaks in tools/binaries.lock: 8.31.0, released 2026-12-09, " +
+					"is newer than 8.30.1\n",
+				"newer-releases: 3 newer releases; 0 pins not checked\n",
 			},
 		},
 		{
@@ -184,9 +168,9 @@ func TestNewerReleases(t *testing.T) {
 				gitleaksReleases + "_error": "gh: " + ipBlocked + " (HTTP 403)\n",
 				gitleaksReleasesURL:         gitleaks("2026-12-01T00:00:00Z"),
 			},
-			want: newerReleasesReport{
-				Newer: []newerRelease{{gitleaksPin, "8.30.1", "8.31.0", "2026-12-01"}},
-			},
+			want: newerReleasesReport{Newer: 1, Lines: []string{
+				gitleaksPin + ": 8.30.1 → 8.31.0, released 2026-12-01",
+			}},
 			stdout: []string{
 				"newer-releases: GitHub refused the token for gitleaks/gitleaks, whose " +
 					"organization has an IP allow list; reading its public releases without the " +
@@ -201,7 +185,10 @@ func TestNewerReleases(t *testing.T) {
 					"(HTTP 403)\n",
 				gitleaksReleasesURL: gitleaks("2026-12-01T00:00:00Z"),
 			},
-			wantExit: 1, want: newerReleasesReport{Unchecked: []string{gitleaksPin}},
+			wantExit: 1,
+			want: newerReleasesReport{
+				Unchecked: 1, Lines: []string{"Not checked: " + gitleaksPin},
+			},
 			stdout: []string{
 				"gh: Resource not accessible by integration (HTTP 403)\n" +
 					"newer-releases: gitleaks in tools/binaries.lock was not checked: its " +
@@ -212,38 +199,41 @@ func TestNewerReleases(t *testing.T) {
 			notLog:    gitleaksReleasesURL,
 		},
 		{
-			name:     "go.dev and nodejs.org that cannot be reached",
-			pages:    map[string]string{goDownloads: "", nodeIndex: ""},
-			wantExit: 1, want: newerReleasesReport{
-				Unchecked: []string{toolchainPin, go126Pin, go127Pin, nodePin},
+			name: "go.dev that cannot be reached, and a newer release of a binary",
+			pages: map[string]string{
+				goDownloads: "", gitleaksReleases: gitleaks("2026-12-09T12:00:00Z"),
 			},
+			wantExit: 1, want: newerReleasesReport{Newer: 1, Unchecked: 3, Lines: []string{
+				"Not checked: " + toolchainPin + ", " + go126Pin + ", " + go127Pin,
+				gitleaksPin + ": 8.30.1 → 8.31.0, released 2026-12-09",
+			}},
 			stdout: []string{
 				"newer-releases: GO_126 in .github/workflows/ci.yml was not checked: go.dev/dl " +
 					"or go.dev/doc/devel/release could not be read\n",
-				"newer-releases: node in tools/slack-scripts/package.json was not checked: " +
-					"nodejs.org/dist/index.json could not be read\n",
+				"newer-releases: 1 newer releases; 3 pins not checked\n",
 			},
 		},
 		{
 			name: "replies that are not a list",
 			pages: map[string]string{
 				goDownloads: "{}", gitleaksReleases: `{"message":"Bad credentials"}`,
-				nodeIndex: `{"message":"moved"}`,
 			},
-			wantExit: 1, want: newerReleasesReport{
-				Unchecked: []string{toolchainPin, go126Pin, go127Pin, gitleaksPin, nodePin},
-			},
+			wantExit: 1, want: newerReleasesReport{Unchecked: 4, Lines: []string{
+				"Not checked: " + toolchainPin + ", " + go126Pin + ", " + go127Pin + ", " +
+					gitleaksPin,
+			}},
 			stdout: []string{
 				"gitleaks in tools/binaries.lock was not checked: GitHub returned something " +
 					"other than a list of releases\n",
-				"node in tools/slack-scripts/package.json was not checked: nodejs.org returned " +
-					"something other than a list of releases\n",
 			},
 		},
 		{
 			name:     "a release history without a pin's own release",
 			pages:    map[string]string{goHistory: goReleased("go1.27.2", "2026-11-05")},
-			wantExit: 1, want: newerReleasesReport{Unchecked: []string{go126Pin}},
+			wantExit: 1,
+			want: newerReleasesReport{
+				Unchecked: 1, Lines: []string{"Not checked: " + go126Pin},
+			},
 			stdout: []string{
 				"GO_126 in .github/workflows/ci.yml was not checked: go.dev/doc/devel/release " +
 					"has no release date for go1.26.9\n",
@@ -252,9 +242,9 @@ func TestNewerReleases(t *testing.T) {
 		{
 			name:     "a release history with no date at all",
 			pages:    map[string]string{goHistory: "<p>moved</p>\n"},
-			wantExit: 1, want: newerReleasesReport{
-				Unchecked: []string{toolchainPin, go126Pin, go127Pin},
-			},
+			wantExit: 1, want: newerReleasesReport{Unchecked: 3, Lines: []string{
+				"Not checked: " + toolchainPin + ", " + go126Pin + ", " + go127Pin,
+			}},
 		},
 		{
 			name: "files without the pins that the script reads",
@@ -263,11 +253,10 @@ func TestNewerReleases(t *testing.T) {
 				".github/workflows/ci.yml": "env:\n  GO_FLOOR: \"1.26.0\"\n",
 				"tools/binaries.lock": "[other]\nversion = 1.0.0\n" +
 					"url = https://example.com/other-{version}.tar.gz\n\n" + newerLock,
-				nodeManifest: `{"engines":{"node":"^24.23.0"}}`,
 			},
-			wantExit: 1, want: newerReleasesReport{Unchecked: []string{
-				toolchainPin, "the Go releases of the test legs of .github/workflows/ci.yml",
-				"other in tools/binaries.lock", nodePin,
+			wantExit: 1, want: newerReleasesReport{Unchecked: 3, Lines: []string{
+				"Not checked: " + toolchainPin + ", the Go releases of the test legs of " +
+					".github/workflows/ci.yml, other in tools/binaries.lock",
 			}},
 			stdout: []string{
 				"the toolchain line of go.mod was not checked: go.mod has no toolchain line with " +
@@ -275,8 +264,6 @@ func TestNewerReleases(t *testing.T) {
 				"other in tools/binaries.lock was not checked: its url is not a GitHub release, " +
 					"so check it by hand\n",
 				"newer-releases: gitleaks in tools/binaries.lock: 8.30.1 is the newest release",
-				"node in tools/slack-scripts/package.json was not checked: engines.node is not " +
-					"a Node version as major.minor.patch\n",
 			},
 		},
 		{
@@ -306,7 +293,6 @@ func TestNewerReleases(t *testing.T) {
 			files := map[string]string{
 				"go.mod":              "module example.com/m\n\ngo 1.26.0\n\ntoolchain go1.27.2\n",
 				"tools/binaries.lock": newerLock,
-				nodeManifest:          `{"engines":{"node":"24.23.0"}}`,
 				".github/workflows/ci.yml": "env:\n  GO_FLOOR: \"1.26.0\"\n  GO_126: \"1.26.9\"\n" +
 					"  GO_127: \"1.27.2\"\n",
 			}
@@ -356,11 +342,9 @@ func TestNewerReleases(t *testing.T) {
 			if err := json.Unmarshal([]byte(data), &gotReport); err != nil {
 				t.Fatalf("the report is not JSON: %v\n%s", err, data)
 			}
-			// security-slack.ts reads both lists, so an empty one is a list too, not null.
-			want := newerReleasesReport{
-				Newer:     append([]newerRelease{}, tt.want.Newer...),
-				Unchecked: append([]string{}, tt.want.Unchecked...),
-			}
+			// Without a line the report has an empty list, not null.
+			want := tt.want
+			want.Result, want.Lines = "true", append([]string{}, tt.want.Lines...)
 			if !reflect.DeepEqual(gotReport, want) {
 				t.Errorf("report = %+v, want %+v", gotReport, want)
 			}

@@ -24,7 +24,7 @@ require (
 	github.com/aclements/go-moremath v0.0.0-20241023150245-c8bbc672ef66 // indirect
 	github.com/editorconfig-checker/editorconfig-checker/v4 v4.0.2 // indirect
 	github.com/editorconfig/editorconfig-core-go/v2 v2.7.0 // indirect
-	github.com/gabriel-vasile/mimetype v1.4.16 // indirect
+	github.com/gabriel-vasile/mimetype v1.4.17 // indirect
 	github.com/gkampitakis/ciinfo v0.3.5 // indirect
 	github.com/wlynxg/chardet v1.0.5 // indirect
 	golang.org/x/exp v0.0.0-20261117202309-7a49493bfd90 // indirect
